@@ -1,5 +1,5 @@
 import { Field, FieldGrid } from "@/components/ui/Field/Field";
-import { MoneyInput } from "@/features/currency/MoneyInput/MoneyInput";
+import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { errorId, fieldId, type PriceDraft } from "../event-edit";
 
 type Props = {

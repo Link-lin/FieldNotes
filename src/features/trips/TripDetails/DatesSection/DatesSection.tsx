@@ -6,7 +6,7 @@ import { Field, FieldGrid } from "@/components/ui/Field/Field";
 import { dateRangeLabel, plural } from "@/lib/format";
 import { useInlineField } from "@/lib/use-inline-field";
 import { newlyOutside } from "../date-range";
-import { saveTripFields, tripFailure } from "../trip-edit";
+import { saveTripFields, tripFailure } from "../../trip-edit";
 
 type Dates = { startDate: string; endDate: string };
 type Props = { tripId: string; dates: Dates; dayCount: number; itemDates: string[] };

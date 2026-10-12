@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
-import { flightRoute, upNext } from "@/features/trips/TripPage/trip-days";
+import { flightRoute, upNext } from "@/features/trips/trip-days";
 
 type Trip = TripDetailDTO["trip"];
 const trip = (over: Partial<Trip>): Trip => ({

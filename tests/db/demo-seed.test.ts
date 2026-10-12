@@ -6,7 +6,7 @@ import { listInvitations } from "@/server/modules/invitations/invitations.servic
 import { getTripDetail } from "@/server/modules/trips/trips.service";
 import { actorFor } from "@/server/auth/actor";
 import { flightReadyToBook } from "@/shared/booking";
-import { upNext } from "@/features/trips/TripPage/trip-days";
+import { upNext } from "@/features/trips/trip-days";
 import {
   HAWAII_TITLE,
   KAUAI_TITLE,

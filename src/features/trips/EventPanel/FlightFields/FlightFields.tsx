@@ -1,5 +1,5 @@
 import { Field, FieldGrid, fieldStyles } from "@/components/ui/Field/Field";
-import { TimeZoneSelect } from "@/features/trips/TripDetails/TimeZoneSelect/TimeZoneSelect";
+import { TimeZoneSelect } from "@/components/ui/TimeZoneSelect/TimeZoneSelect";
 import { cx } from "@/lib/cx";
 import { errorId, fieldId, type Endpoint, type FlightDraft } from "../event-edit";
 import { ChoiceField } from "../ChoiceField/ChoiceField";

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/Button/Button";
 import { Field } from "@/components/ui/Field/Field";
 import { cx } from "@/lib/cx";
 import { fmtDay, plural } from "@/lib/format";
-import { dayTag, isOutside } from "../trip-days";
+import { dayTag, isOutside } from "../../trip-days";
 import styles from "./DayTabs.module.css";
 
 type Props = {

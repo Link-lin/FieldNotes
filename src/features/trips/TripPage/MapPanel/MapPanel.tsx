@@ -4,7 +4,7 @@ import { useState } from "react";
 import { googleDayUrl, haversineKm } from "@/shared/map-links";
 import { ButtonLink } from "@/components/ui/Button/Button";
 import { fmtDay } from "@/lib/format";
-import type { Stop } from "../trip-days";
+import type { Stop } from "../../trip-days";
 import { DayMap } from "./DayMap/DayMap";
 import { GoogleRoadMap } from "./GoogleRoadMap/GoogleRoadMap";
 import type { MapFocusStore } from "./map-focus";

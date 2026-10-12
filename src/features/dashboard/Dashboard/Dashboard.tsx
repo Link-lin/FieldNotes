@@ -9,11 +9,14 @@ import { TripDetails } from "@/features/trips/TripDetails/TripDetails";
 import { lastWriteAt } from "@/lib/api";
 import { isPanelEntry, keepPanelEntryMark, panelEntry } from "@/lib/panel-history";
 import { useLiveRevision } from "@/lib/use-live-revision";
-import { rememberReturn, innerScroller, takeReturn } from "../dashboard-return";
-import { GlobeLoading } from "./Globe/GlobeLoading/GlobeLoading";
+import { rememberReturn, innerScroller, takeReturn } from "@/lib/dashboard-return";
+import { GlobeLoading } from "./GlobeLoading/GlobeLoading";
 import { Hero } from "./Hero/Hero";
 import { TripList, type Filter } from "./TripList/TripList";
 import styles from "./Dashboard.module.css";
+
+/** The status filter, which the dashboard page reads from its address. */
+export type { Filter };
 
 const Globe = dynamic(() => import("./Globe/Globe").then((m) => m.Globe), {
   ssr: false,

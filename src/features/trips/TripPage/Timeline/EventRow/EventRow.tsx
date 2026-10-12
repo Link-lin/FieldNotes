@@ -8,9 +8,9 @@ import { CheckIcon, CopyIcon, DotsIcon, EditIcon, PinIcon, TrashIcon } from "@/c
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { priceText } from "@/lib/format";
-import { StopNumber } from "../../StopNumber/StopNumber";
-import { eventTimeText, hasTime } from "../../trip-days";
-import { FlightCard } from "../../FlightCard/FlightCard";
+import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
+import { eventTimeText, hasTime } from "@/features/trips/trip-days";
+import { FlightCard } from "@/features/trips/FlightCard/FlightCard";
 import styles from "./EventRow.module.css";
 
 type Props = {

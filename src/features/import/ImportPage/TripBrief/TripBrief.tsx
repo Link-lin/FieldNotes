@@ -3,9 +3,9 @@
 import { useState } from "react";
 import type { PlaceDTO } from "@/shared/dto";
 import { Field, FieldGrid } from "@/components/ui/Field/Field";
-import { MoneyInput } from "@/features/currency/MoneyInput/MoneyInput";
-import { DestinationInput } from "@/features/trips/TripDetails/DestinationInput/DestinationInput";
-import { TimeZoneSelect } from "@/features/trips/TripDetails/TimeZoneSelect/TimeZoneSelect";
+import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
+import { DestinationInput } from "@/components/ui/DestinationInput/DestinationInput";
+import { TimeZoneSelect } from "@/components/ui/TimeZoneSelect/TimeZoneSelect";
 import type { TripBrief as Brief } from "../../import-prompt";
 import styles from "./TripBrief.module.css";
 

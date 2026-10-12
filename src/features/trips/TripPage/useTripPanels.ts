@@ -4,7 +4,7 @@ import type { PlanItemDTO } from "@/shared/dto";
 import { isPhoneWidth } from "@/lib/client-value";
 import { rememberEventReturn } from "@/lib/event-return";
 import { isPanelEntry, keepPanelEntryMark, panelEntry } from "@/lib/panel-history";
-import type { PanelGuard } from "./EventPanel/EventPanel";
+import type { PanelGuard } from "../EventPanel/EventPanel";
 import type { TripView } from "./TripViewNav/TripViewNav";
 import { panelFromSearch, type PanelRequest, type TripFocus } from "./panel-request";
 

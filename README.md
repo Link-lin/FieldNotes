@@ -189,21 +189,24 @@ src/
   app/                  routes: pages and API route handlers (thin), and the site icons
   features/             screens, one folder per component, children nested inside
     dashboard/Dashboard/        Hero, TripList, Globe, ...
-    trips/TripPage/             TripHeader, TripViewNav, BookingList, DayTabs, Timeline, MapPanel, EventPanel (the event view and its in-place editing), CostsSection, ShareDialog, ...
+    trips/TripPage/             TripHeader, TripViewNav, BookingList, DayTabs, Timeline, MapPanel, CostsSection, ShareDialog, ...
+    trips/EventPanel/           the event view and its in-place editing (the trip page's side panel, and the phone event page)
     trips/TripDetails/          the trip details and New trip panel
-    currency/, auth/SignInCard/
+    trips/                      also what those share: FlightCard, StopNumber, TripTitleField, trip-days.ts, trip-edit.ts
+    auth/SignInCard/            the sign-in card, also on the invitation page
     import/ImportPage/          prompt copy, paste, preview and correction
     invitations/InvitePage/     invitation link landing: stage, sign in, accept
   components/
-    ui/                 shared building blocks: Button, Field, SidePanel, InlineEdit, EditSection, Modal, Menu, Tag, Card, ...
+    ui/                 shared building blocks: Button, Field, SidePanel, InlineEdit, EditSection, Modal, Menu, Tag, Card, ...,
+                        and form controls several screens use: MoneyInput, TimeZoneSelect, DestinationInput
     layout/             AppShell, AppHeader (with AccountMenu), PageMessage
   styles/               global CSS: tokens, base, utilities, motion (cascade layers)
-  lib/                  browser helpers: api, format, cx, dialog, values read after hydration
+  lib/                  browser helpers: api, format, cx, dialog, values read after hydration, the dashboard's return state
   shared/               used by browser and server: zod schemas, DTO types, time, money, map links
   server/
     core/               db client and schema types, env, HTTP helpers and the route() wrapper
     auth/               Auth.js setup, session, actor, sign-in gate, per-trip access checks
-    modules/<feature>/  service (rules), repository (SQL), mapper (DTOs): trips, items, dashboard, account, places, import, invitations, usage, oauth, connector
+    modules/<feature>/  service (rules), repository (SQL), mapper (DTOs): trips, items, covers, dashboard, account, places, import, invitations, usage, oauth, connector
   data/                 bundled place and airport lists
 db/migrations/          SQL migrations
 Dockerfile, docker-compose.yml, docker/, docker.env.example   self-hosting with Docker (see above)

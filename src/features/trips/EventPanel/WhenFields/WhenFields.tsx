@@ -1,6 +1,6 @@
 import { CheckField, Field, FieldGrid, fieldStyles } from "@/components/ui/Field/Field";
-import { TimeZoneSelect } from "@/features/trips/TripDetails/TimeZoneSelect/TimeZoneSelect";
-import { zoneLabel } from "@/features/trips/TripDetails/TimeZoneSelect/zones";
+import { TimeZoneSelect } from "@/components/ui/TimeZoneSelect/TimeZoneSelect";
+import { zoneLabel } from "@/components/ui/TimeZoneSelect/zones";
 import { cx } from "@/lib/cx";
 import { fmtShort } from "@/lib/format";
 import { errorId, fieldId, type Choice, type WhenDraft } from "../event-edit";

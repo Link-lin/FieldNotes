@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { roadRuns, routeChunks } from "@/features/trips/TripPage/MapPanel/GoogleRoadMap/road-runs";
-import type { Stop } from "@/features/trips/TripPage/trip-days";
+import type { Stop } from "@/features/trips/trip-days";
 
 const stop = (n: number, day = "2026-10-18", flight = false): Stop => ({
   id: String(n),

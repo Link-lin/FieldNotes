@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { googleDayEmbedUrl } from "@/shared/map-links";
-import type { Stop } from "../../trip-days";
+import type { Stop } from "@/features/trips/trip-days";
 import { routeChunks } from "./road-runs";
 import styles from "./GoogleRoadMap.module.css";
 

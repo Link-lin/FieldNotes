@@ -4,7 +4,7 @@ import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { useClientValue } from "@/lib/client-value";
 import { cx } from "@/lib/cx";
-import { flightRoute, upNext } from "../../trip-days";
+import { flightRoute, upNext } from "@/features/trips/trip-days";
 import styles from "./UpNext.module.css";
 
 // The browser's clock to the minute, so the value stays the same between reads.
