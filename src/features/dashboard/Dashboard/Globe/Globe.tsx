@@ -99,8 +99,7 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
       s.h = r.height;
       el!.width = Math.round(r.width * s.dpr);
       el!.height = Math.round(r.height * s.dpr);
-      // The globe is centred in the stage; beyond it (under the trip list on desktop) it may
-      // spill when zoomed, drawn faintly behind the list.
+      // The globe is centred in the stage, which matches the globe container.
       const st = stage.current?.getBoundingClientRect();
       s.sx = st ? st.left - r.left : 0;
       s.sy = st ? st.top - r.top : 0;

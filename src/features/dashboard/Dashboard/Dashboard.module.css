@@ -2,31 +2,26 @@
 .dash {}
 .split { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 420px; }
 .stageWrap { position: sticky; top: 0; min-width: 0; height: 100vh; min-height: 560px; align-self: start; }
-.globe { width: 100%; height: 100%; --globe-hint-top: 12px; --globe-bottom: 20px; }
-.hero { height: 100%; display: flex; flex-direction: column; justify-content: center; padding: var(--space-8) var(--gutter); }
+.globe { width: 100%; height: 100%; --globe-bottom: 20px; }
+.hero { height: 100%; }
 .status { position: absolute; z-index: 2; left: var(--gutter); top: var(--space-4); }
-.panel { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; padding: var(--space-3) var(--gutter) var(--space-5) var(--space-5); border-left: var(--hairline); }
+.panel { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; padding: var(--space-3) var(--space-5) var(--space-5); border-left: var(--hairline); }
 .foot { margin: 1em 0 0; padding: 0 0 var(--space-5); color: var(--ink-3); font-size: 13px; }
 
 @media (max-width: 1060px) {
   .split { grid-template-columns: minmax(0, 1fr); padding: 0 var(--gutter); gap: var(--space-4); }
   .panel { display: contents; }
-  .stageWrap { position: relative; top: auto; height: auto; min-height: 0; grid-column: 1; order: 0; }
-  .hero { height: auto; padding: var(--space-4) 0; }
+  /* Below 1,061 px the status card sits in page flow just above the globe, full width, never covering markers. */
+  .stageWrap { position: relative; top: auto; height: auto; min-height: 0; grid-column: 1; order: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+  .hero { height: auto; }
   .trips { grid-column: 1; order: 1; }
   .foot { grid-column: 1; order: 2; }
-  .globe { position: relative; height: clamp(320px, 88vw, 460px); margin-inline: calc(-1 * var(--gutter)); width: auto; }
-  .status { left: 0; top: var(--space-3); }
+  .globe { position: relative; height: clamp(360px, 88vw, 480px); margin-inline: calc(-1 * var(--gutter)); width: auto; }
+  .status { position: static; order: -1; max-width: none; width: 100%; }
   /* With trips, narrow screens keep the trip list first and the globe below it (DASH-7). */
   .dash[data-has-trips] .trips { order: 0; }
   .dash[data-has-trips] .stageWrap { order: 1; }
   .dash[data-has-trips] .foot { order: 2; }
-}
-
-@media (max-width: 600px) {
-  /* On phones, place the status card above the globe rather than covering the compact canvas. */
-  .stageWrap { display: flex; flex-direction: column; gap: var(--space-3); }
-  .status { position: static; order: -1; max-width: none; width: 100%; }
 }
 
 @media (min-width: 1061px) and (min-height: 620px) {

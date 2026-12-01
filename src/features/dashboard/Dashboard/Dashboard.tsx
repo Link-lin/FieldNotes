@@ -37,8 +37,9 @@ function newTripUrl(open: boolean) {
 
 /**
  * The atlas (DASH-1, DASH-7): globe-first layout with the status card over the globe's top-left
- * and the trip list in a 420 px right side panel that scrolls on its own. Narrow screens place the
- * list first and the globe below it; accounts with no trips show the introduction in place of the globe.
+ * (in flow above the globe below 1,061 px) and the trip list in a 420 px right side panel that
+ * scrolls on its own. Narrow screens place the list first and the globe below it; accounts with
+ * no trips show the introduction in place of the globe.
  */
 export function Dashboard({
   data,
@@ -105,6 +106,7 @@ export function Dashboard({
 
   // New trip has an address (`?new=trip`): opening it adds a history entry, so browser Back closes it (asking first about
   // anything typed), Forward and a reload open it again, and the trip it creates takes its place in history.
+  // `creatingNow` is the panel's state between renders, for Back; `pushed` whether this page added its entry.
   const creatingNow = useRef(false);
   const pushed = useRef(false);
   const newGuard = useRef<(() => boolean) | null>(null);
@@ -134,6 +136,11 @@ export function Dashboard({
       router.push(`/trips/${id}`);
     }
   }
+  // Arriving at ?new=trip opens New trip once, over an entry for the dashboard without it, so Back closes New trip (asking
+  // about anything typed) rather than leaving with it; coming back to New trip's own entry (Back or Forward from another
+  // page, a reload) reuses it (`panel-history.ts`). Without permission to create trips the address just drops it. Read
+  // from the address as it is now: Back to the dashboard restores its first render, whose New trip may have closed
+  // since. A frame also survives development's double mount.
   const arriving = useRef(true);
   const canCreate = useRef(data.canCreateTrips);
   useEffect(() => {
@@ -151,11 +158,13 @@ export function Dashboard({
     });
     return () => cancelAnimationFrame(frame);
   });
+  // Back and Forward. Added once: the router re-renders the page while the event is being dispatched.
   useEffect(() => {
     const onPop = () => {
       const wanted = new URLSearchParams(window.location.search).get("new") === "trip";
       if (creatingNow.current && !wanted) {
         if (newGuard.current && !newGuard.current()) {
+          // Something typed: the panel keeps its entry and asks.
           window.history.pushState(panelEntry(), "", newTripUrl(true));
           pushed.current = true;
           return;
@@ -170,6 +179,7 @@ export function Dashboard({
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+  // A refresh (a trip created or shared elsewhere) replaces the entry's history state: keep New trip's mark on it.
   useEffect(() => {
     if (creating?.open && pushed.current && new URLSearchParams(window.location.search).get("new") === "trip")
       keepPanelEntryMark();
@@ -217,10 +227,12 @@ export function Dashboard({
             canCreate={data.canCreateTrips}
             onCreate={openNew}
           />
-          <p className={styles.foot}>
-            Markers are approximate destinations, never live location. The globe uses bundled map data and sends nothing
-            to a map service.
-          </p>
+          {hasTrips ? (
+            <p className={styles.foot}>
+              Markers are approximate destinations, never live location. The globe uses bundled map data and sends
+              nothing to a map service.
+            </p>
+          ) : null}
         </div>
       </div>
       {creating ? (

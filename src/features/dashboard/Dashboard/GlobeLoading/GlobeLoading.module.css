@@ -1,3 +1,4 @@
 .loading { overflow: hidden; }
-.text { position: absolute; left: var(--gutter); top: var(--globe-hint-top, 30%); color: var(--ink-3); }
+/* Placed top-right beside the drag hint so it is never hidden behind the top-left StatusCard. */
+.text { position: absolute; right: var(--space-6); top: var(--space-5); color: var(--ink-3); text-align: right; }
 @media (max-width: 1060px) { .text { display: none; } }

@@ -82,11 +82,11 @@ export function TripCard({
           ) : null}
         </span>
       </div>
-      <h3 className={styles.title}>
+      <h2 className={styles.title}>
         <Link href={`/trips/${trip.id}`} data-trip-link={trip.id}>
           {trip.title}
         </Link>
-      </h3>
+      </h2>
       <p className={styles.dest}>
         {trip.destination}
         {!trip.primaryOwner && trip.ownerName ? <span className="muted"> · shared by {trip.ownerName}</span> : null}
