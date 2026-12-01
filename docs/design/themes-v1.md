@@ -15,7 +15,7 @@ A theme changes colors, type, radii, shadows, illustration and motion. It never 
 
 ## How a theme is built
 
-`<html data-theme="paper|instrument|archipelago">`, set on the server (see the technical design), selects one block of tokens in `src/styles/tokens.css`. Components use only role tokens, never a theme's raw values and never `[data-theme]` selectors for color. A component whose art differs by theme (the globe, the day map, the day navigator, the up-next display, the cover stamp) may use `:global([data-theme="…"])` in its module for that art only, and canvas code reads the role tokens with `getComputedStyle` and redraws when the theme changes.
+`<html data-theme="paper|instrument|archipelago">`, set on the server (see the technical design), selects one block of tokens in `src/styles/tokens.css`, with `:root` carrying Instrument's tokens as the fallback (for bare error shells rendered without `data-theme`). Components use only role tokens, never a theme's raw values and never `[data-theme]` selectors for color. A component whose art differs by theme (the globe, the day map, the day navigator, the up-next display, the cover stamp) may use `:global([data-theme="…"])` in its module for that art only, and canvas code reads the role tokens with `getComputedStyle` and redraws when the theme changes.
 
 ### Role tokens
 
@@ -55,7 +55,7 @@ Old names map to roles; every module moves to the role names.
 | `--globe-land`, `--globe-line` (`--land…`) | Land and coast | `#F4EBD3` / `#CDBE96` | `#D9D9D3` / `#B5B5AE` | `#F3DFA6` / `#1F2340` |
 | `--scrim` | Behind panels | `rgba(58,48,38,.38)` | `rgba(22,22,20,.30)` | `rgba(31,35,64,.35)` |
 | `--globe-grid` (new) | Globe graticule | `rgba(90,120,135,.13)` | `rgba(22,22,20,.08)` | `rgba(255,253,248,.35)` |
-| `--swatch-paper`, `--swatch-instrument`, `--swatch-archipelago` (new) | The theme switch's swatches, the same in every theme: each theme's most telling pair | cream `#FAF5E8` with a brown `#3A3026` dot | grey `#ECECE8` with black `#161614` and an orange dot | teal `#8ED0D6` with coral `#FF7A5C` |
+| `--swatch-paper`, `--swatch-instrument`, `--swatch-archipelago` (new) | The theme switch's swatches, the same in every theme: each theme's most telling pair | cream `#FAF5E8` with brown `#3A3026` | grey `#ECECE8` with black `#161614` and an orange dot | teal `#8ED0D6` with coral `#FF7A5C` |
 
 Paper's `--danger-ink`, `--caution-ink` and `--status-ink` equal its accent ink, as today, so Paper does not change. In Instrument and Archipelago, accent and danger are different colours, so every current use of `--vermilion-ink` must be classed as accent (links, selected text, the highlight) or danger (overdue, over budget, delete, errors) when it is renamed.
 
@@ -65,7 +65,7 @@ Cost colours (`--cost-flight` … `--cost-other`) stay neutral in each theme and
 
 | Token | Paper | Instrument | Archipelago |
 | --- | --- | --- | --- |
-| `--font-display` (`--serif`) | Source Serif 4 | Archivo, expanded (`font-stretch: 125%`, `112%` below 600 px), 800 | Bricolage Grotesque, 800, slightly condensed |
+| `--font-display` (`--serif`) | Source Serif 4 | Archivo, expanded (`font-stretch: 125%`, `112%` at 600 px and narrower), 800 | Bricolage Grotesque, 800, slightly condensed |
 | `--font-body` (`--sans`) | System sans | System UI (San Francisco on Apple), Inter elsewhere | Bricolage Grotesque, 400–700 |
 | `--font-data` (`--mono`) | IBM Plex Mono | System monospace (SF Mono, Menlo) | Bricolage Grotesque with tabular figures |
 | `--font-code` (new) | IBM Plex Mono | System monospace (`ui-monospace`, SF Mono, Menlo) | System monospace (`ui-monospace`, SF Mono, Menlo) |
@@ -78,6 +78,7 @@ All fonts are self-hosted through `@fontsource` packages, as today; no request g
 | `--display-weight` / `--display-weight-sm` / `--display-stretch` / `--display-scale` / `--heading-wrap` (headings, panel/ticket titles, display numbers) | 700 / 600 / 100% / 1 / wrap | 800 / 700 / 125% (112% ≤ 600 px) / 0.78 / balance | 800 / 700 / 92% / 1 / balance |
 | `--body-numeric` (new; `font-variant-numeric` on `body`) | `normal` | `tabular-nums` | `tabular-nums` |
 | `--label-font` / `--label-weight` / `--label-weight-strong` / `--label-transform` / `--label-tracking` / `--label-size` / `--label-min` (the small labels `.mono` and tags draw today) | `--font-data` / 400 / 500 / uppercase / .14em / 11px / 0px | `--font-body` / 600 / 600 / none / 0 / `--text-xs` / `--text-xs` | `--font-body` / 700 / 700 / none / 0 / `--text-xs` / `--text-xs` |
+| Tracking scale (`--track-sm`, `--track-md`, `--track-tag`, `--track-sub`, `--track-section`, `--track-hero`) | .06 / .08 / .1 / .12 / .18 / .2 em | `0` | `0` |
 
 Labels are never smaller than `--text-xs` in Instrument and Archipelago, where they lose the capitals that made them legible small.
 
@@ -87,7 +88,9 @@ Labels are never smaller than `--text-xs` in Instrument and Archipelago, where t
 | --- | --- | --- | --- |
 | Radii `--radius-xs` … `--radius-2xl` | 8 / 12 / 14 / 18 / 20 / 24 px | 8 / 10 / 12 / 14 / 18 / 22 px | 10 / 14 / 16 / 18 / 22 / 28 px |
 | `--stroke` (new): card and control outline width | 1px | 1px | 2px |
-| `--hairline` (new): list dividers | 1px solid `--rule` | 0.5px solid `--rule` | 2px dotted `--rule` |
+| `--hairline` / `--hairline-dashed` (new): dividers | 1px solid `--rule` / 1px dashed `--rule` | 0.5px solid `--rule` / `--hairline` | 2px dotted `--rule` / `--hairline` |
+| `--card-edge-inset` (new): trip-card status edge inset | `0px` | `0px` | `4px` |
+| Checkboxes and radios (`--check-appearance`, `--check-size`, `--check-border`, `--check-bg`, `--check-checked-bg`, `--check-radio-checked-bg`) | native (`auto`) with `accent-color: --ink` | native (`auto`) with `accent-color: --ink` | `none`, 18 px, `--stroke` `--control-border`, `--surface-inset`, `--ink` check/dot |
 | `--shadow-panel` (new): side panel | as today | `-10px 0 40px rgba(0,0,0,.12)` | `-6px 0 0 #1F2340` |
 | `--shadow` | `0 14px 40px rgba(60,44,20,.10)` | `0 0 0 .5px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04)` | `0 4px 0 #1F2340` |
 | `--shadow-sm` | `0 2px 6px rgba(60,44,20,.06)` | `0 1px 2px rgba(0,0,0,.06)` | `0 3px 0 #1F2340` |
@@ -121,7 +124,7 @@ Motion should feel deliberate and smooth: transform and opacity only, no layout 
 
 ## Acceptance checks
 
-- Paper looks as the app did before themes: screenshots of the dashboard, trip page, event panel, trip details, share panel and import page match the pre-theme build, apart from these accepted differences: the theme switch, the day map's Outline/Road toggle, placeholder colour (`--ink-3`), `MoneyInput` select fill (`--surface-inset`), ink-coloured native radios and checkboxes (`accent-color: var(--ink)`), and the import step digit (`--on-ink`). (Signed-out pages are Instrument for everyone, THEME-1.)
+- Paper looks as the app did before themes: screenshots of the dashboard, trip page, event panel, trip details, share panel and import page match the pre-theme build, apart from these accepted differences: the theme switch, the day map's Outline/Road toggle, placeholder colour (`--ink-3`), `MoneyInput` select fill (`--surface-inset`), ink-coloured native radios and checkboxes (`accent-color: var(--ink)`), the import step digit (`--on-ink`), the import JSON textarea styling, and the account menu's count line wrapping between words. (Signed-out pages are Instrument for everyone, THEME-1.)
 - In Archipelago every card, panel, control and button has a `--stroke` ink outline; no field or well shows the page's sea colour.
 - In each theme, text meets 4.5:1 and control borders 3:1 against their backgrounds, including `--ink-3` on both surfaces and `--on-accent` on `--accent-fill`.
 - No module uses a raw colour, a font name or an old token name; `[data-theme]` appears only in `tokens.css` and in the art of the components listed above.

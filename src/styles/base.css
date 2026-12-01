@@ -4,6 +4,11 @@
   html, body { min-height: 100%; }
   body { margin: 0; background-color: var(--surface); background-image: var(--surface-pattern); color: var(--ink); font: 400 var(--text-base)/1.6 var(--font-body); font-variant-numeric: var(--body-numeric); -webkit-font-smoothing: antialiased; accent-color: var(--ink); }
   button, input, select, textarea { font: inherit; color: inherit; }
+  input:where([type="checkbox"], [type="radio"]) { appearance: var(--check-appearance); -webkit-appearance: var(--check-appearance); width: var(--check-size); height: var(--check-size); flex: none; border: var(--check-border); background: var(--check-bg); vertical-align: middle; cursor: pointer; }
+  input[type="checkbox"] { border-radius: calc(var(--radius-xs) / 2); }
+  input[type="radio"] { border-radius: var(--radius-pill); }
+  input[type="checkbox"]:checked { background: var(--check-checked-bg); border-color: var(--ink); }
+  input[type="radio"]:checked { background: var(--check-radio-checked-bg); border-color: var(--ink); }
   ::placeholder { color: var(--ink-3); opacity: 1; }
   button { cursor: pointer; }
   a { color: inherit; }

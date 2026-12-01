@@ -32,6 +32,15 @@
   @keyframes panel-out { to { transform: translateX(100%); } }
   @keyframes settle { from { opacity: 0; transform: translateY(6px) scale(0.99); } }
 
+  /* Let clicks pass through the crossfade overlay to the live page (so rapid clicks are never swallowed). */
+  ::view-transition,
+  ::view-transition-group(*),
+  ::view-transition-image-pair(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    pointer-events: none;
+  }
+
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation-duration: 280ms;
