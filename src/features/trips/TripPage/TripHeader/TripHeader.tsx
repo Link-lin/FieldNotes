@@ -11,9 +11,8 @@ import { TripCover } from "@/components/ui/TripCover/TripCover";
 import { dashboardUrl } from "@/lib/dashboard-return";
 import { TripTitleField } from "@/features/trips/TripTitleField/TripTitleField";
 import { cx } from "@/lib/cx";
-import { ROLE_LABEL } from "@/shared/roles";
-import { dateRangeLabel, plural, STATUS_LABEL } from "@/lib/format";
 import { CoverView } from "./CoverView/CoverView";
+import { tripHeaderFacts } from "./facts";
 import { Stamp } from "./Stamp/Stamp";
 import { UpNext } from "./UpNext/UpNext";
 import styles from "./TripHeader.module.css";
@@ -52,7 +51,7 @@ export function TripHeader({
   // The cover open at full size, by version: one replaced or removed elsewhere closes it.
   const [viewing, setViewing] = useState<string | null>(null);
   const showVisual = !compact;
-  const scheduleFacts = [dateRangeLabel(trip), plural(trip.dayCount, "day"), trip.timeZone].filter(Boolean).join(" · ");
+  const facts = tripHeaderFacts(trip);
 
   return (
     <>
@@ -82,16 +81,26 @@ export function TripHeader({
             focusable
           />
           <div className={styles.facts}>
-            {trip.destination ? <span className={styles.dest}>{trip.destination}</span> : null}
-            {scheduleFacts ? <span className={cx("mono", styles.dates)}>{scheduleFacts}</span> : null}
-            <Tag tone={trip.status}>
-              <StatusIcon status={trip.status} />
-              {STATUS_LABEL[trip.status]}
+            {facts.destination ? <span className={styles.dest}>{facts.destination}</span> : null}
+            {facts.schedule.length ? (
+              <span className={cx("mono", styles.dates)}>
+                {facts.schedule.map((part, i) => (
+                  <span key={`${part}-${i}`} className={styles.datePart}>
+                    {i > 0 ? (
+                      <span className={styles.dateSep} aria-hidden="true">
+                        {"·\u00A0"}
+                      </span>
+                    ) : null}
+                    {part}
+                  </span>
+                ))}
+              </span>
+            ) : null}
+            <Tag tone={facts.status}>
+              <StatusIcon status={facts.status} />
+              {facts.statusLabel}
             </Tag>
-            <Tag tone="soft">
-              {ROLE_LABEL[trip.role]}
-              {!trip.primaryOwner && trip.ownerName ? `, shared by ${trip.ownerName}` : ""}
-            </Tag>
+            <Tag tone="soft">{facts.roleLabel}</Tag>
           </div>
         </div>
         <div className={styles.actions}>

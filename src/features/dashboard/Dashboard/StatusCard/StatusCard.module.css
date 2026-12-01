@@ -48,13 +48,7 @@
 
 .route {
   margin: 2px 0 0;
-  color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
-}
-
-.dotArrow {
-  display: none;
 }
 
 .card > .cta {
@@ -89,15 +83,6 @@
   font-weight: 700;
   font-size: var(--text-md);
   color: var(--ink);
-}
-
-:global([data-theme="instrument"]) .textArrow {
-  display: none;
-}
-
-:global([data-theme="instrument"]) .dotArrow {
-  display: inline;
-  color: var(--ink-3);
 }
 
 /* Archipelago: cream card with hard drop shadow, coral ink-outlined CTA inheriting Button's shared press dip. */

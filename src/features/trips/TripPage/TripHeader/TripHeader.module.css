@@ -79,6 +79,19 @@
 }
 
 .dates {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.45em;
+  row-gap: 2px;
+  color: var(--ink-3);
+}
+
+.datePart {
+  white-space: nowrap;
+}
+
+.dateSep {
   color: var(--ink-3);
 }
 
@@ -305,6 +318,37 @@
   box-shadow: var(--shadow-sm);
 }
 
+/* Between 1,061 and 1,280 px: trim header gaps and button chrome so four actions stay on one clean row. */
+@media (max-width: 1280px) and (min-width: 1061px) {
+  .head {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 324px) auto;
+    column-gap: var(--space-5);
+  }
+
+  .actions {
+    gap: var(--space-2);
+  }
+
+  .actions > .action {
+    padding-inline: 12px;
+    font-size: var(--text-sm);
+  }
+
+  :global([data-theme="archipelago"]) .actions > .action {
+    padding: 8px 11px;
+    gap: 5px;
+    font-size: var(--text-sm);
+  }
+
+  :global([data-theme="instrument"]) .actions {
+    gap: var(--space-3);
+  }
+
+  :global([data-theme="instrument"]) .actions > .action {
+    padding: 0;
+  }
+}
+
 /* Below 1,061 px: Up next moves under the title block full width; stamp or cover shrinks beside the title. */
 @media (max-width: 1060px) {
   .head {
@@ -347,6 +391,19 @@
   }
 }
 
+/* 601-720 px: keep four Archipelago pills on one balanced row rather than wrapping Show on globe alone. */
+@media (max-width: 720px) and (min-width: 601px) {
+  .actions {
+    gap: var(--space-2);
+  }
+
+  :global([data-theme="archipelago"]) .actions > .action {
+    padding: 8px 11px;
+    gap: 5px;
+    font-size: var(--text-sm);
+  }
+}
+
 @media (max-width: 600px) {
   .cover {
     border-width: 3px;
@@ -386,26 +443,42 @@
     padding: 8px 6px;
     min-height: 44px;
     font-size: var(--text-xs);
-    white-space: nowrap;
+    line-height: 1.2;
+    text-align: center;
+    white-space: normal;
+  }
+
+  /* Multi-button secondary pills omit leading icons on narrow phones so labels fit without overflowing at 320-360 px. */
+  .actions:not(:has(> :only-child)) > .action:not(.addAction) .keyCap {
+    display: none;
   }
 
   .actions > .addAction {
     font-size: var(--text-md);
     padding-inline: var(--space-4);
+    white-space: nowrap;
   }
 
   :global([data-theme="archipelago"]) .actions > .action {
     min-height: 44px;
     padding: 8px 6px;
     font-size: var(--text-xs);
+    line-height: 1.2;
+    text-align: center;
+    white-space: normal;
+  }
+
+  :global([data-theme="archipelago"]) .actions:not(:has(> :only-child)) > .action:not(.addAction) .keyCap {
+    display: none;
   }
 
   :global([data-theme="archipelago"]) .actions > .addAction {
     font-size: var(--text-md);
     padding-inline: var(--space-4);
+    white-space: nowrap;
   }
 
-  /* Instrument: four compact round keys fit cleanly in one 4-column row on phones. */
+  /* Instrument: round keys always stay on one even row (1, 2, 3, or 4 columns matching count). */
   :global([data-theme="instrument"]) .actions {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--space-2);
@@ -413,6 +486,14 @@
 
   :global([data-theme="instrument"]) .actions:has(> :only-child) {
     grid-template-columns: auto;
+  }
+
+  :global([data-theme="instrument"]) .actions:has(> :nth-child(2):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :global([data-theme="instrument"]) .actions:has(> :nth-child(3):last-child) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   :global([data-theme="instrument"]) .actions:has(> :nth-child(3):last-child) > .addAction,
@@ -425,5 +506,9 @@
     min-height: 0;
     padding: 0;
     white-space: normal;
+  }
+
+  :global([data-theme="instrument"]) .actions:not(:has(> :only-child)) > .action:not(.addAction) .keyCap {
+    display: grid;
   }
 }

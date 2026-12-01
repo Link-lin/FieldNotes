@@ -3,6 +3,7 @@
 import type { DashboardStatusDTO } from "@/shared/dto";
 import { pickNextTodayEvent, tripTiming } from "@/shared/trip-status";
 import { ButtonLink } from "@/components/ui/Button/Button";
+import { FlightRoute } from "@/components/ui/FlightRoute/FlightRoute";
 import { useClientValue } from "@/lib/client-value";
 import { cx } from "@/lib/cx";
 import styles from "./StatusCard.module.css";
@@ -55,24 +56,7 @@ export function StatusCard({ status, className }: { status: DashboardStatusDTO; 
       <p className={styles.timing}>
         {status.daysToStart} {status.daysToStart === 1 ? "day" : "days"} to go
       </p>
-      {status.flightRoute ? (
-        <p className={cx("mono", styles.route)}>
-          <span className="visually-hidden">Flights: {status.flightRoute}</span>
-          <span aria-hidden="true">
-            {status.flightRoute.split(" → ").map((part, i) => (
-              <span key={`${part}-${i}`}>
-                {i > 0 ? (
-                  <>
-                    <span className={styles.textArrow}> → </span>
-                    <span className={styles.dotArrow}> &gt; </span>
-                  </>
-                ) : null}
-                {part}
-              </span>
-            ))}
-          </span>
-        </p>
-      ) : null}
+      {status.flightRoute ? <FlightRoute route={status.flightRoute} className={styles.route} /> : null}
       <ButtonLink
         variant="fill"
         className={styles.cta}

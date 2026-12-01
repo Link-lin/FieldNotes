@@ -80,15 +80,8 @@
 
 .route {
   justify-self: stretch;
-  margin: 0;
   padding-top: var(--space-2);
   border-top: var(--hairline);
-  color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.dotArrow {
-  display: none;
 }
 
 /* Instrument: white card matching DaySection/StatusCard radius, Doto timing & flight codes with Doto-native ">". */
@@ -118,15 +111,6 @@
   letter-spacing: 0.03em;
   color: var(--ink);
   text-transform: none;
-}
-
-:global([data-theme="instrument"]) .textArrow {
-  display: none;
-}
-
-:global([data-theme="instrument"]) .dotArrow {
-  display: inline;
-  color: var(--ink-3);
 }
 
 :global([data-theme="instrument"]) .title[data-flight] {

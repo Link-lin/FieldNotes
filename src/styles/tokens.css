@@ -179,6 +179,8 @@
     --action-primary-border: var(--accent-fill);
     --action-primary-weight: 700;
     --ai-plan-border-style: solid;
+    --route-arrow-text: none;
+    --route-arrow-dot: inline;
 
     /* Stacking */
     --z-header: 5;
@@ -371,6 +373,8 @@
     --action-primary-border: var(--ink);
     --action-primary-weight: 500;
     --ai-plan-border-style: solid;
+    --route-arrow-text: inline;
+    --route-arrow-dot: none;
 
     /* Motion */
     --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -539,6 +543,8 @@
     --action-primary-border: var(--ink);
     --action-primary-weight: 800;
     --ai-plan-border-style: dashed;
+    --route-arrow-text: inline;
+    --route-arrow-dot: none;
 
     /* Motion */
     --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);

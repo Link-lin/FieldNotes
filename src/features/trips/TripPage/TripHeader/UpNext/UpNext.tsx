@@ -2,6 +2,7 @@
 
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { itemStartTime, tripTiming } from "@/shared/trip-status";
+import { FlightRoute } from "@/components/ui/FlightRoute/FlightRoute";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { useClientValue } from "@/lib/client-value";
 import { cx } from "@/lib/cx";
@@ -74,24 +75,7 @@ export function UpNext({ trip, items, onOpen, compact = false, className }: Prop
           ) : null}
         </button>
       ) : null}
-      {route ? (
-        <p className={cx("mono", styles.route)}>
-          <span className="visually-hidden">Flights: {route}</span>
-          <span aria-hidden="true">
-            {route.split(" → ").map((part, i) => (
-              <span key={`${part}-${i}`}>
-                {i > 0 ? (
-                  <>
-                    <span className={styles.textArrow}> → </span>
-                    <span className={styles.dotArrow}> &gt; </span>
-                  </>
-                ) : null}
-                {part}
-              </span>
-            ))}
-          </span>
-        </p>
-      ) : null}
+      {route ? <FlightRoute route={route} className={styles.route} /> : null}
     </section>
   );
 }
