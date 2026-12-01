@@ -1,0 +1,144 @@
+.card {
+  display: grid;
+  gap: var(--space-1);
+  width: min(340px, calc(100% - 2 * var(--space-4)));
+  padding: var(--space-4) var(--space-5);
+  border: var(--stroke) solid var(--card-outline);
+  border-radius: var(--radius-xl);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+  animation: var(--kf-settle) var(--dur-base) var(--ease-spring) both;
+}
+
+.kind {
+  color: var(--ink-3);
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: calc(22px * var(--display-scale));
+  line-height: 1.15;
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  color: var(--ink);
+}
+
+.timing {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: calc(22px * var(--display-scale));
+  line-height: 1.1;
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-ink);
+}
+
+.detail {
+  margin: 2px 0 0;
+  font-size: var(--text-md);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.detail[data-empty="true"] {
+  color: var(--ink-3);
+}
+
+.route {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.cta {
+  justify-self: start;
+  margin-top: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 var(--space-4);
+  border: var(--stroke) solid var(--ink);
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-decoration: none;
+  transition: transform var(--dur-fast) var(--ease-spring), opacity var(--dur-fast) var(--ease-out);
+}
+
+.cta:hover {
+  opacity: 0.92;
+}
+
+.cta:active {
+  transform: scale(0.97);
+}
+
+/* Instrument: frosted card, Doto timing & route, black pill CTA with key press. */
+:global([data-theme="instrument"]) .card {
+  background: var(--frost-bg);
+  backdrop-filter: blur(24px) saturate(1.6);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow: var(--shadow-float);
+}
+
+:global([data-theme="instrument"]) .timing {
+  font-family: var(--font-panel);
+  font-weight: 800;
+  font-size: 26px;
+  font-stretch: 100%;
+  animation: var(--kf-dot-fade) 180ms steps(3, end);
+}
+
+:global([data-theme="instrument"]) .route {
+  font-family: var(--font-panel);
+  font-weight: 700;
+  font-size: var(--text-md);
+  color: var(--ink);
+}
+
+:global([data-theme="instrument"]) .cta {
+  box-shadow: var(--shadow-key-ink);
+}
+
+:global([data-theme="instrument"]) .cta:active {
+  transform: translateY(1px);
+}
+
+/* Archipelago: cream card with hard drop shadow, coral ink-outlined CTA that dips into its shadow. */
+:global([data-theme="archipelago"]) .card {
+  box-shadow: var(--shadow);
+}
+
+:global([data-theme="archipelago"]) .cta {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border: var(--stroke) solid var(--ink);
+  box-shadow: var(--shadow-sm);
+  font-weight: 800;
+}
+
+:global([data-theme="archipelago"]) .cta:hover {
+  opacity: 1;
+}
+
+:global([data-theme="archipelago"]) .cta:active {
+  transform: translateY(2px);
+}
+
+@media (max-width: 600px) {
+  .card {
+    width: 100%;
+  }
+}
+
+@media (pointer: coarse) {
+  .cta {
+    min-height: 44px;
+  }
+}

@@ -1,46 +1,42 @@
-/* The trip list owns the first desktop column; the globe keeps the rest. */
-.dash {
-  --requested-left-w: clamp(500px, 38vw, 760px);
-  --left-w: clamp(480px, var(--requested-left-w), min(62%, calc(100% - 360px)));
-}
-.split { position: relative; display: grid; grid-template-columns: var(--left-w) minmax(0, 1fr); }
-.split[data-resizing] { user-select: none; cursor: col-resize; }
-.left { display: flex; flex-direction: column; gap: 18px; min-width: 0; padding: 4px 40px 0 var(--gutter); }
-.globe { grid-column: 2; grid-row: 1; position: sticky; top: 0; height: 100vh; min-height: 560px; align-self: start; }
-.foot { margin: 1em 0; padding: 0 0 32px; color: var(--ink-3); font-size: 13px; }
+/* DASH-7: globe-first dashboard — main globe view on the left, 420 px trip list panel on the right. */
+.dash {}
+.split { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 420px; }
+.stageWrap { position: sticky; top: 0; min-width: 0; height: 100vh; min-height: 560px; align-self: start; }
+.globe { width: 100%; height: 100%; --globe-hint-top: 12px; --globe-bottom: 20px; }
+.hero { height: 100%; display: flex; flex-direction: column; justify-content: center; padding: var(--space-8) var(--gutter); }
+.status { position: absolute; z-index: 2; left: var(--gutter); top: var(--space-4); }
+.panel { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; padding: var(--space-3) var(--gutter) var(--space-5) var(--space-5); border-left: var(--hairline); }
+.foot { margin: 1em 0 0; padding: 0 0 var(--space-5); color: var(--ink-3); font-size: 13px; }
 
-/* The visible grip sits on a wider pointer target; the whole line can be dragged. */
-.divider { position: absolute; z-index: 2; top: 0; bottom: 0; left: var(--left-w); width: 24px; transform: translateX(-50%); cursor: col-resize; touch-action: none; outline: none; }
-.divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 0.5px); width: 1px; background: var(--rule); }
-.grip { position: absolute; top: min(50vh, 50%); left: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: 24px; height: 54px; border: var(--stroke) solid var(--control-border); border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--ink-2); font-size: 22px; line-height: 1; box-shadow: var(--shadow); }
-.divider:hover::before, .divider:focus-visible::before, .split[data-resizing] .divider::before { background: var(--accent); }
-.divider:hover .grip, .split[data-resizing] .grip { border-color: var(--ink-3); color: var(--ink-3); }
-.divider:focus-visible .grip { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-@media (max-width: 900px) {
-  .split { grid-template-columns: minmax(0, 1fr); padding: 0 var(--gutter); }
-  .left { display: contents; }
-  .hero { order: -1; grid-column: 1; }
-  .trips, .foot { order: 1; grid-column: 1; }
-  .globe { grid-column: 1; grid-row: auto; order: 0; position: relative; height: clamp(320px, 88vw, 460px); min-height: 0; margin-right: calc(-1 * var(--gutter)); }
+@media (max-width: 1060px) {
+  .split { grid-template-columns: minmax(0, 1fr); padding: 0 var(--gutter); gap: var(--space-4); }
+  .panel { display: contents; }
+  .stageWrap { position: relative; top: auto; height: auto; min-height: 0; grid-column: 1; order: 0; }
+  .hero { height: auto; padding: var(--space-4) 0; }
+  .trips { grid-column: 1; order: 1; }
+  .foot { grid-column: 1; order: 2; }
+  .globe { position: relative; height: clamp(320px, 88vw, 460px); margin-inline: calc(-1 * var(--gutter)); width: auto; }
+  .status { left: 0; top: var(--space-3); }
+  /* With trips, narrow screens keep the trip list first and the globe below it (DASH-7). */
   .dash[data-has-trips] .trips { order: 0; }
-  .dash[data-has-trips] .globe { order: 1; }
+  .dash[data-has-trips] .stageWrap { order: 1; }
   .dash[data-has-trips] .foot { order: 2; }
-  .divider { display: none; }
 }
 
-@media (min-width: 901px) and (min-height: 620px) {
+@media (max-width: 600px) {
+  /* On phones, place the status card above the globe rather than covering the compact canvas. */
+  .stageWrap { display: flex; flex-direction: column; gap: var(--space-3); }
+  .status { position: static; order: -1; max-width: none; width: 100%; }
+}
+
+@media (min-width: 1061px) and (min-height: 620px) {
   .dash { height: 100%; }
-  .split { display: block; height: 100%; overflow: hidden; }
-  .left {
-    position: relative; z-index: 1; width: var(--left-w); height: 100%; overflow-y: auto;
-    overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--control-border) transparent;
-    /* A zoomed globe remains faintly visible behind the list's edge. */
-    background: linear-gradient(to right, color-mix(in srgb, var(--surface) 86%, transparent) calc(100% - 48px), color-mix(in srgb, var(--surface) 0%, transparent));
+  .split { height: 100%; overflow: hidden; }
+  .stageWrap { position: relative; top: auto; height: 100%; min-height: 0; align-self: normal; }
+  .panel {
+    height: 100%; overflow-y: auto; overscroll-behavior: contain;
+    scrollbar-width: thin; scrollbar-color: var(--control-border) transparent;
+    padding-top: var(--space-2); padding-bottom: var(--space-4);
   }
-  .foot { margin-top: auto; padding: 8px 0 16px; font-size: 12px; }
-  .globe {
-    position: absolute; inset: 0; z-index: 0; height: auto; min-height: 0; margin: 0; align-self: normal;
-    --globe-inset-left: var(--left-w); --globe-hint-top: 8px; --globe-bottom: 20px;
-  }
+  .foot { margin-top: auto; padding: var(--space-2) 0 var(--space-3); font-size: 12px; }
 }

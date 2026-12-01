@@ -30,7 +30,7 @@
 .cover { grid-column: 2; grid-row: 2 / span 2; align-self: center; border: 3px solid var(--surface-raised); border-radius: var(--radius-2xs); box-shadow: var(--shadow-sm); transform: rotate(2deg); line-height: 0; }
 .cover img { width: min(46px, calc(60px * var(--cover-ratio))); }
 
-@media (min-width: 901px) and (min-height: 620px) {
+@media (min-width: 1061px) and (min-height: 620px) {
   .card { padding: var(--space-3) 18px 4px; gap: 6px; border-radius: var(--radius-xl); }
   .card::before { top: 16px; bottom: 16px; }
   .title { font-size: calc(22px * var(--display-scale)); }

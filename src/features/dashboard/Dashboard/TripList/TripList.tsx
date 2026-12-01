@@ -22,7 +22,10 @@ type Props = {
   className?: string;
 };
 
-/** ATLAS-2: every trip the viewer may see, filtered by status; ongoing first, then upcoming, then past. */
+/**
+ * ATLAS-2 / DASH-7: complete trip list in the 420 px side panel (and first on narrow screens).
+ * Starts with "Your trips" and New trip (owners), then filters, cards, and Create from an AI plan at the foot.
+ */
 export function TripList({
   trips,
   bookingTasks,
@@ -55,26 +58,34 @@ export function TripList({
         ),
     [trips, filter],
   );
+  const hasTrips = trips.length > 0;
   return (
     <section className={cx(styles.col, className)} aria-labelledby="list-title">
-      <div className={styles.head}>
-        <h2 id="list-title" tabIndex={-1} className={trips.length ? "visually-hidden" : undefined}>
+      {hasTrips ? (
+        <div className={styles.top}>
+          <div className={styles.titleRow}>
+            <h1 id="list-title" tabIndex={-1} className={styles.heading}>
+              Your trips
+            </h1>
+            {canCreate ? (
+              <Button className={styles.newTrip} variant="fill" onClick={onCreate}>
+                <PlusIcon /> New trip
+              </Button>
+            ) : null}
+          </div>
+          <TripFilters trips={trips} value={filter} onChange={onFilter} />
+        </div>
+      ) : (
+        <h2 id="list-title" tabIndex={-1} className={styles.emptyHeading}>
           On your itinerary
         </h2>
-        <TripFilters trips={trips} value={filter} onChange={onFilter} />
-      </div>
+      )}
       <div className={styles.body}>
-        {trips.length === 0 ? (
+        {!hasTrips ? (
           <div className={styles.empty}>
             <b>No trips yet</b>
             {canCreate ? (
-              <>
-                <span>Create your first trip to start planning.</span>
-                <Button variant="fill" onClick={onCreate}>
-                  <PlusIcon /> New trip
-                </Button>
-                <ButtonLink href="/import">Create from an AI plan</ButtonLink>
-              </>
+              <span>Create your first trip to start planning.</span>
             ) : (
               <span>Trips shared with you will appear here after you accept an invitation.</span>
             )}
@@ -96,6 +107,13 @@ export function TripList({
           </ul>
         )}
       </div>
+      {hasTrips && canCreate ? (
+        <div className={styles.actionsFoot}>
+          <ButtonLink className={styles.aiPlan} href="/import" block>
+            Create from an AI plan
+          </ButtonLink>
+        </div>
+      ) : null}
     </section>
   );
 }
