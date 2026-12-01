@@ -10,7 +10,7 @@
   :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: var(--radius-xs); }
   h1 { font: var(--display-weight) clamp(calc(40px * var(--display-scale)), calc(5.4vw * var(--display-scale)), calc(72px * var(--display-scale)))/1.03 var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
   h1 em { font-style: normal; color: var(--accent-ink); }
-  h2 { margin: 0; font: var(--display-weight) calc(26px * var(--display-scale))/1.15 var(--font-display); font-stretch: var(--display-stretch); text-wrap: balance; }
+  h2 { margin: 0; font: var(--display-weight) calc(26px * var(--display-scale))/1.15 var(--font-display); font-stretch: var(--display-stretch); text-wrap: var(--heading-wrap); }
   h3 { margin: 0; }
   p { margin: 0; }
 }

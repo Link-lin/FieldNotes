@@ -46,33 +46,45 @@ export function SegmentedControl<T extends string>({
     0,
     options.findIndex((o) => o.value === value),
   );
+  const activeRef = useRef(activeIndex);
+
+  useEffect(() => {
+    activeRef.current = activeIndex;
+    const track = trackRef.current;
+    const thumb = thumbRef.current;
+    const btn = buttonsRef.current[activeIndex];
+    if (!track || !thumb || !btn || btn.offsetWidth === 0) return;
+    const ready = track.dataset.thumbReady === "true";
+    const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    thumb.dataset.animate = ready && !reduced ? "true" : "false";
+    thumb.style.width = `${btn.offsetWidth}px`;
+    thumb.style.transform = `translateX(${btn.offsetLeft}px)`;
+    if (!ready) track.dataset.thumbReady = "true";
+  }, [activeIndex, options.length]);
 
   useEffect(() => {
     const track = trackRef.current;
     const thumb = thumbRef.current;
-    if (!track || !thumb) return;
-
-    const place = (animate: boolean) => {
-      const btn = buttonsRef.current[activeIndex];
+    if (!track || !thumb || typeof ResizeObserver === "undefined") return;
+    let first = true;
+    const ro = new ResizeObserver(() => {
+      if (first) {
+        first = false;
+        return;
+      }
+      const btn = buttonsRef.current[activeRef.current];
       if (!btn || btn.offsetWidth === 0) return;
-      const ready = track.dataset.thumbReady === "true";
-      const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      thumb.dataset.animate = ready && animate && !reduced ? "true" : "false";
+      thumb.dataset.animate = "false";
       thumb.style.width = `${btn.offsetWidth}px`;
       thumb.style.transform = `translateX(${btn.offsetLeft}px)`;
-      if (!ready) track.dataset.thumbReady = "true";
-    };
-
-    place(true);
-
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => place(false));
+      track.dataset.thumbReady = "true";
+    });
     ro.observe(track);
     for (const btn of buttonsRef.current) {
       if (btn) ro.observe(btn);
     }
     return () => ro.disconnect();
-  }, [activeIndex, options.length]);
+  }, [options.length]);
 
   function selectAt(index: number) {
     const nextIndex = (index + options.length) % options.length;

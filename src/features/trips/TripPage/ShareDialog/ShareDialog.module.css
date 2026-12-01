@@ -9,6 +9,6 @@
 .loadError { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .closeWarning { display: grid; gap: var(--space-3); }
 .closeActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
-.barTitle { font-family: var(--font-display); font-size: var(--text-lg); font-weight: var(--display-weight-sm); font-stretch: var(--display-stretch); }
+.barTitle { font: var(--display-weight-sm) var(--text-lg) var(--font-display); font-stretch: var(--display-stretch); }
 .lede { margin: 0; color: var(--ink-2); font-size: var(--text-md); }
 .closeWarning { margin: var(--space-4) var(--space-5) 0; }

@@ -16,7 +16,7 @@
 .kebab svg { width: 16px; height: 16px; }
 .kebab:hover, .kebab[aria-expanded="true"] { border-color: var(--ink); background: var(--surface-raised); color: var(--ink); }
 .when { color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.when b { color: var(--accent-ink); font-weight: max(500, var(--label-weight)); }
+.when b { color: var(--accent-ink); font-weight: var(--label-weight-strong); }
 .card[data-status="past"] .when b { color: var(--ink-3); }
 .title { margin: 0; font-family: var(--font-display); font-size: calc(26px * var(--display-scale)); line-height: 1.12; font-weight: var(--display-weight); font-stretch: var(--display-stretch); }
 .title a { text-decoration: none; }

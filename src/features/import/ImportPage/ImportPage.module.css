@@ -25,7 +25,7 @@
 .briefFieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .dayGroup { display: grid; gap: var(--space-3); border-top: 1px solid var(--rule); padding-top: var(--space-5); }
 .dayGroup h3 { font-size: var(--text-lg); }
-.dayGroup h4 { color: var(--ink-2); font-family: var(--label-font); font-size: var(--text-sm); font-weight: max(700, var(--label-weight)); text-transform: var(--label-transform); letter-spacing: calc(var(--label-tracking) * 0.5714); font-variant-numeric: tabular-nums; }
+.dayGroup h4 { color: var(--ink-2); font-family: var(--label-font); font-size: var(--text-sm); font-weight: 700; text-transform: var(--label-transform); letter-spacing: calc(var(--label-tracking) * 0.5714); font-variant-numeric: tabular-nums; }
 .finish { border-top: 1px solid var(--rule); padding-top: var(--space-5); display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
 .finish p { max-width: 70ch; }
 @media (max-width: 600px) { .page { width: calc(100% - 2 * var(--space-4)); } .section { padding: var(--space-4); } }

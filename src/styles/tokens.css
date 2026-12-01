@@ -60,8 +60,10 @@
     --display-weight-sm: 600;
     --display-stretch: 100%;
     --display-scale: 1;
+    --heading-wrap: wrap;
     --label-font: var(--font-data);
     --label-weight: 400;
+    --label-weight-strong: 500;
     --label-transform: uppercase;
     --label-tracking: 0.14em;
     --label-size: 11px;
@@ -205,8 +207,10 @@
     --display-weight-sm: 700;
     --display-stretch: 125%;
     --display-scale: 0.78;
+    --heading-wrap: balance;
     --label-font: var(--font-body);
     --label-weight: 600;
+    --label-weight-strong: 600;
     --label-transform: none;
     --label-tracking: 0;
     --label-size: var(--text-xs);
@@ -317,8 +321,10 @@
     --display-weight-sm: 700;
     --display-stretch: 92%;
     --display-scale: 1;
+    --heading-wrap: balance;
     --label-font: var(--font-body);
     --label-weight: 700;
+    --label-weight-strong: 700;
     --label-transform: none;
     --label-tracking: 0;
     --label-size: var(--text-xs);

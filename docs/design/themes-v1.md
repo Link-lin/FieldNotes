@@ -75,8 +75,8 @@ All fonts are self-hosted through `@fontsource` packages, as today; no request g
 
 | Token (new) | Paper | Instrument | Archipelago |
 | --- | --- | --- | --- |
-| `--display-weight` / `--display-weight-sm` / `--display-stretch` / `--display-scale` (headings, panel/ticket titles, display numbers) | 700 / 600 / 100% / 1 | 800 / 700 / 125% (112% ≤ 600 px) / 0.78 | 800 / 700 / 92% / 1 |
-| `--label-font` / `--label-weight` / `--label-transform` / `--label-tracking` / `--label-size` / `--label-min` (the small labels `.mono` and tags draw today) | `--font-data` / 400 / uppercase / .14em / 11px / 0px | `--font-body` / 600 / none / 0 / `--text-xs` / `--text-xs` | `--font-body` / 700 / none / 0 / `--text-xs` / `--text-xs` |
+| `--display-weight` / `--display-weight-sm` / `--display-stretch` / `--display-scale` / `--heading-wrap` (headings, panel/ticket titles, display numbers) | 700 / 600 / 100% / 1 / wrap | 800 / 700 / 125% (112% ≤ 600 px) / 0.78 / balance | 800 / 700 / 92% / 1 / balance |
+| `--label-font` / `--label-weight` / `--label-weight-strong` / `--label-transform` / `--label-tracking` / `--label-size` / `--label-min` (the small labels `.mono` and tags draw today) | `--font-data` / 400 / 500 / uppercase / .14em / 11px / 0px | `--font-body` / 600 / 600 / none / 0 / `--text-xs` / `--text-xs` | `--font-body` / 700 / 700 / none / 0 / `--text-xs` / `--text-xs` |
 
 Labels are never smaller than `--text-xs` in Instrument and Archipelago, where they lose the capitals that made them legible small.
 
