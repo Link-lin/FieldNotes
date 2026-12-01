@@ -5,7 +5,7 @@
 .foot { border-top: 1px dashed color-mix(in srgb, var(--ticket-ink) 35%, transparent); padding-top: var(--space-2); }
 /* A flight still to schedule: one slim line of what is known. */
 .slim { padding: 10px 14px; gap: 6px; }
-.slimRoute { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ticket-ink); font-size: 13px; letter-spacing: 0.06em; }
+.slimRoute { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ticket-ink); font-size: 13px; letter-spacing: var(--track-sm); }
 .slimRoute svg { width: 18px; height: 8px; flex: none; opacity: 0.7; }
 
 @media (max-width: 600px) {

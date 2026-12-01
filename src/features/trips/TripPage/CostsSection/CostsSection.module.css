@@ -5,7 +5,7 @@
 .budgetBar { height: 8px; border-radius: var(--radius-xs); background: var(--rule); overflow: hidden; }
 .budgetBar i { display: block; height: 100%; background: var(--positive); border-radius: var(--radius-xs); animation: var(--kf-grow) 1.1s 0.3s var(--ease-out) both; }
 .budgetBar[data-over="true"] i { background: var(--danger-line); }
-.budgetText { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.budgetText { font-size: 13px; color: var(--ink-2); font-variant-numeric: var(--body-numeric); }
 .budgetText[data-over="true"] { color: var(--danger-ink); font-weight: 600; }
 .stack { display: flex; height: 10px; border-radius: var(--radius-pill); overflow: hidden; gap: 2px; }
 .stack i { display: block; min-width: 3px; }

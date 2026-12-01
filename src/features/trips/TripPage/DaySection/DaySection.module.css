@@ -5,7 +5,7 @@
 .day[data-empty="true"] h2 { font-size: 20px; color: var(--ink-2); }
 .day[data-outside="true"] .meta { color: var(--danger-ink); }
 .today { color: var(--accent-ink); font-weight: 600; }
-.sub { margin: 14px 0 6px; font-size: var(--label-size); letter-spacing: calc(var(--label-tracking) * 0.8571); color: var(--ink-3); font-weight: var(--label-weight-strong); }
-.add { width: 100%; padding: 13px var(--space-4); border: 1.5px dashed var(--control-border); border-radius: var(--radius-lg); background: none; color: var(--ink-2); font-weight: 600; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: var(--space-2); }
+.sub { margin: 14px 0 6px; font-size: var(--label-size); letter-spacing: var(--track-sub); color: var(--ink-3); font-weight: var(--label-weight-strong); }
+.add { width: 100%; padding: 13px var(--space-4); border: max(1.5px, var(--stroke)) dashed var(--control-border); border-radius: var(--radius-lg); background: none; color: var(--ink-2); font-weight: 600; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: var(--space-2); }
 .add:hover { border-color: var(--ink); background: var(--surface-raised); color: var(--ink); }
 .add svg { width: 15px; height: 15px; }

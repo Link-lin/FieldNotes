@@ -8,9 +8,9 @@
 .glance > span { flex: none; }
 .glance > span + span::before { content: "·"; margin-right: var(--space-2); color: var(--ink-3); }
 .glance > .place { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.time { font: 500 12px var(--font-data); font-variant-numeric: tabular-nums; letter-spacing: 0.06em; color: var(--ink-3); }
+.time { font: 500 12px var(--font-data); font-variant-numeric: tabular-nums; letter-spacing: var(--track-sm); color: var(--ink-3); }
 .tags { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.details { border-top: 1px solid var(--rule); padding-top: var(--space-3); }
+.details { border-top: var(--hairline); padding-top: var(--space-3); }
 .details summary { cursor: pointer; font-weight: 700; }
 .fields { border: 0; margin: var(--space-4) 0 0; padding: 0; display: grid; gap: var(--space-5); min-width: 0; }
 .errors { color: var(--danger-ink); padding-left: var(--space-5); margin: var(--space-3) 0; }

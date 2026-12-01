@@ -5,4 +5,4 @@
 .when { color: var(--ink-3); }
 .title { font-family: var(--font-display); font-size: calc(22px * var(--display-scale)); line-height: 1.25; font-weight: var(--display-weight); font-stretch: var(--display-stretch); color: var(--ink); text-wrap: balance; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-md); color: var(--ink-2); }
-.route { justify-self: stretch; margin: 0; padding-top: var(--space-2); border-top: 1px solid var(--rule); color: var(--ink-2); }
+.route { justify-self: stretch; margin: 0; padding-top: var(--space-2); border-top: var(--hairline); color: var(--ink-2); }

@@ -1,2 +1,2 @@
 .section { display: grid; gap: var(--space-3); }
-.title { margin: 0; color: var(--ink-3); font-family: var(--label-font); font-size: var(--label-size); line-height: 1; font-weight: var(--label-weight-strong); letter-spacing: calc(var(--label-tracking) * 1.2857); text-transform: var(--label-transform); }
+.title { margin: 0; color: var(--ink-3); font-family: var(--label-font); font-size: var(--label-size); line-height: 1; font-weight: var(--label-weight-strong); letter-spacing: var(--track-section); text-transform: var(--label-transform); }

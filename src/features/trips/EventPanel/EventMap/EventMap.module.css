@@ -7,5 +7,5 @@
    would swallow every click on the map, Google's own Open in Maps link included. */
 .loading { position: absolute; inset: 0; display: grid; place-items: center; font: var(--label-weight-strong) var(--label-size) var(--label-font); letter-spacing: var(--label-tracking); text-transform: var(--label-transform); color: var(--ink-3); background: repeating-linear-gradient(135deg, transparent 0 14px, color-mix(in srgb, var(--ink-3) 6%, transparent) 14px 15px); pointer-events: none; transition: opacity 0.35s, visibility 0s linear 0.35s; }
 .map[data-loaded] .loading { opacity: 0; visibility: hidden; }
-.empty { display: grid; gap: var(--space-1); padding: var(--space-4); border: 1px dashed var(--rule); border-radius: var(--radius-lg); color: var(--ink-2); }
+.empty { display: grid; gap: var(--space-1); padding: var(--space-4); border: var(--hairline-dashed); border-radius: var(--radius-lg); color: var(--ink-2); }
 .empty p { margin: 0; }

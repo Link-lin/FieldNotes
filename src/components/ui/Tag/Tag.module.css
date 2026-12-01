@@ -1,7 +1,7 @@
 .tag {
   display: inline-flex; align-items: center; gap: 6px;
   border: var(--stroke) solid var(--ink); border-radius: var(--radius-pill); padding: 2px 10px;
-  font-family: var(--label-font); font-size: max(var(--text-2xs), var(--label-min)); line-height: 1.5; font-weight: var(--label-weight-strong); letter-spacing: calc(var(--label-tracking) * 0.7143); text-transform: var(--label-transform); font-variant-numeric: tabular-nums; white-space: nowrap;
+  font-family: var(--label-font); font-size: max(var(--text-2xs), var(--label-min)); line-height: 1.5; font-weight: var(--label-weight-strong); letter-spacing: var(--track-tag); text-transform: var(--label-transform); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .tag svg { width: 9px; height: 9px; }
 .plain {}

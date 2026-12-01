@@ -1,5 +1,5 @@
 .hero { padding: var(--space-6) var(--space-8) var(--space-2) 0; display: grid; gap: var(--space-5); align-content: start; }
-.eyebrow { color: var(--ink-3); letter-spacing: calc(var(--label-tracking) * 1.4286); }
+.eyebrow { color: var(--ink-3); letter-spacing: var(--track-hero); }
 .title {}
 .lede { color: var(--ink-2); max-width: 46ch; font-size: 16px; }
 .hero[data-has-trips] { gap: var(--space-3); }

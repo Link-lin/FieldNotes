@@ -18,6 +18,7 @@ export function TripViewNav({ selected, toBook, overdue, onSelect }: Props) {
         mode="group"
         size="md"
         stretch="mobile"
+        aria-label="View"
         value={selected}
         onChange={onSelect}
         options={[
@@ -27,7 +28,11 @@ export function TripViewNav({ selected, toBook, overdue, onSelect }: Props) {
             label: (
               <>
                 Bookings <span className={styles.count}>{toBook}</span>
-                {overdue ? <span className={styles.overdue}>{overdue} overdue</span> : null}
+                {overdue ? (
+                  <span className={styles.overdue} data-selected={selected === "bookings" ? "true" : undefined}>
+                    {overdue} overdue
+                  </span>
+                ) : null}
               </>
             ),
           },

@@ -3,7 +3,7 @@
   gap: var(--space-1);
   padding: 0 0 var(--space-2);
   margin-bottom: var(--space-1);
-  border-bottom: 1px dashed var(--rule);
+  border-bottom: var(--hairline-dashed);
 }
 
 .heading {

@@ -1,6 +1,6 @@
 .highlights { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-5); color: var(--ink-2); }
 .fact { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1); min-width: 0; }
-.fact + .fact { border-left: 1px solid var(--rule); padding-left: var(--space-5); }
+.fact + .fact { border-left: var(--hairline); padding-left: var(--space-5); }
 .fact strong { color: var(--ink); font-family: var(--font-display); font-size: var(--text-lg); line-height: 1.2; font-weight: var(--display-weight-sm); font-stretch: var(--display-stretch); font-variant-numeric: tabular-nums; }
 .fact[data-over] strong { color: var(--danger-ink); }
 .fact span { font-size: var(--text-sm); }
