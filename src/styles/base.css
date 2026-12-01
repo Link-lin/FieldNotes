@@ -2,14 +2,15 @@
 @layer base {
   * { box-sizing: border-box; }
   html, body { min-height: 100%; }
-  body { margin: 0; background-color: var(--surface); background-image: var(--surface-pattern); color: var(--ink); font: 400 var(--text-base)/1.6 var(--font-body); -webkit-font-smoothing: antialiased; }
+  body { margin: 0; background-color: var(--surface); background-image: var(--surface-pattern); color: var(--ink); font: 400 var(--text-base)/1.6 var(--font-body); -webkit-font-smoothing: antialiased; accent-color: var(--ink); }
   button, input, select, textarea { font: inherit; color: inherit; }
+  ::placeholder { color: var(--ink-3); opacity: 1; }
   button { cursor: pointer; }
   a { color: inherit; }
   :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: var(--radius-xs); }
-  h1 { font: 700 clamp(40px, 5.4vw, 72px)/1.03 var(--font-display); letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
-  h1 em { font-style: normal; color: var(--accent); }
-  h2 { margin: 0; font: 700 26px/1.15 var(--font-display); }
+  h1 { font: var(--display-weight) clamp(40px, 5.4vw, 72px)/1.03 var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
+  h1 em { font-style: normal; color: var(--accent-ink); }
+  h2 { margin: 0; font: var(--display-weight) 26px/1.15 var(--font-display); font-stretch: var(--display-stretch); }
   h3 { margin: 0; }
   p { margin: 0; }
 }

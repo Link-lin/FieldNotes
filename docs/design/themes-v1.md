@@ -74,7 +74,7 @@ All fonts are self-hosted through `@fontsource` packages, as today; no request g
 | Token (new) | Paper | Instrument | Archipelago |
 | --- | --- | --- | --- |
 | `--display-weight` / `--display-stretch` (headings, trip titles, display numbers) | 700 / 100% | 800 / 125% | 800 / 92% |
-| `--label-font` / `--label-weight` / `--label-transform` / `--label-tracking` (the small labels `.mono` and tags draw today) | `--font-data` / 500 / uppercase / .14em | `--font-body` / 600 / none / 0 | `--font-body` / 700 / none / 0 |
+| `--label-font` / `--label-weight` / `--label-transform` / `--label-tracking` / `--label-size` / `--label-min` (the small labels `.mono` and tags draw today) | `--font-data` / 500 / uppercase / .14em / 11px / 0px | `--font-body` / 600 / none / 0 / `--text-xs` / `--text-xs` | `--font-body` / 700 / none / 0 / `--text-xs` / `--text-xs` |
 
 Labels are never smaller than `--text-xs` in Instrument and Archipelago, where they lose the capitals that made them legible small.
 
@@ -89,6 +89,7 @@ Labels are never smaller than `--text-xs` in Instrument and Archipelago, where t
 | `--shadow` | `0 14px 40px rgba(60,44,20,.10)` | `0 0 0 .5px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04)` | `0 4px 0 #1F2340` |
 | `--shadow-sm` | `0 2px 6px rgba(60,44,20,.06)` | `0 1px 2px rgba(0,0,0,.06)` | `0 3px 0 #1F2340` |
 | `--shadow-float` | `0 10px 28px rgba(58,48,38,.32)` | `0 10px 30px rgba(0,0,0,.12)` | `0 6px 0 #1F2340, 0 14px 30px rgba(31,78,94,.22)` |
+| Segmented control (`--seg-track`, `--seg-border`, `--seg-radius`, `--seg-thumb`, `--seg-on-thumb`, `--seg-thumb-radius`, `--seg-thumb-shadow`, `--seg-danger-on-thumb`) | `--surface-raised` / `--card-outline` / `--radius-pill` / `--ink` / `--on-ink` / `--radius-pill` / `--shadow-sm` / `--danger-soft` | `rgba(118,118,128,.14)` / `transparent` / `--radius-sm` / `--surface-raised` / `--ink` / `--radius-xs` / `--shadow-sm` / `--danger-ink` | `--surface-raised` / `--card-outline` / `--radius-pill` / `--ink` / `--on-ink` / `--radius-pill` / `none` / `--danger-soft` |
 | Key press (Instrument) | — | `inset 0 -3px 0 #D4D4CE` at rest; pressed moves 1px down and drops to `-1px` | — |
 
 Instrument bars and floating panels use a frosted material: `rgba(255,255,255,.72)` with `backdrop-filter: blur(24px) saturate(1.6)`, falling back to `--surface-raised` where unsupported.

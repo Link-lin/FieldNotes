@@ -5,13 +5,17 @@
     /* Color */
     --surface: #faf5e8;
     --surface-pattern: none;
+    --surface-inset: #faf5e8;
     --surface-raised: #fffdf6;
     --rule: #e4d9bf;
+    --card-outline: var(--rule);
     --control-border: #8e8066; /* control borders, 3.5:1 on surface */
     --ink: #3a3026;
+    --on-ink: #faf5e8;
     --ink-2: #675c4c;
     --ink-3: #766a55;
     --accent: #de4f2a;
+    --accent-fill: #a63615;
     --on-accent: #ffffff;
     --accent-ink: #a63615;
     --accent-soft: #f8dacd;
@@ -19,15 +23,22 @@
     --danger-ink: #a63615;
     --danger-soft: #f8dacd;
     --on-danger: #ffffff;
+    --caution-ink: #a63615;
+    --caution-soft: #f8dacd;
+    --status-ink: var(--accent-ink);
+    --status-soft: var(--accent-soft);
     --positive: #516b55;
+    --positive-ink: #516b55;
     --positive-soft: #dde6d6;
     --ticket: #dcebee;
     --ticket-ink: #23414b;
     --ticket-muted: #34525c;
+    --ticket-edge: transparent;
     --globe-ocean-a: #eaf3f4;
     --globe-ocean-b: #cbe0e6;
     --globe-land: #f4ebd3;
     --globe-line: #cdbe96;
+    --globe-grid: rgba(90, 120, 135, 0.13);
     --scrim: rgba(58, 48, 38, 0.38);
     /* Planned-cost breakdown, one neutral hue per event type */
     --cost-flight: var(--ink);
@@ -42,6 +53,14 @@
     --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     --font-panel: var(--font-data);
+    --display-weight: 700;
+    --display-stretch: 100%;
+    --label-font: var(--font-data);
+    --label-weight: 500;
+    --label-transform: uppercase;
+    --label-tracking: 0.14em;
+    --label-size: 11px;
+    --label-min: 0px;
     --text-2xs: 10.5px;
     --text-xs: 11.5px;
     --text-sm: 12.5px;
@@ -71,6 +90,17 @@
     --radius-2xl: 24px;
     --radius-pill: 999px;
     --stroke: 1px;
+    --hairline: 1px solid var(--rule);
+
+    /* SegmentedControl */
+    --seg-track: var(--surface-raised);
+    --seg-border: var(--card-outline);
+    --seg-radius: var(--radius-pill);
+    --seg-thumb: var(--ink);
+    --seg-on-thumb: var(--on-ink);
+    --seg-thumb-radius: var(--radius-pill);
+    --seg-thumb-shadow: var(--shadow-sm);
+    --seg-danger-on-thumb: var(--danger-soft);
 
     /* Elevation */
     --shadow: 0 14px 40px rgba(60, 44, 20, 0.1);
@@ -98,12 +128,10 @@
     --tap: 34px;
 
     /* Theme switch swatches (each always previews its own theme palette). */
-    --swatch-paper: #faf5e8;
-    --swatch-paper-accent: #de4f2a;
-    --swatch-instrument: #ecece8;
-    --swatch-instrument-accent: #ff5a1f;
-    --swatch-archipelago: #8ed0d6;
-    --swatch-archipelago-accent: #ff7a5c;
+    --swatch-paper: linear-gradient(135deg, #faf5e8 50%, #3a3026 50%);
+    --swatch-instrument: radial-gradient(circle at 68% 68%, #ff5a1f 0 2.6px, transparent 3px),
+      linear-gradient(135deg, #ecece8 50%, #161614 50%);
+    --swatch-archipelago: linear-gradient(135deg, #8ed0d6 50%, #ff7a5c 50%);
     color-scheme: light;
   }
 
@@ -111,13 +139,17 @@
     /* Color */
     --surface: #ecece8;
     --surface-pattern: none;
+    --surface-inset: #f4f4f1;
     --surface-raised: #ffffff;
     --rule: #dcdcd6;
+    --card-outline: var(--rule);
     --control-border: #84847e;
     --ink: #161614;
+    --on-ink: #ffffff;
     --ink-2: #4a4a45;
     --ink-3: #63635e;
     --accent: #ff5a1f;
+    --accent-fill: #ff5a1f;
     --on-accent: #161614;
     --accent-ink: #b83a0e;
     --accent-soft: #ffe3d6;
@@ -125,15 +157,22 @@
     --danger-ink: #b3261e;
     --danger-soft: #fce4e1;
     --on-danger: #ffffff;
+    --caution-ink: #8a5300;
+    --caution-soft: #fff1d6;
+    --status-ink: var(--ink);
+    --status-soft: #e6e6e1;
     --positive: #1f9d55;
+    --positive-ink: #187941;
     --positive-soft: #ddf2e5;
-    --ticket: #f2f2ef;
+    --ticket: #f4f4f1;
     --ticket-ink: #161614;
     --ticket-muted: #4a4a45;
+    --ticket-edge: #c4c4bd;
     --globe-ocean-a: #ffffff;
     --globe-ocean-b: #e4e4df;
     --globe-land: #d9d9d3;
     --globe-line: #b5b5ae;
+    --globe-grid: rgba(22, 22, 20, 0.08);
     --scrim: rgba(22, 22, 20, 0.3);
     --cost-flight: #161614;
     --cost-lodging: #6e7681;
@@ -147,6 +186,14 @@
     --font-body: -apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-data: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     --font-panel: "Doto", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --display-weight: 800;
+    --display-stretch: 125%;
+    --label-font: var(--font-body);
+    --label-weight: 600;
+    --label-transform: none;
+    --label-tracking: 0;
+    --label-size: var(--text-xs);
+    --label-min: var(--text-xs);
 
     /* Shape and depth */
     --radius-xs: 8px;
@@ -156,12 +203,23 @@
     --radius-xl: 18px;
     --radius-2xl: 22px;
     --stroke: 1px;
+    --hairline: 0.5px solid var(--rule);
+
+    /* SegmentedControl */
+    --seg-track: rgba(118, 118, 128, 0.14);
+    --seg-border: transparent;
+    --seg-radius: var(--radius-sm);
+    --seg-thumb: var(--surface-raised);
+    --seg-on-thumb: var(--ink);
+    --seg-thumb-radius: var(--radius-xs);
+    --seg-thumb-shadow: var(--shadow-sm);
+    --seg-danger-on-thumb: var(--danger-ink);
 
     /* Elevation */
     --shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
     --shadow-float: 0 10px 30px rgba(0, 0, 0, 0.12);
-    --shadow-panel: -24px 0 60px rgba(0, 0, 0, 0.12);
+    --shadow-panel: -10px 0 40px rgba(0, 0, 0, 0.12);
 
     /* Motion */
     --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
@@ -175,13 +233,17 @@
     /* Color */
     --surface: #8ed0d6;
     --surface-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='34' viewBox='0 0 80 34'%3E%3Cpath d='M6 20q10-8 20 0t20 0' fill='none' stroke='%23B4E2E5' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+    --surface-inset: #fffdf8;
     --surface-raised: #fffdf8;
     --rule: #c9dcd8;
+    --card-outline: var(--ink);
     --control-border: #1f2340;
     --ink: #1f2340;
+    --on-ink: #fffdf8;
     --ink-2: #2e3550;
     --ink-3: #3f4560;
     --accent: #ff7a5c;
+    --accent-fill: #ff7a5c;
     --on-accent: #1f2340;
     --accent-ink: #8a2c17;
     --accent-soft: #ffe1d8;
@@ -189,15 +251,22 @@
     --danger-ink: #8e1d16;
     --danger-soft: #ffe1db;
     --on-danger: #ffffff;
+    --caution-ink: #6a4000;
+    --caution-soft: #ffefc9;
+    --status-ink: var(--accent-ink);
+    --status-soft: var(--accent-soft);
     --positive: #3e9e5c;
+    --positive-ink: #1e5632;
     --positive-soft: #d7f0dc;
     --ticket: #e6f1fc;
     --ticket-ink: #1f2340;
     --ticket-muted: #2e3550;
+    --ticket-edge: var(--ink);
     --globe-ocean-a: #6cc4d3;
     --globe-ocean-b: #2e8fa6;
     --globe-land: #f3dfa6;
     --globe-line: #1f2340;
+    --globe-grid: rgba(255, 253, 248, 0.35);
     --scrim: rgba(31, 35, 64, 0.35);
     --cost-flight: #7db8f0;
     --cost-lodging: #c7b2f0;
@@ -211,6 +280,14 @@
     --font-body: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-data: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-panel: var(--font-display);
+    --display-weight: 800;
+    --display-stretch: 92%;
+    --label-font: var(--font-body);
+    --label-weight: 700;
+    --label-transform: none;
+    --label-tracking: 0;
+    --label-size: var(--text-xs);
+    --label-min: var(--text-xs);
 
     /* Shape and depth */
     --radius-xs: 10px;
@@ -220,12 +297,23 @@
     --radius-xl: 22px;
     --radius-2xl: 28px;
     --stroke: 2px;
+    --hairline: 2px dotted var(--rule);
+
+    /* SegmentedControl */
+    --seg-track: var(--surface-raised);
+    --seg-border: var(--card-outline);
+    --seg-radius: var(--radius-pill);
+    --seg-thumb: var(--ink);
+    --seg-on-thumb: var(--on-ink);
+    --seg-thumb-radius: var(--radius-pill);
+    --seg-thumb-shadow: none;
+    --seg-danger-on-thumb: var(--danger-soft);
 
     /* Elevation */
     --shadow: 0 4px 0 #1f2340;
     --shadow-sm: 0 3px 0 #1f2340;
     --shadow-float: 0 6px 0 #1f2340, 0 14px 30px rgba(31, 78, 94, 0.22);
-    --shadow-panel: -6px 0 0 #1f2340, -24px 0 40px rgba(31, 78, 94, 0.22);
+    --shadow-panel: -6px 0 0 #1f2340;
 
     /* Motion */
     --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
