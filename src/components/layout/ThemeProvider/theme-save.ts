@@ -13,22 +13,34 @@ export type ObservedThemeAction =
 
 /**
  * Reconciles an external `<html data-theme>` mutation (such as `router.refresh()` applying a
- * server-rendered attribute) against the client's desired theme. While a local choice is still
- * unsaved (`unsaved` is true: save pending or failed), restore the desired theme instead of
- * reverting to the stale server value.
+ * server-rendered attribute) against the client's desired theme. While a local choice is locked
+ * (`locked` is true: save pending, failed, or saved but not yet confirmed by a matching server
+ * render), restore the desired theme instead of reverting to a stale server value.
  */
 export function reconcileObservedTheme(
   observed: string | undefined,
   wanted: Theme,
-  unsaved: boolean,
+  locked: boolean,
 ): ObservedThemeAction {
-  if (unsaved) {
+  if (locked) {
     return observed === wanted ? { kind: "noop" } : { kind: "restore", theme: wanted };
   }
   if (isTheme(observed) && observed !== wanted) {
     return { kind: "adopt", theme: observed };
   }
   return { kind: "noop" };
+}
+
+/**
+ * After a server render delivers `serverTheme`, returns whether the local theme lock should stay
+ * active. The lock clears only once the latest local save has succeeded (`!unsaved`) and a server
+ * render has matched `wanted`, so a late `router.refresh()` rendered before the save landed cannot
+ * revert `<html data-theme>`.
+ */
+export function shouldKeepThemeLock(serverTheme: Theme, wanted: Theme, unsaved: boolean, locked: boolean): boolean {
+  if (!locked) return false;
+  if (unsaved) return true;
+  return serverTheme !== wanted;
 }
 
 /**

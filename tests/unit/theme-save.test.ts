@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createThemeSaver, reconcileObservedTheme } from "@/components/layout/ThemeProvider/theme-save";
+import {
+  createThemeSaver,
+  reconcileObservedTheme,
+  shouldKeepThemeLock,
+} from "@/components/layout/ThemeProvider/theme-save";
 import type { Theme } from "@/shared/theme";
 
 type PendingRequest = {
@@ -228,8 +232,8 @@ describe("createThemeSaver (THEME-3 serialization)", () => {
   });
 });
 
-describe("reconcileObservedTheme (router.refresh protection)", () => {
-  it("restores the user's chosen theme when router.refresh writes a stale server theme while unsaved", () => {
+describe("reconcileObservedTheme & shouldKeepThemeLock (router.refresh protection)", () => {
+  it("restores the user's chosen theme when router.refresh writes a stale server theme while locked", () => {
     expect(reconcileObservedTheme("paper", "archipelago", true)).toEqual({
       kind: "restore",
       theme: "archipelago",
@@ -237,7 +241,32 @@ describe("reconcileObservedTheme (router.refresh protection)", () => {
     expect(reconcileObservedTheme("archipelago", "archipelago", true)).toEqual({ kind: "noop" });
   });
 
-  it("adopts external theme changes once no local save is pending or failed", () => {
+  it("keeps the lock across a late stale router.refresh after PATCH succeeds, and releases once the server matches", () => {
+    // Switched paper -> instrument (saved) -> archipelago (saved); an older refresh carrying "instrument" arrives late.
+    let locked = true;
+    const unsaved = false;
+    locked = shouldKeepThemeLock("instrument", "archipelago", unsaved, locked);
+    expect(locked).toBe(true);
+    expect(reconcileObservedTheme("instrument", "archipelago", locked)).toEqual({
+      kind: "restore",
+      theme: "archipelago",
+    });
+
+    // A later refresh finally renders "archipelago": now the server matches the saved choice and the lock clears.
+    locked = shouldKeepThemeLock("archipelago", "archipelago", unsaved, locked);
+    expect(locked).toBe(false);
+    expect(reconcileObservedTheme("paper", "archipelago", locked)).toEqual({
+      kind: "adopt",
+      theme: "paper",
+    });
+  });
+
+  it("never releases the lock while a save is still pending or failed, even if serverTheme happens to match", () => {
+    expect(shouldKeepThemeLock("paper", "paper", true, true)).toBe(true);
+    expect(shouldKeepThemeLock("instrument", "paper", true, true)).toBe(true);
+  });
+
+  it("adopts external theme changes when not locked", () => {
     expect(reconcileObservedTheme("paper", "archipelago", false)).toEqual({
       kind: "adopt",
       theme: "paper",

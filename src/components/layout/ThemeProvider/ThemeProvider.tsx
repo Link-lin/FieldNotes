@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { DEFAULT_THEME, type Theme } from "@/shared/theme";
 import { areThemeFontsLoaded, loadThemeFonts } from "./theme-fonts";
-import { createThemeSaver, reconcileObservedTheme, type ThemeSaver } from "./theme-save";
+import { createThemeSaver, reconcileObservedTheme, shouldKeepThemeLock, type ThemeSaver } from "./theme-save";
 
 export type ThemeSwitchSource = "header" | "menu";
 
@@ -61,6 +61,7 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
   const [theme, setThemeState] = useState<Theme>(initialTheme);
   const wantedRef = useRef<Theme>(initialTheme);
   const unsavedRef = useRef(false);
+  const lockedRef = useRef(false);
   const sourceRef = useRef<ThemeSwitchSource>("header");
   const switchSeqRef = useRef(0);
   const activeTransitionRef = useRef<ViewTransitionLike | null>(null);
@@ -95,21 +96,23 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
     };
   }, []);
 
-  // Re-assert an unsaved local choice immediately if a server refresh re-renders the root layout
-  // with a stale `initialTheme` before the PATCH succeeds.
+  // Re-assert a locally chosen theme immediately if a server refresh re-renders the root layout
+  // with a stale `initialTheme` (whether the PATCH is pending, failed, or succeeded after the
+  // refresh started), and release the lock only once a server render matches the saved choice.
   useIsomorphicLayoutEffect(() => {
+    lockedRef.current = shouldKeepThemeLock(initialTheme, wantedRef.current, unsavedRef.current, lockedRef.current);
     const root = document.documentElement;
-    if (unsavedRef.current && root.dataset.theme !== wantedRef.current) {
+    if (lockedRef.current && root.dataset.theme !== wantedRef.current) {
       root.dataset.theme = wantedRef.current;
     }
   }, [initialTheme]);
 
-  // Keep React state and canvas listeners in sync with `<html data-theme>`, while restoring an
-  // unsaved local choice synchronously if `router.refresh()` writes back a stale server theme.
+  // Keep React state and canvas listeners in sync with `<html data-theme>`, while restoring a
+  // locally chosen theme synchronously if `router.refresh()` writes back a stale server theme.
   useEffect(() => {
     const root = document.documentElement;
     const sync = () => {
-      const action = reconcileObservedTheme(root.dataset.theme, wantedRef.current, unsavedRef.current);
+      const action = reconcileObservedTheme(root.dataset.theme, wantedRef.current, lockedRef.current);
       if (action.kind === "restore") {
         root.dataset.theme = action.theme;
       } else if (action.kind === "adopt") {
@@ -124,8 +127,9 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
 
   // While a root view transition is animating, Chromium suppresses hit-testing inside the captured
   // root even when `::view-transition` has `pointer-events: none`, causing pointerdown/mousedown to
-  // land on `<html>`. Skip the running transition on pointerdown and forward a completed click to
-  // the real interactive control underneath so rapid clicks are never swallowed.
+  // land on `<html>`. Skip the running transition on pointerdown, suppress the bogus `mousedown` on
+  // `<html>` (so open menus do not treat an inside pick as an outside click), dispatch `mousedown`
+  // to the real element underneath, and forward a completed click to the interactive control.
   useEffect(() => {
     let cancelPending: (() => void) | null = null;
     const onPointerDown = (e: PointerEvent) => {
@@ -138,7 +142,19 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
         // Ignore already-finished transitions.
       }
       const downEl = document.elementFromPoint(e.clientX, e.clientY);
-      const target = downEl?.closest<HTMLElement>(INTERACTIVE_SELECTOR) ?? null;
+      if (!downEl || downEl === document.documentElement) return;
+      e.preventDefault();
+      downEl.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          cancelable: true,
+          view: window,
+          button: e.button,
+          clientX: e.clientX,
+          clientY: e.clientY,
+        }),
+      );
+      const target = downEl.closest<HTMLElement>(INTERACTIVE_SELECTOR);
       if (!target || target.closest("[inert]") || target.getAttribute("aria-disabled") === "true") return;
       cancelPending?.();
       const pointerId = e.pointerId;
@@ -172,6 +188,7 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
     if (next === wantedRef.current) return;
     wantedRef.current = next;
     unsavedRef.current = true;
+    lockedRef.current = true;
     const seq = ++switchSeqRef.current;
     saverRef.current?.save(next);
 
