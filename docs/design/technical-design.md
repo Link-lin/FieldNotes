@@ -361,7 +361,7 @@ Responses never include SQL, stack traces, session or invitation tokens, or othe
 | `POST /api/invitations/accept` | Staging cookie plus session; no token in the URL. | Signed-in user. Binds `viewer_user_id` per [Sharing and invitations](#sharing-and-invitations). Wrong account is 403 `invitation_wrong_account`; a same-user repeat is idempotent. |
 | `GET /api/account/owned-trips` | The trips the user owns (see [Deletion and retention](#deletion-and-retention)), each with the other owners who would keep it and the other accepted people in the order ownership would pass to them. | Current user. |
 | `DELETE /api/account` | `{ "confirm": "DELETE", "trips"?: [{ "tripId", "action": "keep" \| "delete" } \| { "tripId", "action": "transfer", "personId" }] }`, at most one decision per trip. | Current user. Settles each owned trip, deletes the account and clears the session cookie. A trip nobody else owns, with people on it and no decision, is 409 `account_decision_needed`; an unknown trip or a person no longer on it is 422. |
-| `PATCH /api/account/theme` | `{ "theme": "paper" \| "instrument" \| "archipelago" }`. | Current user, same-origin. Saves the account's theme (THEME-3) and returns `{ "theme" }`; anything else is 422 `validation_failed`. Idempotent. |
+| `PATCH /api/account/theme` | `{ "theme": "paper" \| "instrument" \| "archipelago" }`. | Current user, same-origin. Saves the account's theme (THEME-3) and returns `{ "theme" }`; anything else is 422 `validation_error`. Idempotent. |
 
 The AI connector's endpoints (see [AI connector](#ai-connector)) authenticate with a bearer token or the session as shown, not with `route()`'s cookie-only rule, and all answer 404 when `AI_CONNECTOR=off`.
 
