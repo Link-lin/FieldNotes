@@ -1,11 +1,67 @@
+/* Day panel (trip-page-v1 item 5, themes-v1 Theme art):
+   Paper sits on the page as today (--day-panel-bg: transparent); Instrument is a white grouped
+   panel with hairline dividers; Archipelago is a cream panel with ink outline and dotted dividers. */
 .day { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .day + .day { padding-top: var(--space-5); border-top: var(--hairline); }
 .head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
 .meta { color: var(--ink-3); }
-.day[data-empty="true"] h2 { font-size: 20px; color: var(--ink-2); }
+.day[data-empty="true"] h2 { font-size: calc(20px * var(--display-scale)); color: var(--ink-2); }
 .day[data-outside="true"] .meta { color: var(--danger-ink); }
 .today { color: var(--accent-ink); font-weight: 600; }
 .sub { margin: 14px 0 6px; font-size: var(--label-size); letter-spacing: var(--track-sub); color: var(--ink-3); font-weight: var(--label-weight-strong); }
 .add { width: 100%; padding: 13px var(--space-4); border: max(1.5px, var(--stroke)) dashed var(--control-border); border-radius: var(--radius-lg); background: none; color: var(--ink-2); font-weight: 600; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: var(--space-2); }
 .add:hover { border-color: var(--ink); background: var(--surface-raised); color: var(--ink); }
 .add svg { width: 15px; height: 15px; }
+
+:global([data-theme="instrument"]) .day,
+:global([data-theme="archipelago"]) .day {
+  background: var(--day-panel-bg);
+  border: var(--stroke) solid var(--day-panel-outline);
+  border-radius: var(--radius-xl);
+  padding: var(--space-5);
+  box-shadow: var(--shadow);
+  gap: var(--space-3);
+}
+
+:global([data-theme="instrument"]) .day + .day,
+:global([data-theme="archipelago"]) .day + .day {
+  padding-top: var(--space-5);
+  border-top: var(--stroke) solid var(--day-panel-outline);
+}
+
+:global([data-theme="instrument"]) .head,
+:global([data-theme="archipelago"]) .head {
+  padding-bottom: var(--space-3);
+  border-bottom: var(--hairline);
+}
+
+:global([data-theme="instrument"]) .add {
+  background: var(--surface-inset);
+  border-color: var(--control-border);
+  color: var(--ink);
+}
+
+:global([data-theme="instrument"]) .add:hover {
+  border-color: var(--ink);
+  background: var(--surface-inset);
+}
+
+:global([data-theme="archipelago"]) .add {
+  border-radius: var(--radius-pill);
+  border: var(--stroke) dashed var(--ink);
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+:global([data-theme="archipelago"]) .add:hover {
+  background: var(--accent-wash);
+  border-color: var(--ink);
+}
+
+@media (max-width: 600px) {
+  :global([data-theme="instrument"]) .day,
+  :global([data-theme="archipelago"]) .day {
+    padding: var(--space-4);
+  }
+}

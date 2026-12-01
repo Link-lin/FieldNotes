@@ -37,3 +37,59 @@
 @media (pointer: coarse) {
   .event[data-editable="true"] > :is(.time, .title, .flight) { margin-right: 52px; }
 }
+
+/* Grouped panel rows in Instrument (hairline dividers) and Archipelago (dotted dividers). */
+:global([data-theme="instrument"]) .event,
+:global([data-theme="archipelago"]) .event {
+  padding-block: 12px;
+}
+
+:global([data-theme="instrument"]) .event:first-child,
+:global([data-theme="archipelago"]) .event:first-child {
+  padding-top: 6px;
+}
+
+:global([data-theme="instrument"]) .event + .event,
+:global([data-theme="archipelago"]) .event + .event {
+  border-top: var(--hairline);
+}
+
+:global([data-theme="instrument"]) .event::before,
+:global([data-theme="archipelago"]) .event::before {
+  left: -28px;
+  top: 17px;
+  background: var(--day-panel-bg);
+}
+
+:global([data-theme="instrument"]) .event:first-child::before,
+:global([data-theme="archipelago"]) .event:first-child::before {
+  top: 11px;
+}
+
+:global([data-theme="instrument"]) .num,
+:global([data-theme="archipelago"]) .num {
+  left: -34px;
+  top: 12px;
+}
+
+:global([data-theme="instrument"]) .event:first-child .num,
+:global([data-theme="archipelago"]) .event:first-child .num {
+  top: 6px;
+}
+
+:global([data-theme="instrument"]) .event > .menu,
+:global([data-theme="archipelago"]) .event > .menu {
+  top: 6px;
+}
+
+:global([data-theme="instrument"]) .event:first-child > .menu,
+:global([data-theme="archipelago"]) .event:first-child > .menu {
+  top: 0;
+}
+
+:global([data-theme="instrument"]) .open,
+:global([data-theme="instrument"]) .event::after,
+:global([data-theme="archipelago"]) .open,
+:global([data-theme="archipelago"]) .event::after {
+  inset: 2px -8px 2px -8px;
+}

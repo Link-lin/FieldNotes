@@ -18,7 +18,7 @@ import { CostsSection } from "./CostsSection/CostsSection";
 import { DaySection, SubHeading, TodayMark } from "./DaySection/DaySection";
 import { DraftsNote } from "./DraftsNote/DraftsNote";
 import { EventPanel } from "../EventPanel/EventPanel";
-import { DayTabs } from "./DayTabs/DayTabs";
+import { DayKeys } from "./DayKeys/DayKeys";
 import { MapPanel } from "./MapPanel/MapPanel";
 import { createMapFocus } from "./MapPanel/map-focus";
 import { pointing } from "./MapPanel/pointing";
@@ -337,7 +337,7 @@ export function TripPage({
             {canEdit && drafts.length ? (
               <DraftsNote count={drafts.length} busy={reviewing} onReviewAll={() => void reviewEvents(drafts)} />
             ) : null}
-            <DayTabs
+            <DayKeys
               trip={trip}
               days={days}
               byDate={byDate}
