@@ -1,7 +1,7 @@
 # Atlas v1 — dashboard globe and destination location
 
 **Status:** First-release design, as built. Subordinate to [`PRD.md`](../../PRD.md) ATLAS-1–7 and the [technical design](technical-design.md). Last revised 28 Sep 2026.  
-**Design reference:** [Travel Planner Figma file](https://www.figma.com/design/IIIxFv7pRJzgJOHcyG5Y6D/Travel-Planner-%E2%80%94-Product-UI-UX?node-id=3-3), “Global Atlas — World View”, for layout only; its colors are superseded (see Visual direction below). This document and the PRD govern behavior and data. The September 2026 design review is kept in [`archive/atlas-v1-review.md`](archive/atlas-v1-review.md).
+**Design reference:** [Travel Planner Figma file](https://www.figma.com/design/IIIxFv7pRJzgJOHcyG5Y6D/Travel-Planner-%E2%80%94-Product-UI-UX?node-id=3-3), “Global Atlas — World View”, for layout only; its colors are superseded (see [Themes v1](themes-v1.md)). This document and the PRD govern behavior and data. The September 2026 design review is kept in [`archive/atlas-v1-review.md`](archive/atlas-v1-review.md).
 
 ## Scope and product meaning
 
@@ -31,7 +31,7 @@ Any displayed number is derived from supported data, never from the Figma exampl
 
 ## Visual direction
 
-The dashboard uses the warm paper-and-ink palette and shared tokens defined in [Trip page v1](trip-page-v1.md#visual-direction): cream paper, brown ink, vermilion accents and a pale-blue ocean. Green is rejected as a brand or surface color; the forest accent is used only for the Booked state and under-budget bars and needs the owner's confirmation. Figma pixels do not override accessibility, responsive behavior, or PRD scope.
+The globe and dashboard take their colours, type and motion from the person's theme ([Themes v1](themes-v1.md)): the globe's water, land, coast and markers use the theme's globe and accent roles, and the canvas redraws when the theme changes. Marker status keeps its shapes in every theme. Figma pixels do not override accessibility, responsive behaviour or PRD scope.
 
 ## Validation and operations
 

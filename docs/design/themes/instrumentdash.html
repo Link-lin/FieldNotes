@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Instrument globe home</title>
+
+</head>
+<body>
+
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&amp;family=Doto:wght@500..900&amp;family=Inter:opsz,wght@14..32,400..800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#000}a:hover{color:#B83A0E}
+.ui{font-family:-apple-system,BlinkMacSystemFont,'Inter',system-ui,sans-serif}
+.disp{font-family:'Archivo',sans-serif;font-stretch:125%;font-weight:800}
+.dots{font-family:'Doto',monospace;font-weight:800}
+.frost{background:rgba(255,255,255,.72);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6)}
+.seg{height:32px;padding:0 12px;border-radius:7px;border:0;background:transparent;color:#1D1D1F;font:600 13px -apple-system,BlinkMacSystemFont,'Inter',sans-serif;display:flex;align-items:center;gap:6px}
+.seg[aria-pressed="true"],.seg[aria-checked="true"]{background:#FFFFFF;box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.key{width:48px;height:48px;border-radius:50%;border:0;background:#FFFFFF;box-shadow:inset 0 -3px 0 #D4D4CE,0 1px 2px rgba(0,0,0,.08);color:#000;display:flex;align-items:center;justify-content:center;font:700 20px 'Archivo',sans-serif}
+.cell{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 16px;position:relative}
+.cell+.cell::before{content:"";position:absolute;left:72px;right:0;top:0;height:.5px;background:rgba(60,60,67,.25)}
+.ttl{font-size:16px;font-weight:600;text-decoration:none;color:#000;display:block}
+.sub{font-size:13px;color:#6B6B66}
+.when{width:44px;height:44px;border-radius:10px;background:#F2F2EF;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+.when b{font:800 17px 'Archivo',sans-serif}
+.when span{font-size:10.5px;font-weight:600;color:#6B6B66;margin-top:2px}
+</style>
+
+<div class="ui" style="width: 1440px; height: 960px; position: relative; overflow: hidden; background: #ECECE8; color: #000">
+
+  <header class="frost" style="position: absolute; left: 0; right: 0; top: 0; height: 64px; z-index: 2; display: flex; align-items: center; justify-content: space-between; padding: 0 32px; box-shadow: 0 .5px 0 rgba(0,0,0,.12)">
+    <a href="#" style="display: flex; align-items: center; gap: 10px; text-decoration: none">
+      <span style="width: 22px; height: 22px; border-radius: 50%; background: #FF5A1F; box-shadow: inset 0 -2px 0 rgba(0,0,0,.2)"></span>
+      <span class="disp" style="font-size: 19px">field notes</span>
+    </a>
+    <div style="display: flex; align-items: center; gap: 14px">
+      <div role="radiogroup" aria-label="Theme" style="display: flex; padding: 2px; border-radius: 9px; background: rgba(118,118,128,.14)">
+        <button type="button" role="radio" aria-checked="true" class="seg"><span style="width: 12px; height: 12px; border-radius: 50%; background: #FF5A1F"></span>Instrument</button>
+        <button type="button" role="radio" aria-checked="false" class="seg"><span style="width: 12px; height: 12px; border-radius: 50%; background: #3FB4BE"></span>Archipelago</button>
+      </div>
+      <button type="button" aria-label="Account: Link Lin" style="width: 40px; height: 40px; border-radius: 50%; border: 0; background: #000; color: #FFF; font: 700 14px -apple-system, 'Inter', sans-serif">LL</button>
+    </div>
+  </header>
+
+  <section aria-label="Globe" style="position: absolute; left: 0; top: 64px; bottom: 0; right: 460px">
+    <svg viewBox="0 0 980 896" width="980" height="896" role="img" aria-label="Globe with your trips. The list on the right opens every trip.">
+      <defs>
+        <pattern id="dt" width="9" height="9" patternUnits="userSpaceOnUse"><circle cx="4.5" cy="4.5" r="1.9" fill="#1A1A18"/></pattern>
+        <radialGradient id="sp" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#E4E4DF"/></radialGradient>
+        <clipPath id="gl"><circle cx="500" cy="470" r="330"/></clipPath>
+      </defs>
+      <circle cx="500" cy="470" r="352" fill="none" stroke="#D2D2CC" stroke-width="1" stroke-dasharray="3 6"/>
+      <circle cx="500" cy="470" r="330" fill="url(#sp)" stroke="#CFCFC9" stroke-width="1.5"/>
+      <g clip-path="url(#gl)" fill="url(#dt)">
+        <path d="M250 250c50-50 140-60 190-30 30 20 10 70-20 90-40 26-50 64-100 72-60 8-100-24-104-70-2-24 14-44 34-62z"/>
+        <path d="M520 210c70-24 170-12 230 40 40 36 20 96-30 116-60 24-120 4-166-18-50-26-90-110-34-138z"/>
+        <path d="M360 470c46-14 92 6 104 54 12 54-14 126-56 166-26 22-58 4-66-32-10-58-34-162 18-188z"/>
+        <path d="M600 450c56-12 112 18 120 66 8 40-26 74-70 78-52 4-88-26-92-70-2-34 14-66 42-74z"/>
+        <path d="M740 640c30-6 60 8 64 32s-16 40-40 40c-26 0-42-14-44-36-1-18 6-32 20-36z"/>
+      </g>
+      <g>
+        <circle cx="512" cy="300" r="30" fill="none" stroke="#FF5A1F" stroke-width="2" stroke-dasharray="4 5"/>
+        <path d="M512 286l14 14-14 14-14-14z" fill="#FF5A1F" stroke="#000" stroke-width="2"/>
+        <circle cx="210" cy="470" r="11" fill="#FF5A1F" stroke="#000" stroke-width="2"/>
+        <circle cx="770" cy="320" r="11" fill="#FF5A1F" stroke="#000" stroke-width="2"/>
+        <circle cx="420" cy="640" r="9" fill="#FFFFFF" stroke="#000" stroke-width="3"/>
+      </g>
+      <g font-family="-apple-system, Inter, sans-serif" font-size="13" font-weight="600" fill="#3A3A36">
+        <text x="226" y="496">Maui</text>
+        <text x="786" y="346">Kyoto</text>
+        <text x="434" y="666">Patagonia</text>
+      </g>
+    </svg>
+
+    <div class="frost" style="position: absolute; left: 32px; top: 28px; border-radius: 18px; padding: 16px 20px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 10px 30px rgba(0,0,0,.08)">
+      <span style="font-size: 13px; font-weight: 600; color: #6B6B66">Travelling now</span>
+      <span style="font-size: 22px; font-weight: 700">Lisbon long weekend</span>
+      <div style="display: flex; align-items: baseline; gap: 14px; margin-top: 4px">
+        <span class="dots" style="font-size: 40px; line-height: 1; color: #E8470F">day 3/5</span>
+        <span style="font-size: 14px; font-weight: 600">Next 14:00, tram 28 to Alfama</span>
+      </div>
+      <a href="#" style="margin-top: 10px; align-self: flex-start; height: 40px; display: inline-flex; align-items: center; padding: 0 18px; border-radius: 20px; background: #000; color: #FFF; font-weight: 600; font-size: 15px; text-decoration: none">Open today</a>
+    </div>
+
+    <div class="frost" style="position: absolute; left: 556px; top: 246px; border-radius: 14px; padding: 10px 14px; display: flex; align-items: center; gap: 12px; box-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 10px 24px rgba(0,0,0,.12)">
+      <div style="display: flex; flex-direction: column"><span style="font-size: 15px; font-weight: 700">Lisbon long weekend</span><span class="sub">Ongoing, day 3 of 5</span></div>
+      <a href="#" style="height: 32px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 16px; background: #FF5A1F; color: #000; font-weight: 700; font-size: 14px; text-decoration: none">Open trip</a>
+    </div>
+
+    <div style="position: absolute; left: 32px; bottom: 28px; display: flex; gap: 10px">
+      <button type="button" class="key" aria-label="Zoom in">+</button>
+      <button type="button" class="key" aria-label="Zoom out">−</button>
+      <button type="button" class="key" aria-label="Reset view" style="font-size: 14px; width: auto; padding: 0 16px; border-radius: 24px">Reset</button>
+    </div>
+    <ul style="position: absolute; right: 24px; bottom: 36px; margin: 0; padding: 0; list-style: none; display: flex; gap: 16px; font-size: 13px; font-weight: 600; color: #3A3A36">
+      <li style="display: flex; align-items: center; gap: 6px"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="#FF5A1F" stroke="#000" stroke-width="1.5"/></svg>Upcoming</li>
+      <li style="display: flex; align-items: center; gap: 6px"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1l5 5-5 5-5-5z" fill="#FF5A1F" stroke="#000" stroke-width="1.5"/></svg>Ongoing</li>
+      <li style="display: flex; align-items: center; gap: 6px"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="#FFF" stroke="#000" stroke-width="2"/></svg>Past</li>
+    </ul>
+  </section>
+
+  <aside aria-labelledby="yt" style="position: absolute; right: 24px; top: 88px; bottom: 24px; width: 420px; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; justify-content: space-between; align-items: center">
+      <h1 id="yt" class="disp" style="margin: 0; font-size: 30px">Your trips</h1>
+      <button type="button" aria-label="New trip" style="width: 44px; height: 44px; border-radius: 50%; border: 0; background: #FF5A1F; box-shadow: inset 0 -3px 0 rgba(0,0,0,.2); display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14" stroke="#000" stroke-width="2.6"/></svg></button>
+    </div>
+    <div role="group" aria-label="Show trips" style="display: flex; padding: 2px; border-radius: 9px; background: rgba(118,118,128,.14)">
+      <button type="button" class="seg" aria-pressed="true" style="flex: 1; justify-content: center">All 5</button>
+      <button type="button" class="seg" aria-pressed="false" style="flex: 1; justify-content: center">Upcoming 2</button>
+      <button type="button" class="seg" aria-pressed="false" style="flex: 1; justify-content: center">Now 1</button>
+      <button type="button" class="seg" aria-pressed="false" style="flex: 1; justify-content: center">Past 2</button>
+    </div>
+    <div style="border-radius: 14px; background: #FFFFFF; box-shadow: 0 0 0 .5px rgba(0,0,0,.06)">
+      <div class="cell" style="background: #FFF3EC; border-radius: 14px 14px 0 0"><span class="when" style="background: #FF5A1F"><b>28</b><span style="color: #000">Nov</span></span><div><a href="#" class="ttl">Lisbon long weekend</a><span class="sub">Ongoing, day 3 of 5</span></div><span aria-hidden="true" style="color: #A0A09A">›</span></div>
+      <div class="cell"><span class="when"><b>14</b><span>Dec</span></span><div><a href="#" class="ttl">Maui &amp; Big Island</a><span class="sub">In 14 days, <span style="color: #B3261E; font-weight: 600">3 to book</span></span></div><span aria-hidden="true" style="color: #A0A09A">›</span></div>
+      <div class="cell"><span class="when"><b>20</b><span>Mar</span></span><div><a href="#" class="ttl">Kyoto for the blossoms</a><span class="sub">In 110 days, shared by Mei</span></div><span aria-hidden="true" style="color: #A0A09A">›</span></div>
+      <div class="cell"><span class="when"><b>02</b><span>Feb</span></span><div><a href="#" class="ttl">Patagonia, W trek</a><span class="sub">Ended 9 months ago</span></div><span aria-hidden="true" style="color: #A0A09A">›</span></div>
+      <div class="cell"><span class="when"><b>04</b><span>Aug</span></span><div><a href="#" class="ttl">Highlands road trip</a><span class="sub">Ended last year, not on the globe, set a point</span></div><span aria-hidden="true" style="color: #A0A09A">›</span></div>
+    </div>
+    <button type="button" style="height: 48px; border-radius: 12px; border: 0; background: #FFFFFF; box-shadow: 0 0 0 .5px rgba(0,0,0,.06); color: #000; font: 600 15px -apple-system, 'Inter', sans-serif; display: flex; align-items: center; justify-content: center; gap: 8px">Create from an AI plan</button>
+  </aside>
+</div>
+
+
+<script>(function(){function f(){document.body.style.zoom=Math.min(1,document.documentElement.clientWidth/1440)}f();addEventListener("resize",f)})()</script></body>
+</html>

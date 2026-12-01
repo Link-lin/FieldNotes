@@ -1,30 +1,11 @@
 # Trip page v1 — trip view, day map, costs and the actions each role has
 
-**Status:** First-release design, as built. Subordinate to [`PRD.md`](../../PRD.md) (TRIP-1–10, MAP-1–9, BUDGET-4, BUDGET-6–7, ACCESS-8–11) and the [technical design](technical-design.md#trip-page-and-day-map). Last revised 5 Oct 2026.
+**Status:** First-release design, as built; its look is set by [Themes v1](themes-v1.md). Subordinate to [`PRD.md`](../../PRD.md) (TRIP-1–10, MAP-1–9, BUDGET-4, BUDGET-6–7, ACCESS-8–11) and the [technical design](technical-design.md#trip-page-and-day-map). Last revised 5 Oct 2026.
 **Reference:** the interactive "Field Notes Atlas" prototype (private Claude artifact, sample data) shows the look. This document and the PRD govern behavior and data; the prototype's floating-point money, in-memory data, stand-in sign-in and Google Fonts loading do not carry over.
 
 ## Visual direction
 
-A warm paper-and-ink look taken from the two reference repositories. It is light only. The Figma screens still show an earlier navy and lake-blue treatment and need updating.
-
-| Token | Value | Use | Contrast |
-| --- | --- | --- | --- |
-| Paper | `#FAF5E8` | Page background, with a very faint paper grain | — |
-| Card | `#FFFDF6` | Cards, tiles, dialogs | — |
-| Line | `#E4D9BF` | Dividers and decorative borders only | decorative |
-| Control border | `#8E8066` | Input, select and filter borders | 3.5:1 on paper |
-| Ink | `#3A3026` | Text, primary buttons, timeline | 11.8:1 |
-| Ink 2 | `#675C4C` | Secondary text | 6:1 |
-| Ink 3 | `#766A55` | Small labels, help text, times | 4.9:1 on paper, 5.2:1 on card |
-| Vermilion | `#DE4F2A` | Fills, markers, bars and large display text only (3.7:1) | not for small text |
-| Vermilion ink | `#A63615` | Vermilion text, and the fill behind white text (numbers, danger buttons) | 6.1:1 on paper; white on it 6.6:1 |
-| Vermilion soft | `#F8DACD` | Tag and highlight backgrounds | — |
-| Forest | `#516B55` (soft `#DDE6D6`) | Booked state and under-budget bar only | — |
-| Ticket blue | `#DCEBEE` / `#23414B` | Flight boarding-pass card | 8.9:1 |
-
-Cost breakdown colors by type are neutral inks and blues; they never reuse vermilion or forest, which mean booking and budget state.
-
-Type: Source Serif 4 for headings and figures, IBM Plex Mono for small uppercase labels, the system sans for body text. Fonts are self-hosted (no Google Fonts request). Pill buttons, 24 px card radius. Interactive targets are at least 24 × 24 px, and at least 44 px tall on touch screens for primary actions. **Decision to confirm:** [`atlas-v1.md`](atlas-v1.md) rejected a green theme. Forest is used only as a small semantic accent, never as a brand or surface color.
+The look comes from the person's theme: Paper (the original warm paper-and-ink look, the default before themes), Instrument (the default now) or Archipelago. Colours, type, radii, shadows and motion for each are in [Themes v1](themes-v1.md); this document describes layout and behaviour, which are the same in every theme. Interactive targets are at least 24 × 24 px, and at least 44 px tall on touch screens for primary actions. The Figma screens show an earlier navy treatment and are layout reference only.
 
 ## Pages and states
 

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Instrument trip page</title>
+
+</head>
+<body>
+
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&amp;family=Doto:wght@500..900&amp;family=Inter:opsz,wght@14..32,400..800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#000}a:hover{color:#B83A0E}
+.ui{font-family:-apple-system,BlinkMacSystemFont,'Inter',system-ui,sans-serif}
+.disp{font-family:'Archivo',sans-serif;font-stretch:125%;font-weight:800}
+.dots{font-family:'Doto',monospace;font-weight:800}
+.frost{background:rgba(255,255,255,.72);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6)}
+.seg{height:32px;padding:0 12px;border-radius:7px;border:0;background:transparent;color:#1D1D1F;font:600 13px -apple-system,BlinkMacSystemFont,'Inter',sans-serif;display:flex;align-items:center;justify-content:center;gap:6px}
+.seg[aria-pressed="true"],.seg[aria-checked="true"]{background:#FFFFFF;box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.rk{width:48px;height:48px;border-radius:50%;border:0;background:#FFFFFF;box-shadow:inset 0 -3px 0 #D4D4CE,0 1px 2px rgba(0,0,0,.08);color:#000;display:flex;align-items:center;justify-content:center}
+.key{height:84px;border-radius:12px;border:0;background:#FFFFFF;box-shadow:inset 0 -4px 0 #D4D4CE,0 1px 2px rgba(0,0,0,.06);display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;padding:10px 12px;box-sizing:border-box;color:#000;position:relative;font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif}
+.key .n{font:800 28px 'Archivo',sans-serif;font-stretch:125%;line-height:1}
+.key .d{font-size:12px;font-weight:600;color:#6B6B66}
+.key .led{position:absolute;right:12px;top:12px;width:8px;height:8px;border-radius:50%;background:#D4D4CE}
+.key[aria-selected="true"]{background:#000;color:#FFF;box-shadow:inset 0 -4px 0 #333}
+.key[aria-selected="true"] .d{color:#BDBDB6}
+.key[aria-selected="true"] .led{background:#FF5A1F;box-shadow:0 0 8px #FF5A1F}
+.row{display:grid;grid-template-columns:58px 36px minmax(0,1fr) 120px 64px 36px;gap:12px;align-items:center;padding:11px 16px;position:relative}
+.row+.row::before{content:"";position:absolute;left:122px;right:0;top:0;height:.5px;background:rgba(60,60,67,.25)}
+.t{font:700 20px 'Archivo',sans-serif;font-stretch:75%;font-variant-numeric:tabular-nums}
+.pict{width:36px;height:36px;border-radius:9px;background:#F2F2EF;display:flex;align-items:center;justify-content:center}
+.ttl{font-size:15px;font-weight:600;text-decoration:none;color:#000;display:block}
+.sub{font-size:13px;color:#6B6B66}
+.st{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%}
+.more{width:36px;height:36px;border:0;border-radius:50%;background:transparent;color:#6B6B66}
+</style>
+
+<div class="ui" style="width: 1440px; height: 960px; position: relative; overflow: hidden; background: #ECECE8; color: #000">
+
+  <header class="frost" style="position: absolute; left: 0; right: 0; top: 0; height: 64px; z-index: 2; display: flex; align-items: center; justify-content: space-between; padding: 0 32px; box-shadow: 0 .5px 0 rgba(0,0,0,.12)">
+    <a href="#" style="display: flex; align-items: center; gap: 10px; text-decoration: none"><span style="width: 22px; height: 22px; border-radius: 50%; background: #FF5A1F; box-shadow: inset 0 -2px 0 rgba(0,0,0,.2)"></span><span class="disp" style="font-size: 19px">field notes</span></a>
+    <div style="display: flex; align-items: center; gap: 14px">
+      <div role="radiogroup" aria-label="Theme" style="display: flex; padding: 2px; border-radius: 9px; background: rgba(118,118,128,.14)">
+        <button type="button" role="radio" aria-checked="true" class="seg"><span style="width: 12px; height: 12px; border-radius: 50%; background: #FF5A1F"></span>Instrument</button>
+        <button type="button" role="radio" aria-checked="false" class="seg"><span style="width: 12px; height: 12px; border-radius: 50%; background: #3FB4BE"></span>Archipelago</button>
+      </div>
+      <button type="button" aria-label="Account: Link Lin" style="width: 40px; height: 40px; border-radius: 50%; border: 0; background: #000; color: #FFF; font: 700 14px -apple-system, 'Inter', sans-serif">LL</button>
+    </div>
+  </header>
+
+  <div style="position: absolute; left: 32px; right: 32px; top: 84px; display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 24px; align-items: center">
+    <div style="display: flex; flex-direction: column; gap: 4px">
+      <a href="#" style="font-size: 15px; font-weight: 500; color: #B83A0E; text-decoration: none; height: 24px; display: flex; align-items: center; gap: 4px"><svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><path d="M8 2L2 8l6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Trips</a>
+      <h1 class="disp" style="margin: 0; font-size: 40px; letter-spacing: -0.01em; line-height: 1">Maui &amp; Big Island</h1>
+      <span class="sub" style="font-size: 15px">14–21 Dec 2026, 8 days, you own this trip</span>
+    </div>
+    <section aria-label="Up next" style="border-radius: 16px; background: #FFFFFF; box-shadow: 0 0 0 .5px rgba(0,0,0,.06); padding: 12px 18px; display: flex; align-items: center; gap: 20px">
+      <div style="display: flex; flex-direction: column"><span class="sub" style="font-weight: 600">Leaves in</span><span class="dots" style="font-size: 44px; line-height: .95; color: #E8470F">14d</span></div>
+      <span style="width: .5px; align-self: stretch; background: rgba(60,60,67,.25)"></span>
+      <div style="display: flex; flex-direction: column"><span class="sub" style="font-weight: 600">First up, Mon 14 Dec</span><span class="dots" style="font-size: 30px; line-height: 1">08:15 sfo&gt;ogg</span></div>
+    </section>
+    <div style="display: flex; gap: 10px; align-items: center">
+      <button type="button" class="rk" aria-label="Show on globe"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.5 11h17M11 2.5c-4 4.5-4 12.5 0 17M11 2.5c4 4.5 4 12.5 0 17" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+      <button type="button" class="rk" aria-label="Share"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V2M6 6l4-4 4 4M4 10v7h12v-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button type="button" class="rk" aria-label="Trip details"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1.8" fill="currentColor"/><circle cx="10" cy="10" r="1.8" fill="currentColor"/><circle cx="16" cy="10" r="1.8" fill="currentColor"/></svg></button>
+      <button type="button" style="height: 52px; padding: 0 22px; border-radius: 26px; border: 0; background: #FF5A1F; box-shadow: inset 0 -4px 0 rgba(0,0,0,.2); color: #000; font: 700 16px -apple-system, 'Inter', sans-serif; display: flex; align-items: center; gap: 8px"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="2.6"/></svg>Add</button>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 32px; right: 32px; top: 212px; display: grid; grid-template-columns: 200px minmax(0,1fr); gap: 16px; align-items: center">
+    <div role="group" aria-label="View" style="display: flex; flex-direction: column; padding: 3px; gap: 3px; border-radius: 11px; background: rgba(118,118,128,.14)">
+      <button type="button" class="seg" aria-pressed="true" style="height: 37px">Itinerary</button>
+      <button type="button" class="seg" aria-pressed="false" style="height: 37px">Bookings <span style="min-width: 20px; height: 20px; border-radius: 10px; background: #000; color: #FFF; font-size: 11px; display: inline-flex; align-items: center; justify-content: center">3</span></button>
+    </div>
+    <div role="tablist" aria-label="Days" style="display: grid; grid-template-columns: repeat(9, 1fr); gap: 10px">
+      <button type="button" role="tab" class="key" aria-selected="false"><span class="led"></span><span class="n" style="font-size: 20px">All</span><span class="d">19 events</span></button>
+      <button type="button" role="tab" class="key" aria-selected="false"><span class="led"></span><span class="n">1</span><span class="d">Mon 14, 3</span></button>
+      <button type="button" role="tab" class="key" aria-selected="true"><span class="led"></span><span class="n">2</span><span class="d">Tue 15, 6</span></button>
+      <button type="button" role="tab" class="key" aria-selected="false"><span class="led"></span><span class="n">3</span><span class="d">Wed 16, 2</span></button>
+      <button type="button" role="tab" class="key" aria-selected="false"><span class="led"></span><span class="n">4</span><span class="d">Thu 17, 3</span></button>
+      <button type="button" role="tab" class="key" aria-selected="false"><span class="led"></span><span class="n">5</span><span class="d">Fri 18, 1</span></button>
+      <button type="button" role="tab" class="key" aria-selected="false"><span class="led"></span><span class="n">6</span><span class="d">Sat 19, empty</span></button>
+      <button type="button" role="tab" class="key" aria-selected="false"><span class="led"></span><span class="n">7</span><span class="d">Sun 20, 2</span></button>
+      <button type="button" role="tab" class="key" aria-selected="false"><span class="led"></span><span class="n">8</span><span class="d">Mon 21, 2</span></button>
+    </div>
+  </div>
+
+  <section aria-labelledby="it-day" style="position: absolute; left: 32px; top: 324px; width: 880px; bottom: 24px; display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; padding: 0 4px">
+      <h2 id="it-day" class="disp" style="margin: 0; font-size: 22px; font-stretch: 112%">Tuesday 15 December</h2>
+      <span class="sub">Day 2, Maui. <a href="#" style="color: #B83A0E; font-weight: 600">2 AI drafts to check</a></span>
+    </div>
+    <div style="border-radius: 14px; background: #FFFFFF; box-shadow: 0 0 0 .5px rgba(0,0,0,.06)">
+      <div class="row"><span class="t">07:30</span><span class="pict"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 7h10v4a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z M13 8h2a2 2 0 0 1 0 4h-2" fill="none" stroke="#000" stroke-width="1.7"/></svg></span><div><a href="#" class="ttl">Breakfast at Kihei Caffe</a><span class="sub">Meal, Kihei</span></div><span class="st"><span class="dot" style="border: 1.5px dashed #6B6B66; width: 6px; height: 6px"></span>AI draft</span><span class="t" style="font-size: 16px">~$28</span><button type="button" class="more" aria-label="More for Breakfast at Kihei Caffe">•••</button></div>
+      <div class="row" style="background: #FFF3EC"><span class="t">09:00</span><span class="pict" style="background: #000"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 15l5-8 3 4 2-3 4 7z" fill="#FFF"/></svg></span><div><a href="#" class="ttl">Haleakalā summit drive</a><span class="sub">Activity, national park</span></div><span class="st"><span class="dot" style="background: #1F9D55"></span>Booked</span><span class="t" style="font-size: 16px">$30</span><button type="button" class="more" aria-label="More for Haleakalā summit drive">•••</button></div>
+      <div class="row"><span class="t">13:00</span><span class="pict"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 2v6M3 2v4a2 2 0 0 0 4 0V2M5 8v8M13 2c-2 0-3 2-3 5h3v9" fill="none" stroke="#000" stroke-width="1.7"/></svg></span><div><a href="#" class="ttl">Lunch in Makawao</a><span class="sub">Meal, not on the map yet</span></div><span class="st"><span class="dot" style="background: #D4D4CE"></span>No booking</span><span class="t" style="font-size: 16px">–</span><button type="button" class="more" aria-label="More for Lunch in Makawao">•••</button></div>
+      <div class="row"><span class="t">15:30</span><span class="pict"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 10l14-6-4 12-3-5z" fill="none" stroke="#000" stroke-width="1.7"/></svg></span><div style="display: flex; align-items: baseline; gap: 12px"><span class="dots" style="font-size: 26px; line-height: 1">ogg&gt;koa</span><span class="sub">15:30–16:10, HA 312</span></div><span class="st"><span class="dot" style="background: #1F9D55"></span>Booked</span><span class="t" style="font-size: 16px">$142</span><button type="button" class="more" aria-label="More for flight OGG to KOA">•••</button></div>
+      <div class="row"><span class="t">17:00</span><span class="pict"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 11l2-5h8l2 5v3H3z" fill="none" stroke="#000" stroke-width="1.7"/></svg></span><div><a href="#" class="ttl">Pick up rental car</a><span class="sub">Transport, Kona airport</span></div><span class="st" style="color: #B3261E"><span class="dot" style="background: #E5352B"></span>Overdue</span><span class="t" style="font-size: 16px">–</span><button type="button" class="more" aria-label="More for Pick up rental car">•••</button></div>
+      <div class="row"><span class="t">18:30</span><span class="pict"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 14V6M2 11h14v3M5 11V8h5a3 3 0 0 1 3 3" fill="none" stroke="#000" stroke-width="1.7"/></svg></span><div><a href="#" class="ttl">Check in, Kona Coast Resort</a><span class="sub">Stay, Kailua-Kona</span></div><span class="st"><span class="dot" style="border: 1.5px dashed #6B6B66; width: 6px; height: 6px"></span>AI draft</span><span class="t" style="font-size: 16px">~$289</span><button type="button" class="more" aria-label="More for Check in, Kona Coast Resort">•••</button></div>
+    </div>
+    <button type="button" style="height: 46px; border-radius: 12px; border: 0; background: rgba(118,118,128,.12); color: #000; font: 600 15px -apple-system, 'Inter', sans-serif">Add an event to this day</button>
+  </section>
+
+  <aside aria-label="Day 2 map" style="position: absolute; right: 32px; top: 324px; width: 472px; bottom: 24px; border-radius: 18px; background: #FFFFFF; box-shadow: 0 0 0 .5px rgba(0,0,0,.06); overflow: hidden">
+    <svg viewBox="0 0 472 612" width="472" height="612" role="img" aria-label="Map of Maui and the Big Island with five numbered stops">
+      <defs><pattern id="dm" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1.6" fill="#1A1A18"/></pattern></defs>
+      <rect width="472" height="612" fill="#F7F7F5"/>
+      <path d="M50 120c24-28 72-30 92-10 12 12 38 6 60 12 34 12 42 50 20 72-20 20-54 18-76 32-28 18-70 12-88-10-16-20-24-40-18-60 2-14 0-24 10-36z" fill="url(#dm)" opacity=".85"/>
+      <path d="M250 300c42-18 96-10 128 22 32 32 38 92 8 130-28 38-86 50-128 32-38-14-56-56-54-98 2-38 14-72 46-86z" fill="url(#dm)" opacity=".85"/>
+      <path d="M96 160L170 168" stroke="#000" stroke-width="2"/>
+      <path d="M252 400L276 380L266 420" stroke="#000" stroke-width="2"/>
+      <g font-family="Archivo, sans-serif" font-weight="800" font-size="13" text-anchor="middle">
+        <circle cx="96" cy="160" r="13" fill="#FFF" stroke="#000" stroke-width="2.5"/><text x="96" y="165">1</text>
+        <circle cx="170" cy="168" r="18" fill="#FF5A1F" stroke="#000" stroke-width="2.5"/><text x="170" y="174" font-size="15">2</text>
+        <circle cx="252" cy="400" r="13" fill="#FFF" stroke="#000" stroke-width="2.5"/><text x="252" y="405">4</text>
+        <circle cx="276" cy="380" r="13" fill="#FFF" stroke="#000" stroke-width="2.5"/><text x="276" y="385">5</text>
+        <circle cx="266" cy="420" r="13" fill="#FFF" stroke="#000" stroke-width="2.5"/><text x="266" y="425">6</text>
+      </g>
+    </svg>
+    <div style="position: absolute; left: 16px; right: 16px; top: 14px; display: flex; justify-content: space-between; align-items: center">
+      <div role="group" aria-label="Map kind" style="display: flex; padding: 2px; border-radius: 9px; background: rgba(118,118,128,.14)">
+        <button type="button" class="seg" aria-pressed="true">Outline</button>
+        <button type="button" class="seg" aria-pressed="false">Road route</button>
+      </div>
+      <div style="display: flex; gap: 8px"><button type="button" class="rk" aria-label="Zoom in" style="width: 40px; height: 40px; font: 700 18px 'Archivo', sans-serif">+</button><button type="button" class="rk" aria-label="Zoom out" style="width: 40px; height: 40px; font: 700 18px 'Archivo', sans-serif">−</button></div>
+    </div>
+    <span class="sub" style="position: absolute; left: 16px; bottom: 14px">Outline map, no streets. <a href="#" style="color: #B83A0E; font-weight: 600">Open in Google Maps</a></span>
+  </aside>
+</div>
+
+
+<script>(function(){function f(){document.body.style.zoom=Math.min(1,document.documentElement.clientWidth/1440)}f();addEventListener("resize",f)})()</script></body>
+</html>

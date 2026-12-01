@@ -51,9 +51,10 @@ Last updated 9 Oct 2026. Read this first, then [AGENTS.md](../AGENTS.md). Keep t
 
 ## Next steps
 
-1. Do the hand checks above. For phone widths, use the browser's device mode (in Chrome, ⌥⌘I, then ⇧⌘M).
-2. Broaden the import pilot beyond the checked Hawaii plan and external AI chat: review clean JSON rate, edits/skips, suggested and missed pins, ambiguous matches, provider failure/retry, and the resulting outline map. The shared prompt asks for specific known venues and omits unresolved locations; check whether each tested AI tool follows it. Read `npm run pilot:report` weekly and decide on TRIP-7 only after the pilot.
-3. Candidate features: calendar (.ics) export, printable day sheets, duplicating a trip as a template, and day notes. For the connector: Client ID Metadata Documents, and an in-app preview for TRIP-7 around the append code the connector already uses.
+1. **Themes (in progress on the `themes` branch):** Paper, Instrument (default) and Archipelago, chosen per account (PRD THEME-1–3, [Themes v1](design/themes-v1.md)). Phase 1 is role tokens, fonts, the saved choice and the switch; later phases bring the globe-first dashboard, the new trip header and day navigator, and each theme's illustration and motion.
+2. Do the hand checks above. For phone widths, use the browser's device mode (in Chrome, ⌥⌘I, then ⇧⌘M).
+3. Broaden the import pilot beyond the checked Hawaii plan and external AI chat: review clean JSON rate, edits/skips, suggested and missed pins, ambiguous matches, provider failure/retry, and the resulting outline map. The shared prompt asks for specific known venues and omits unresolved locations; check whether each tested AI tool follows it. Read `npm run pilot:report` weekly and decide on TRIP-7 only after the pilot.
+4. Candidate features: calendar (.ics) export, printable day sheets, duplicating a trip as a template, and day notes. For the connector: Client ID Metadata Documents, and an in-app preview for TRIP-7 around the append code the connector already uses.
 
 ## Open decisions for the owner
 

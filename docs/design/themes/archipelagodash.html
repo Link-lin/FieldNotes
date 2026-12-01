@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Archipelago globe home</title>
+
+</head>
+<body>
+
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#1F2340}a:hover{color:#C2412D}
+.seg{height:32px;padding:0 12px;border-radius:16px;border:0;background:transparent;color:#1F2340;font:700 13px 'Bricolage Grotesque',sans-serif;display:flex;align-items:center;gap:6px}
+.seg[aria-pressed="true"],.seg[aria-checked="true"]{background:#1F2340;color:#FFFDF8}
+.key{width:48px;height:48px;border-radius:50%;border:2px solid #1F2340;background:#FFFDF8;box-shadow:0 3px 0 #1F2340;color:#1F2340;display:flex;align-items:center;justify-content:center;font:800 20px 'Bricolage Grotesque',sans-serif}
+.tk{display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:stretch;border-radius:14px;background:#FFFDF8;border:2px solid #1F2340;box-shadow:0 3px 0 #1F2340;overflow:hidden}
+.stub{display:flex;flex-direction:column;align-items:center;justify-content:center;border-right:2px dashed #1F2340;line-height:1}
+.stub b{font-size:22px;font-weight:800}
+.stub span{font-size:12px;font-weight:700;margin-top:2px}
+.tb{padding:10px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.ttl{font-size:17px;font-weight:800;text-decoration:none;color:#1F2340}
+.sub{font-size:13px;font-weight:600;color:#4A5068}
+</style>
+
+<div style="width: 1440px; height: 960px; position: relative; overflow: hidden; background: #8ED0D6; color: #1F2340; font-family: 'Bricolage Grotesque', system-ui, sans-serif">
+  <svg width="1440" height="960" viewBox="0 0 1440 960" aria-hidden="true" style="position: absolute; inset: 0">
+    <defs><pattern id="wv2" width="80" height="34" patternUnits="userSpaceOnUse"><path d="M6 20q10-8 20 0t20 0" fill="none" stroke="#B4E2E5" stroke-width="2" stroke-linecap="round"/></pattern></defs>
+    <rect width="1440" height="960" fill="url(#wv2)"/>
+  </svg>
+
+  <header style="position: absolute; left: 0; right: 0; top: 0; height: 64px; z-index: 2; display: flex; align-items: center; justify-content: space-between; padding: 0 32px">
+    <a href="#" style="display: flex; align-items: center; gap: 10px; text-decoration: none">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M4 20c4-6 16-8 20-2" fill="#F3DFA6" stroke="#1F2340" stroke-width="2"/><path d="M14 18V5" stroke="#1F2340" stroke-width="2"/><path d="M15 5h9l-3 4 3 4h-9z" fill="#FF7A5C" stroke="#1F2340" stroke-width="1.5"/></svg>
+      <span style="font-size: 22px; font-weight: 800; letter-spacing: -0.02em">Field Notes</span>
+    </a>
+    <div style="display: flex; align-items: center; gap: 14px">
+      <div role="radiogroup" aria-label="Theme" style="display: flex; padding: 3px; gap: 2px; border-radius: 19px; background: rgba(255,253,248,.92); border: 2px solid #1F2340">
+        <button type="button" role="radio" aria-checked="false" class="seg"><span style="width: 12px; height: 12px; border-radius: 50%; background: #FF5A1F"></span>Instrument</button>
+        <button type="button" role="radio" aria-checked="true" class="seg"><span style="width: 12px; height: 12px; border-radius: 50%; background: #8ED0D6; border: 1.5px solid #FFFDF8"></span>Archipelago</button>
+      </div>
+      <button type="button" aria-label="Account: Link Lin" style="width: 42px; height: 42px; border-radius: 50%; border: 2px solid #1F2340; background: #FFFDF8; color: #1F2340; font: 800 14px 'Bricolage Grotesque', sans-serif">LL</button>
+    </div>
+  </header>
+
+  <section aria-label="Globe" style="position: absolute; left: 0; top: 64px; bottom: 0; right: 460px">
+    <svg viewBox="0 0 980 896" width="980" height="896" role="img" aria-label="Globe with your trips as flags. The list on the right opens every trip.">
+      <defs>
+        <radialGradient id="oc" cx="38%" cy="32%" r="78%"><stop offset="0" stop-color="#6CC4D3"/><stop offset="1" stop-color="#2E8FA6"/></radialGradient>
+        <clipPath id="gl2"><circle cx="500" cy="470" r="330"/></clipPath>
+        <filter id="gs" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="16" stdDeviation="14" flood-color="#1F4E5E" flood-opacity=".35"/></filter>
+      </defs>
+      <circle cx="500" cy="470" r="330" fill="url(#oc)" stroke="#1F2340" stroke-width="3" filter="url(#gs)"/>
+      <g clip-path="url(#gl2)">
+        <g fill="#F3DFA6" stroke="#1F2340" stroke-width="2">
+          <path d="M250 250c50-50 140-60 190-30 30 20 10 70-20 90-40 26-50 64-100 72-60 8-100-24-104-70-2-24 14-44 34-62z"/>
+          <path d="M520 210c70-24 170-12 230 40 40 36 20 96-30 116-60 24-120 4-166-18-50-26-90-110-34-138z"/>
+          <path d="M360 470c46-14 92 6 104 54 12 54-14 126-56 166-26 22-58 4-66-32-10-58-34-162 18-188z"/>
+          <path d="M600 450c56-12 112 18 120 66 8 40-26 74-70 78-52 4-88-26-92-70-2-34 14-66 42-74z"/>
+          <path d="M740 640c30-6 60 8 64 32s-16 40-40 40c-26 0-42-14-44-36-1-18 6-32 20-36z"/>
+        </g>
+        <g fill="#6CBF7E">
+          <path d="M270 262c40-36 110-44 150-20 20 14 4 46-18 60-30 20-40 46-80 52-44 6-74-14-76-46-1-18 10-32 24-46z"/>
+          <path d="M540 226c60-18 140-8 186 32 28 26 12 70-26 84-48 18-96 2-132-14-40-20-70-82-28-102z"/>
+          <path d="M376 490c34-8 68 6 76 42 8 40-10 90-40 118-18 14-40 2-46-24-8-42-26-118 10-136z"/>
+        </g>
+      </g>
+      <path d="M230 470Q340 330 512 300" fill="none" stroke="#FFFDF8" stroke-width="3" stroke-dasharray="2 10" stroke-linecap="round"/>
+      <g stroke="#1F2340" stroke-width="2.5">
+        <path d="M512 300V244"/><path d="M514 244h40l-9 13 9 13h-40z" fill="#FF7A5C"/><path d="M512 288l12 12-12 12-12-12z" fill="#FFFDF8"/>
+        <path d="M210 470V428"/><path d="M212 428h28l-7 10 7 10h-28z" fill="#FFD166"/><circle cx="210" cy="472" r="8" fill="#FFFDF8"/>
+        <path d="M770 320V278"/><path d="M772 278h28l-7 10 7 10h-28z" fill="#FFD166"/><circle cx="770" cy="322" r="8" fill="#FFFDF8"/>
+        <circle cx="420" cy="640" r="9" fill="none" stroke-width="3"/>
+      </g>
+      <g font-family="Bricolage Grotesque, sans-serif" font-size="14" font-weight="800" fill="#1F2340">
+        <text x="560" y="236" fill="#1F2340">Lisbon</text>
+        <text x="190" y="418">Maui</text>
+        <text x="806" y="292">Kyoto</text>
+        <text x="436" y="668" fill="#FFFDF8">Patagonia</text>
+      </g>
+    </svg>
+
+    <div style="position: absolute; left: 32px; top: 24px; border-radius: 18px; padding: 14px 18px; background: #FFFDF8; border: 2px solid #1F2340; box-shadow: 0 4px 0 #1F2340; display: flex; flex-direction: column; gap: 2px; max-width: 320px">
+      <span style="font-size: 13px; font-weight: 700; color: #4A5068">You're on an island right now</span>
+      <span style="font-size: 26px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.05">Lisbon long weekend</span>
+      <span style="font-size: 15px; font-weight: 700">Day 3 of 5. Next at 14:00, tram 28 to Alfama</span>
+      <a href="#" style="margin-top: 10px; align-self: flex-start; height: 42px; display: inline-flex; align-items: center; padding: 0 18px; border-radius: 21px; background: #FF7A5C; color: #1F2340; font-weight: 800; font-size: 15px; text-decoration: none; border: 2px solid #1F2340">Open today</a>
+    </div>
+
+    <div style="position: absolute; left: 32px; bottom: 28px; display: flex; gap: 12px">
+      <button type="button" class="key" aria-label="Zoom in">+</button>
+      <button type="button" class="key" aria-label="Zoom out">−</button>
+      <button type="button" class="key" aria-label="Reset view" style="width: auto; padding: 0 16px; border-radius: 24px; font-size: 14px">Reset</button>
+    </div>
+    <ul style="position: absolute; right: 24px; bottom: 36px; margin: 0; padding: 6px 12px; list-style: none; display: flex; gap: 14px; font-size: 13px; font-weight: 700; background: rgba(255,253,248,.9); border-radius: 14px">
+      <li style="display: flex; align-items: center; gap: 6px"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="#FFD166" stroke="#1F2340" stroke-width="1.5"/></svg>Upcoming</li>
+      <li style="display: flex; align-items: center; gap: 6px"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1l5 5-5 5-5-5z" fill="#FF7A5C" stroke="#1F2340" stroke-width="1.5"/></svg>Ongoing</li>
+      <li style="display: flex; align-items: center; gap: 6px"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="none" stroke="#1F2340" stroke-width="2"/></svg>Past</li>
+    </ul>
+  </section>
+
+  <aside aria-labelledby="yt2" style="position: absolute; right: 24px; top: 88px; bottom: 24px; width: 420px; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; justify-content: space-between; align-items: center">
+      <h1 id="yt2" style="margin: 0; font-size: 34px; font-weight: 800; letter-spacing: -0.03em">Your trips</h1>
+      <button type="button" style="height: 46px; padding: 0 18px; border-radius: 23px; border: 2px solid #1F2340; background: #FF7A5C; box-shadow: 0 3px 0 #1F2340; color: #1F2340; font: 800 15px 'Bricolage Grotesque', sans-serif">New trip</button>
+    </div>
+    <div role="group" aria-label="Show trips" style="display: flex; padding: 3px; gap: 2px; border-radius: 19px; background: rgba(255,253,248,.92); border: 2px solid #1F2340; align-self: flex-start">
+      <button type="button" class="seg" aria-pressed="true">All 5</button>
+      <button type="button" class="seg" aria-pressed="false">Upcoming 2</button>
+      <button type="button" class="seg" aria-pressed="false">Now 1</button>
+      <button type="button" class="seg" aria-pressed="false">Past 2</button>
+    </div>
+    <article class="tk" style="background: #FFF1D6"><div class="stub" style="background: #FF7A5C"><b>28</b><span>Nov</span></div><div class="tb"><a href="#" class="ttl">Lisbon long weekend</a><span class="sub">Ashore now, day 3 of 5</span></div><span></span></article>
+    <article class="tk"><div class="stub" style="background: #FFD166"><b>14</b><span>Dec</span></div><div class="tb"><a href="#" class="ttl">Maui &amp; Big Island</a><span class="sub">Set sail in 14 days, <span style="color: #B3261E">3 to book</span></span></div><span></span></article>
+    <article class="tk"><div class="stub" style="background: #FFD166"><b>20</b><span>Mar</span></div><div class="tb"><a href="#" class="ttl">Kyoto for the blossoms</a><span class="sub">In 110 days, shared by Mei</span></div><span></span></article>
+    <article class="tk"><div class="stub" style="background: #DDE3E8"><b>02</b><span>Feb</span></div><div class="tb"><a href="#" class="ttl">Patagonia, W trek</a><span class="sub">Ended 9 months ago</span></div><span></span></article>
+    <article class="tk"><div class="stub" style="background: #DDE3E8"><b>04</b><span>Aug</span></div><div class="tb"><a href="#" class="ttl">Highlands road trip</a><span class="sub">Not on the globe, set a point</span></div><span></span></article>
+    <button type="button" style="height: 48px; border-radius: 24px; border: 2px dashed #1F2340; background: rgba(255,253,248,.6); color: #1F2340; font: 800 15px 'Bricolage Grotesque', sans-serif">Create from an AI plan</button>
+  </aside>
+</div>
+
+
+<script>(function(){function f(){document.body.style.zoom=Math.min(1,document.documentElement.clientWidth/1440)}f();addEventListener("resize",f)})()</script></body>
+</html>
