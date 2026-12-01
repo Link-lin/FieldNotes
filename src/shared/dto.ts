@@ -38,12 +38,43 @@ export type BookingTaskDTO = {
   state: DueState | "no_due_date";
 };
 
+export type DashboardStatusEventDTO = {
+  id: string;
+  title: string;
+  /** Local clock time in the event/departure zone (plus city name if it differs from the trip zone). */
+  time: string | null;
+  sortInstant: string | null;
+};
+
+/** DASH-7 / TRIP-5: the ongoing trip (or else the next upcoming trip) shown in the dashboard status card. */
+export type DashboardStatusDTO =
+  | {
+      kind: "ongoing";
+      tripId: string;
+      title: string;
+      dayIndex: number;
+      dayCount: number;
+      /** Today's YYYY-MM-DD in this trip's own time zone, used for the "Open today" day link. */
+      today: string;
+      /** Today's dated events in timeline order so the browser can skip ones that have already started. */
+      todayEvents: DashboardStatusEventDTO[];
+    }
+  | {
+      kind: "upcoming";
+      tripId: string;
+      title: string;
+      daysToStart: number;
+      flightRoute: string | null;
+    };
+
 export type DashboardDTO = {
   canCreateTrips: boolean;
   /** Currencies the owner used most recently (budgets and prices), newest first; empty for viewers. */
   recentCurrencies: string[];
   trips: TripSummaryDTO[];
   ownerBookingTasks: BookingTaskDTO[];
+  /** Ongoing or next upcoming trip for the dashboard status card (null when neither exists). */
+  statusTrip: DashboardStatusDTO | null;
   /** Live updates (TRIP-11): what `/api/dashboard/revision` reports while nothing on the dashboard has changed. */
   revision: string;
 };

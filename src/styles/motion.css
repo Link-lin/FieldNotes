@@ -17,6 +17,8 @@
     --kf-panel-in: panel-in;
     --kf-panel-out: panel-out;
     --kf-settle: settle;
+    --kf-flag-wave: flag-wave;
+    --kf-dot-fade: dot-fade;
   }
 
   @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
@@ -31,6 +33,8 @@
   @keyframes panel-in { from { transform: translateX(100%); } }
   @keyframes panel-out { to { transform: translateX(100%); } }
   @keyframes settle { from { opacity: 0; transform: translateY(6px) scale(0.99); } }
+  @keyframes flag-wave { 0% { transform: rotate(-10deg); } 50% { transform: rotate(8deg); } 100% { transform: rotate(0deg); } }
+  @keyframes dot-fade { 0% { opacity: 0.25; } 50% { opacity: 0.65; } 100% { opacity: 1; } }
 
   /* Let clicks pass through the crossfade overlay to the live page (so rapid clicks are never swallowed). */
   ::view-transition,

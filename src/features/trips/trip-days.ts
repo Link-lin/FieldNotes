@@ -1,7 +1,10 @@
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { haversineKm } from "@/shared/map-links";
 import { addDays, dateRange } from "@/shared/time";
+import { flightRoute } from "@/shared/trip-status";
 import { fmtDay } from "@/lib/format";
+
+export { flightRoute };
 
 type Trip = TripDetailDTO["trip"];
 
@@ -117,18 +120,4 @@ export function upNext(
   if (!item) return null;
   const date = item.timelineDate!;
   return { item, label: date === trip.today ? "Today" : date === addDays(trip.today, 1) ? "Tomorrow" : fmtDay(date) };
-}
-
-/** The dated flights as one route line, "SFO → HNL → OGG"; a gap between segments starts a new run. */
-export function flightRoute(items: PlanItemDTO[]): string | null {
-  const runs: string[][] = [];
-  for (const i of items) {
-    const dep = i.flightDetails?.departure.airportCode;
-    const arr = i.flightDetails?.arrival.airportCode;
-    if (!i.timelineDate || !dep || !arr) continue;
-    const run = runs[runs.length - 1];
-    if (run && run[run.length - 1] === dep) run.push(arr);
-    else runs.push([dep, arr]);
-  }
-  return runs.length ? runs.map((run) => run.join(" → ")).join(" · ") : null;
 }

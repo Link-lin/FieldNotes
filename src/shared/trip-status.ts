@@ -1,0 +1,100 @@
+import type { DashboardStatusDTO, DashboardStatusEventDTO, PlanItemDTO, TripSummaryDTO } from "./dto";
+
+/** "20:00", or "20:00 Los Angeles time" for an event or departure in another zone than the trip's. */
+export function itemStartTime(item: PlanItemDTO, tripZone: string): string | null {
+  const f = item.flightDetails;
+  const at = f ? f.departure.localDateTime?.slice(11) : item.localTime;
+  if (!item.sortInstant || !at) return null;
+  const zone = f ? f.departure.timeZone : item.timeZone;
+  return zone && zone !== tripZone ? `${at} ${zone.split("/").pop()!.replace(/_/g, " ")} time` : at;
+}
+
+/** The dated flights as one route line, "SFO → HNL → OGG"; a gap between segments starts a new run. */
+export function flightRoute(items: PlanItemDTO[]): string | null {
+  const runs: string[][] = [];
+  for (const i of items) {
+    const dep = i.flightDetails?.departure.airportCode;
+    const arr = i.flightDetails?.arrival.airportCode;
+    if (!i.timelineDate || !dep || !arr) continue;
+    const run = runs[runs.length - 1];
+    if (run && run[run.length - 1] === dep) run.push(arr);
+    else runs.push([dep, arr]);
+  }
+  return runs.length ? runs.map((run) => run.join(" → ")).join(" · ") : null;
+}
+
+/** TRIP-4: the Up next card's timing wording, identical in every theme ("Leaves in 14 days", "Day 3 of 8", "Ended 9 days ago"). */
+export function tripTiming(
+  trip: Pick<TripSummaryDTO, "status" | "daysToStart" | "dayIndex" | "dayCount" | "daysSinceEnd">,
+): string {
+  if (trip.status === "upcoming") {
+    const n = trip.daysToStart ?? 0;
+    if (n <= 0) return "Leaves today";
+    return `Leaves in ${n} ${n === 1 ? "day" : "days"}`;
+  }
+  if (trip.status === "ongoing") {
+    return `Day ${trip.dayIndex ?? 1} of ${trip.dayCount}`;
+  }
+  const n = trip.daysSinceEnd;
+  if (n === null || n <= 0) return "Ended";
+  return `Ended ${n} ${n === 1 ? "day" : "days"} ago`;
+}
+
+/** DASH-7 / TRIP-5: ongoing trip (earliest start), else next upcoming trip (earliest start), else null. */
+export function selectStatusTrip(trips: TripSummaryDTO[]): TripSummaryDTO | null {
+  const byStart = (a: TripSummaryDTO, b: TripSummaryDTO) =>
+    a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  const ongoing = trips.filter((t) => t.status === "ongoing").sort(byStart)[0];
+  if (ongoing) return ongoing;
+  return trips.filter((t) => t.status === "upcoming").sort(byStart)[0] ?? null;
+}
+
+/** Builds the dashboard status card DTO for a selected trip from its timeline-ordered items. */
+export function buildStatusTrip(trip: TripSummaryDTO, items: PlanItemDTO[], today: string): DashboardStatusDTO | null {
+  if (trip.status === "ongoing") {
+    const todayEvents: DashboardStatusEventDTO[] = items
+      .filter((i) => i.timelineDate === today)
+      .map((i) => ({
+        id: i.id,
+        title: i.title,
+        time: itemStartTime(i, trip.timeZone),
+        sortInstant: i.sortInstant,
+      }));
+    return {
+      kind: "ongoing",
+      tripId: trip.id,
+      title: trip.title,
+      dayIndex: trip.dayIndex ?? 1,
+      dayCount: trip.dayCount,
+      today,
+      todayEvents,
+    };
+  }
+  if (trip.status === "upcoming") {
+    return {
+      kind: "upcoming",
+      tripId: trip.id,
+      title: trip.title,
+      daysToStart: trip.daysToStart ?? 0,
+      flightRoute: flightRoute(items),
+    };
+  }
+  return null;
+}
+
+/**
+ * Picks the next event remaining today for an ongoing trip's status card.
+ * `now` (known only after hydration) skips timed events whose start instant has already passed;
+ * date-only events remain eligible all day. Returns null when nothing is left today.
+ */
+export function pickNextTodayEvent(
+  todayEvents: DashboardStatusEventDTO[],
+  now: number | null,
+): DashboardStatusEventDTO | null {
+  return (
+    todayEvents.find((ev) => {
+      if (now === null || !ev.sortInstant) return true;
+      return Date.parse(ev.sortInstant) >= now;
+    }) ?? null
+  );
+}

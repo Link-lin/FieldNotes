@@ -3,13 +3,15 @@ import { createHash } from "node:crypto";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/core/db/schema";
 import type { Actor } from "@/server/auth/actor";
-import { openBookingItems } from "@/server/modules/items/items.repository";
+import { compareItems, itemDto } from "@/server/modules/items/items.mapper";
+import { liveItems, openBookingItems } from "@/server/modules/items/items.repository";
 import { recentCurrencies } from "@/server/modules/trips/budget.repository";
 import { tripSummary } from "@/server/modules/trips/trips.mapper";
 import { visibleTrips } from "@/server/modules/trips/trips.repository";
-import type { BookingTaskDTO, DashboardDTO, Role } from "@/shared/dto";
+import type { BookingTaskDTO, DashboardDTO, DashboardStatusDTO, Role } from "@/shared/dto";
 import { canEdit } from "@/shared/roles";
 import { dateInZone, dueState } from "@/shared/time";
+import { buildStatusTrip, selectStatusTrip } from "@/shared/trip-status";
 
 const byDue = (a: BookingTaskDTO, b: BookingTaskDTO) => {
   const x = a.dueDate ?? "9999";
@@ -58,10 +60,20 @@ export async function getDashboard(db: Kysely<DB>, actor: Actor, now = new Date(
       };
     })
     .sort(byDue);
+  let statusTrip: DashboardStatusDTO | null = null;
+  const featured = selectStatusTrip(trips);
+  if (featured) {
+    const today = dateInZone(featured.timeZone, now.getTime());
+    const items = (await liveItems(db, featured.id))
+      .map((row) => itemDto(row, featured.timeZone, today))
+      .sort(compareItems);
+    statusTrip = buildStatusTrip(featured, items, today);
+  }
   return {
     canCreateTrips: actor.isOwner,
     trips,
     ownerBookingTasks,
+    statusTrip,
     recentCurrencies: actor.isOwner ? await recentCurrencies(db, actor.userId) : [],
     revision: revisionOf(actor, rows),
   };

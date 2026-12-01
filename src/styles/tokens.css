@@ -41,6 +41,10 @@
     --globe-land: #d9d9d3;
     --globe-line: #b5b5ae;
     --globe-grid: rgba(22, 22, 20, 0.08);
+    --globe-marker-outline: var(--ink);
+    --frost-bg: rgba(255, 255, 255, 0.72);
+    --day-panel-bg: var(--surface-raised);
+    --day-panel-outline: var(--rule);
     --scrim: rgba(22, 22, 20, 0.3);
     /* Planned-cost breakdown, one neutral hue per event type */
     --cost-flight: #161614;
@@ -138,6 +142,9 @@
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
     --shadow-float: 0 10px 30px rgba(0, 0, 0, 0.12);
     --shadow-panel: -10px 0 40px rgba(0, 0, 0, 0.12);
+    --shadow-key: inset 0 -3px 0 #d4d4ce, 0 1px 2px rgba(0, 0, 0, 0.06);
+    --shadow-key-pressed: inset 0 -1px 0 #d4d4ce;
+    --shadow-key-ink: inset 0 -3px 0 rgba(0, 0, 0, 0.28);
 
     /* Stacking */
     --z-header: 5;
@@ -213,6 +220,10 @@
     --globe-land: #f4ebd3;
     --globe-line: #cdbe96;
     --globe-grid: rgba(90, 120, 135, 0.13);
+    --globe-marker-outline: transparent;
+    --frost-bg: var(--surface-raised);
+    --day-panel-bg: transparent;
+    --day-panel-outline: transparent;
     --scrim: rgba(58, 48, 38, 0.38);
     --cost-flight: var(--ink);
     --cost-lodging: #5e8fa0;
@@ -289,6 +300,9 @@
     --shadow-sm: 0 2px 6px rgba(60, 44, 20, 0.06);
     --shadow-float: 0 10px 28px rgba(58, 48, 38, 0.32);
     --shadow-panel: -24px 0 60px rgba(60, 44, 20, 0.16);
+    --shadow-key: none;
+    --shadow-key-pressed: none;
+    --shadow-key-ink: none;
 
     /* Motion */
     --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -338,6 +352,10 @@
     --globe-land: #f3dfa6;
     --globe-line: #1f2340;
     --globe-grid: rgba(255, 253, 248, 0.35);
+    --globe-marker-outline: var(--ink);
+    --frost-bg: var(--surface-raised);
+    --day-panel-bg: var(--surface-raised);
+    --day-panel-outline: var(--ink);
     --scrim: rgba(31, 35, 64, 0.35);
     --cost-flight: #7db8f0;
     --cost-lodging: #c7b2f0;
@@ -355,7 +373,7 @@
     --display-weight: 800;
     --display-weight-sm: 700;
     --display-stretch: 92%;
-    --display-scale: 1;
+    --display-scale: 0.82;
     --heading-wrap: balance;
     --body-numeric: tabular-nums;
     --label-font: var(--font-body);
@@ -416,6 +434,9 @@
     --shadow-sm: 0 3px 0 #1f2340;
     --shadow-float: 0 6px 0 #1f2340, 0 14px 30px rgba(31, 78, 94, 0.22);
     --shadow-panel: -6px 0 0 #1f2340;
+    --shadow-key: none;
+    --shadow-key-pressed: none;
+    --shadow-key-ink: none;
 
     /* Motion */
     --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
