@@ -1,5 +1,5 @@
-.callout { position: absolute; z-index: 3; width: 260px; background: var(--surface-raised); border: 1px solid var(--ink); border-radius: var(--radius-lg); box-shadow: var(--shadow); padding: 14px; display: grid; gap: var(--space-2); animation: var(--kf-pop-in) 0.25s both; }
-.title { margin: 0; font: 700 20px/1.15 var(--font-display); }
+.callout { position: absolute; z-index: 3; width: 260px; background: var(--surface-raised); border: var(--stroke) solid var(--ink); border-radius: var(--radius-lg); box-shadow: var(--shadow); padding: 14px; display: grid; gap: var(--space-2); animation: var(--kf-pop-in) 0.25s both; }
+.title { margin: 0; font: var(--display-weight) 20px/1.15 var(--font-display); font-stretch: var(--display-stretch); }
 .list { display: grid; gap: 6px; }
 .list button { text-align: left; border: var(--stroke) solid var(--card-outline); background: var(--surface-inset); border-radius: var(--radius-sm); padding: 7px 10px; display: grid; }
 .list button[aria-current="true"], .list button:hover { border-color: var(--ink); }

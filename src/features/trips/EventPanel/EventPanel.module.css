@@ -1,10 +1,10 @@
 .step { display: flex; gap: var(--space-2); }
-.barTitle { font: 600 var(--text-lg) var(--font-display); }
+.barTitle { font: var(--display-weight) var(--text-lg) var(--font-display); font-stretch: var(--display-stretch); }
 /* Mark as reviewed (IMPORT-7): in the bar, or under the tags on a phone, where the bar has no room for it. */
 .reviewInBar { display: contents; }
 .reviewInHead { display: none; margin: 0; }
 .reviewInHead svg { width: 14px; height: 14px; }
-.more { width: var(--tap); height: var(--tap); border-radius: 50%; border: 1px solid var(--control-border); background: none; display: grid; place-items: center; color: var(--ink-2); }
+.more { width: var(--tap); height: var(--tap); border-radius: 50%; border: var(--stroke) solid var(--control-border); background: none; display: grid; place-items: center; color: var(--ink-2); }
 .more svg { width: 16px; height: 16px; }
 .more:hover, .more[aria-expanded="true"] { border-color: var(--ink); color: var(--ink); }
 .moreMenu .menuPopup { top: calc(var(--tap) + 6px); min-width: 190px; }
@@ -12,12 +12,12 @@
 .gone { margin: var(--space-4) var(--space-5) 0; }
 
 .head { display: grid; gap: var(--space-2); }
-.when { margin: 0; display: flex; align-items: center; gap: var(--space-2); font: 500 12px var(--font-data); letter-spacing: 0.06em; color: var(--ink-3); }
+.when { margin: 0; display: flex; align-items: center; gap: var(--space-2); font: 500 12px var(--font-data); font-variant-numeric: tabular-nums; letter-spacing: 0.06em; color: var(--ink-3); }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tags:empty { display: none; }
 
 .section { display: grid; gap: var(--space-3); }
-.label { margin: 0; font: 500 11px var(--font-data); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-3); }
+.label { margin: 0; font: var(--label-weight) var(--label-size) var(--label-font); letter-spacing: var(--label-tracking); text-transform: var(--label-transform); color: var(--ink-3); }
 .links { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .notes { margin: 0; white-space: pre-wrap; line-height: 1.55; }
 

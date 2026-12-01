@@ -24,7 +24,7 @@
 .kebab svg { width: 16px; height: 16px; }
 .kebab:hover, .kebab[aria-expanded="true"] { border-color: var(--ink); background: var(--surface-raised); color: var(--ink); }
 
-.time { overflow-wrap: anywhere; font: 500 12px var(--font-data); color: var(--ink-3); letter-spacing: 0.06em; }
+.time { overflow-wrap: anywhere; font: 500 12px var(--font-data); font-variant-numeric: tabular-nums; color: var(--ink-3); letter-spacing: 0.06em; }
 .title { font-weight: 500; overflow-wrap: anywhere; }
 .flight {}
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }

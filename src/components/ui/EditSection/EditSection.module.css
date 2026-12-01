@@ -1,7 +1,7 @@
 .section { display: grid; gap: var(--space-3); }
 .head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--tap); }
 /* Section headings read the same in the view and while editing. */
-.title { margin: 0; font: 500 11px var(--font-data); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-3); }
+.title { margin: 0; font: var(--label-weight) var(--label-size) var(--label-font); letter-spacing: var(--label-tracking); text-transform: var(--label-transform); color: var(--ink-3); }
 .section[data-editing] { padding: var(--space-4); margin-inline: calc(-1 * var(--space-4)); border: var(--stroke) solid var(--card-outline); border-radius: var(--radius-lg); background: var(--surface-inset); }
 .form { display: grid; gap: var(--space-3); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding-top: var(--space-1); }

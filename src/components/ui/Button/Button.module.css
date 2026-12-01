@@ -1,6 +1,6 @@
 .button {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
-  border: 1px solid var(--ink); background: none; border-radius: var(--radius-pill);
+  border: var(--stroke) solid var(--ink); background: none; border-radius: var(--radius-pill);
   padding: 9px 16px; min-height: 36px;
   font-size: var(--text-md); font-weight: 500; line-height: 1.2; text-decoration: none;
   transition: background 0.2s, transform 0.15s, border-color 0.2s, opacity 0.2s;

@@ -71,7 +71,10 @@ const COPY: Record<Exclude<SignInState, null> | "ready", Copy> = {
   },
   inviteWrongAccount: {
     title: "You're invited",
-    banner: { tone: "danger", text: "This invitation is for a different account. Switch to the account it was sent to." },
+    banner: {
+      tone: "danger",
+      text: "This invitation is for a different account. Switch to the account it was sent to.",
+    },
     button: SWITCH,
   },
   inviteInvalid: {

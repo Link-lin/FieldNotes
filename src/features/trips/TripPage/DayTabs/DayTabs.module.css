@@ -5,13 +5,13 @@
 .tabs::-webkit-scrollbar-track { background: transparent; }
 .tabs::-webkit-scrollbar-thumb { background: var(--control-border); border-radius: var(--radius-pill); }
 .tabs::-webkit-scrollbar-thumb:hover { background: var(--ink-3); }
-.tab { flex: none; text-align: left; display: grid; gap: 1px; padding: 8px var(--space-4) 9px; border: 1px solid var(--rule); background: var(--surface-raised); border-radius: var(--radius-lg); min-width: 120px; transition: background-color 0.28s var(--ease-out), border-color 0.28s var(--ease-out), color 0.28s var(--ease-out), transform 0.16s var(--ease-out); }
+.tab { flex: none; text-align: left; display: grid; gap: 1px; padding: 8px var(--space-4) 9px; border: var(--stroke) solid var(--card-outline); background: var(--surface-raised); border-radius: var(--radius-lg); min-width: 120px; transition: background-color 0.28s var(--ease-out), border-color 0.28s var(--ease-out), color 0.28s var(--ease-out), transform 0.16s var(--ease-out); }
 .tab .top, .tab small, .today { transition: color 0.28s; }
 .tab:active { transform: scale(0.97); }
 .tab:hover { border-color: var(--ink); }
 .tab[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
 .top { font-size: var(--text-2xs); }
-.tab b { font: 700 16px/1.2 var(--font-display); }
+.tab b { font: var(--display-weight) 16px/1.2 var(--font-display); font-stretch: var(--display-stretch); font-variant-numeric: tabular-nums; }
 .tab small { font-size: var(--text-xs); }
 .tab[data-outside="true"] .top { color: var(--danger-ink); }
 .tab[aria-selected="true"] .top { color: inherit; }

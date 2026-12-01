@@ -1,14 +1,14 @@
 .overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-7); }
 .intro { display: grid; gap: var(--space-2); }
 .intro > p { margin: 0; color: var(--ink-2); }
-.intro > :global(.mono) { color: var(--ink-3); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.14em; }
-.intro h2 { font: 700 clamp(32px, 4vw, 44px)/1.1 var(--font-display); }
+.intro > :global(.mono) { color: var(--ink-3); font-size: var(--text-xs); }
+.intro h2 { font: var(--display-weight) clamp(32px, 4vw, 44px)/1.1 var(--font-display); font-stretch: var(--display-stretch); }
 .intro h2:focus { outline: none; }
 .groups { display: grid; gap: var(--space-7); min-width: 0; }
 .group { display: grid; gap: var(--space-2); }
 .groupHead { display: flex; align-items: baseline; gap: var(--space-2); }
-.groupHead h3 { font: 700 24px/1.2 var(--font-display); }
-.groupHead span { color: var(--ink-3); font-size: var(--text-xs); }
+.groupHead h3 { font: var(--display-weight) 24px/1.2 var(--font-display); font-stretch: var(--display-stretch); }
+.groupHead span { color: var(--ink-3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .hint { margin: 0; color: var(--ink-3); font-size: var(--text-sm); }
 .card { padding: var(--space-5); }
 .tasks { gap: 0; }
