@@ -13,6 +13,8 @@
 }
 
 .lead {
+  grid-column: 1;
+  grid-row: 1;
   display: grid;
   gap: 10px;
   min-width: 0;
@@ -81,6 +83,8 @@
 }
 
 .actions {
+  grid-column: 1;
+  grid-row: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -98,16 +102,22 @@
 }
 
 .upNext {
+  grid-column: 2;
+  grid-row: 1 / span 2;
   align-self: center;
   width: 100%;
 }
 
 .stamp {
+  grid-column: 3;
+  grid-row: 1 / span 2;
   align-self: center;
 }
 
 /* DASH-8: a trip's cover takes the stamp's place, as a small print that opens at full size. */
 .cover {
+  grid-column: 3;
+  grid-row: 1 / span 2;
   align-self: center;
   padding: 0;
   border: 4px solid var(--surface-raised);
@@ -313,6 +323,11 @@
     grid-row: 1;
   }
 
+  .actions {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
   .stamp,
   .cover {
     grid-column: 2;
@@ -326,7 +341,7 @@
 
   .upNext {
     grid-column: 1 / -1;
-    grid-row: 2;
+    grid-row: 3;
     width: 100%;
     min-width: 0;
   }

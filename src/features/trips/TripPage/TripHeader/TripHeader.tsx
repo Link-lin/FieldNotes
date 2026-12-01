@@ -93,40 +93,40 @@ export function TripHeader({
               {!trip.primaryOwner && trip.ownerName ? `, shared by ${trip.ownerName}` : ""}
             </Tag>
           </div>
-          <div className={styles.actions}>
-            {canEdit ? (
-              <Button className={cx(styles.action, styles.addAction)} variant="fill" data-add-top onClick={onAdd}>
+        </div>
+        <div className={styles.actions}>
+          {canEdit ? (
+            <Button className={cx(styles.action, styles.addAction)} variant="fill" data-add-top onClick={onAdd}>
+              <span className={styles.keyCap} aria-hidden="true">
+                <PlusIcon />
+              </span>
+              <span className={styles.actionLabel}>Add to itinerary</span>
+            </Button>
+          ) : null}
+          {canManage ? (
+            <>
+              <Button className={styles.action} data-edit-trip onClick={onEdit}>
                 <span className={styles.keyCap} aria-hidden="true">
-                  <PlusIcon />
+                  <EditIcon />
                 </span>
-                <span className={styles.actionLabel}>Add to itinerary</span>
+                <span className={styles.actionLabel}>Trip details</span>
               </Button>
-            ) : null}
-            {canManage ? (
-              <>
-                <Button className={styles.action} data-edit-trip onClick={onEdit}>
-                  <span className={styles.keyCap} aria-hidden="true">
-                    <EditIcon />
-                  </span>
-                  <span className={styles.actionLabel}>Trip details</span>
-                </Button>
-                <Button className={styles.action} data-share-trip onClick={onShare}>
-                  <span className={styles.keyCap} aria-hidden="true">
-                    <ShareIcon />
-                  </span>
-                  <span className={styles.actionLabel}>Share</span>
-                </Button>
-              </>
-            ) : null}
-            {trip.atlasLocation ? (
-              <ButtonLink className={styles.action} variant={canEdit ? "quiet" : "outline"} href={`/?focus=${trip.id}`}>
-                <span className={cx(styles.keyCap, styles.globeCap)} aria-hidden="true">
-                  <GlobeIcon />
+              <Button className={styles.action} data-share-trip onClick={onShare}>
+                <span className={styles.keyCap} aria-hidden="true">
+                  <ShareIcon />
                 </span>
-                <span className={styles.actionLabel}>Show on globe</span>
-              </ButtonLink>
-            ) : null}
-          </div>
+                <span className={styles.actionLabel}>Share</span>
+              </Button>
+            </>
+          ) : null}
+          {trip.atlasLocation ? (
+            <ButtonLink className={styles.action} variant={canEdit ? "quiet" : "outline"} href={`/?focus=${trip.id}`}>
+              <span className={cx(styles.keyCap, styles.globeCap)} aria-hidden="true">
+                <GlobeIcon />
+              </span>
+              <span className={styles.actionLabel}>Show on globe</span>
+            </ButtonLink>
+          ) : null}
         </div>
         <UpNext className={styles.upNext} trip={trip} items={items} onOpen={onOpenEvent} compact={compact} />
         {showVisual && !trip.cover ? (
