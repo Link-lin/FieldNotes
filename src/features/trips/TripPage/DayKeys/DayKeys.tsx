@@ -17,6 +17,8 @@ type Props = {
   onSelect: (day: string, focus: boolean) => void;
 };
 
+const STRIP_PAD = 16;
+
 /**
  * TRIP-2 / trip-page-v1 item 4: phone day picker (<= 600 px) and desktop day keys (> 600 px)
  * with ARIA tabs, arrow-key navigation, snapping scroll strip, and per-theme art
@@ -36,29 +38,56 @@ export function DayKeys({ trip, days, byDate, eventCount, pinCount, selected, on
   const hint =
     selected === "all" ? summary : `${dayTag(trip, selected)}${selected === trip.today ? " · Today" : ""} · ${summary}`;
 
-  // Keep the chosen key in view in the scrolling strip, gliding there unless motion is reduced.
+  // Keep the chosen key fully visible with breathing room, landing on an exact snap target so
+  // scroll-snap proximity never pulls the chosen key partly off-screen.
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = strip.current;
     if (!el) return;
-    const keepInView = () => {
+    let cancelled = false;
+    const keepInView = (instant = false) => {
+      if (cancelled) return;
       const tab = el.querySelector<HTMLElement>(`[aria-selected="true"]`);
       if (!tab || !el.clientWidth) return;
+      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+      if (maxScroll === 0) return;
       const left = tab.offsetLeft - el.offsetLeft;
       const right = left + tab.offsetWidth;
-      const pad = 24;
-      let to: number | null = null;
-      if (left - pad < el.scrollLeft) to = Math.max(0, left - pad);
-      else if (right + pad > el.scrollLeft + el.clientWidth) to = right + pad - el.clientWidth;
-      if (to === null) return;
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (left >= el.scrollLeft + STRIP_PAD && right <= el.scrollLeft + el.clientWidth - STRIP_PAD) return;
+
+      const tabs = Array.from(el.querySelectorAll<HTMLElement>('[role="tab"]'));
+      let to: number;
+      if (tab === tabs[0]) {
+        to = 0;
+      } else if (tab === tabs[tabs.length - 1]) {
+        to = maxScroll;
+      } else {
+        const minTo = Math.max(0, right + STRIP_PAD - el.clientWidth);
+        const maxTo = Math.min(maxScroll, Math.max(0, left - STRIP_PAD));
+        const ideal = Math.max(0, Math.min(maxScroll, left + tab.offsetWidth / 2 - el.clientWidth / 2));
+        const candidates = [
+          0,
+          maxScroll,
+          ...tabs.map((t) => Math.max(0, Math.min(maxScroll, t.offsetLeft - el.offsetLeft - STRIP_PAD))),
+        ];
+        const valid = candidates.filter((pos) => pos >= minTo && pos <= maxTo);
+        to = valid.length
+          ? valid.reduce((best, pos) => (Math.abs(pos - ideal) < Math.abs(best - ideal) ? pos : best), valid[0]!)
+          : ideal;
+      }
+      const reduce = instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       el.scrollTo({ left: to, behavior: reduce ? "auto" : "smooth" });
     };
-    const observer = new ResizeObserver(keepInView);
+    // Also reveal the selected day when widening the phone picker back into keys, or after fonts settle.
+    const observer = new ResizeObserver(() => keepInView(true));
     observer.observe(el);
-    keepInView();
-    return () => observer.disconnect();
-  }, [selected]);
+    keepInView(false);
+    void document.fonts?.ready.then(() => keepInView(true));
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
+  }, [selected, days.length]);
 
   function onKeyDown(e: React.KeyboardEvent) {
     const i = index;
@@ -121,6 +150,7 @@ export function DayKeys({ trip, days, byDate, eventCount, pinCount, selected, on
           variant={0}
           onSelect={() => onSelect("all", false)}
           num="All"
+          hideVisualNum
           srPrefix=""
           date="Whole trip"
           counts={`${plural(eventCount, "event")}, ${plural(pinCount, "pin")}`}
@@ -141,7 +171,8 @@ export function DayKeys({ trip, days, byDate, eventCount, pinCount, selected, on
               variant={i % 3}
               onSelect={() => onSelect(d, false)}
               num={outside ? "Out" : String(n)}
-              srPrefix={outside ? "Outside trip dates " : "Day "}
+              hideVisualNum={outside}
+              srPrefix={outside ? "Outside trip dates" : "Day "}
               date={fmtDay(d)}
               counts={dayList.length ? `${plural(dayList.length, "event")}, ${plural(pins, "pin")}` : "Nothing planned"}
             />
@@ -162,6 +193,7 @@ function DayKey({
   variant,
   onSelect,
   num,
+  hideVisualNum = false,
   srPrefix,
   date,
   counts,
@@ -175,6 +207,7 @@ function DayKey({
   variant: number;
   onSelect: () => void;
   num: string;
+  hideVisualNum?: boolean;
   srPrefix: string;
   date: string;
   counts: string;
@@ -202,7 +235,7 @@ function DayKey({
       <span className={styles.numRow}>
         <span className={styles.num}>
           {srPrefix ? <span className="visually-hidden">{srPrefix}</span> : null}
-          {num}
+          {hideVisualNum ? <span aria-hidden="true">{num}</span> : num}
         </span>
         {today ? <span className={cx("mono", styles.today)}>Today</span> : null}
       </span>
@@ -212,7 +245,7 @@ function DayKey({
   );
 }
 
-/** Inline Archipelago island silhouette (sand + green hill, sandbar for empty days, coral flag when chosen). */
+/** Inline Archipelago island silhouette (sand + green hill, sandbar for empty days, twin islets for Whole trip, coral flag when chosen). */
 function IslandSvg({
   all,
   empty,
@@ -241,8 +274,20 @@ function IslandSvg({
     <svg viewBox="0 0 88 52" width="80" height="48" focusable="false">
       {all ? (
         <>
-          <ellipse cx="44" cy="36" rx="28" ry="11" fill="var(--surface-raised)" stroke="var(--ink)" strokeWidth="2" />
-          <path d="M35 35l9-12 9 12z" fill="var(--ink)" />
+          <path
+            d="M8 38c4-10 19-15 33-12 10 2 13 11 4 16-10 6-30 6-37 1-2-2-2-3 0-5z"
+            fill="var(--globe-land)"
+            stroke="var(--ink)"
+            strokeWidth={selected ? "2.3" : "2"}
+          />
+          <path d="M16 35c3-5 14-8 22-6 5 1 6 6 2 8-6 3-18 3-24 0z" fill="var(--positive)" />
+          <path
+            d="M52 39c3-7 14-10 23-8 7 2 8 8 2 12-7 4-20 4-25 1-2-1-1-3 0-5z"
+            fill="var(--globe-land)"
+            stroke="var(--ink)"
+            strokeWidth={selected ? "2.3" : "2"}
+          />
+          <path d="M58 37c2-3 9-5 15-4 3 1 4 4 1 6-4 2-12 2-16 0z" fill="var(--positive)" />
         </>
       ) : empty ? (
         <ellipse cx="44" cy="38" rx="22" ry="6" fill="var(--globe-land)" stroke="var(--ink)" strokeWidth="2" />

@@ -9,9 +9,10 @@
 
 .strip {
   display: flex;
-  gap: var(--space-4);
+  gap: var(--space-3);
   overflow-x: auto;
   scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--space-4);
   scrollbar-width: thin;
   scrollbar-color: var(--control-border) transparent;
   padding: 2px 2px 0;
@@ -37,17 +38,17 @@
   background: var(--ink-3);
 }
 
-/* Paper (default): text tabs on the page, chosen tab underlined in ink. */
+/* Paper (default): text tabs on the page, equal date-key width, chosen tab underlined in ink. */
 .key {
   position: relative;
-  flex: none;
+  flex: 0 0 116px;
+  min-width: 116px;
   scroll-snap-align: start;
   display: grid;
   align-content: start;
   justify-items: start;
   gap: 2px;
-  min-width: 88px;
-  min-height: 72px;
+  min-height: 76px;
   padding: var(--space-2) var(--space-3) 10px;
   border: 0;
   border-bottom: 3px solid transparent;
@@ -56,6 +57,15 @@
   color: var(--ink-2);
   text-align: left;
   transition: color 0.28s var(--ease-out), border-color 0.28s var(--ease-out), background-color 0.28s var(--ease-out);
+}
+
+.key:last-child {
+  scroll-snap-align: end;
+}
+
+/* Whole trip and Outside keys match the uniform width unless their counts label needs more room. */
+.key:is([data-all], [data-outside]) {
+  flex: 0 0 auto;
 }
 
 .key:hover {
@@ -89,10 +99,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.key[data-all] .num {
-  font-size: calc(18px * var(--display-scale));
-}
-
 .key[data-outside] .num {
   color: var(--danger-ink);
 }
@@ -112,13 +118,16 @@
 }
 
 .counts {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--text-xs);
   color: var(--ink-3);
   line-height: 1.25;
   white-space: nowrap;
 }
 
-/* Instrument: white physical keys (--shadow-key), display day number, chosen key ink with 160 ms orange LED. */
+/* Instrument: uniform white physical keys (--shadow-key), display day number, chosen key ink with 160 ms orange LED. */
 :global([data-theme="instrument"]) .strip {
   border-bottom: 0;
   gap: 10px;
@@ -126,8 +135,9 @@
 }
 
 :global([data-theme="instrument"]) .key {
-  min-width: 96px;
-  min-height: 78px;
+  flex: 0 0 120px;
+  min-width: 120px;
+  min-height: 80px;
   padding: 10px 12px 12px;
   border: var(--stroke) solid var(--control-border);
   border-radius: var(--radius-md);
@@ -138,8 +148,12 @@
     background-color 0.22s var(--ease-out),
     border-color 0.22s var(--ease-out),
     color 0.22s var(--ease-out),
-    transform 90ms var(--ease-spring),
-    box-shadow 90ms var(--ease-spring);
+    transform var(--button-press-dur) var(--ease-spring),
+    box-shadow var(--button-press-dur) var(--ease-spring);
+}
+
+:global([data-theme="instrument"]) .key:is([data-all], [data-outside]) {
+  flex: 0 0 auto;
 }
 
 :global([data-theme="instrument"]) .key:hover {
@@ -147,7 +161,7 @@
 }
 
 :global([data-theme="instrument"]) .key:active {
-  transform: translateY(1px);
+  transform: var(--button-press);
   box-shadow: var(--shadow-key-pressed);
 }
 
@@ -159,8 +173,8 @@
 }
 
 :global([data-theme="instrument"]) .key[aria-selected="true"]:active {
-  transform: translateY(1px);
-  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--on-ink) 20%, transparent);
+  transform: var(--button-press);
+  box-shadow: var(--shadow-key-ink-pressed);
 }
 
 :global([data-theme="instrument"]) .led {
@@ -185,10 +199,6 @@
 :global([data-theme="instrument"]) .num {
   color: inherit;
   font-size: calc(28px * var(--display-scale));
-}
-
-:global([data-theme="instrument"]) .key[data-all] .num {
-  font-size: calc(22px * var(--display-scale));
 }
 
 :global([data-theme="instrument"]) .key[data-outside]:not([aria-selected="true"]) .num {
@@ -220,8 +230,9 @@
 }
 
 :global([data-theme="archipelago"]) .key {
-  min-width: 104px;
-  min-height: 108px;
+  flex: 0 0 116px;
+  min-width: 116px;
+  min-height: 112px;
   padding: 4px 8px 6px;
   border: 0;
   border-radius: var(--radius-md);
@@ -230,6 +241,10 @@
   text-align: center;
   gap: 4px;
   color: var(--ink);
+}
+
+:global([data-theme="archipelago"]) .key:is([data-all], [data-outside]) {
+  flex: 0 0 auto;
 }
 
 :global([data-theme="archipelago"]) .key:hover {
