@@ -1,5 +1,5 @@
 .step { display: flex; gap: var(--space-2); }
-.barTitle { font: var(--display-weight) var(--text-lg) var(--font-display); font-stretch: var(--display-stretch); }
+.barTitle { font-family: var(--font-display); font-size: var(--text-lg); font-weight: var(--display-weight-sm); font-stretch: var(--display-stretch); }
 /* Mark as reviewed (IMPORT-7): in the bar, or under the tags on a phone, where the bar has no room for it. */
 .reviewInBar { display: contents; }
 .reviewInHead { display: none; margin: 0; }
@@ -17,7 +17,7 @@
 .tags:empty { display: none; }
 
 .section { display: grid; gap: var(--space-3); }
-.label { margin: 0; font: var(--label-weight) var(--label-size) var(--label-font); letter-spacing: var(--label-tracking); text-transform: var(--label-transform); color: var(--ink-3); }
+.label { margin: 0; font-family: var(--label-font); font-size: var(--label-size); font-weight: max(500, var(--label-weight)); letter-spacing: var(--label-tracking); text-transform: var(--label-transform); color: var(--ink-3); }
 .links { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .notes { margin: 0; white-space: pre-wrap; line-height: 1.55; }
 

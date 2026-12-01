@@ -1,9 +1,9 @@
 .card { position: relative; background: var(--surface-raised); border: var(--stroke) solid var(--card-outline); border-radius: var(--radius-2xl); padding: 18px var(--space-5) var(--space-3); box-shadow: var(--shadow-sm); display: grid; gap: 10px; transition: transform 0.25s, box-shadow 0.25s, border-color 0.2s; animation: var(--kf-rise) 0.5s both; }
 .card:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
 .card[data-selected="true"] { border-color: var(--ink); box-shadow: var(--shadow); }
-/* Status edge: upcoming uses --status-ink, ongoing uses --ink, quiet past. */
+/* Status edge: upcoming uses --status-line, ongoing uses --ink, quiet past. */
 .card::before { content: ""; position: absolute; left: 0; top: 22px; bottom: 22px; width: 3px; border-radius: 0 var(--radius-2xs) var(--radius-2xs) 0; background: var(--rule); }
-.card[data-status="upcoming"]::before { background: var(--status-ink); }
+.card[data-status="upcoming"]::before { background: var(--status-line); }
 .card[data-status="ongoing"]::before { background: var(--ink); }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .topEnd { display: inline-flex; align-items: center; gap: 10px; flex-wrap: nowrap; margin-left: auto; }
@@ -16,9 +16,9 @@
 .kebab svg { width: 16px; height: 16px; }
 .kebab:hover, .kebab[aria-expanded="true"] { border-color: var(--ink); background: var(--surface-raised); color: var(--ink); }
 .when { color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.when b { color: var(--accent-ink); font-weight: var(--label-weight); }
+.when b { color: var(--accent-ink); font-weight: max(500, var(--label-weight)); }
 .card[data-status="past"] .when b { color: var(--ink-3); }
-.title { margin: 0; font: var(--display-weight) 26px/1.12 var(--font-display); font-stretch: var(--display-stretch); }
+.title { margin: 0; font-family: var(--font-display); font-size: calc(26px * var(--display-scale)); line-height: 1.12; font-weight: var(--display-weight); font-stretch: var(--display-stretch); }
 .title a { text-decoration: none; }
 .title a:hover { color: var(--accent-ink); }
 .dest { color: var(--ink-2); margin: -4px 0 0; }
@@ -33,7 +33,7 @@
 @media (min-width: 901px) and (min-height: 620px) {
   .card { padding: var(--space-3) 18px 4px; gap: 6px; border-radius: var(--radius-xl); }
   .card::before { top: 16px; bottom: 16px; }
-  .title { font-size: 22px; }
+  .title { font-size: calc(22px * var(--display-scale)); }
   .dest { font-size: 14px; }
   .actions { padding: 2px 0 4px; }
 }

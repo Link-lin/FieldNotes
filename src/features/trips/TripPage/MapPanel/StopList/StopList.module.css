@@ -2,7 +2,7 @@
 .stop { display: flex; gap: 10px; align-items: baseline; padding: 6px var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-md); transition: background 0.2s, box-shadow 0.2s; }
 .stop[data-lit] { background: var(--accent-wash); box-shadow: inset 3px 0 0 var(--accent); }
 .stop small { color: var(--ink-3); margin-left: auto; white-space: nowrap; }
-.dayChip { font: var(--label-weight) max(10px, var(--label-min)) var(--label-font); letter-spacing: var(--label-tracking); color: var(--ink-3); text-transform: var(--label-transform); font-variant-numeric: tabular-nums; padding: var(--space-2) var(--space-2) 0; }
+.dayChip { font-family: var(--label-font); font-size: max(10px, var(--label-min)); font-weight: max(500, var(--label-weight)); letter-spacing: calc(var(--label-tracking) * 0.7143); color: var(--ink-3); text-transform: var(--label-transform); font-variant-numeric: tabular-nums; padding: var(--space-2) var(--space-2) 0; }
 /* The stop's name opens its event; it reads as text until pointed at. */
 .name { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: text-decoration-color 0.15s; }
 .name:hover, .name:focus-visible { text-decoration-color: currentColor; }

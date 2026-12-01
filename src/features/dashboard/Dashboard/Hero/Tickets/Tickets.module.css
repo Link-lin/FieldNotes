@@ -4,4 +4,4 @@
 .ticket:focus-visible { outline-offset: var(--space-1); }
 .kind { color: var(--ink-3); align-self: center; }
 .when { font-size: var(--text-sm); color: var(--ink-2); }
-.title { grid-column: 1 / -1; font: var(--display-weight) var(--text-lg)/1.3 var(--font-display); font-stretch: var(--display-stretch); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title { grid-column: 1 / -1; font-family: var(--font-display); font-size: var(--text-lg); line-height: 1.3; font-weight: var(--display-weight-sm); font-stretch: var(--display-stretch); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

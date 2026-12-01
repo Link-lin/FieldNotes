@@ -1,5 +1,5 @@
 .notes { display: grid; gap: var(--space-2); }
-.label { font: var(--label-weight) var(--label-size) var(--label-font); letter-spacing: var(--label-tracking); text-transform: var(--label-transform); color: var(--ink-3); }
+.label { font-family: var(--label-font); font-size: var(--label-size); font-weight: max(500, var(--label-weight)); letter-spacing: var(--label-tracking); text-transform: var(--label-transform); color: var(--ink-3); }
 .field { width: 100%; min-height: 120px; resize: vertical; padding: 10px 12px; border: var(--stroke) solid var(--control-border); border-radius: var(--radius-md); background: var(--surface-inset); line-height: 1.5; transition: border-color 0.2s, background 0.2s; }
 .field:focus { border-color: var(--ink); background: var(--surface-raised); }
 .field[aria-invalid="true"] { border-color: var(--danger-ink); }

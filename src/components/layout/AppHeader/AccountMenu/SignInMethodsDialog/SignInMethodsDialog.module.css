@@ -1,4 +1,4 @@
 .methods { list-style: none; margin: 0; padding: 0; display: grid; }
-.method { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) 0; border-top: 1px solid var(--rule); }
-.method:last-child { border-bottom: 1px solid var(--rule); }
+.method { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) 0; border-top: var(--hairline); }
+.method:last-child { border-bottom: var(--hairline); }
 .name { font-weight: 600; }

@@ -30,7 +30,7 @@
 @media (pointer: coarse) { .reset { min-height: 44px; } }
 /* The stops behind a shared marker, beside it on the map. */
 .stops { position: absolute; z-index: 3; width: min(280px, calc(100% - 16px)); padding: var(--space-2); background: var(--surface-raised); border: var(--stroke) solid var(--card-outline); border-radius: var(--radius-md); box-shadow: var(--shadow); animation: var(--kf-settle) 0.2s var(--ease-out) both; }
-.stopsHead { margin: 0 0 var(--space-1); padding: 0 var(--space-2); color: var(--ink-3); font: var(--label-weight) max(10px, var(--label-min)) var(--label-font); letter-spacing: var(--label-tracking); text-transform: var(--label-transform); font-variant-numeric: tabular-nums; }
+.stopsHead { margin: 0 0 var(--space-1); padding: 0 var(--space-2); color: var(--ink-3); font-family: var(--label-font); font-size: max(10px, var(--label-min)); font-weight: max(500, var(--label-weight)); letter-spacing: var(--label-tracking); text-transform: var(--label-transform); font-variant-numeric: tabular-nums; }
 .stops ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .stops button { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); align-items: center; padding: 6px var(--space-2); border: 0; border-radius: var(--radius-xs); background: none; color: var(--ink); font: inherit; font-size: var(--text-md); text-align: left; cursor: pointer; }
 .stops button:hover, .stops button:focus-visible { background: var(--accent-wash); }

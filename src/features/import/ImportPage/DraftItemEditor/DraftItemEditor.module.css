@@ -15,7 +15,7 @@
 .fields { border: 0; margin: var(--space-4) 0 0; padding: 0; display: grid; gap: var(--space-5); min-width: 0; }
 .errors { color: var(--danger-ink); padding-left: var(--space-5); margin: var(--space-3) 0; }
 .unsupported { display: grid; justify-items: start; gap: var(--space-2); padding: var(--space-3); border: var(--stroke) solid var(--control-border); border-radius: var(--radius-md); }
-.unsupported code { display: inline-block; margin: 0 var(--space-1); }
+.unsupported code { display: inline-block; margin: 0 var(--space-1); font-family: var(--font-code); }
 .cleanAction { grid-column: 1 / -1; display: grid; justify-items: start; gap: var(--space-2); }
 .endpoint { border: 1px solid var(--rule); border-radius: var(--radius-md); padding: var(--space-4); grid-column: 1 / -1; min-width: 0; }
 .endpoint legend { padding: 0 var(--space-2); }
