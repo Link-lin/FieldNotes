@@ -7,7 +7,7 @@
 .section { padding: clamp(18px, 3vw, 32px); border: 1px solid var(--rule); border-radius: var(--radius-2xl); background: var(--surface-raised); display: grid; gap: var(--space-5); }
 .briefFieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .step { display: flex; align-items: center; gap: var(--space-3); }
-.step > span { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--ink); color: var(--surface-raised); font: 700 var(--text-sm) var(--font-data); }
+.step > span { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--ink); color: var(--on-ink); font: 700 var(--text-sm) var(--font-data); font-variant-numeric: tabular-nums; }
 .step h2 { font-size: clamp(26px, 3vw, 36px); }
 .actions { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
 .actions a { color: var(--ink-2); }

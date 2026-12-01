@@ -3,4 +3,4 @@
 .list[hidden] { display: none; }
 .list li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); padding: var(--space-2) 10px; border-radius: 9px; cursor: pointer; font-size: 14px; color: var(--ink); }
 .list li span { color: var(--ink-3); font-size: var(--text-sm); text-align: right; }
-.list li[aria-selected="true"] { background: var(--surface); box-shadow: inset 3px 0 0 var(--accent); }
+.list li[aria-selected="true"] { background: var(--surface-inset); box-shadow: inset 3px 0 0 var(--accent); }

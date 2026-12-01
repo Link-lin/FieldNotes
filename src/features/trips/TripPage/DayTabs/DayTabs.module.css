@@ -9,7 +9,7 @@
 .tab .top, .tab small, .today { transition: color 0.28s; }
 .tab:active { transform: scale(0.97); }
 .tab:hover { border-color: var(--ink); }
-.tab[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.tab[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
 .top { font-size: var(--text-2xs); }
 .tab b { font: 700 16px/1.2 var(--font-display); }
 .tab small { font-size: var(--text-xs); }

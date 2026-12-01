@@ -2,7 +2,7 @@
 .field > label { color: var(--ink-2); }
 .field :where(input, select, textarea) {
   width: 100%; min-height: var(--control-h); padding: 9px 14px;
-  border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--surface); color: var(--ink);
+  border: var(--stroke) solid var(--control-border); border-radius: var(--radius-md); background: var(--surface-inset); color: var(--ink);
   font: inherit; font-size: var(--text-base); line-height: 1.35;
 }
 .field :where(textarea) { min-height: 80px; resize: vertical; }

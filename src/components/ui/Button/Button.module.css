@@ -13,7 +13,7 @@
 .button svg { width: 15px; height: 15px; flex: none; }
 
 .outline {}
-.fill { background: var(--ink); color: var(--surface); }
+.fill { background: var(--ink); color: var(--on-ink); }
 .fill:hover { background: var(--ink); opacity: 0.9; }
 .quiet { border-color: var(--control-border); color: var(--ink-2); padding: 6px 12px; font-size: var(--text-sm); min-height: 30px; }
 .quiet:hover { border-color: var(--ink); color: var(--ink); }

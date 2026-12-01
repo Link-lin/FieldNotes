@@ -32,6 +32,7 @@ function readGlobeColors(): GlobeColors {
     oceanB: css("--globe-ocean-b"),
     land: css("--globe-land"),
     landLine: css("--globe-line"),
+    grid: css("--globe-grid"),
     ink: css("--ink"),
     ink3: css("--ink-3"),
     surface: css("--surface"),

@@ -17,6 +17,7 @@ export type GlobeColors = Record<
   | "oceanB"
   | "land"
   | "landLine"
+  | "grid"
   | "ink"
   | "ink3"
   | "surface"
@@ -27,11 +28,16 @@ export type GlobeColors = Record<
   string
 >;
 
-function hexAlpha(hex: string, alpha: number, fallback: string): string {
-  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return fallback;
-  const n = parseInt(m[1]!, 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+function colorWithAlpha(color: string, alpha: number): string {
+  const c = color.trim();
+  const hex = /^#([0-9a-f]{6})$/i.exec(c);
+  if (hex) {
+    const n = parseInt(hex[1]!, 16);
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+  }
+  const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(c);
+  if (rgb) return `rgba(${rgb[1]},${rgb[2]},${rgb[3]},${alpha})`;
+  return "transparent";
 }
 /**
  * View state. w/h: canvas size; sx/sy/sw/sh: the stage the globe is centred in (on desktop the
@@ -82,8 +88,8 @@ export function drawGlobe(
   ctx.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
   ctx.clearRect(0, 0, s.w, s.h);
   const halo = ctx.createRadialGradient(cx, cy, R * 0.97, cx, cy, R * 1.09);
-  halo.addColorStop(0, hexAlpha(colors.surfaceRaised, 0.9, "rgba(255,253,246,0.9)"));
-  halo.addColorStop(1, hexAlpha(colors.surfaceRaised, 0, "rgba(255,253,246,0)"));
+  halo.addColorStop(0, colorWithAlpha(colors.surfaceRaised, 0.9));
+  halo.addColorStop(1, colorWithAlpha(colors.surfaceRaised, 0));
   ctx.fillStyle = halo;
   ctx.beginPath();
   ctx.arc(cx, cy, R * 1.09, 0, 7);
@@ -97,7 +103,7 @@ export function drawGlobe(
   ctx.fill();
   ctx.beginPath();
   path(GRATICULE);
-  ctx.strokeStyle = "rgba(90,120,135,0.13)";
+  ctx.strokeStyle = colors.grid;
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.beginPath();
@@ -134,7 +140,7 @@ export function drawGlobe(
     (a, b) => Number(a.trips.some((t) => t.id === selectedId)) - Number(b.trips.some((t) => t.id === selectedId)),
   );
   // Country names go under the markers and never cover a marker or its label.
-  const markerFont = `600 11.5px ${colors.fontBody || "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"}`;
+  const markerFont = `600 11.5px ${colors.fontBody}`;
   ctx.font = markerFont;
   const keepOut: Box[] = [];
   for (const g of groups) {
@@ -250,7 +256,7 @@ function drawCountryNames(
   keepOut: Box[],
 ) {
   ctx.save();
-  ctx.font = `500 10px ${colors.fontData || "ui-monospace, monospace"}`;
+  ctx.font = `500 10px ${colors.fontData}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";

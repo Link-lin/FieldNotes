@@ -3,7 +3,7 @@
 .popup[hidden] { display: none; }
 .item { display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; background: none; border: 0; padding: 9px 10px; border-radius: 9px; font-size: 14px; font-weight: 500; text-decoration: none; }
 .item svg { width: 15px; height: 15px; flex: none; }
-.item:hover, .item:focus-visible { background: var(--surface); }
+.item:hover, .item:focus-visible { background: var(--surface-inset); }
 .danger { color: var(--danger-ink); }
 .danger:hover, .danger:focus-visible { background: var(--danger-soft); }
 .header { display: grid; gap: 2px; padding: 8px 10px 10px; border-bottom: 1px dashed var(--rule); margin-bottom: 4px; }

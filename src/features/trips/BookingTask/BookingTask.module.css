@@ -6,7 +6,7 @@ button.title { padding: 0; border: 0; background: none; font: inherit; font-weig
 /* Actions stay in plain ink when an overdue task turns the row vermilion. */
 .actions, .editor { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin-top: var(--space-1); color: var(--ink-2); font-weight: 500; }
 .editor { gap: var(--space-2); }
-.editor input { min-height: 30px; padding: 3px 10px; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font-size: var(--text-md); }
+.editor input { min-height: 30px; padding: 3px 10px; border: var(--stroke) solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface-inset); color: var(--ink); font-size: var(--text-md); }
 .editor input[aria-invalid="true"] { border-color: var(--danger-ink); box-shadow: 0 0 0 1px var(--danger-ink); }
 .editor > .save { padding: 6px 14px; min-height: 30px; font-size: var(--text-sm); }
 .hint { font-size: var(--text-sm); color: var(--ink-3); }

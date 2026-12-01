@@ -5,8 +5,8 @@
 }
 .tag svg { width: 9px; height: 9px; }
 .plain {}
-.upcoming, .need { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
-.ongoing { background: var(--ink); color: var(--surface); }
+.upcoming, .need { border-color: var(--status-ink); color: var(--status-ink); background: var(--status-soft); }
+.ongoing { background: var(--ink); color: var(--on-ink); }
 .past, .soft { border-color: var(--rule); color: var(--ink-2); }
-.booked { border-color: transparent; color: var(--positive); background: var(--positive-soft); }
+.booked { border-color: transparent; color: var(--positive-ink); background: var(--positive-soft); }
 .price { border-color: var(--rule); color: var(--ink); background: var(--surface-raised); text-transform: none; letter-spacing: 0.02em; }

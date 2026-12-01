@@ -3,7 +3,7 @@
 .card[data-selected="true"] { border-color: var(--ink); box-shadow: var(--shadow); }
 /* Status edge: vermilion upcoming, ink ongoing, quiet past. */
 .card::before { content: ""; position: absolute; left: 0; top: 22px; bottom: 22px; width: 3px; border-radius: 0 3px 3px 0; background: var(--rule); }
-.card[data-status="upcoming"]::before { background: var(--accent); }
+.card[data-status="upcoming"]::before { background: var(--status-ink); }
 .card[data-status="ongoing"]::before { background: var(--ink); }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }

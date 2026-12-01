@@ -12,10 +12,11 @@
 .pin { cursor: pointer; }
 .pin:focus-visible { outline: none; }
 .dot { fill: var(--ink); stroke: var(--surface-raised); stroke-width: 3; }
-.need { fill: var(--accent-ink); }
+.need { fill: var(--accent-fill); }
 .pin:focus-visible .dot, .pin[data-lit] .dot { stroke: var(--accent); stroke-width: 4; }
-.pinNum { fill: var(--surface); font: 700 12px var(--font-data); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-.pinLabel { font: 600 12px var(--font-body); fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; pointer-events: none; }
+.pinNum { fill: var(--on-ink); font: 700 12px var(--font-data); font-variant-numeric: tabular-nums; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.need + .pinNum { fill: var(--on-accent); }
+.pinLabel { font: 600 12px var(--font-body); fill: var(--ink); paint-order: stroke; stroke: var(--surface-inset); stroke-width: 5px; stroke-linejoin: round; pointer-events: none; }
 .controls { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .zoom { position: absolute; left: var(--space-3); top: var(--space-3); display: grid; gap: 6px; pointer-events: auto; }
 .zoom button { width: var(--tap); height: var(--tap); border-radius: 50%; border: 1px solid var(--ink); background: var(--surface-raised); font: 600 17px/1 var(--font-body); display: grid; place-items: center; }

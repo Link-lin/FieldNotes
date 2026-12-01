@@ -18,7 +18,7 @@ export type SignInState =
   | "inviteError"
   | null;
 
-type Copy = { title: string; lead?: string; banner?: { tone: "warn" | "info"; text: string }; button?: string };
+type Copy = { title: string; lead?: string; banner?: { tone: "danger" | "info"; text: string }; button?: string };
 
 const SIGN_IN = "Continue with Google";
 const APPLE = "Continue with Apple";
@@ -34,7 +34,7 @@ const COPY: Record<Exclude<SignInState, null> | "ready", Copy> = {
   denied: {
     title: "Sign in",
     banner: {
-      tone: "warn",
+      tone: "danger",
       text: "This account is not set up for Field Notes. Try another account, or ask the trip owner for an invitation.",
     },
     button: SWITCH,
@@ -42,7 +42,7 @@ const COPY: Record<Exclude<SignInState, null> | "ready", Copy> = {
   wrongAccount: {
     title: "Sign in",
     banner: {
-      tone: "warn",
+      tone: "danger",
       text: "That account can't be used here. Sign in the way you did before, or switch to the account you normally use for Field Notes.",
     },
     button: SWITCH,
@@ -50,11 +50,11 @@ const COPY: Record<Exclude<SignInState, null> | "ready", Copy> = {
   linkFailed: {
     title: "Sign in",
     banner: {
-      tone: "warn",
+      tone: "danger",
       text: "That sign-in is already connected to a different Field Notes account, so it wasn't added to this one.",
     },
   },
-  error: { title: "Sign in", banner: { tone: "warn", text: "Sign-in didn't finish. Try again." }, button: SIGN_IN },
+  error: { title: "Sign in", banner: { tone: "danger", text: "Sign-in didn't finish. Try again." }, button: SIGN_IN },
   deleted: {
     title: "Sign in",
     banner: {
@@ -71,20 +71,20 @@ const COPY: Record<Exclude<SignInState, null> | "ready", Copy> = {
   },
   inviteWrongAccount: {
     title: "You're invited",
-    banner: { tone: "warn", text: "This invitation is for a different account. Switch to the account it was sent to." },
+    banner: { tone: "danger", text: "This invitation is for a different account. Switch to the account it was sent to." },
     button: SWITCH,
   },
   inviteInvalid: {
     title: "Invitation",
     banner: {
-      tone: "warn",
+      tone: "danger",
       text: "This invitation link isn't valid any more. It may have expired, been replaced by a newer link, or been revoked. Ask the person who shared the trip for a new link.",
     },
   },
   inviteOpening: { title: "You're invited", lead: "Opening the trip…" },
   inviteError: {
     title: "Invitation",
-    banner: { tone: "warn", text: "Couldn't reach Field Notes. Check your connection and try again." },
+    banner: { tone: "danger", text: "Couldn't reach Field Notes. Check your connection and try again." },
   },
 };
 
@@ -131,7 +131,7 @@ export function SignInCard({ state, action, appleAction, wechatAction, wechatFir
         <Logo />
         <h1 className={styles.title}>{c.title}</h1>
         {c.banner ? (
-          <Banner tone={c.banner.tone} role={c.banner.tone === "warn" ? "alert" : "status"}>
+          <Banner tone={c.banner.tone} role={c.banner.tone === "danger" ? "alert" : "status"}>
             {c.banner.text}
           </Banner>
         ) : (
