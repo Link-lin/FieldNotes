@@ -2,17 +2,17 @@
   position: relative;
   display: inline-flex;
   align-items: stretch;
-  gap: calc(var(--space-1) / 2);
-  padding: calc(var(--space-1) * 0.75);
-  border: var(--stroke) solid var(--seg-border);
+  gap: var(--seg-gap);
+  padding: var(--seg-pad);
+  border: var(--seg-border);
   border-radius: var(--seg-radius);
   background: var(--seg-track);
 }
 
 .thumb {
   position: absolute;
-  top: calc(var(--space-1) * 0.75);
-  bottom: calc(var(--space-1) * 0.75);
+  top: var(--seg-pad);
+  bottom: var(--seg-pad);
   left: 0;
   border-radius: var(--seg-thumb-radius);
   background: var(--seg-thumb);
@@ -25,10 +25,9 @@
   opacity: 1;
 }
 
+/* Snap width and animate transform only; Paper sets --seg-duration: 0s and reduced motion disables it. */
 .thumb[data-animate="true"] {
-  transition:
-    transform var(--dur-base) var(--ease-spring),
-    width var(--dur-base) var(--ease-spring);
+  transition: transform var(--seg-duration) var(--ease-out);
 }
 
 .item {
@@ -58,7 +57,7 @@
 
 .item[data-selected="true"] {
   color: var(--seg-on-thumb);
-  font-weight: 700;
+  font-weight: var(--seg-selected-weight);
 }
 
 .item[data-selected="true"]:hover {
@@ -77,15 +76,22 @@
   border-radius: var(--seg-thumb-radius);
 }
 
+.item[data-selected="true"]:focus-visible {
+  outline-color: var(--seg-focus-color);
+  outline-offset: var(--seg-focus-offset);
+}
+
 .md .item {
-  min-height: var(--control-h);
+  min-height: var(--seg-item-h);
   padding: var(--space-2) var(--space-4);
+  border: 1px solid transparent;
   font-size: var(--text-base);
   font-weight: 600;
+  line-height: inherit;
 }
 
 .md .item[data-selected="true"] {
-  font-weight: 700;
+  font-weight: var(--seg-selected-weight);
 }
 
 .stretchAlways {
@@ -118,6 +124,6 @@
   }
 
   .md .item {
-    min-height: max(var(--control-h), var(--tap));
+    min-height: max(var(--seg-item-h), var(--tap));
   }
 }

@@ -56,9 +56,10 @@ export function SegmentedControl<T extends string>({
       const btn = buttonsRef.current[activeIndex];
       if (!btn || btn.offsetWidth === 0) return;
       const ready = track.dataset.thumbReady === "true";
-      thumb.dataset.animate = ready && animate ? "true" : "false";
-      thumb.style.transform = `translateX(${btn.offsetLeft}px)`;
+      const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      thumb.dataset.animate = ready && animate && !reduced ? "true" : "false";
       thumb.style.width = `${btn.offsetWidth}px`;
+      thumb.style.transform = `translateX(${btn.offsetLeft}px)`;
       if (!ready) track.dataset.thumbReady = "true";
     };
 
