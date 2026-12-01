@@ -17,6 +17,7 @@ type Props = {
   onSelect: (day: string, focus: boolean) => void;
 };
 
+/** Matches scroll-padding-inline: var(--space-4) in DayKeys.module.css. */
 const STRIP_PAD = 16;
 
 /**
@@ -105,7 +106,7 @@ export function DayKeys({ trip, days, byDate, eventCount, pinCount, selected, on
   return (
     <div className={styles.days}>
       <Field className={styles.picker} label="Day view" htmlFor="trip-day" hint={hint} hintId="trip-day-summary">
-        <div className={styles.controls}>
+        <div className={styles.controls} data-day-picker>
           <Button
             className={styles.step}
             variant="quiet"

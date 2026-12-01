@@ -1,6 +1,6 @@
 # Field Notes: implementation handoff
 
-Last updated 9 Oct 2026. Read this first, then [AGENTS.md](../AGENTS.md). Keep this file to about one page: replace sections rather than adding to them; history is in git.
+Last updated 1 Dec 2026. Read this first, then [AGENTS.md](../AGENTS.md). Keep this file to about one page: replace sections rather than adding to them; history is in git.
 
 ## Where things stand
 

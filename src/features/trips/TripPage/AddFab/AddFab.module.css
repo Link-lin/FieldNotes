@@ -4,6 +4,6 @@
 
 @media (max-width: 600px) {
   .fab { bottom: 12px; padding: 11px var(--space-4); }
-  /* While the header Add to itinerary button is on screen, hide the phone FAB so it cannot cover the day picker. */
-  .fab[data-header-visible="true"] { opacity: 0; visibility: hidden; pointer-events: none; }
+  /* Hide the phone FAB while the header Add button is visible or the phone day picker enters the bottom FAB band. */
+  .fab[data-phone-hidden="true"] { opacity: 0; visibility: hidden; pointer-events: none; }
 }

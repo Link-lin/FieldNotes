@@ -21,8 +21,8 @@
 .title { margin: 0; font-family: var(--font-display); font-size: calc(24px * var(--display-scale)); line-height: 1.12; font-weight: var(--display-weight); font-stretch: var(--display-stretch); }
 .title a { text-decoration: none; }
 .title a:hover { color: var(--accent-ink); }
-.dest { color: var(--ink-2); margin: -2px 0 0; font-size: 14px; }
-.actions { display: flex; align-items: center; column-gap: 10px; row-gap: var(--space-1); flex-wrap: wrap; padding: 6px 0 2px; border-top: var(--hairline-dashed); font-size: var(--text-sm); }
+.dest { color: var(--ink-2); margin: -2px 0 0; font-size: var(--text-md); }
+.actions { display: flex; align-items: center; column-gap: 10px; row-gap: var(--space-1); flex-wrap: wrap; padding: 6px 0 2px; border-top: var(--hairline-dashed); }
 .actions > * { white-space: nowrap; padding-block: 3px; font-size: var(--text-sm); }
 .actions .urgent { color: var(--danger-ink); }
 /* DASH-8: a trip's cover, a small print beside its title and destination. */
@@ -35,6 +35,12 @@
 @media (min-width: 1061px), (max-width: 520px) {
   .top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .topEnd { order: -1; margin-left: 0; width: 100%; justify-content: space-between; }
+}
+
+@media (max-width: 520px) {
+  /* Keep Open trip, Bookings summary, and Show on globe on one row on 390 px phones. */
+  .actions { column-gap: 8px; }
+  .actions > * { font-size: var(--text-xs); }
 }
 
 @media (min-width: 1061px) and (min-height: 620px) {

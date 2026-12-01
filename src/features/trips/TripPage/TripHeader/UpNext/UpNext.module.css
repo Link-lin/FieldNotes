@@ -55,6 +55,8 @@
 
 .when {
   color: var(--ink-3);
+  font-size: max(var(--text-2xs), var(--label-min));
+  line-height: 1.4;
   letter-spacing: var(--track-sm);
 }
 

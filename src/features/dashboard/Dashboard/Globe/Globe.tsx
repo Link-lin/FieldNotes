@@ -20,6 +20,8 @@ type Props = {
   onSelect: (id: string | null, fromGlobe: boolean) => void;
   /** Placement from the page layout. */
   className?: string;
+  /** Whether a floating StatusCard overlaps the top-left corner on wide viewports. */
+  hasStatus?: boolean;
 };
 
 function css(name: string): string {
@@ -47,7 +49,7 @@ function readGlobeColors(): GlobeColors {
  * Dashboard globe (ATLAS-1, ATLAS-6): bundled Natural Earth land on a canvas, one marker per
  * located trip, status by shape. The trip list is the complete alternative.
  */
-export function Globe({ trips, selectedId, focusKey, onSelect, className }: Props) {
+export function Globe({ trips, selectedId, focusKey, onSelect, className, hasStatus = false }: Props) {
   const wrap = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -363,7 +365,12 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
   };
 
   return (
-    <section className={cx(styles.globe, className)} aria-label="Globe" ref={wrap}>
+    <section
+      className={cx(styles.globe, className)}
+      aria-label="Globe"
+      data-has-status={hasStatus || undefined}
+      ref={wrap}
+    >
       {failed ? (
         <div className={styles.fallback}>
           <b>The globe can&apos;t load here</b>

@@ -6,6 +6,6 @@
 .fallback { position: absolute; inset: var(--space-4); display: grid; place-content: center; text-align: center; gap: var(--space-2); padding: var(--space-6); border: var(--stroke) dashed var(--control-border); border-radius: var(--radius-2xl); background: var(--surface-raised); }
 .fallback b { font: var(--display-weight) 22px var(--font-display); font-stretch: var(--display-stretch); }
 @media (min-width: 1061px) {
-  /* Leave room for the floating top-left StatusCard so the fallback message stays clear of it. */
-  .fallback { padding-top: 200px; }
+  /* Leave room for the floating top-left StatusCard only when one is present. */
+  .globe[data-has-status] .fallback { padding-top: 200px; }
 }

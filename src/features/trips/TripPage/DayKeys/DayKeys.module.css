@@ -63,9 +63,10 @@
   scroll-snap-align: end;
 }
 
-/* Whole trip and Outside keys match the uniform width unless their counts label needs more room. */
-.key:is([data-all], [data-outside]) {
-  flex: 0 0 auto;
+/* Whole trip key uses a fixed wider width so multi-digit event/pin counts never shift neighboring keys on font load. */
+.key[data-all] {
+  flex: 0 0 132px;
+  min-width: 132px;
 }
 
 .key:hover {
@@ -152,8 +153,9 @@
     box-shadow var(--button-press-dur) var(--ease-spring);
 }
 
-:global([data-theme="instrument"]) .key:is([data-all], [data-outside]) {
-  flex: 0 0 auto;
+:global([data-theme="instrument"]) .key[data-all] {
+  flex: 0 0 132px;
+  min-width: 132px;
 }
 
 :global([data-theme="instrument"]) .key:hover {
@@ -243,8 +245,9 @@
   color: var(--ink);
 }
 
-:global([data-theme="archipelago"]) .key:is([data-all], [data-outside]) {
-  flex: 0 0 auto;
+:global([data-theme="archipelago"]) .key[data-all] {
+  flex: 0 0 132px;
+  min-width: 132px;
 }
 
 :global([data-theme="archipelago"]) .key:hover {
