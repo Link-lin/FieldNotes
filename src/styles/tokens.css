@@ -96,6 +96,14 @@
     /* Control sizes; coarse pointers get 44 px touch targets. */
     --control-h: 42px;
     --tap: 34px;
+
+    /* Theme switch swatches (each always previews its own theme palette). */
+    --swatch-paper: #faf5e8;
+    --swatch-paper-accent: #de4f2a;
+    --swatch-instrument: #ecece8;
+    --swatch-instrument-accent: #ff5a1f;
+    --swatch-archipelago: #8ed0d6;
+    --swatch-archipelago-accent: #ff7a5c;
     color-scheme: light;
   }
 

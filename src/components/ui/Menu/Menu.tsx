@@ -38,7 +38,7 @@ export function Menu({ open, onOpenChange, trigger, className, popupClassName, c
 
   useEffect(() => {
     if (!open) return;
-    popup.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    popup.current?.querySelector<HTMLElement>("[role=menuitem], [role=radio]")?.focus();
     const onDoc = (e: MouseEvent) => {
       if (!wrap.current?.contains(e.target as Node)) change.current(false);
     };
@@ -47,7 +47,7 @@ export function Menu({ open, onOpenChange, trigger, className, popupClassName, c
   }, [open]);
 
   function onKeyDown(e: React.KeyboardEvent) {
-    const items = Array.from(popup.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? []);
+    const items = Array.from(popup.current?.querySelectorAll<HTMLElement>("[role=menuitem], [role=radio]") ?? []);
     const i = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === "Escape" || e.key === "Tab") {
       e.preventDefault();

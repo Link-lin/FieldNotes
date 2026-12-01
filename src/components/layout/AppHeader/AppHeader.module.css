@@ -9,8 +9,8 @@
   :global(body:has([data-one-screen])) .header { padding-top: 14px; padding-bottom: 14px; }
 }
 
-/* Phones: the logo already goes to the atlas, so drop the duplicate link. */
+/* Phones: the logo already goes to the atlas and the theme switch lives in the account menu. */
 @media (max-width: 600px) {
-  .atlas { display: none; }
+  .atlas, .theme { display: none; }
   .right { gap: var(--space-4); }
 }
