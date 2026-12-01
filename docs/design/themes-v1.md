@@ -23,28 +23,40 @@ Old names map to roles; every module moves to the role names.
 
 | Role (old name) | Use | Paper | Instrument | Archipelago |
 | --- | --- | --- | --- | --- |
-| `--surface` (`--paper`) | Page ground | `#FAF5E8` + grain | `#ECECE8` | `#8ED0D6` + wave pattern |
+| `--surface` (`--paper`) | Page ground only: never a field, well or text-on-ink colour | `#FAF5E8` | `#ECECE8` | `#8ED0D6` |
+| `--surface-pattern` (new) | Pattern over the page ground | `none` | `none` | the wave pattern from the boards |
+| `--surface-inset` (new) | Inputs, text areas, selects, hover and pressed wells, inset panels | `#FAF5E8` (today's value) | `#F4F4F1` | `#FFFDF8` |
 | `--surface-raised` (`--card`) | Cards, panels, dialogs | `#FFFDF6` | `#FFFFFF` | `#FFFDF8` |
 | `--rule` (`--line`) | Dividers, decorative borders | `#E4D9BF` | `#DCDCD6` | `#C9DCD8` |
+| `--card-outline` (new) | Outline of cards, panels, menus, dialogs, at `--stroke` width | `--rule` | `--rule` | `--ink` |
 | `--control-border` (`--ctl`) | Input, select and filter borders (3:1) | `#8E8066` | `#84847E` | `#1F2340` |
-| `--ink` | Text, primary buttons | `#3A3026` | `#161614` | `#1F2340` |
+| `--ink` | Text, primary buttons, selected pills | `#3A3026` | `#161614` | `#1F2340` |
+| `--on-ink` (new) | Text and icons on an `--ink` fill (buttons, selected pills and days, FAB, toast, avatar, skip link) | `#FAF5E8` | `#FFFFFF` | `#FFFDF8` |
 | `--ink-2` | Secondary text | `#675C4C` | `#4A4A45` | `#2E3550` |
 | `--ink-3` | Small labels, help text, times (4.5:1 on surface and raised) | `#766A55` | `#63635E` | `#3F4560` |
-| `--accent` (`--vermilion`) | Fills, markers, selected-day light, large display text | `#DE4F2A` | `#FF5A1F` | `#FF7A5C` |
-| `--on-accent` (new) | Text and icons on an accent fill | `#FFFFFF` on `--accent-ink` | `#161614` | `#1F2340` |
-| `--accent-ink` (`--vermilion-ink`) | Accent-coloured text and links | `#A63615` | `#B83A0E` | `#8A2C17` |
+| `--accent` (`--vermilion`) | Fills, markers, selected-day light. Never text (it fails 3:1 in Instrument and Archipelago) | `#DE4F2A` | `#FF5A1F` | `#FF7A5C` |
+| `--accent-fill` (new) | Background of a filled accent badge or button that carries text (stop number that needs booking, the Add button) | `#A63615` | `#FF5A1F` | `#FF7A5C` |
+| `--on-accent` (new) | Text and icons on `--accent-fill` | `#FFFFFF` | `#161614` | `#1F2340` |
+| `--accent-ink` (`--vermilion-ink`) | Accent-coloured text and links, including large display text | `#A63615` | `#B83A0E` | `#8A2C17` |
 | `--accent-soft` (`--vermilion-soft`) | Tag and highlight backgrounds | `#F8DACD` | `#FFE3D6` | `#FFE1D8` |
 | `--accent-wash` (`--vermilion-wash`) | Row highlight wash | `rgba(222,79,42,.09)` | `rgba(255,90,31,.08)` | `rgba(255,122,92,.14)` |
 | `--danger-ink` (new) | Overdue, over budget, delete, errors | `#A63615` | `#B3261E` | `#8E1D16` |
 | `--danger-soft` (new) | Danger tag background | `#F8DACD` | `#FCE4E1` | `#FFE1DB` |
-| `--positive` (`--forest`) | Booked state, under-budget bar | `#516B55` | `#1F9D55` | `#3E9E5C` |
+| `--on-danger` (new) | Text on a `--danger-ink` fill (danger button) | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
+| `--caution-ink`, `--caution-soft` (new) | Advisories that are not errors (Banner `warn`, import preview warnings) | `#A63615` / `#F8DACD` (as today) | `#8A5300` / `#FFF1D6` | `#6A4000` / `#FFEFC9` |
+| `--status-ink`, `--status-soft` (new) | Upcoming and Needs booking tags, an upcoming card's status edge | `--accent-ink` / `--accent-soft` (as today) | `--ink` / `#E6E6E1` | `--accent-ink` / `--accent-soft` |
+| `--positive` (`--forest`) | Booked fills, dots and the under-budget bar; never text | `#516B55` | `#1F9D55` | `#3E9E5C` |
+| `--positive-ink` (new) | Booked and Saved text | `#516B55` | `#187941` | `#1E5632` |
 | `--positive-soft` (`--forest-soft`) | Booked tag background | `#DDE6D6` | `#DDF2E5` | `#D7F0DC` |
-| `--ticket`, `--ticket-ink`, `--ticket-muted` (`--pass…`) | Flight card | `#DCEBEE` / `#23414B` / `#34525C` | `#F2F2EF` / `#161614` / `#4A4A45` | `#E6F1FC` / `#1F2340` / `#2E3550` |
+| `--ticket`, `--ticket-ink`, `--ticket-muted` (`--pass…`) | Flight card | `#DCEBEE` / `#23414B` / `#34525C` | `#F4F4F1` / `#161614` / `#4A4A45` | `#E6F1FC` / `#1F2340` / `#2E3550` |
+| `--ticket-edge` (new) | Flight card and info-banner outline | `transparent` | `#C4C4BD` | `--ink` |
 | `--globe-ocean-a`, `--globe-ocean-b` (`--ocean-…`) | Globe and day-map water | `#EAF3F4` / `#CBE0E6` | `#FFFFFF` / `#E4E4DF` | `#6CC4D3` / `#2E8FA6` |
 | `--globe-land`, `--globe-line` (`--land…`) | Land and coast | `#F4EBD3` / `#CDBE96` | `#D9D9D3` / `#B5B5AE` | `#F3DFA6` / `#1F2340` |
 | `--scrim` | Behind panels | `rgba(58,48,38,.38)` | `rgba(22,22,20,.30)` | `rgba(31,35,64,.35)` |
+| `--globe-grid` (new) | Globe graticule | `rgba(90,120,135,.13)` | `rgba(22,22,20,.08)` | `rgba(255,253,248,.35)` |
+| `--swatch-paper`, `--swatch-instrument`, `--swatch-archipelago` (new) | The theme switch's swatches, the same in every theme: each theme's most telling pair | cream `#FAF5E8` with brown `#3A3026` | grey `#ECECE8` with black `#161614` and an orange dot | teal `#8ED0D6` with coral `#FF7A5C` |
 
-Paper's `--danger-ink` equals its accent ink, as today. In Instrument and Archipelago, accent and danger are different colours, so every current use of `--vermilion-ink` must be classed as accent (links, selected text, the highlight) or danger (overdue, over budget, delete, errors) when it is renamed.
+Paper's `--danger-ink`, `--caution-ink` and `--status-ink` equal its accent ink, as today, so Paper does not change. In Instrument and Archipelago, accent and danger are different colours, so every current use of `--vermilion-ink` must be classed as accent (links, selected text, the highlight) or danger (overdue, over budget, delete, errors) when it is renamed.
 
 Cost colours (`--cost-flight` … `--cost-other`) stay neutral in each theme and never reuse accent, danger or positive. Paper keeps today's values; Instrument uses greys and one slate (`#161614`, `#6E7681`, `#9A9A92`, `#C9C9C0`, `#4A4A45`, `#B5B5AE`); Archipelago uses its illustration pastels (`#7DB8F0`, `#C7B2F0`, `#8FCFC0`, `#FFB55E`, `#C9CDD9`, `#E2D6B8`).
 
@@ -57,14 +69,23 @@ Cost colours (`--cost-flight` … `--cost-other`) stay neutral in each theme and
 | `--font-data` (`--mono`) | IBM Plex Mono | System monospace (SF Mono, Menlo) | Bricolage Grotesque with tabular figures |
 | `--font-panel` (new) | `--font-data` | Doto (dot matrix), only for the up-next display numbers and flight codes | `--font-display` |
 
-All fonts are self-hosted through `@fontsource` packages, as today; no request goes to a font service. Fonts load only when text uses them, so a person downloads only their theme's files. The type scale (`--text-*`) and spacing (`--space-*`) are shared by all themes, so sizes and rhythm stay uniform; only Archipelago's display headings may use one step larger. Instrument and Archipelago use sentence case; Paper keeps its small uppercase mono labels.
+All fonts are self-hosted through `@fontsource` packages, as today; no request goes to a font service. Fonts load only when text uses them, so a person downloads only their theme's files. The type scale (`--text-*`) and spacing (`--space-*`) are shared by all themes, so sizes and rhythm stay uniform; only Archipelago's display headings may use one step larger. Instrument and Archipelago use sentence case; Paper keeps its small uppercase mono labels. Data (times, prices, dates, counts) always uses tabular figures.
+
+| Token (new) | Paper | Instrument | Archipelago |
+| --- | --- | --- | --- |
+| `--display-weight` / `--display-stretch` (headings, trip titles, display numbers) | 700 / 100% | 800 / 125% | 800 / 92% |
+| `--label-font` / `--label-weight` / `--label-transform` / `--label-tracking` (the small labels `.mono` and tags draw today) | `--font-data` / 500 / uppercase / .14em | `--font-body` / 600 / none / 0 | `--font-body` / 700 / none / 0 |
+
+Labels are never smaller than `--text-xs` in Instrument and Archipelago, where they lose the capitals that made them legible small.
 
 ### Shape and depth
 
 | Token | Paper | Instrument | Archipelago |
 | --- | --- | --- | --- |
 | Radii `--radius-xs` … `--radius-2xl` | 8 / 12 / 14 / 18 / 20 / 24 px | 8 / 10 / 12 / 14 / 18 / 22 px | 10 / 14 / 16 / 18 / 22 / 28 px |
-| `--stroke` (new): card and control outline width | 1px | 1px (hairline `0.5px` dividers in lists) | 2px |
+| `--stroke` (new): card and control outline width | 1px | 1px | 2px |
+| `--hairline` (new): list dividers | 1px | 0.5px | 2px dotted `--rule` |
+| `--shadow-panel` (new): side panel | as today | `-10px 0 40px rgba(0,0,0,.12)` | `-6px 0 0 #1F2340` |
 | `--shadow` | `0 14px 40px rgba(60,44,20,.10)` | `0 0 0 .5px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04)` | `0 4px 0 #1F2340` |
 | `--shadow-sm` | `0 2px 6px rgba(60,44,20,.06)` | `0 1px 2px rgba(0,0,0,.06)` | `0 3px 0 #1F2340` |
 | `--shadow-float` | `0 10px 28px rgba(58,48,38,.32)` | `0 10px 30px rgba(0,0,0,.12)` | `0 6px 0 #1F2340, 0 14px 30px rgba(31,78,94,.22)` |
@@ -89,13 +110,15 @@ Motion should feel deliberate and smooth: transform and opacity only, no layout 
 
 ## The switch
 
+- **One segmented control.** The theme switch, the trip page's Itinerary/Bookings switch and the day map's Outline/Road route switch are one shared `SegmentedControl` (`src/components/ui`): in Paper today's ink pill; in Instrument a grey track (`rgba(118,118,128,.14)`) with a white thumb that slides (`--dur-base`, `--ease-spring`) under `--shadow-sm`; in Archipelago a cream track with a `--stroke` ink outline and an ink thumb. Menu options use the menu's own item styles.
 - **Header:** a segmented radio group with each theme's name and a small swatch, between the main navigation and the account button. At 600 px and narrower the header shows only the account button, and the switch lives in the account menu.
 - **Account menu:** a **Theme** group with the three choices as radio buttons, each with its swatch.
 - Both are labelled "Theme", use arrow keys like any radio group, and show the selected one with shape and weight as well as colour. Choosing one applies it at once and saves it (THEME-3); if saving fails, a toast says "Theme changed for this visit, but it couldn't be saved to your account." with **Try again**.
 
 ## Acceptance checks
 
-- Paper looks exactly as the app did before themes: screenshots of the dashboard, trip page, event panel, trip details, share panel, import page and sign-in match the pre-theme build.
+- Paper looks exactly as the app did before themes: screenshots of the dashboard, trip page, event panel, trip details, share panel and import page match the pre-theme build, apart from the switch. (Signed-out pages are Instrument for everyone, THEME-1.)
+- In Archipelago every card, panel, control and button has a `--stroke` ink outline; no field or well shows the page's sea colour.
 - In each theme, text meets 4.5:1 and control borders 3:1 against their backgrounds, including `--ink-3` on both surfaces and `--on-accent` on `--accent`.
 - No module uses a raw colour, a font name or an old token name; `[data-theme]` appears only in `tokens.css` and in the art of the components listed above.
 - Switching themes keeps the open panel, the day tab, scroll position, focus and typed text; a reload and another browser signed in to the same account open in the saved theme with no flash.
