@@ -7,6 +7,7 @@ import { resetRateLimits } from "@/server/core/rate-limit";
 import { appendAiItems } from "@/server/modules/import/import.service";
 import { createItem } from "@/server/modules/items/items.service";
 import { createTrip } from "@/server/modules/trips/trips.service";
+import { addDays, dateInZone } from "@/shared/time";
 
 const { POST } = await import("@/app/mcp/route");
 
@@ -641,22 +642,24 @@ describe("delete_item and restore_item", () => {
 });
 
 describe("create_trip", () => {
+  const portoStart = addDays(dateInZone("Europe/Lisbon", Date.now()), 30);
+  const portoEnd = addDays(portoStart, 2);
   const plan = {
     trip: {
       title: "Porto weekend",
       destination: "Porto, Portugal",
-      startDate: "2027-03-05",
-      endDate: "2027-03-07",
+      startDate: portoStart,
+      endDate: portoEnd,
       timeZone: "Europe/Lisbon",
       budget: { amount: "800", currency: "EUR" },
     },
     items: [
-      { type: "lodging", title: "Hotel Infante", bookingStatus: "Needs booking", localDate: "2027-03-05" },
+      { type: "lodging", title: "Hotel Infante", bookingStatus: "Needs booking", localDate: portoStart },
       {
         type: "activity",
         title: "Port tasting",
         bookingStatus: "Needs booking",
-        localDate: "2027-03-06",
+        localDate: addDays(portoStart, 1),
         localTime: "16:00",
         plannedPrice: { amount: "25", currency: "EUR" },
       },
@@ -711,7 +714,7 @@ describe("create_trip", () => {
   it("creates nothing when the trip or an item is wrong, and says where", async () => {
     const before = (await db().selectFrom("trips").selectAll().execute()).length;
     const trip = await run(owner, "create_trip", {
-      trip: { ...plan.trip, endDate: "2027-03-01", timeZone: "Mars/Base", surprise: 1 },
+      trip: { ...plan.trip, endDate: addDays(portoStart, -4), timeZone: "Mars/Base", surprise: 1 },
       items: plan.items,
     });
     expect(trip.isError).toBe(true);
