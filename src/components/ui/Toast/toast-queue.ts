@@ -44,7 +44,7 @@ export function enqueueToast(state: ToastState, spec: ToastSpec, key: number): T
     }
     return { current: next, pendingQuiet: state.pendingQuiet };
   }
-  if (isForegroundAction(next) && isQuietAction(state.current)) {
+  if (isQuietAction(state.current)) {
     return { current: next, pendingQuiet: state.current };
   }
   return { current: next, pendingQuiet: state.pendingQuiet };

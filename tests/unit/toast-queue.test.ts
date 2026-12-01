@@ -42,6 +42,20 @@ describe("toast queue (quiet action vs Undo)", () => {
     expect(s3.pendingQuiet).toBeNull();
   });
 
+  it("preserves a queued quiet action toast when Undo's confirmation toast appears after dismissal", () => {
+    const s1 = enqueueToast(EMPTY_TOAST_STATE, UNDO, 1);
+    const s2 = enqueueToast(s1, THEME_ERR, 2);
+    // Undo clicked -> promotes THEME_ERR, then Undo's confirmation ("Event restored.") arrives
+    const s3 = dismissToast(s2);
+    const s4 = enqueueToast(s3, { message: "Event restored." }, 3);
+    expect(s4.current?.message).toBe("Event restored.");
+    expect(s4.pendingQuiet?.message).toBe(THEME_ERR.message);
+
+    const s5 = dismissToast(s4);
+    expect(s5.current?.message).toBe(THEME_ERR.message);
+    expect(s5.pendingQuiet).toBeNull();
+  });
+
   it("still drops a plain passing quiet note while Undo is showing", () => {
     const s1 = enqueueToast(EMPTY_TOAST_STATE, UNDO, 1);
     const s2 = enqueueToast(s1, LIVE_NOTE, 2);
