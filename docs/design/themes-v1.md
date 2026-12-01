@@ -55,7 +55,7 @@ Old names map to roles; every module moves to the role names.
 | `--globe-land`, `--globe-line` (`--land…`) | Land and coast | `#F4EBD3` / `#CDBE96` | `#D9D9D3` / `#B5B5AE` | `#F3DFA6` / `#1F2340` |
 | `--scrim` | Behind panels | `rgba(58,48,38,.38)` | `rgba(22,22,20,.30)` | `rgba(31,35,64,.35)` |
 | `--globe-grid` (new) | Globe graticule | `rgba(90,120,135,.13)` | `rgba(22,22,20,.08)` | `rgba(255,253,248,.35)` |
-| `--swatch-paper`, `--swatch-instrument`, `--swatch-archipelago` (new) | The theme switch's swatches, the same in every theme: each theme's most telling pair | cream `#FAF5E8` with brown `#3A3026` | grey `#ECECE8` with black `#161614` and an orange dot | teal `#8ED0D6` with coral `#FF7A5C` |
+| `--swatch-paper`, `--swatch-instrument`, `--swatch-archipelago` (new) | The theme switch's swatches, the same in every theme: each theme's most telling pair | cream `#FAF5E8` with a brown `#3A3026` dot | grey `#ECECE8` with black `#161614` and an orange dot | teal `#8ED0D6` with coral `#FF7A5C` |
 
 Paper's `--danger-ink`, `--caution-ink` and `--status-ink` equal its accent ink, as today, so Paper does not change. In Instrument and Archipelago, accent and danger are different colours, so every current use of `--vermilion-ink` must be classed as accent (links, selected text, the highlight) or danger (overdue, over budget, delete, errors) when it is renamed.
 
@@ -76,6 +76,7 @@ All fonts are self-hosted through `@fontsource` packages, as today; no request g
 | Token (new) | Paper | Instrument | Archipelago |
 | --- | --- | --- | --- |
 | `--display-weight` / `--display-weight-sm` / `--display-stretch` / `--display-scale` / `--heading-wrap` (headings, panel/ticket titles, display numbers) | 700 / 600 / 100% / 1 / wrap | 800 / 700 / 125% (112% ≤ 600 px) / 0.78 / balance | 800 / 700 / 92% / 1 / balance |
+| `--body-numeric` (new; `font-variant-numeric` on `body`) | `normal` | `tabular-nums` | `tabular-nums` |
 | `--label-font` / `--label-weight` / `--label-weight-strong` / `--label-transform` / `--label-tracking` / `--label-size` / `--label-min` (the small labels `.mono` and tags draw today) | `--font-data` / 400 / 500 / uppercase / .14em / 11px / 0px | `--font-body` / 600 / 600 / none / 0 / `--text-xs` / `--text-xs` | `--font-body` / 700 / 700 / none / 0 / `--text-xs` / `--text-xs` |
 
 Labels are never smaller than `--text-xs` in Instrument and Archipelago, where they lose the capitals that made them legible small.

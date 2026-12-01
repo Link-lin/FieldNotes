@@ -61,6 +61,7 @@
     --display-stretch: 100%;
     --display-scale: 1;
     --heading-wrap: wrap;
+    --body-numeric: normal;
     --label-font: var(--font-data);
     --label-weight: 400;
     --label-weight-strong: 500;
@@ -142,8 +143,8 @@
     --tap: 34px;
 
     /* Theme switch swatches (each always previews its own theme palette). */
-    --swatch-paper: linear-gradient(135deg, #faf5e8 50%, #3a3026 50%);
-    --swatch-instrument: radial-gradient(circle at 68% 68%, #ff5a1f 0 2.6px, transparent 3px),
+    --swatch-paper: radial-gradient(circle, #3a3026 0 2.8px, #faf5e8 3.2px);
+    --swatch-instrument: radial-gradient(circle at 72% 72%, #ff5a1f 0 2.4px, transparent 2.8px),
       linear-gradient(135deg, #ecece8 50%, #161614 50%);
     --swatch-archipelago: linear-gradient(135deg, #8ed0d6 50%, #ff7a5c 50%);
     color-scheme: light;
@@ -208,6 +209,7 @@
     --display-stretch: 125%;
     --display-scale: 0.78;
     --heading-wrap: balance;
+    --body-numeric: tabular-nums;
     --label-font: var(--font-body);
     --label-weight: 600;
     --label-weight-strong: 600;
@@ -322,6 +324,7 @@
     --display-stretch: 92%;
     --display-scale: 1;
     --heading-wrap: balance;
+    --body-numeric: tabular-nums;
     --label-font: var(--font-body);
     --label-weight: 700;
     --label-weight-strong: 700;

@@ -11,7 +11,7 @@
 .tab:hover { border-color: var(--ink); }
 .tab[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
 .top { font-size: max(var(--text-2xs), var(--label-min)); }
-.tab b { font: var(--display-weight) 16px/1.2 var(--font-display); font-stretch: var(--display-stretch); font-variant-numeric: tabular-nums; }
+.tab b { font: var(--display-weight) 16px/1.2 var(--font-display); font-stretch: var(--display-stretch); }
 .tab small { font-size: var(--text-xs); }
 .tab[data-outside="true"] .top { color: var(--danger-ink); }
 .tab[aria-selected="true"] .top { color: inherit; }

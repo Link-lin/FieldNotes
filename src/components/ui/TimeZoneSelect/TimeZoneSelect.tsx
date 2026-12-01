@@ -5,7 +5,7 @@ import type { PlaceDTO } from "@/shared/dto";
 import { Button } from "@/components/ui/Button/Button";
 import { Field } from "@/components/ui/Field/Field";
 import { browserZone, useClientValue } from "@/lib/client-value";
-import { commonZones, offsetMinutes, zoneLabel } from "./zones";
+import { COMMON_ZONES, commonZones, offsetMinutes, zoneLabel, zonePlaces } from "./zones";
 import styles from "./TimeZoneSelect.module.css";
 
 // Every IANA zone the browser knows. Node and browsers ship different lists, so this is read only
@@ -22,6 +22,19 @@ function allZoneIds(): string[] {
   return zoneIds;
 }
 const NO_ZONES: string[] = [];
+
+// Node and browsers can disagree on ICU offset formatting or DST rules, so the offset-prefixed
+// short list is computed on the client after hydration; SSR uses deterministic place names.
+const STATIC_SHORT_LIST: Array<{ id: string; label: string }> = COMMON_ZONES.map(([id, places]) => ({
+  id,
+  label: places,
+}));
+let cachedShortList: Array<{ id: string; label: string }> | null = null;
+function clientShortList(): Array<{ id: string; label: string }> {
+  if (!cachedShortList) cachedShortList = commonZones();
+  return cachedShortList;
+}
+const isClient = () => true;
 
 const REGIONS: Array<[string, string]> = [
   ["Africa", "Africa"],
@@ -87,12 +100,14 @@ export function TimeZoneSelect({
   wide = true,
   errorId,
 }: Props) {
-  // This device's zone and the full zone list come from the browser, after hydration (B1).
+  // This device's zone, full zone list and ICU offset labels come from the browser after hydration.
+  const hydrated = useClientValue(isClient, false);
   const deviceZone = useClientValue<string | null>(browserZone, null);
   const allIds = useClientValue(allZoneIds, NO_ZONES);
   const regions = useMemo(() => groupedZones(allIds), [allIds]);
-  const shortList = useMemo(() => commonZones(), []);
+  const shortList = useClientValue(clientShortList, STATIC_SHORT_LIST);
   const [showAll, setShowAll] = useState(false);
+  const labelFor = (z: string) => (hydrated ? zoneLabel(z) : zonePlaces(z));
 
   const suggested = place?.timeZones ?? [];
   const above = new Set([...suggested, ...(deviceZone ? [deviceZone] : []), ...(currentZone ? [currentZone] : [])]);
@@ -129,24 +144,24 @@ export function TimeZoneSelect({
           <optgroup label={`Suggested for ${place.label}`}>
             {suggested.map((z) => (
               <option key={`s-${z}`} value={z}>
-                {zoneLabel(z)}
+                {labelFor(z)}
               </option>
             ))}
           </optgroup>
         ) : null}
         {deviceZone && !suggested.includes(deviceZone) ? (
           <optgroup label="This device">
-            <option value={deviceZone}>{zoneLabel(deviceZone)}</option>
+            <option value={deviceZone}>{labelFor(deviceZone)}</option>
           </optgroup>
         ) : null}
         {currentZone && currentZone !== deviceZone && !suggested.includes(currentZone) ? (
           <optgroup label="Current">
-            <option value={currentZone}>{zoneLabel(currentZone)}</option>
+            <option value={currentZone}>{labelFor(currentZone)}</option>
           </optgroup>
         ) : null}
         {value && !listed.has(value) ? (
           <optgroup label="Selected">
-            <option value={value}>{zoneLabel(value)}</option>
+            <option value={value}>{labelFor(value)}</option>
           </optgroup>
         ) : null}
         {main.map((g) => (

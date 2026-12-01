@@ -2,7 +2,7 @@
 @layer base {
   * { box-sizing: border-box; }
   html, body { min-height: 100%; }
-  body { margin: 0; background-color: var(--surface); background-image: var(--surface-pattern); color: var(--ink); font: 400 var(--text-base)/1.6 var(--font-body); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; accent-color: var(--ink); }
+  body { margin: 0; background-color: var(--surface); background-image: var(--surface-pattern); color: var(--ink); font: 400 var(--text-base)/1.6 var(--font-body); font-variant-numeric: var(--body-numeric); -webkit-font-smoothing: antialiased; accent-color: var(--ink); }
   button, input, select, textarea { font: inherit; color: inherit; }
   ::placeholder { color: var(--ink-3); opacity: 1; }
   button { cursor: pointer; }
