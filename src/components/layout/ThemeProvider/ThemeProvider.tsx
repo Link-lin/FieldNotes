@@ -3,8 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useToast } from "@/components/ui/Toast/Toast";
-import { api } from "@/lib/api";
 import { DEFAULT_THEME, isTheme, type Theme } from "@/shared/theme";
+import { createThemeSaver, type ThemeSaver } from "./theme-save";
 
 type ThemeContextValue = {
   theme: Theme;
@@ -31,12 +31,34 @@ const SAVE_FAILED_MESSAGE = "Theme changed for this visit, but it couldn't be sa
 export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme; children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(initialTheme);
   const themeRef = useRef<Theme>(initialTheme);
-  const saveSeq = useRef(0);
   const toast = useToast();
+  const toastRef = useRef(toast);
+  const saverRef = useRef<ThemeSaver | null>(null);
 
   useEffect(() => {
     themeRef.current = theme;
   }, [theme]);
+
+  useEffect(() => {
+    toastRef.current = toast;
+  }, [toast]);
+
+  useEffect(() => {
+    const saver = createThemeSaver({
+      onError: (_failed, retry) => {
+        toastRef.current({
+          message: SAVE_FAILED_MESSAGE,
+          actionLabel: "Try again",
+          onAction: retry,
+        });
+      },
+    });
+    saverRef.current = saver;
+    return () => {
+      saver.dispose();
+      saverRef.current = null;
+    };
+  }, []);
 
   // Keep React state and canvas listeners in sync if `data-theme` is changed directly on <html>.
   useEffect(() => {
@@ -53,44 +75,24 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
     return () => mo.disconnect();
   }, []);
 
-  const persist = useCallback(
-    async function save(next: Theme) {
-      const seq = ++saveSeq.current;
-      const res = await api<{ theme: Theme }>("PATCH", "/api/account/theme", { theme: next });
-      if (!res.ok && seq === saveSeq.current) {
-        toast({
-          message: SAVE_FAILED_MESSAGE,
-          actionLabel: "Try again",
-          onAction: () => {
-            void save(next);
-          },
-        });
-      }
-    },
-    [toast],
-  );
-
-  const setTheme = useCallback(
-    (next: Theme) => {
-      if (next === themeRef.current) return;
-      const apply = () => {
-        themeRef.current = next;
-        document.documentElement.dataset.theme = next;
-        setThemeState(next);
-      };
-      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const doc = document as DocumentWithTransition;
-      if (!reduced && typeof doc.startViewTransition === "function") {
-        doc.startViewTransition(() => {
-          flushSync(apply);
-        });
-      } else {
-        apply();
-      }
-      void persist(next);
-    },
-    [persist],
-  );
+  const setTheme = useCallback((next: Theme) => {
+    if (next === themeRef.current) return;
+    const apply = () => {
+      themeRef.current = next;
+      document.documentElement.dataset.theme = next;
+      setThemeState(next);
+    };
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const doc = document as DocumentWithTransition;
+    if (!reduced && typeof doc.startViewTransition === "function") {
+      doc.startViewTransition(() => {
+        flushSync(apply);
+      });
+    } else {
+      apply();
+    }
+    saverRef.current?.save(next);
+  }, []);
 
   return <ThemeContext.Provider value={{ theme, setTheme }}>{children}</ThemeContext.Provider>;
 }
