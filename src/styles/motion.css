@@ -32,7 +32,14 @@
   @keyframes panel-out { to { transform: translateX(100%); } }
   @keyframes settle { from { opacity: 0; transform: translateY(6px) scale(0.99); } }
 
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 280ms;
+    animation-timing-function: var(--ease-out);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
+    ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
   }
 }

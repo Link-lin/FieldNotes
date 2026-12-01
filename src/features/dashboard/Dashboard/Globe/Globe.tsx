@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { geoOrthographic, geoPath } from "d3-geo";
+import { useTheme } from "@/components/layout/ThemeProvider/ThemeProvider";
 import type { TripSummaryDTO } from "@/shared/dto";
 import { cx } from "@/lib/cx";
-import { drawGlobe, groupsOf, type GlobeView, type Pin } from "./drawGlobe";
+import { drawGlobe, groupsOf, type GlobeColors, type GlobeView, type Pin } from "./drawGlobe";
 import { clampLat, clampZoom, glide, type Motion } from "./globe-motion";
 import { GlobeCallout } from "./GlobeCallout/GlobeCallout";
 import { GlobeControls } from "./GlobeControls/GlobeControls";
@@ -23,6 +24,22 @@ type Props = {
 
 function css(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function readGlobeColors(): GlobeColors {
+  return {
+    oceanA: css("--globe-ocean-a"),
+    oceanB: css("--globe-ocean-b"),
+    land: css("--globe-land"),
+    landLine: css("--globe-line"),
+    ink: css("--ink"),
+    ink3: css("--ink-3"),
+    surface: css("--surface"),
+    surfaceRaised: css("--surface-raised"),
+    accent: css("--accent"),
+    fontBody: css("--font-body"),
+    fontData: css("--font-data"),
+  };
 }
 
 /**
@@ -57,6 +74,8 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
   const data = useRef({ trips, selectedId, groups: groupsOf(trips) });
   const pins = useRef<Pin[]>([]);
   const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const { theme } = useTheme();
+  const colorsRef = useRef<GlobeColors | null>(null);
   const drawRef = useRef<() => void>(() => {});
   const onSelectRef = useRef(onSelect);
 
@@ -68,19 +87,7 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
       return;
     }
     const s = state.current;
-    const colors = {
-      oceanA: css("--globe-ocean-a"),
-      oceanB: css("--globe-ocean-b"),
-      land: css("--globe-land"),
-      landLine: css("--globe-line"),
-      ink: css("--ink"),
-      ink3: css("--ink-3"),
-      surface: css("--surface"),
-      surfaceRaised: css("--surface-raised"),
-      accent: css("--accent"),
-      fontBody: css("--font-body"),
-      fontData: css("--font-data"),
-    };
+    colorsRef.current = readGlobeColors();
     const projection = geoOrthographic().clipAngle(90).precision(0.3);
     const path = geoPath(projection, ctx);
 
@@ -101,6 +108,7 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
     }
 
     function draw() {
+      const colors = colorsRef.current ?? (colorsRef.current = readGlobeColors());
       const out = drawGlobe(ctx!, projection, path, s, data.current.groups, data.current.selectedId, colors, reduce);
       pins.current = out;
       // Keep the callout next to the selected marker, inside the stage.
@@ -298,6 +306,20 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
     data.current = { trips, selectedId, groups: groupsOf(trips) };
     drawRef.current();
   }, [trips, selectedId, onSelect]);
+  // Re-read role tokens and redraw whenever the active theme changes (THEME-3), without reloading or resetting the view.
+  useEffect(() => {
+    let cancelled = false;
+    colorsRef.current = readGlobeColors();
+    drawRef.current();
+    void document.fonts?.ready.then(() => {
+      if (cancelled) return;
+      colorsRef.current = readGlobeColors();
+      drawRef.current();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [theme]);
   useEffect(() => {
     if (!focusKey || !selectedId) return;
     const t = trips.find((x) => x.id === selectedId);

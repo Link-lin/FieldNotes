@@ -9,6 +9,7 @@ import "@fontsource/doto/700.css";
 import "@fontsource/doto/800.css";
 import "@fontsource-variable/bricolage-grotesque/standard.css";
 import "@fontsource-variable/inter/standard.css";
+import { currentTheme } from "@/server/auth/session";
 import "@/styles/index.css";
 
 export const metadata: Metadata = {
@@ -17,9 +18,10 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const theme = await currentTheme();
   return (
-    <html lang="en">
+    <html lang="en" data-theme={theme}>
       <body>{children}</body>
     </html>
   );
