@@ -22,8 +22,8 @@
 .title a { text-decoration: none; }
 .title a:hover { color: var(--accent-ink); }
 .dest { color: var(--ink-2); margin: -2px 0 0; font-size: 14px; }
-.actions { display: flex; align-items: center; column-gap: var(--space-3); row-gap: var(--space-1); flex-wrap: wrap; padding: 6px 0 2px; border-top: var(--hairline-dashed); font-size: var(--text-sm); }
-.actions > * { white-space: nowrap; padding-block: 3px; }
+.actions { display: flex; align-items: center; column-gap: 10px; row-gap: var(--space-1); flex-wrap: wrap; padding: 6px 0 2px; border-top: var(--hairline-dashed); font-size: var(--text-sm); }
+.actions > * { white-space: nowrap; padding-block: 3px; font-size: var(--text-sm); }
 .actions .urgent { color: var(--danger-ink); }
 /* DASH-8: a trip's cover, a small print beside its title and destination. */
 .card[data-cover] { grid-template-columns: minmax(0, 1fr) auto; }

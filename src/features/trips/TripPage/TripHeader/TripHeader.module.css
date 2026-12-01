@@ -341,10 +341,10 @@
     width: min(64px, calc(86px * var(--cover-ratio)));
   }
 
-  /* Phones: balanced 2-column grid (full-width Add when 3 actions; natural width when 1 action), never ragged wraps. */
+  /* Phones: Add to itinerary full width on row 1, remaining actions in an even row below (never ragged wraps). */
   .actions {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-2);
     width: 100%;
   }
@@ -354,15 +354,40 @@
     justify-content: start;
   }
 
-  .actions:has(> :nth-child(3):last-child) > .addAction {
+  .actions:has(> :nth-child(2):last-child),
+  .actions:has(> :nth-child(3):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .actions:has(> :nth-child(3):last-child) > .addAction,
+  .actions:has(> :nth-child(4):last-child) > .addAction {
     grid-column: 1 / -1;
   }
 
   .actions > .action {
     width: 100%;
     justify-content: center;
-    padding-inline: var(--space-3);
+    gap: 5px;
+    padding: 8px 6px;
     min-height: 44px;
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+
+  .actions > .addAction {
+    font-size: var(--text-md);
+    padding-inline: var(--space-4);
+  }
+
+  :global([data-theme="archipelago"]) .actions > .action {
+    min-height: 44px;
+    padding: 8px 6px;
+    font-size: var(--text-xs);
+  }
+
+  :global([data-theme="archipelago"]) .actions > .addAction {
+    font-size: var(--text-md);
+    padding-inline: var(--space-4);
   }
 
   /* Instrument: four compact round keys fit cleanly in one 4-column row on phones. */
@@ -375,7 +400,8 @@
     grid-template-columns: auto;
   }
 
-  :global([data-theme="instrument"]) .actions:has(> :nth-child(3):last-child) > .addAction {
+  :global([data-theme="instrument"]) .actions:has(> :nth-child(3):last-child) > .addAction,
+  :global([data-theme="instrument"]) .actions:has(> :nth-child(4):last-child) > .addAction {
     grid-column: auto;
   }
 
@@ -383,5 +409,6 @@
     min-width: 0;
     min-height: 0;
     padding: 0;
+    white-space: normal;
   }
 }
