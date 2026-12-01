@@ -5,14 +5,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
-import { EditIcon, PlusIcon, ShareIcon, StatusIcon } from "@/components/ui/Icon/icons";
+import { EditIcon, GlobeIcon, PlusIcon, ShareIcon, StatusIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { TripCover } from "@/components/ui/TripCover/TripCover";
 import { dashboardUrl } from "@/lib/dashboard-return";
 import { TripTitleField } from "@/features/trips/TripTitleField/TripTitleField";
 import { cx } from "@/lib/cx";
 import { ROLE_LABEL } from "@/shared/roles";
-import { dateRangeLabel, STATUS_LABEL } from "@/lib/format";
+import { dateRangeLabel, plural, STATUS_LABEL } from "@/lib/format";
 import { CoverView } from "./CoverView/CoverView";
 import { Stamp } from "./Stamp/Stamp";
 import { UpNext } from "./UpNext/UpNext";
@@ -25,7 +25,7 @@ type Props = {
   /** May edit the trip and share it (owners). */
   canManage: boolean;
   compact?: boolean;
-  /** With these, a wide header also shows the Up next card. */
+  /** Itinerary items for the Up next card's event and flight route lines. */
   items?: PlanItemDTO[];
   onOpenEvent?: (item: PlanItemDTO) => void;
   onAdd: () => void;
@@ -34,8 +34,8 @@ type Props = {
 };
 
 /**
- * Back to all trips, dates and zone, status and role, the title (an owner changes it in place), the actions your role
- * allows, the stamp or the trip's cover (DASH-8, which opens at full size) and, when wide, what's up next.
+ * One-band trip header (trip-page-v1 item 1): All trips, title (owner in-place rename), one facts
+ * line and role actions on the left; Up next card and stamp or cover (DASH-8) on the right.
  */
 export function TripHeader({
   trip,
@@ -51,37 +51,88 @@ export function TripHeader({
   const router = useRouter();
   // The cover open at full size, by version: one replaced or removed elsewhere closes it.
   const [viewing, setViewing] = useState<string | null>(null);
+  const showVisual = !compact;
   return (
     <>
-      <Link
-        className={cx("mono", styles.back)}
-        href="/"
-        onClick={(e) => {
-          // Return to the dashboard as it was (filter, scroll, focus on this trip; TRIP-1).
-          const url = dashboardUrl();
-          if (url !== "/") {
-            e.preventDefault();
-            router.push(url);
-          }
-        }}
-      >
-        ← All trips
-      </Link>
       <header className={styles.head} data-compact={compact || undefined}>
-        <div className={styles.meta}>
-          <span className="mono">
-            {dateRangeLabel(trip)} · {trip.timeZone}
-          </span>
-          <Tag tone={trip.status}>
-            <StatusIcon status={trip.status} />
-            {STATUS_LABEL[trip.status]}
-          </Tag>
-          <Tag tone="soft">
-            {ROLE_LABEL[trip.role]}
-            {!trip.primaryOwner && trip.ownerName ? `, shared by ${trip.ownerName}` : ""}
-          </Tag>
+        <div className={styles.lead}>
+          <Link
+            className={cx("mono", styles.back)}
+            href="/"
+            onClick={(e) => {
+              // Return to the dashboard as it was (filter, scroll, focus on this trip; TRIP-1).
+              const url = dashboardUrl();
+              if (url !== "/") {
+                e.preventDefault();
+                router.push(url);
+              }
+            }}
+          >
+            ← All trips
+          </Link>
+          <TripTitleField
+            tripId={trip.id}
+            title={trip.title}
+            canEdit={canManage}
+            as="h1"
+            headingId="trip-title"
+            className={styles.title}
+            focusable
+          />
+          <div className={styles.facts}>
+            <span className={styles.dest}>{trip.destination}</span>
+            <span className={styles.sep} aria-hidden="true">
+              ·
+            </span>
+            <span className={cx("mono", styles.dates)}>
+              {dateRangeLabel(trip)} · {plural(trip.dayCount, "day")} · {trip.timeZone}
+            </span>
+            <Tag tone={trip.status}>
+              <StatusIcon status={trip.status} />
+              {STATUS_LABEL[trip.status]}
+            </Tag>
+            <Tag tone="soft">
+              {ROLE_LABEL[trip.role]}
+              {!trip.primaryOwner && trip.ownerName ? `, shared by ${trip.ownerName}` : ""}
+            </Tag>
+          </div>
+          <div className={styles.actions}>
+            {canEdit ? (
+              <Button className={cx(styles.action, styles.addAction)} variant="fill" data-add-top onClick={onAdd}>
+                <span className={styles.keyCap} aria-hidden="true">
+                  <PlusIcon />
+                </span>
+                <span className={styles.actionLabel}>Add to itinerary</span>
+              </Button>
+            ) : null}
+            {canManage ? (
+              <>
+                <Button className={styles.action} data-edit-trip onClick={onEdit}>
+                  <span className={styles.keyCap} aria-hidden="true">
+                    <EditIcon />
+                  </span>
+                  <span className={styles.actionLabel}>Trip details</span>
+                </Button>
+                <Button className={styles.action} data-share-trip onClick={onShare}>
+                  <span className={styles.keyCap} aria-hidden="true">
+                    <ShareIcon />
+                  </span>
+                  <span className={styles.actionLabel}>Share</span>
+                </Button>
+              </>
+            ) : null}
+            {trip.atlasLocation ? (
+              <ButtonLink className={styles.action} variant={canEdit ? "quiet" : "outline"} href={`/?focus=${trip.id}`}>
+                <span className={cx(styles.keyCap, styles.globeCap)} aria-hidden="true">
+                  <GlobeIcon />
+                </span>
+                <span className={styles.actionLabel}>Show on globe</span>
+              </ButtonLink>
+            ) : null}
+          </div>
         </div>
-        {!compact && !trip.cover ? (
+        <UpNext className={styles.upNext} trip={trip} items={items} onOpen={onOpenEvent} compact={compact} />
+        {showVisual && !trip.cover ? (
           <Stamp
             className={styles.stamp}
             city={trip.destination.split(",")[0] ?? trip.destination}
@@ -90,43 +141,7 @@ export function TripHeader({
             status={trip.status}
           />
         ) : null}
-        <TripTitleField
-          tripId={trip.id}
-          title={trip.title}
-          canEdit={canManage}
-          as="h1"
-          headingId="trip-title"
-          className={styles.title}
-          focusable
-        />
-        <p className={styles.dest}>{trip.destination}</p>
-        <div className={styles.actions}>
-          {canEdit ? (
-            <Button variant="fill" data-add-top onClick={onAdd}>
-              <PlusIcon /> Add to itinerary
-            </Button>
-          ) : null}
-          {canManage ? (
-            <>
-              <Button data-edit-trip onClick={onEdit}>
-                <EditIcon /> Trip details
-              </Button>
-              <Button data-share-trip onClick={onShare}>
-                <ShareIcon /> Share
-              </Button>
-            </>
-          ) : null}
-          {trip.atlasLocation ? (
-            <ButtonLink variant={canEdit ? "quiet" : "outline"} href={`/?focus=${trip.id}`}>
-              Show on globe
-            </ButtonLink>
-          ) : null}
-        </div>
-        {!compact && items && onOpenEvent ? (
-          <UpNext className={styles.upNext} trip={trip} items={items} onOpen={onOpenEvent} />
-        ) : null}
-        {/* Placed in the stamp's corner by CSS; last in the header so focus reaches it after the actions. */}
-        {!compact && trip.cover ? (
+        {showVisual && trip.cover ? (
           <button
             type="button"
             className={styles.cover}
