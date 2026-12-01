@@ -52,6 +52,8 @@ export function TripHeader({
   // The cover open at full size, by version: one replaced or removed elsewhere closes it.
   const [viewing, setViewing] = useState<string | null>(null);
   const showVisual = !compact;
+  const scheduleFacts = [dateRangeLabel(trip), plural(trip.dayCount, "day"), trip.timeZone].filter(Boolean).join(" · ");
+
   return (
     <>
       <header className={styles.head} data-compact={compact || undefined}>
@@ -80,13 +82,8 @@ export function TripHeader({
             focusable
           />
           <div className={styles.facts}>
-            <span className={styles.dest}>{trip.destination}</span>
-            <span className={styles.sep} aria-hidden="true">
-              ·
-            </span>
-            <span className={cx("mono", styles.dates)}>
-              {dateRangeLabel(trip)} · {plural(trip.dayCount, "day")} · {trip.timeZone}
-            </span>
+            {trip.destination ? <span className={styles.dest}>{trip.destination}</span> : null}
+            {scheduleFacts ? <span className={cx("mono", styles.dates)}>{scheduleFacts}</span> : null}
             <Tag tone={trip.status}>
               <StatusIcon status={trip.status} />
               {STATUS_LABEL[trip.status]}

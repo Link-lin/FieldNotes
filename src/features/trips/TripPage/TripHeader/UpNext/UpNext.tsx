@@ -21,15 +21,16 @@ type Props = {
 
 /**
  * Trip header Up next card (TRIP-4, trip-page-v1 item 1): always shows the trip's timing
- * ("Leaves in 14 days", "Day 3 of 8", "Ended 9 days ago"). Outside compact mode it also shows the
- * next event (opening like a timeline row) and the dated flights as one route line.
+ * ("Leaves in 14 days", "Day 3 of 8", "Ended 9 days ago"). Before or during a trip it adds the
+ * next event (omitted in compact Bookings header) and the dated flights as one route line. After
+ * a trip ends, only the timing is shown.
  */
 export function UpNext({ trip, items, onOpen, compact = false, className }: Props) {
   // Until hydration the server's day-level choice is shown, so the markup matches.
   const now = useClientValue<number | null>(thisMinute, null);
   const timing = tripTiming(trip);
   const next = !compact && items && onOpen ? upNext(trip, items, now) : null;
-  const route = !compact && items ? flightRoute(items) : null;
+  const route = trip.status !== "past" && items ? flightRoute(items) : null;
   const time = next ? itemStartTime(next.item, trip.timeZone) : null;
   const flightCodes =
     next?.item.flightDetails?.departure.airportCode && next.item.flightDetails.arrival.airportCode
@@ -75,8 +76,20 @@ export function UpNext({ trip, items, onOpen, compact = false, className }: Prop
       ) : null}
       {route ? (
         <p className={cx("mono", styles.route)}>
-          <span className="visually-hidden">Flights: </span>
-          {route}
+          <span className="visually-hidden">Flights: {route}</span>
+          <span aria-hidden="true">
+            {route.split(" → ").map((part, i) => (
+              <span key={`${part}-${i}`}>
+                {i > 0 ? (
+                  <>
+                    <span className={styles.textArrow}> → </span>
+                    <span className={styles.dotArrow}> &gt; </span>
+                  </>
+                ) : null}
+                {part}
+              </span>
+            ))}
+          </span>
         </p>
       ) : null}
     </section>

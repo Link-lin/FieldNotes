@@ -57,8 +57,20 @@ export function StatusCard({ status, className }: { status: DashboardStatusDTO; 
       </p>
       {status.flightRoute ? (
         <p className={cx("mono", styles.route)}>
-          <span className="visually-hidden">Flights: </span>
-          {status.flightRoute}
+          <span className="visually-hidden">Flights: {status.flightRoute}</span>
+          <span aria-hidden="true">
+            {status.flightRoute.split(" → ").map((part, i) => (
+              <span key={`${part}-${i}`}>
+                {i > 0 ? (
+                  <>
+                    <span className={styles.textArrow}> → </span>
+                    <span className={styles.dotArrow}> &gt; </span>
+                  </>
+                ) : null}
+                {part}
+              </span>
+            ))}
+          </span>
         </p>
       ) : null}
       <ButtonLink

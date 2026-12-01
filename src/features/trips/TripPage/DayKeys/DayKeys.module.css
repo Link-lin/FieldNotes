@@ -347,6 +347,7 @@
   .days > .picker {
     display: grid;
     min-width: 0;
+    scroll-margin-bottom: 84px;
   }
 
   .controls {
