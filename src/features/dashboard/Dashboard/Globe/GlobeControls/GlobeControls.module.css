@@ -84,6 +84,10 @@
 
 @media (max-width: 1060px) {
   .hint { display: none; }
-  .zoom { left: var(--space-4); bottom: var(--space-3); }
-  .legend { right: var(--space-4); bottom: var(--space-3); gap: var(--space-3); }
+  .zoom { left: var(--gutter); bottom: var(--space-3); }
+  .legend { right: var(--gutter); bottom: var(--space-3); gap: var(--space-3); }
+}
+
+@media (max-width: 520px) {
+  .zoom { flex-direction: column; }
 }
