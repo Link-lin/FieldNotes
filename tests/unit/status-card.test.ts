@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { PlanItemDTO, TripSummaryDTO } from "@/shared/dto";
 import { dateInZone, daysBetween, tripStatus } from "@/shared/time";
-import { buildStatusTrip, pickNextTodayEvent, selectStatusTrip } from "@/shared/trip-status";
+import {
+  buildStatusTrip,
+  isAheadToday,
+  pickNextTodayEvent,
+  selectStatusTrip,
+  selectUpNextItem,
+} from "@/shared/trip-status";
 
 const summary = (over: Partial<TripSummaryDTO>): TripSummaryDTO => ({
   id: "t1",
@@ -227,6 +233,27 @@ describe("dashboard StatusCard selection and event logic (DASH-7, TRIP-5)", () =
   it("returns null for past trips", () => {
     expect(
       buildStatusTrip(summary({ status: "past", daysToStart: null, daysSinceEnd: 10 }), [], "2026-11-10"),
+    ).toBeNull();
+  });
+
+  it("shares isAheadToday between StatusCard and Up next selection", () => {
+    const noon = Date.parse("2026-10-20T22:00:00Z");
+    expect(isAheadToday("2026-10-20T21:00:00Z", noon)).toBe(false);
+    expect(isAheadToday("2026-10-20T22:00:00Z", noon)).toBe(true);
+    expect(isAheadToday(null, noon)).toBe(true);
+    expect(isAheadToday("2026-10-20T21:00:00Z", null)).toBe(true);
+
+    const items = [
+      item("past-today", "2026-10-20", "2026-10-20T18:00:00Z"),
+      item("tomorrow", "2026-10-21", "2026-10-21T18:00:00Z"),
+    ];
+    expect(selectUpNextItem({ status: "ongoing", today: "2026-10-20" }, items, noon)?.id).toBe("tomorrow");
+    expect(
+      selectUpNextItem(
+        { status: "ongoing", today: "2026-10-20" },
+        [items[0]!, item("day-after", "2026-10-22", "2026-10-22T18:00:00Z")],
+        noon,
+      ),
     ).toBeNull();
   });
 });

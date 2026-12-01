@@ -1,7 +1,7 @@
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { haversineKm } from "@/shared/map-links";
 import { addDays, dateRange } from "@/shared/time";
-import { flightRoute } from "@/shared/trip-status";
+import { flightRoute, selectUpNextItem } from "@/shared/trip-status";
 import { fmtDay } from "@/lib/format";
 
 export { flightRoute };
@@ -102,21 +102,16 @@ export function eventTimeText(item: PlanItemDTO, tripZone: string): string {
 }
 
 /**
- * The event the header's Up next card shows: the first dated event from today (trip zone) in
- * timeline order. `now` (the browser's clock, known only after hydration) also skips today's timed
- * events that have already started. Past trips have none.
+ * The event the header's Up next card shows (trip-page-v1 item 1): before the trip, the first
+ * dated event from today; during it, the next event today (skipping started timed events once
+ * `now` is known) or else tomorrow's first; after it, none.
  */
 export function upNext(
   trip: Trip,
   items: PlanItemDTO[],
   now: number | null,
 ): { item: PlanItemDTO; label: string } | null {
-  if (trip.status === "past") return null;
-  const item = items.find((i) => {
-    if (!i.timelineDate || i.timelineDate < trip.today) return false;
-    if (i.timelineDate > trip.today || now === null || !i.sortInstant) return true;
-    return Date.parse(i.sortInstant) >= now;
-  });
+  const item = selectUpNextItem(trip, items, now);
   if (!item) return null;
   const date = item.timelineDate!;
   return { item, label: date === trip.today ? "Today" : date === addDays(trip.today, 1) ? "Tomorrow" : fmtDay(date) };

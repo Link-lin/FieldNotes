@@ -107,13 +107,21 @@ describe("the header's Up next card", () => {
     });
   });
 
-  it("keeps a date-only event for today and shows nothing for a past trip or when nothing is left", () => {
+  it("keeps a date-only event for today, stops after tomorrow during an ongoing trip, and shows nothing for a past trip", () => {
     const ongoing = trip({ status: "ongoing", today: "2026-10-20" });
     expect(upNext(ongoing, [item("beach day", "2026-10-20")], Date.parse("2026-10-21T08:00:00Z"))?.item.id).toBe(
       "beach day",
     );
     expect(
       upNext(ongoing, [item("done", "2026-10-20", "2026-10-20T18:00:00Z")], Date.parse("2026-10-20T22:00:00Z")),
+    ).toBeNull();
+    // During an ongoing trip, Up next looks at today and tomorrow only — not day +2 or later.
+    expect(
+      upNext(
+        ongoing,
+        [item("done", "2026-10-20", "2026-10-20T18:00:00Z"), item("later", "2026-10-22", "2026-10-22T18:00:00Z")],
+        Date.parse("2026-10-20T22:00:00Z"),
+      ),
     ).toBeNull();
     expect(upNext(trip({ status: "past", today: "2026-11-30" }), [item("later", "2026-12-01")], null)).toBeNull();
   });
