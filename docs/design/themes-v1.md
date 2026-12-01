@@ -75,7 +75,7 @@ All fonts are self-hosted through `@fontsource` packages, as today; no request g
 
 | Token (new) | Paper | Instrument | Archipelago |
 | --- | --- | --- | --- |
-| `--display-weight` / `--display-weight-sm` / `--display-stretch` / `--display-scale` / `--heading-wrap` (headings, panel/ticket titles, display numbers) | 700 / 600 / 100% / 1 / wrap | 800 / 700 / 125% (112% ≤ 600 px) / 0.78 / balance | 800 / 700 / 92% / 1 / balance |
+| `--display-weight` / `--display-weight-sm` / `--display-stretch` / `--display-scale` / `--heading-wrap` (headings, panel/ticket titles, display numbers) | 700 / 600 / 100% / 1 / wrap | 800 / 700 / 125% (112% ≤ 600 px) / 0.78 / balance | 800 / 700 / 92% / 0.82 / balance |
 | `--body-numeric` (new; `font-variant-numeric` on `body`) | `normal` | `tabular-nums` | `tabular-nums` |
 | `--label-font` / `--label-weight` / `--label-weight-strong` / `--label-transform` / `--label-tracking` / `--label-size` / `--label-min` (the small labels `.mono` and tags draw today) | `--font-data` / 400 / 500 / uppercase / .14em / 11px / 0px | `--font-body` / 600 / 600 / none / 0 / `--text-xs` / `--text-xs` | `--font-body` / 700 / 700 / none / 0 / `--text-xs` / `--text-xs` |
 | Tracking scale (`--track-sm`, `--track-md`, `--track-tag`, `--track-sub`, `--track-section`, `--track-hero`) | .06 / .08 / .1 / .12 / .18 / .2 em | `0` | `0` |
@@ -99,6 +99,22 @@ Labels are never smaller than `--text-xs` in Instrument and Archipelago, where t
 | Key press (Instrument) | — | `inset 0 -3px 0 #D4D4CE` at rest; pressed moves 1px down and drops to `-1px` | — |
 
 Instrument bars and floating panels use a frosted material: `rgba(255,255,255,.72)` with `backdrop-filter: blur(24px) saturate(1.6)`, falling back to `--surface-raised` where unsupported.
+
+## Theme art
+
+The layout is the same in every theme ([Trip page v1](trip-page-v1.md), [Atlas v1](atlas-v1.md)); these parts are drawn differently. Each is one component whose art comes from role tokens and, where noted, `:global([data-theme])` rules in its own module.
+
+| Part | Paper | Instrument | Archipelago |
+| --- | --- | --- | --- |
+| Day keys | Today's tab look: text on the page, the chosen tab underlined in ink | White physical keys (`--shadow-key`), day number in the display face; the chosen key is ink with an orange light that fades on | Small sand-and-green islands on a dotted sea route; the chosen island is raised with a coral flag, its label an ink pill; an empty day is a sandbar |
+| Up next card | A paper card with a hairline rule, timing in the display serif | White card, timing and flight codes in Doto (`--font-panel`) in `--accent-ink` and ink | Cream card with an ink outline and a hard shadow, timing in the display face |
+| Status card on the globe | Paper card | Frosted card (the frosted material), black **Open today** pill | Cream outlined card, coral **Open today** button |
+| Globe | Today's globe | White sphere, land as a dot pattern in ink, orange markers outlined in ink, faint grid | Ocean sphere with sand-and-green land outlined in ink; markers carry small flags (coral ongoing, yellow upcoming) on an ink-outlined base so they read on sea and sand; past trips are rings |
+| Header actions | Today's buttons | Round keys with a visible label under each; **Add to itinerary** is the orange key | Chunky pill buttons with an ink outline and a hard shadow; **Add to itinerary** coral |
+| Day panel (each day's heading and timeline) | None: the timeline sits on the page as today | White grouped panel, hairline row dividers | Cream panel with an ink outline, dotted row dividers |
+| Trip title size | `--display-scale` 1 | 0.78 | 0.82 |
+
+New tokens for this art: `--shadow-key` (Instrument `inset 0 -3px 0 #D4D4CE, 0 1px 2px rgba(0,0,0,.06)`, pressed `inset 0 -1px 0 #D4D4CE`; others `none`), `--day-panel-bg` / `--day-panel-outline` (Paper `transparent` / `transparent`, Instrument `--surface-raised` / `--rule`, Archipelago `--surface-raised` / `--ink`), and `--globe-marker-outline` (Paper `transparent`, others `--ink`). Labels and wording are the same in every theme (THEME-2): the Up next card says "Leaves in 14 days" everywhere.
 
 ## Motion
 
