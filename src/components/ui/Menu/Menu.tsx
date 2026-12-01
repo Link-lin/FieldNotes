@@ -111,6 +111,37 @@ export function MenuLink({
   );
 }
 
+/** One selectable radio option in a Menu, using the same item styles and keyboard handling. */
+export function MenuRadioItem({
+  checked,
+  icon,
+  className,
+  children,
+  type = "button",
+  ref,
+  ...rest
+}: {
+  checked: boolean;
+  icon?: React.ReactNode;
+  ref?: React.Ref<HTMLButtonElement>;
+} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      ref={ref}
+      type={type}
+      role="radio"
+      aria-checked={checked}
+      tabIndex={-1}
+      className={cx(styles.item, styles.radioItem, className)}
+      {...rest}
+    >
+      <span className={styles.radioDot} aria-hidden="true" />
+      {icon}
+      {children}
+    </button>
+  );
+}
+
 /** A non-interactive heading block at the top of a Menu. */
 export function MenuHeader({ children }: { children: React.ReactNode }) {
   return <div className={styles.header}>{children}</div>;

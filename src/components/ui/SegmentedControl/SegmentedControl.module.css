@@ -1,0 +1,123 @@
+.track {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  gap: calc(var(--space-1) / 2);
+  padding: calc(var(--space-1) * 0.75);
+  border: var(--stroke) solid var(--seg-border);
+  border-radius: var(--seg-radius);
+  background: var(--seg-track);
+}
+
+.thumb {
+  position: absolute;
+  top: calc(var(--space-1) * 0.75);
+  bottom: calc(var(--space-1) * 0.75);
+  left: 0;
+  border-radius: var(--seg-thumb-radius);
+  background: var(--seg-thumb);
+  box-shadow: var(--seg-thumb-shadow);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.track[data-thumb-ready="true"] .thumb {
+  opacity: 1;
+}
+
+.thumb[data-animate="true"] {
+  transition:
+    transform var(--dur-base) var(--ease-spring),
+    width var(--dur-base) var(--ease-spring);
+}
+
+.item {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: calc(var(--tap) - var(--space-1));
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--seg-thumb-radius);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.item:hover {
+  color: var(--ink);
+}
+
+.item[data-selected="true"] {
+  color: var(--seg-on-thumb);
+  font-weight: 700;
+}
+
+.item[data-selected="true"]:hover {
+  color: var(--seg-on-thumb);
+}
+
+/* Before JS measures the thumb (SSR / initial paint), paint the selected segment directly. */
+.track:not([data-thumb-ready="true"]) .item[data-selected="true"] {
+  background: var(--seg-thumb);
+  box-shadow: var(--seg-thumb-shadow);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: var(--seg-thumb-radius);
+}
+
+.md .item {
+  min-height: var(--control-h);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.md .item[data-selected="true"] {
+  font-weight: 700;
+}
+
+.stretchAlways {
+  display: flex;
+  width: 100%;
+}
+
+.stretchAlways .item {
+  flex: 1;
+}
+
+@media (max-width: 600px) {
+  .stretchMobile {
+    display: flex;
+    width: 100%;
+  }
+
+  .stretchMobile .item {
+    flex: 1;
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+    font-size: var(--text-sm);
+  }
+}
+
+@media (pointer: coarse) {
+  .item {
+    min-height: var(--tap);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .md .item {
+    min-height: max(var(--control-h), var(--tap));
+  }
+}

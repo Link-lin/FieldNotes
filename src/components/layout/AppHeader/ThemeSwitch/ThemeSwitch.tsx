@@ -2,6 +2,8 @@
 
 import { useId, useRef } from "react";
 import { useTheme } from "@/components/layout/ThemeProvider/ThemeProvider";
+import { MenuRadioItem } from "@/components/ui/Menu/Menu";
+import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
 import { cx } from "@/lib/cx";
 import { THEMES, type Theme } from "@/shared/theme";
 import styles from "./ThemeSwitch.module.css";
@@ -29,26 +31,21 @@ export function ThemeSwitch({ variant, className }: Props) {
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
 
   function selectAt(index: number) {
-    const next = THEMES[(index + THEMES.length) % THEMES.length]!;
+    const nextIndex = (index + THEMES.length) % THEMES.length;
+    const next = THEMES[nextIndex]!;
     setTheme(next);
-    buttons.current[(index + THEMES.length) % THEMES.length]?.focus();
+    buttons.current[nextIndex]?.focus();
   }
 
-  function onKeyDown(e: React.KeyboardEvent, index: number) {
-    if (e.key === "ArrowRight" || (variant === "segmented" && e.key === "ArrowDown")) {
+  function onMenuKeyDown(e: React.KeyboardEvent, index: number) {
+    if (e.key === "ArrowRight") {
       e.preventDefault();
       e.stopPropagation();
       selectAt(index + 1);
-    } else if (e.key === "ArrowLeft" || (variant === "segmented" && e.key === "ArrowUp")) {
+    } else if (e.key === "ArrowLeft") {
       e.preventDefault();
       e.stopPropagation();
       selectAt(index - 1);
-    } else if (variant === "segmented" && e.key === "Home") {
-      e.preventDefault();
-      selectAt(0);
-    } else if (variant === "segmented" && e.key === "End") {
-      e.preventDefault();
-      selectAt(THEMES.length - 1);
     }
   }
 
@@ -59,56 +56,41 @@ export function ThemeSwitch({ variant, className }: Props) {
           Theme
         </span>
         <div className={styles.menuList}>
-          {THEMES.map((value, i) => {
-            const selected = value === theme;
-            return (
-              <button
-                key={value}
-                ref={(el) => {
-                  buttons.current[i] = el;
-                }}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                tabIndex={-1}
-                className={styles.menuOption}
-                onClick={() => setTheme(value)}
-                onKeyDown={(e) => onKeyDown(e, i)}
-              >
-                <span className={styles.radio} aria-hidden="true" />
-                <span className={styles.swatch} data-swatch={value} aria-hidden="true" />
-                <span>{LABELS[value]}</span>
-              </button>
-            );
-          })}
+          {THEMES.map((value, i) => (
+            <MenuRadioItem
+              key={value}
+              ref={(el) => {
+                buttons.current[i] = el;
+              }}
+              checked={value === theme}
+              icon={<span className={styles.swatch} data-swatch={value} aria-hidden="true" />}
+              onClick={() => setTheme(value)}
+              onKeyDown={(e) => onMenuKeyDown(e, i)}
+            >
+              <span>{LABELS[value]}</span>
+            </MenuRadioItem>
+          ))}
         </div>
       </div>
     );
   }
 
   return (
-    <div className={cx(styles.segmented, className)} role="radiogroup" aria-label="Theme">
-      {THEMES.map((value, i) => {
-        const selected = value === theme;
-        return (
-          <button
-            key={value}
-            ref={(el) => {
-              buttons.current[i] = el;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            tabIndex={selected ? 0 : -1}
-            className={styles.segment}
-            onClick={() => setTheme(value)}
-            onKeyDown={(e) => onKeyDown(e, i)}
-          >
+    <SegmentedControl<Theme>
+      mode="radio"
+      aria-label="Theme"
+      className={className}
+      value={theme}
+      onChange={setTheme}
+      options={THEMES.map((value) => ({
+        value,
+        label: (
+          <>
             <span className={styles.swatch} data-swatch={value} aria-hidden="true" />
             <span>{LABELS[value]}</span>
-          </button>
-        );
-      })}
-    </div>
+          </>
+        ),
+      }))}
+    />
   );
 }
