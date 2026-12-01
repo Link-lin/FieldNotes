@@ -21,11 +21,13 @@
     --accent-soft: #f8dacd;
     --accent-wash: rgba(222, 79, 42, 0.09);
     --danger-ink: #a63615;
+    --danger-line: #de4f2a;
     --danger-soft: #f8dacd;
     --on-danger: #ffffff;
     --caution-ink: #a63615;
     --caution-soft: #f8dacd;
     --status-ink: var(--accent-ink);
+    --status-line: var(--accent);
     --status-soft: var(--accent-soft);
     --positive: #516b55;
     --positive-ink: #516b55;
@@ -52,11 +54,14 @@
     --font-display: "Source Serif 4", "Songti SC", "Noto Serif CJK SC", Georgia, serif;
     --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-code: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     --font-panel: var(--font-data);
     --display-weight: 700;
+    --display-weight-sm: 600;
     --display-stretch: 100%;
+    --display-scale: 1;
     --label-font: var(--font-data);
-    --label-weight: 500;
+    --label-weight: 400;
     --label-transform: uppercase;
     --label-tracking: 0.14em;
     --label-size: 11px;
@@ -93,14 +98,21 @@
     --hairline: 1px solid var(--rule);
 
     /* SegmentedControl */
-    --seg-track: var(--surface-raised);
-    --seg-border: var(--card-outline);
+    --seg-track: transparent;
+    --seg-border: 0px solid transparent;
+    --seg-pad: 0px;
+    --seg-gap: var(--space-2);
     --seg-radius: var(--radius-pill);
+    --seg-item-h: 44px;
+    --seg-selected-weight: 600;
     --seg-thumb: var(--ink);
     --seg-on-thumb: var(--on-ink);
     --seg-thumb-radius: var(--radius-pill);
-    --seg-thumb-shadow: var(--shadow-sm);
+    --seg-thumb-shadow: none;
     --seg-danger-on-thumb: var(--danger-soft);
+    --seg-duration: 0s;
+    --seg-focus-color: var(--ink);
+    --seg-focus-offset: 2px;
 
     /* Elevation */
     --shadow: 0 14px 40px rgba(60, 44, 20, 0.1);
@@ -155,11 +167,13 @@
     --accent-soft: #ffe3d6;
     --accent-wash: rgba(255, 90, 31, 0.08);
     --danger-ink: #b3261e;
+    --danger-line: #b3261e;
     --danger-soft: #fce4e1;
     --on-danger: #ffffff;
     --caution-ink: #8a5300;
     --caution-soft: #fff1d6;
     --status-ink: var(--ink);
+    --status-line: var(--ink);
     --status-soft: #e6e6e1;
     --positive: #1f9d55;
     --positive-ink: #187941;
@@ -185,9 +199,12 @@
     --font-display: "Archivo Variable", "Archivo", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-body: -apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-data: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --font-code: ui-monospace, "SF Mono", Menlo, monospace;
     --font-panel: "Doto", ui-monospace, SFMono-Regular, Menlo, monospace;
     --display-weight: 800;
+    --display-weight-sm: 700;
     --display-stretch: 125%;
+    --display-scale: 0.78;
     --label-font: var(--font-body);
     --label-weight: 600;
     --label-transform: none;
@@ -207,13 +224,20 @@
 
     /* SegmentedControl */
     --seg-track: rgba(118, 118, 128, 0.14);
-    --seg-border: transparent;
+    --seg-border: 0px solid transparent;
+    --seg-pad: 3px;
+    --seg-gap: 2px;
     --seg-radius: var(--radius-sm);
+    --seg-item-h: var(--control-h);
+    --seg-selected-weight: 700;
     --seg-thumb: var(--surface-raised);
     --seg-on-thumb: var(--ink);
     --seg-thumb-radius: var(--radius-xs);
     --seg-thumb-shadow: var(--shadow-sm);
     --seg-danger-on-thumb: var(--danger-ink);
+    --seg-duration: var(--dur-base);
+    --seg-focus-color: var(--ink);
+    --seg-focus-offset: 2px;
 
     /* Elevation */
     --shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
@@ -227,6 +251,12 @@
     --dur-fast: 100ms;
     --dur-base: 220ms;
     --dur-slow: 360ms;
+  }
+
+  @media (max-width: 600px) {
+    [data-theme="instrument"] {
+      --display-stretch: 112%;
+    }
   }
 
   [data-theme="archipelago"] {
@@ -249,11 +279,13 @@
     --accent-soft: #ffe1d8;
     --accent-wash: rgba(255, 122, 92, 0.14);
     --danger-ink: #8e1d16;
+    --danger-line: #8e1d16;
     --danger-soft: #ffe1db;
     --on-danger: #ffffff;
     --caution-ink: #6a4000;
     --caution-soft: #ffefc9;
     --status-ink: var(--accent-ink);
+    --status-line: var(--accent-ink);
     --status-soft: var(--accent-soft);
     --positive: #3e9e5c;
     --positive-ink: #1e5632;
@@ -279,9 +311,12 @@
     --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-body: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-data: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-code: ui-monospace, "SF Mono", Menlo, monospace;
     --font-panel: var(--font-display);
     --display-weight: 800;
+    --display-weight-sm: 700;
     --display-stretch: 92%;
+    --display-scale: 1;
     --label-font: var(--font-body);
     --label-weight: 700;
     --label-transform: none;
@@ -301,13 +336,20 @@
 
     /* SegmentedControl */
     --seg-track: var(--surface-raised);
-    --seg-border: var(--card-outline);
+    --seg-border: var(--stroke) solid var(--card-outline);
+    --seg-pad: 3px;
+    --seg-gap: 2px;
     --seg-radius: var(--radius-pill);
+    --seg-item-h: var(--control-h);
+    --seg-selected-weight: 700;
     --seg-thumb: var(--ink);
     --seg-on-thumb: var(--on-ink);
     --seg-thumb-radius: var(--radius-pill);
     --seg-thumb-shadow: none;
     --seg-danger-on-thumb: var(--danger-soft);
+    --seg-duration: var(--dur-base);
+    --seg-focus-color: var(--seg-on-thumb);
+    --seg-focus-offset: -4px;
 
     /* Elevation */
     --shadow: 0 4px 0 #1f2340;

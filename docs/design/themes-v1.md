@@ -7,7 +7,7 @@
 
 | Theme | Character | Default |
 | --- | --- | --- |
-| **Paper** | The original look: warm paper, brown ink, vermilion, serif headings, faint grain, postmark stamp. Its values are the pre-theme tokens, unchanged. | No |
+| **Paper** | The original look: warm paper, brown ink, vermilion, serif headings, postmark stamp. Its values are the pre-theme tokens, unchanged. | No |
 | **Instrument** | A precise, light object: warm light grey, white panels, black type and one orange accent. Apple-style controls (grey segmented controls, white grouped lists with hairline dividers, frosted bars, round buttons) with a few hardware details: physical-looking keys and a dot-matrix display for what is next. | Yes, for new accounts and any account that never chose |
 | **Archipelago** | Playful and illustrated: a teal sea, sand-and-green islands, coral flags, cream cards with chunky ink outlines and hard drop shadows. Every day is an island; trips are flags on an ocean globe. | No |
 
@@ -41,10 +41,11 @@ Old names map to roles; every module moves to the role names.
 | `--accent-soft` (`--vermilion-soft`) | Tag and highlight backgrounds | `#F8DACD` | `#FFE3D6` | `#FFE1D8` |
 | `--accent-wash` (`--vermilion-wash`) | Row highlight wash | `rgba(222,79,42,.09)` | `rgba(255,90,31,.08)` | `rgba(255,122,92,.14)` |
 | `--danger-ink` (new) | Overdue, over budget, delete, errors | `#A63615` | `#B3261E` | `#8E1D16` |
+| `--danger-line` (new) | Over-budget bar fill | `#DE4F2A` | `#B3261E` | `#8E1D16` |
 | `--danger-soft` (new) | Danger tag background | `#F8DACD` | `#FCE4E1` | `#FFE1DB` |
 | `--on-danger` (new) | Text on a `--danger-ink` fill (danger button) | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
 | `--caution-ink`, `--caution-soft` (new) | Advisories that are not errors (Banner `warn`, import preview warnings) | `#A63615` / `#F8DACD` (as today) | `#8A5300` / `#FFF1D6` | `#6A4000` / `#FFEFC9` |
-| `--status-ink`, `--status-soft` (new) | Upcoming and Needs booking tags, an upcoming card's status edge | `--accent-ink` / `--accent-soft` (as today) | `--ink` / `#E6E6E1` | `--accent-ink` / `--accent-soft` |
+| `--status-ink`, `--status-line`, `--status-soft` (new) | Upcoming and Needs booking tags (text, border, fill) and an upcoming card's status edge | `--accent-ink` / `--accent` / `--accent-soft` (as today) | `--ink` / `--ink` / `#E6E6E1` | `--accent-ink` / `--accent-ink` / `--accent-soft` |
 | `--positive` (`--forest`) | Booked fills, dots and the under-budget bar; never text | `#516B55` | `#1F9D55` | `#3E9E5C` |
 | `--positive-ink` (new) | Booked and Saved text | `#516B55` | `#187941` | `#1E5632` |
 | `--positive-soft` (`--forest-soft`) | Booked tag background | `#DDE6D6` | `#DDF2E5` | `#D7F0DC` |
@@ -64,17 +65,18 @@ Cost colours (`--cost-flight` … `--cost-other`) stay neutral in each theme and
 
 | Token | Paper | Instrument | Archipelago |
 | --- | --- | --- | --- |
-| `--font-display` (`--serif`) | Source Serif 4 | Archivo, expanded (`font-stretch: 125%`), 800 | Bricolage Grotesque, 800, slightly condensed |
+| `--font-display` (`--serif`) | Source Serif 4 | Archivo, expanded (`font-stretch: 125%`, `112%` below 600 px), 800 | Bricolage Grotesque, 800, slightly condensed |
 | `--font-body` (`--sans`) | System sans | System UI (San Francisco on Apple), Inter elsewhere | Bricolage Grotesque, 400–700 |
 | `--font-data` (`--mono`) | IBM Plex Mono | System monospace (SF Mono, Menlo) | Bricolage Grotesque with tabular figures |
+| `--font-code` (new) | IBM Plex Mono | System monospace (`ui-monospace`, SF Mono, Menlo) | System monospace (`ui-monospace`, SF Mono, Menlo) |
 | `--font-panel` (new) | `--font-data` | Doto (dot matrix), only for the up-next display numbers and flight codes | `--font-display` |
 
-All fonts are self-hosted through `@fontsource` packages, as today; no request goes to a font service. Fonts load only when text uses them, so a person downloads only their theme's files. The type scale (`--text-*`) and spacing (`--space-*`) are shared by all themes, so sizes and rhythm stay uniform; only Archipelago's display headings may use one step larger. Instrument and Archipelago use sentence case; Paper keeps its small uppercase mono labels. Data (times, prices, dates, counts) always uses tabular figures.
+All fonts are self-hosted through `@fontsource` packages, as today; no request goes to a font service. Fonts load only when text uses them, so a person downloads only their theme's files. The type scale (`--text-*`) and spacing (`--space-*`) are shared by all themes, so sizes and rhythm stay uniform; Instrument scales display headings down (`--display-scale`) to balance its expanded width. Instrument and Archipelago use sentence case; Paper keeps its small uppercase mono labels. Data (times, prices, dates, counts) always uses tabular figures (`font-variant-numeric: tabular-nums` on `body` and `.mono`).
 
 | Token (new) | Paper | Instrument | Archipelago |
 | --- | --- | --- | --- |
-| `--display-weight` / `--display-stretch` (headings, trip titles, display numbers) | 700 / 100% | 800 / 125% | 800 / 92% |
-| `--label-font` / `--label-weight` / `--label-transform` / `--label-tracking` / `--label-size` / `--label-min` (the small labels `.mono` and tags draw today) | `--font-data` / 500 / uppercase / .14em / 11px / 0px | `--font-body` / 600 / none / 0 / `--text-xs` / `--text-xs` | `--font-body` / 700 / none / 0 / `--text-xs` / `--text-xs` |
+| `--display-weight` / `--display-weight-sm` / `--display-stretch` / `--display-scale` (headings, panel/ticket titles, display numbers) | 700 / 600 / 100% / 1 | 800 / 700 / 125% (112% ≤ 600 px) / 0.78 | 800 / 700 / 92% / 1 |
+| `--label-font` / `--label-weight` / `--label-transform` / `--label-tracking` / `--label-size` / `--label-min` (the small labels `.mono` and tags draw today) | `--font-data` / 400 / uppercase / .14em / 11px / 0px | `--font-body` / 600 / none / 0 / `--text-xs` / `--text-xs` | `--font-body` / 700 / none / 0 / `--text-xs` / `--text-xs` |
 
 Labels are never smaller than `--text-xs` in Instrument and Archipelago, where they lose the capitals that made them legible small.
 
@@ -84,12 +86,12 @@ Labels are never smaller than `--text-xs` in Instrument and Archipelago, where t
 | --- | --- | --- | --- |
 | Radii `--radius-xs` … `--radius-2xl` | 8 / 12 / 14 / 18 / 20 / 24 px | 8 / 10 / 12 / 14 / 18 / 22 px | 10 / 14 / 16 / 18 / 22 / 28 px |
 | `--stroke` (new): card and control outline width | 1px | 1px | 2px |
-| `--hairline` (new): list dividers | 1px | 0.5px | 2px dotted `--rule` |
+| `--hairline` (new): list dividers | 1px solid `--rule` | 0.5px solid `--rule` | 2px dotted `--rule` |
 | `--shadow-panel` (new): side panel | as today | `-10px 0 40px rgba(0,0,0,.12)` | `-6px 0 0 #1F2340` |
 | `--shadow` | `0 14px 40px rgba(60,44,20,.10)` | `0 0 0 .5px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04)` | `0 4px 0 #1F2340` |
 | `--shadow-sm` | `0 2px 6px rgba(60,44,20,.06)` | `0 1px 2px rgba(0,0,0,.06)` | `0 3px 0 #1F2340` |
 | `--shadow-float` | `0 10px 28px rgba(58,48,38,.32)` | `0 10px 30px rgba(0,0,0,.12)` | `0 6px 0 #1F2340, 0 14px 30px rgba(31,78,94,.22)` |
-| Segmented control (`--seg-track`, `--seg-border`, `--seg-radius`, `--seg-thumb`, `--seg-on-thumb`, `--seg-thumb-radius`, `--seg-thumb-shadow`, `--seg-danger-on-thumb`) | `--surface-raised` / `--card-outline` / `--radius-pill` / `--ink` / `--on-ink` / `--radius-pill` / `--shadow-sm` / `--danger-soft` | `rgba(118,118,128,.14)` / `transparent` / `--radius-sm` / `--surface-raised` / `--ink` / `--radius-xs` / `--shadow-sm` / `--danger-ink` | `--surface-raised` / `--card-outline` / `--radius-pill` / `--ink` / `--on-ink` / `--radius-pill` / `none` / `--danger-soft` |
+| Segmented control (`--seg-track`, `--seg-border`, `--seg-pad`, `--seg-gap`, `--seg-radius`, `--seg-item-h`, `--seg-selected-weight`, `--seg-thumb`, `--seg-on-thumb`, `--seg-thumb-radius`, `--seg-thumb-shadow`, `--seg-danger-on-thumb`, `--seg-duration`, `--seg-focus-color`, `--seg-focus-offset`) | `transparent` / `0px solid transparent` / `0px` / `--space-2` / `--radius-pill` / `44px` / `600` / `--ink` / `--on-ink` / `--radius-pill` / `none` / `--danger-soft` / `0s` / `--ink` / `2px` | `rgba(118,118,128,.14)` / `0px solid transparent` / `3px` / `2px` / `--radius-sm` / `--control-h` / `700` / `--surface-raised` / `--ink` / `--radius-xs` / `--shadow-sm` / `--danger-ink` / `--dur-base` / `--ink` / `2px` | `--surface-raised` / `--stroke solid --card-outline` / `3px` / `2px` / `--radius-pill` / `--control-h` / `700` / `--ink` / `--on-ink` / `--radius-pill` / `none` / `--danger-soft` / `--dur-base` / `--seg-on-thumb` / `-4px` |
 | Key press (Instrument) | — | `inset 0 -3px 0 #D4D4CE` at rest; pressed moves 1px down and drops to `-1px` | — |
 
 Instrument bars and floating panels use a frosted material: `rgba(255,255,255,.72)` with `backdrop-filter: blur(24px) saturate(1.6)`, falling back to `--surface-raised` where unsupported.
@@ -105,22 +107,22 @@ Motion should feel deliberate and smooth: transform and opacity only, no layout 
 | `--dur-fast` / `--dur-base` / `--dur-slow` (new) | 120 / 240 / 380 ms | 100 / 220 / 360 ms | 140 / 280 / 420 ms |
 
 - **Theme switch.** Uses the View Transitions API: a 280 ms crossfade of the whole page, then the globe and day map redraw in the new colours. Without the API, or under reduced motion, the switch is instant. Nothing re-mounts: panels, focus, scroll and typed text stay.
-- **Instrument.** Keys and round buttons press down 1 px in 90 ms and release with `--ease-spring`; the selected day's light fades on (160 ms); segmented controls slide their white thumb (`--dur-base`); panels slide in with the Apple-like curve. The dot-matrix display changes its text with a quick 3-step dot fade, once.
-- **Archipelago.** Buttons dip into their hard shadow on press; the selected island lifts 4 px and its flag waves once; cards settle with a small overshoot; the sea's wave pattern drifts slowly and, like all looping motion, stops 10 seconds after the last interaction.
-- **Paper.** Keeps today's motion (Trip page v1, Motion).
+- **Instrument.** Keys and round buttons press down 1 px in 90 ms and release with `--ease-spring`; the selected day's light fades on (160 ms); segmented controls slide their white thumb (`--seg-duration`, `--ease-out`, transform only); panels slide in with the Apple-like curve. The dot-matrix display changes its text with a quick 3-step dot fade, once.
+- **Archipelago.** Buttons dip into their hard shadow on press; the selected island lifts 4 px and its flag waves once; cards settle with a small overshoot; segmented controls slide their ink thumb with `--ease-out` (no overshoot, so it never leaves the track); the sea's wave pattern drifts slowly and, like all looping motion, stops 10 seconds after the last interaction.
+- **Paper.** Keeps today's motion (Trip page v1, Motion); segmented controls switch instantly (`--seg-duration: 0s`).
 
 ## The switch
 
-- **One segmented control.** The theme switch, the trip page's Itinerary/Bookings switch and the day map's Outline/Road route switch are one shared `SegmentedControl` (`src/components/ui`): in Paper today's ink pill; in Instrument a grey track (`rgba(118,118,128,.14)`) with a white thumb that slides (`--dur-base`, `--ease-spring`) under `--shadow-sm`; in Archipelago a cream track with a `--stroke` ink outline and an ink thumb. Menu options use the menu's own item styles.
+- **One segmented control.** The theme switch, the trip page's Itinerary/Bookings switch and the day map's Outline/Road route switch are one shared `SegmentedControl` (`src/components/ui`): in Paper today's ink pill with no outer track border or padding; in Instrument a grey track (`rgba(118,118,128,.14)`) with a white thumb that slides (`--seg-duration`, `--ease-out`, transform only) under `--shadow-sm`; in Archipelago a cream track with a `--stroke` ink outline, an ink thumb (with an inset focus ring in `--seg-on-thumb` on the selected segment), and `--ease-out` slide. Menu options use the menu's own item styles.
 - **Header:** a segmented radio group with each theme's name and a small swatch, between the main navigation and the account button. At 600 px and narrower the header shows only the account button, and the switch lives in the account menu.
 - **Account menu:** a **Theme** group with the three choices as radio buttons, each with its swatch.
 - Both are labelled "Theme", use arrow keys like any radio group, and show the selected one with shape and weight as well as colour. Choosing one applies it at once and saves it (THEME-3); if saving fails, a toast says "Theme changed for this visit, but it couldn't be saved to your account." with **Try again**.
 
 ## Acceptance checks
 
-- Paper looks exactly as the app did before themes: screenshots of the dashboard, trip page, event panel, trip details, share panel and import page match the pre-theme build, apart from the switch. (Signed-out pages are Instrument for everyone, THEME-1.)
+- Paper looks as the app did before themes: screenshots of the dashboard, trip page, event panel, trip details, share panel and import page match the pre-theme build, apart from these accepted differences: the theme switch, the day map's Outline/Road toggle, placeholder colour (`--ink-3`), `MoneyInput` select fill (`--surface-inset`), ink-coloured native radios and checkboxes (`accent-color: var(--ink)`), and the import step digit (`--on-ink`). (Signed-out pages are Instrument for everyone, THEME-1.)
 - In Archipelago every card, panel, control and button has a `--stroke` ink outline; no field or well shows the page's sea colour.
-- In each theme, text meets 4.5:1 and control borders 3:1 against their backgrounds, including `--ink-3` on both surfaces and `--on-accent` on `--accent`.
+- In each theme, text meets 4.5:1 and control borders 3:1 against their backgrounds, including `--ink-3` on both surfaces and `--on-accent` on `--accent-fill`.
 - No module uses a raw colour, a font name or an old token name; `[data-theme]` appears only in `tokens.css` and in the art of the components listed above.
 - Switching themes keeps the open panel, the day tab, scroll position, focus and typed text; a reload and another browser signed in to the same account open in the saved theme with no flash.
 - Under reduced motion nothing animates, and the switch is instant.
