@@ -34,13 +34,18 @@ function isQuietAction(t: ToastSpec | null): boolean {
  *   it moves to `pendingQuiet` so it returns after Undo closes.
  * - Quiet action toasts (theme save failure) wait in `pendingQuiet` while a foreground action toast
  *   is visible, and never steal focus or displace Undo.
- * - Plain passing quiet notes (live updates) are dropped while a foreground action toast is visible.
+ * - Plain passing quiet notes (live updates) are dropped while a foreground action toast is visible;
+ *   if a quiet action toast is showing, it moves to `pendingQuiet` so the passing note never drops
+ *   the failure note or its Try again button.
  */
 export function enqueueToast(state: ToastState, spec: ToastSpec, key: number): ToastState {
   const next: ActiveToast = { ...spec, key };
   if (spec.quiet) {
     if (isForegroundAction(state.current)) {
       return isQuietAction(next) ? { ...state, pendingQuiet: next } : state;
+    }
+    if (isQuietAction(state.current) && !isQuietAction(next)) {
+      return { current: next, pendingQuiet: state.current };
     }
     return { current: next, pendingQuiet: state.pendingQuiet };
   }

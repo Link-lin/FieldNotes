@@ -51,6 +51,7 @@ export function SegmentedControl<T extends string>({
     options.findIndex((o) => o.value === value),
   );
   const activeRef = useRef(activeIndex);
+  const prevRectRef = useRef<{ x: number; w: number } | null>(null);
 
   useEffect(() => {
     activeRef.current = activeIndex;
@@ -58,11 +59,31 @@ export function SegmentedControl<T extends string>({
     const thumb = thumbRef.current;
     const btn = buttonsRef.current[activeIndex];
     if (!track || !thumb || !btn || btn.offsetWidth === 0) return;
+    const nextX = btn.offsetLeft;
+    const nextW = btn.offsetWidth;
+    const prev = prevRectRef.current;
+    prevRectRef.current = { x: nextX, w: nextW };
+
     const ready = track.dataset.thumbReady === "true";
     const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    thumb.dataset.animate = ready && !reduced ? "true" : "false";
-    thumb.style.width = `${btn.offsetWidth}px`;
-    thumb.style.transform = `translateX(${btn.offsetLeft}px)`;
+    const segDuration =
+      typeof window !== "undefined" ? parseFloat(getComputedStyle(track).getPropertyValue("--seg-duration")) : 0;
+    const shouldAnimate =
+      ready && !reduced && prev !== null && prev.w > 0 && segDuration > 0 && (prev.x !== nextX || prev.w !== nextW);
+
+    if (shouldAnimate) {
+      // FLIP: set final width, invert with translateX + scaleX to match the previous box, then animate transform only.
+      thumb.dataset.animate = "false";
+      thumb.style.width = `${nextW}px`;
+      thumb.style.transform = `translateX(${prev.x}px) scaleX(${prev.w / nextW})`;
+      void thumb.offsetWidth;
+      thumb.dataset.animate = "true";
+      thumb.style.transform = `translateX(${nextX}px) scaleX(1)`;
+    } else {
+      thumb.dataset.animate = "false";
+      thumb.style.width = `${nextW}px`;
+      thumb.style.transform = `translateX(${nextX}px) scaleX(1)`;
+    }
     if (!ready) track.dataset.thumbReady = "true";
   }, [activeIndex, options.length]);
 
@@ -78,9 +99,14 @@ export function SegmentedControl<T extends string>({
       }
       const btn = buttonsRef.current[activeRef.current];
       if (!btn || btn.offsetWidth === 0) return;
+      const nextX = btn.offsetLeft;
+      const nextW = btn.offsetWidth;
+      const prev = prevRectRef.current;
+      if (prev && prev.x === nextX && prev.w === nextW) return;
+      prevRectRef.current = { x: nextX, w: nextW };
       thumb.dataset.animate = "false";
-      thumb.style.width = `${btn.offsetWidth}px`;
-      thumb.style.transform = `translateX(${btn.offsetLeft}px)`;
+      thumb.style.width = `${nextW}px`;
+      thumb.style.transform = `translateX(${nextX}px) scaleX(1)`;
       track.dataset.thumbReady = "true";
     });
     ro.observe(track);

@@ -69,4 +69,8 @@ describe("theme font preloading and timeout race", () => {
     expect(areThemeFontsLoaded("paper", partial)).toBe(false);
     expect(areThemeFontsLoaded("paper", ready)).toBe(true);
   });
+
+  it("preloads only Archivo Variable for Instrument so Apple devices do not fetch unused Inter", () => {
+    expect(THEME_FONT_SPECS.instrument).toEqual(['800 1em "Archivo Variable"']);
+  });
 });

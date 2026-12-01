@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createThemeSaver } from "@/components/layout/ThemeProvider/theme-save";
+import { createThemeSaver, reconcileObservedTheme } from "@/components/layout/ThemeProvider/theme-save";
 import type { Theme } from "@/shared/theme";
 
 type PendingRequest = {
@@ -188,5 +188,61 @@ describe("createThemeSaver (THEME-3 serialization)", () => {
 
     expect(serverTheme).toBe("instrument");
     expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("calls onSuccess only once the latest choice has been saved (including after retry or round-trip)", async () => {
+    const onSuccess = vi.fn();
+    const errors: Array<{ theme: Theme; retry: () => void }> = [];
+    const saver = createThemeSaver({
+      onSuccess,
+      onError: (theme, retry) => errors.push({ theme, retry }),
+    });
+
+    // Save "paper", then supersede with "archipelago": onSuccess must not fire for "paper".
+    saver.save("paper");
+    saver.save("archipelago");
+    pending[0]!.ok();
+    await flush();
+    expect(onSuccess).not.toHaveBeenCalled();
+
+    // "archipelago" fails: still unsaved, so onSuccess must not fire until Try again succeeds.
+    pending[1]!.failStatus(500);
+    await flush();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(errors).toHaveLength(1);
+
+    errors[0]!.retry();
+    pending[2]!.ok();
+    await flush();
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(onSuccess).toHaveBeenLastCalledWith("archipelago");
+
+    // Round-trip while in flight ("paper" -> "instrument" -> "paper"): first PATCH covers it.
+    saver.save("paper");
+    saver.save("instrument");
+    saver.save("paper");
+    pending[3]!.ok();
+    await flush();
+    expect(onSuccess).toHaveBeenCalledTimes(2);
+    expect(onSuccess).toHaveBeenLastCalledWith("paper");
+  });
+});
+
+describe("reconcileObservedTheme (router.refresh protection)", () => {
+  it("restores the user's chosen theme when router.refresh writes a stale server theme while unsaved", () => {
+    expect(reconcileObservedTheme("paper", "archipelago", true)).toEqual({
+      kind: "restore",
+      theme: "archipelago",
+    });
+    expect(reconcileObservedTheme("archipelago", "archipelago", true)).toEqual({ kind: "noop" });
+  });
+
+  it("adopts external theme changes once no local save is pending or failed", () => {
+    expect(reconcileObservedTheme("paper", "archipelago", false)).toEqual({
+      kind: "adopt",
+      theme: "paper",
+    });
+    expect(reconcileObservedTheme("invalid", "archipelago", false)).toEqual({ kind: "noop" });
+    expect(reconcileObservedTheme("archipelago", "archipelago", false)).toEqual({ kind: "noop" });
   });
 });

@@ -1,11 +1,11 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useToast } from "@/components/ui/Toast/Toast";
-import { DEFAULT_THEME, isTheme, type Theme } from "@/shared/theme";
+import { DEFAULT_THEME, type Theme } from "@/shared/theme";
 import { areThemeFontsLoaded, loadThemeFonts } from "./theme-fonts";
-import { createThemeSaver, type ThemeSaver } from "./theme-save";
+import { createThemeSaver, reconcileObservedTheme, type ThemeSaver } from "./theme-save";
 
 export type ThemeSwitchSource = "header" | "menu";
 
@@ -32,6 +32,7 @@ type DocumentWithTransition = Document & {
 };
 
 const SAVE_FAILED_MESSAGE = "Theme changed for this visit, but it couldn't be saved to your account.";
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 function findSwitchFocus(source: ThemeSwitchSource): HTMLElement | null {
   const visible = (el: HTMLElement | null) => (el && el.offsetParent !== null ? el : null);
@@ -56,6 +57,7 @@ function findSwitchFocus(source: ThemeSwitchSource): HTMLElement | null {
 export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme; children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(initialTheme);
   const wantedRef = useRef<Theme>(initialTheme);
+  const unsavedRef = useRef(false);
   const sourceRef = useRef<ThemeSwitchSource>("header");
   const switchSeqRef = useRef(0);
   const toast = useToast();
@@ -68,6 +70,9 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
 
   useEffect(() => {
     const saver = createThemeSaver({
+      onSuccess: (saved) => {
+        if (saved === wantedRef.current) unsavedRef.current = false;
+      },
       onError: (_failed, retry) => {
         const source = sourceRef.current;
         toastRef.current({
@@ -86,14 +91,26 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
     };
   }, []);
 
-  // Keep React state and canvas listeners in sync if `data-theme` is changed directly on <html>.
+  // Re-assert an unsaved local choice immediately if a server refresh re-renders the root layout
+  // with a stale `initialTheme` before the PATCH succeeds.
+  useIsomorphicLayoutEffect(() => {
+    const root = document.documentElement;
+    if (unsavedRef.current && root.dataset.theme !== wantedRef.current) {
+      root.dataset.theme = wantedRef.current;
+    }
+  }, [initialTheme]);
+
+  // Keep React state and canvas listeners in sync with `<html data-theme>`, while restoring an
+  // unsaved local choice synchronously if `router.refresh()` writes back a stale server theme.
   useEffect(() => {
     const root = document.documentElement;
     const sync = () => {
-      const attr = root.dataset.theme;
-      if (isTheme(attr) && attr !== wantedRef.current) {
-        wantedRef.current = attr;
-        setThemeState(attr);
+      const action = reconcileObservedTheme(root.dataset.theme, wantedRef.current, unsavedRef.current);
+      if (action.kind === "restore") {
+        root.dataset.theme = action.theme;
+      } else if (action.kind === "adopt") {
+        wantedRef.current = action.theme;
+        setThemeState(action.theme);
       }
     };
     const mo = new MutationObserver(sync);
@@ -105,6 +122,7 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
     if (source) sourceRef.current = source;
     if (next === wantedRef.current) return;
     wantedRef.current = next;
+    unsavedRef.current = true;
     const seq = ++switchSeqRef.current;
     saverRef.current?.save(next);
 

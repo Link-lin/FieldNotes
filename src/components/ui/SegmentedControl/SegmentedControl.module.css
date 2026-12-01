@@ -17,6 +17,7 @@
   border-radius: var(--seg-thumb-radius);
   background: var(--seg-thumb);
   box-shadow: var(--seg-thumb-shadow);
+  transform-origin: 0 50%;
   opacity: 0;
   pointer-events: none;
 }
@@ -25,7 +26,7 @@
   opacity: 1;
 }
 
-/* Snap width and animate transform only; Paper sets --seg-duration: 0s and reduced motion disables it. */
+/* Animate transform only (translateX + scaleX FLIP); Paper sets --seg-duration: 0s and reduced motion disables it. */
 .thumb[data-animate="true"] {
   transition: transform var(--seg-duration) var(--ease-out);
 }

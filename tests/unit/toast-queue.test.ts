@@ -62,4 +62,39 @@ describe("toast queue (quiet action vs Undo)", () => {
     expect(s2.current?.message).toBe(UNDO.message);
     expect(s2.pendingQuiet).toBeNull();
   });
+
+  it("never drops a showing theme save-failure note when a plain quiet note arrives, and restores it after", () => {
+    const s1 = enqueueToast(EMPTY_TOAST_STATE, THEME_ERR, 1);
+    const s2 = enqueueToast(s1, LIVE_NOTE, 2);
+    expect(s2.current?.message).toBe(LIVE_NOTE.message);
+    expect(s2.pendingQuiet?.message).toBe(THEME_ERR.message);
+    expect(s2.pendingQuiet?.actionLabel).toBe("Try again");
+
+    const s3 = dismissToast(s2);
+    expect(s3.current?.message).toBe(THEME_ERR.message);
+    expect(s3.current?.actionLabel).toBe("Try again");
+    expect(s3.pendingQuiet).toBeNull();
+  });
+
+  it("preserves a showing theme save-failure note across both a plain note and a following quiet note", () => {
+    const s1 = enqueueToast(EMPTY_TOAST_STATE, THEME_ERR, 1);
+    const s2 = enqueueToast(s1, { message: "Event added." }, 2);
+    expect(s2.current?.message).toBe("Event added.");
+    expect(s2.pendingQuiet?.message).toBe(THEME_ERR.message);
+
+    const s3 = enqueueToast(s2, LIVE_NOTE, 3);
+    expect(s3.current?.message).toBe(LIVE_NOTE.message);
+    expect(s3.pendingQuiet?.message).toBe(THEME_ERR.message);
+
+    const s4 = dismissToast(s3);
+    expect(s4.current?.message).toBe(THEME_ERR.message);
+    expect(s4.pendingQuiet).toBeNull();
+  });
+
+  it("replaces an older theme save-failure note with a newer one instead of queueing a duplicate", () => {
+    const s1 = enqueueToast(EMPTY_TOAST_STATE, THEME_ERR, 1);
+    const s2 = enqueueToast(s1, { ...THEME_ERR, message: "Still couldn't save theme." }, 2);
+    expect(s2.current?.message).toBe("Still couldn't save theme.");
+    expect(s2.pendingQuiet).toBeNull();
+  });
 });
