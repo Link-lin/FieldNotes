@@ -25,6 +25,7 @@ type ViewTransitionLike = {
   ready?: Promise<unknown>;
   updateCallbackDone?: Promise<unknown>;
   finished?: Promise<unknown>;
+  skipTransition?: () => void;
 };
 
 type DocumentWithTransition = Document & {
@@ -32,6 +33,8 @@ type DocumentWithTransition = Document & {
 };
 
 const SAVE_FAILED_MESSAGE = "Theme changed for this visit, but it couldn't be saved to your account.";
+const INTERACTIVE_SELECTOR =
+  'button:not(:disabled), a[href], summary, label, input:not(:disabled), select:not(:disabled), [role="radio"], [role="menuitemradio"], [role="tab"]';
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 function findSwitchFocus(source: ThemeSwitchSource): HTMLElement | null {
@@ -60,6 +63,7 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
   const unsavedRef = useRef(false);
   const sourceRef = useRef<ThemeSwitchSource>("header");
   const switchSeqRef = useRef(0);
+  const activeTransitionRef = useRef<ViewTransitionLike | null>(null);
   const toast = useToast();
   const toastRef = useRef(toast);
   const saverRef = useRef<ThemeSaver | null>(null);
@@ -118,6 +122,51 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
     return () => mo.disconnect();
   }, []);
 
+  // While a root view transition is animating, Chromium suppresses hit-testing inside the captured
+  // root even when `::view-transition` has `pointer-events: none`, causing pointerdown/mousedown to
+  // land on `<html>`. Skip the running transition on pointerdown and forward a completed click to
+  // the real interactive control underneath so rapid clicks are never swallowed.
+  useEffect(() => {
+    let cancelPending: (() => void) | null = null;
+    const onPointerDown = (e: PointerEvent) => {
+      const vt = activeTransitionRef.current;
+      if (!vt || e.button !== 0 || e.target !== document.documentElement) return;
+      activeTransitionRef.current = null;
+      try {
+        vt.skipTransition?.();
+      } catch {
+        // Ignore already-finished transitions.
+      }
+      const downEl = document.elementFromPoint(e.clientX, e.clientY);
+      const target = downEl?.closest<HTMLElement>(INTERACTIVE_SELECTOR) ?? null;
+      if (!target || target.closest("[inert]") || target.getAttribute("aria-disabled") === "true") return;
+      cancelPending?.();
+      const pointerId = e.pointerId;
+      const cleanup = () => {
+        window.removeEventListener("pointerup", onPointerUp, true);
+        window.removeEventListener("pointercancel", cleanup, true);
+        if (cancelPending === cleanup) cancelPending = null;
+      };
+      const onPointerUp = (up: PointerEvent) => {
+        if (up.pointerId !== pointerId) return;
+        cleanup();
+        const upEl = document.elementFromPoint(up.clientX, up.clientY);
+        if (upEl && target.contains(upEl)) {
+          target.focus();
+          target.click();
+        }
+      };
+      cancelPending = cleanup;
+      window.addEventListener("pointerup", onPointerUp, true);
+      window.addEventListener("pointercancel", cleanup, true);
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      cancelPending?.();
+    };
+  }, []);
+
   const setTheme = useCallback((next: Theme, source?: ThemeSwitchSource) => {
     if (source) sourceRef.current = source;
     if (next === wantedRef.current) return;
@@ -143,9 +192,14 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
           const vt = doc.startViewTransition!(() => {
             flushSync(apply);
           });
+          activeTransitionRef.current = vt;
           vt?.ready?.catch(() => {});
           vt?.updateCallbackDone?.catch(() => {});
-          vt?.finished?.catch(() => {});
+          vt?.finished
+            ?.catch(() => {})
+            .finally(() => {
+              if (activeTransitionRef.current === vt) activeTransitionRef.current = null;
+            });
         } catch {
           apply();
         }
