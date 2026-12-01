@@ -1,8 +1,10 @@
 /* Design tokens (docs/design/themes-v1.md). Use role tokens instead of raw values. */
 @layer tokens {
-  :root {
+  :root,
+  [data-theme="paper"] {
     /* Color */
     --surface: #faf5e8;
+    --surface-pattern: none;
     --surface-raised: #fffdf6;
     --rule: #e4d9bf;
     --control-border: #8e8066; /* control borders, 3.5:1 on surface */
@@ -96,6 +98,135 @@
     --tap: 34px;
     color-scheme: light;
   }
+
+  [data-theme="instrument"] {
+    /* Color */
+    --surface: #ecece8;
+    --surface-pattern: none;
+    --surface-raised: #ffffff;
+    --rule: #dcdcd6;
+    --control-border: #84847e;
+    --ink: #161614;
+    --ink-2: #4a4a45;
+    --ink-3: #63635e;
+    --accent: #ff5a1f;
+    --on-accent: #161614;
+    --accent-ink: #b83a0e;
+    --accent-soft: #ffe3d6;
+    --accent-wash: rgba(255, 90, 31, 0.08);
+    --danger-ink: #b3261e;
+    --danger-soft: #fce4e1;
+    --on-danger: #ffffff;
+    --positive: #1f9d55;
+    --positive-soft: #ddf2e5;
+    --ticket: #f2f2ef;
+    --ticket-ink: #161614;
+    --ticket-muted: #4a4a45;
+    --globe-ocean-a: #ffffff;
+    --globe-ocean-b: #e4e4df;
+    --globe-land: #d9d9d3;
+    --globe-line: #b5b5ae;
+    --scrim: rgba(22, 22, 20, 0.3);
+    --cost-flight: #161614;
+    --cost-lodging: #6e7681;
+    --cost-activity: #9a9a92;
+    --cost-meal: #c9c9c0;
+    --cost-transport: #4a4a45;
+    --cost-other: #b5b5ae;
+
+    /* Type */
+    --font-display: "Archivo Variable", "Archivo", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-body: -apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-data: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --font-panel: "Doto", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    /* Shape and depth */
+    --radius-xs: 8px;
+    --radius-sm: 10px;
+    --radius-md: 12px;
+    --radius-lg: 14px;
+    --radius-xl: 18px;
+    --radius-2xl: 22px;
+    --stroke: 1px;
+
+    /* Elevation */
+    --shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
+    --shadow-float: 0 10px 30px rgba(0, 0, 0, 0.12);
+    --shadow-panel: -24px 0 60px rgba(0, 0, 0, 0.12);
+
+    /* Motion */
+    --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+    --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+    --dur-fast: 100ms;
+    --dur-base: 220ms;
+    --dur-slow: 360ms;
+  }
+
+  [data-theme="archipelago"] {
+    /* Color */
+    --surface: #8ed0d6;
+    --surface-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='34' viewBox='0 0 80 34'%3E%3Cpath d='M6 20q10-8 20 0t20 0' fill='none' stroke='%23B4E2E5' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+    --surface-raised: #fffdf8;
+    --rule: #c9dcd8;
+    --control-border: #1f2340;
+    --ink: #1f2340;
+    --ink-2: #2e3550;
+    --ink-3: #3f4560;
+    --accent: #ff7a5c;
+    --on-accent: #1f2340;
+    --accent-ink: #8a2c17;
+    --accent-soft: #ffe1d8;
+    --accent-wash: rgba(255, 122, 92, 0.14);
+    --danger-ink: #8e1d16;
+    --danger-soft: #ffe1db;
+    --on-danger: #ffffff;
+    --positive: #3e9e5c;
+    --positive-soft: #d7f0dc;
+    --ticket: #e6f1fc;
+    --ticket-ink: #1f2340;
+    --ticket-muted: #2e3550;
+    --globe-ocean-a: #6cc4d3;
+    --globe-ocean-b: #2e8fa6;
+    --globe-land: #f3dfa6;
+    --globe-line: #1f2340;
+    --scrim: rgba(31, 35, 64, 0.35);
+    --cost-flight: #7db8f0;
+    --cost-lodging: #c7b2f0;
+    --cost-activity: #8fcfc0;
+    --cost-meal: #ffb55e;
+    --cost-transport: #c9cdd9;
+    --cost-other: #e2d6b8;
+
+    /* Type */
+    --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-body: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-data: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-panel: var(--font-display);
+
+    /* Shape and depth */
+    --radius-xs: 10px;
+    --radius-sm: 14px;
+    --radius-md: 16px;
+    --radius-lg: 18px;
+    --radius-xl: 22px;
+    --radius-2xl: 28px;
+    --stroke: 2px;
+
+    /* Elevation */
+    --shadow: 0 4px 0 #1f2340;
+    --shadow-sm: 0 3px 0 #1f2340;
+    --shadow-float: 0 6px 0 #1f2340, 0 14px 30px rgba(31, 78, 94, 0.22);
+    --shadow-panel: -6px 0 0 #1f2340, -24px 0 40px rgba(31, 78, 94, 0.22);
+
+    /* Motion */
+    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --dur-fast: 140ms;
+    --dur-base: 280ms;
+    --dur-slow: 420ms;
+  }
+
   @media (pointer: coarse) {
     :root { --tap: 44px; }
   }
