@@ -13,6 +13,8 @@ type Props<T extends string> = {
   options: readonly SegmentedOption<T>[];
   value: T;
   onChange: (value: T) => void;
+  /** Called when the pointer enters or focus lands on an option (for example to preload theme fonts). */
+  onOptionHighlight?: (value: T) => void;
   /** "radio" renders a WAI-ARIA radiogroup with arrow keys and roving tabindex; "group" renders pressed buttons. */
   mode?: "radio" | "group";
   /** Compact height for toolbars and headers ("sm"), or full control height for primary section switches ("md"). */
@@ -22,7 +24,7 @@ type Props<T extends string> = {
   "aria-label"?: string;
   "aria-labelledby"?: string;
   className?: string;
-};
+} & Omit<React.HTMLAttributes<HTMLDivElement>, "onChange" | "children">;
 
 /**
  * Shared segmented control (Theme switch, TripViewNav, MapPanel view switch).
@@ -32,12 +34,14 @@ export function SegmentedControl<T extends string>({
   options,
   value,
   onChange,
+  onOptionHighlight,
   mode = "group",
   size = "sm",
   stretch = "never",
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
   className,
+  ...rest
 }: Props<T>) {
   const trackRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLSpanElement>(null);
@@ -126,6 +130,7 @@ export function SegmentedControl<T extends string>({
       role={mode === "radio" ? "radiogroup" : "group"}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
+      {...rest}
     >
       <span ref={thumbRef} className={styles.thumb} aria-hidden="true" />
       {options.map((opt, i) => {
@@ -144,6 +149,8 @@ export function SegmentedControl<T extends string>({
             data-selected={selected ? "true" : "false"}
             className={styles.item}
             onClick={() => onChange(opt.value)}
+            onPointerEnter={onOptionHighlight ? () => onOptionHighlight(opt.value) : undefined}
+            onFocus={onOptionHighlight ? () => onOptionHighlight(opt.value) : undefined}
             onKeyDown={(e) => onKeyDown(e, i)}
           >
             {opt.label}

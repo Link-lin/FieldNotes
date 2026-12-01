@@ -23,6 +23,8 @@ type Props = {
   children: React.ReactNode;
 };
 
+const MENU_ITEMS = "[role=menuitem], [role=menuitemradio]";
+
 /**
  * Menu button (WAI-ARIA pattern): opens on click, Enter or Space; arrows, Home and End move;
  * Escape, Tab or a click outside close it and return focus to the button.
@@ -38,7 +40,10 @@ export function Menu({ open, onOpenChange, trigger, className, popupClassName, c
 
   useEffect(() => {
     if (!open) return;
-    popup.current?.querySelector<HTMLElement>("[role=menuitem], [role=radio]")?.focus();
+    const initial =
+      popup.current?.querySelector<HTMLElement>('[role=menuitemradio][aria-checked="true"]') ??
+      popup.current?.querySelector<HTMLElement>(MENU_ITEMS);
+    initial?.focus();
     const onDoc = (e: MouseEvent) => {
       if (!wrap.current?.contains(e.target as Node)) change.current(false);
     };
@@ -47,7 +52,7 @@ export function Menu({ open, onOpenChange, trigger, className, popupClassName, c
   }, [open]);
 
   function onKeyDown(e: React.KeyboardEvent) {
-    const items = Array.from(popup.current?.querySelectorAll<HTMLElement>("[role=menuitem], [role=radio]") ?? []);
+    const items = Array.from(popup.current?.querySelectorAll<HTMLElement>(MENU_ITEMS) ?? []);
     const i = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === "Escape" || e.key === "Tab") {
       e.preventDefault();
@@ -129,7 +134,7 @@ export function MenuRadioItem({
     <button
       ref={ref}
       type={type}
-      role="radio"
+      role="menuitemradio"
       aria-checked={checked}
       tabIndex={-1}
       className={cx(styles.item, styles.radioItem, className)}

@@ -1,13 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import {
-  dismissToast,
-  EMPTY_TOAST_STATE,
-  enqueueToast,
-  type ToastSpec,
-  type ToastState,
-} from "./toast-queue";
+import { dismissToast, EMPTY_TOAST_STATE, enqueueToast, type ToastSpec, type ToastState } from "./toast-queue";
 import styles from "./Toast.module.css";
 
 export type { ToastSpec };
