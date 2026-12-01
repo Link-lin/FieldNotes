@@ -13,9 +13,26 @@ const GRATICULE = geoGraticule10();
 export type Group = { key: string; lon: number; lat: number; trips: TripSummaryDTO[] };
 export type Pin = { x: number; y: number; g: Group };
 export type GlobeColors = Record<
-  "oceanA" | "oceanB" | "land" | "landLine" | "ink" | "ink3" | "paper" | "card" | "verm",
+  | "oceanA"
+  | "oceanB"
+  | "land"
+  | "landLine"
+  | "ink"
+  | "ink3"
+  | "surface"
+  | "surfaceRaised"
+  | "accent"
+  | "fontBody"
+  | "fontData",
   string
 >;
+
+function hexAlpha(hex: string, alpha: number, fallback: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return fallback;
+  const n = parseInt(m[1]!, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+}
 /**
  * View state. w/h: canvas size; sx/sy/sw/sh: the stage the globe is centred in (on desktop the
  * canvas also runs under the trip column); rot/zoom: the camera; pulse: animation clock.
@@ -65,8 +82,8 @@ export function drawGlobe(
   ctx.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
   ctx.clearRect(0, 0, s.w, s.h);
   const halo = ctx.createRadialGradient(cx, cy, R * 0.97, cx, cy, R * 1.09);
-  halo.addColorStop(0, "rgba(255,253,246,0.9)");
-  halo.addColorStop(1, "rgba(255,253,246,0)");
+  halo.addColorStop(0, hexAlpha(colors.surfaceRaised, 0.9, "rgba(255,253,246,0.9)"));
+  halo.addColorStop(1, hexAlpha(colors.surfaceRaised, 0, "rgba(255,253,246,0)"));
   ctx.fillStyle = halo;
   ctx.beginPath();
   ctx.arc(cx, cy, R * 1.09, 0, 7);
@@ -117,7 +134,7 @@ export function drawGlobe(
     (a, b) => Number(a.trips.some((t) => t.id === selectedId)) - Number(b.trips.some((t) => t.id === selectedId)),
   );
   // Country names go under the markers and never cover a marker or its label.
-  const markerFont = "600 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  const markerFont = `600 11.5px ${colors.fontBody || "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"}`;
   ctx.font = markerFont;
   const keepOut: Box[] = [];
   for (const g of groups) {
@@ -157,21 +174,21 @@ export function drawGlobe(
         const k = (s.pulse % 2000) / 2000;
         ctx.save();
         ctx.globalAlpha = (1 - k) * 0.55;
-        ctx.strokeStyle = colors.verm;
+        ctx.strokeStyle = colors.accent;
         ctx.beginPath();
         ctx.arc(x, y, 7 + k * 15, 0, 7);
         ctx.stroke();
         ctx.restore();
       }
-      ctx.fillStyle = colors.verm;
-      ctx.strokeStyle = colors.paper;
+      ctx.fillStyle = colors.accent;
+      ctx.strokeStyle = colors.surface;
       ctx.beginPath();
       ctx.arc(x, y, 7, 0, 7);
       ctx.fill();
       ctx.stroke();
     } else if (st === "ongoing") {
       ctx.fillStyle = colors.ink;
-      ctx.strokeStyle = colors.paper;
+      ctx.strokeStyle = colors.surface;
       ctx.beginPath();
       ctx.moveTo(x, y - 10);
       ctx.lineTo(x + 10, y);
@@ -181,7 +198,7 @@ export function drawGlobe(
       ctx.fill();
       ctx.stroke();
     } else {
-      ctx.fillStyle = colors.paper;
+      ctx.fillStyle = colors.surface;
       ctx.strokeStyle = colors.ink3;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
@@ -190,7 +207,7 @@ export function drawGlobe(
       ctx.stroke();
     }
     const name = g.trips[0]!.title + (g.trips.length > 1 ? `  +${g.trips.length - 1}` : "");
-    ctx.font = "600 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.font = markerFont;
     const tw = ctx.measureText(name).width;
     let bx = x + 14;
     const by = y - 30;
@@ -199,7 +216,7 @@ export function drawGlobe(
     const clash = boxes.some((b) => bx < b[0] + b[2] && bx + bw > b[0] && by < b[1] + b[3] && by + 22 > b[1]);
     if (!clash || sel) {
       boxes.push([bx, by, bw, 22]);
-      ctx.fillStyle = colors.card;
+      ctx.fillStyle = colors.surfaceRaised;
       ctx.strokeStyle = colors.ink;
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -233,7 +250,7 @@ function drawCountryNames(
   keepOut: Box[],
 ) {
   ctx.save();
-  ctx.font = "500 10px 'IBM Plex Mono', ui-monospace, monospace";
+  ctx.font = `500 10px ${colors.fontData || "ui-monospace, monospace"}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";

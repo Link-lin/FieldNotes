@@ -69,15 +69,17 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
     }
     const s = state.current;
     const colors = {
-      oceanA: css("--ocean-a"),
-      oceanB: css("--ocean-b"),
-      land: css("--land"),
-      landLine: css("--land-line"),
+      oceanA: css("--globe-ocean-a"),
+      oceanB: css("--globe-ocean-b"),
+      land: css("--globe-land"),
+      landLine: css("--globe-line"),
       ink: css("--ink"),
       ink3: css("--ink-3"),
-      paper: css("--paper"),
-      card: css("--card"),
-      verm: css("--vermilion"),
+      surface: css("--surface"),
+      surfaceRaised: css("--surface-raised"),
+      accent: css("--accent"),
+      fontBody: css("--font-body"),
+      fontData: css("--font-data"),
     };
     const projection = geoOrthographic().clipAngle(90).precision(0.3);
     const path = geoPath(projection, ctx);

@@ -1,11 +1,11 @@
-.pass { background: var(--pass); color: var(--pass-ink); border-radius: var(--radius-lg); padding: 14px var(--space-4); display: grid; gap: 10px; }
-.row { color: var(--pass-muted); display: flex; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
-.route { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font: 500 30px/1 var(--mono); letter-spacing: 0.04em; }
+.pass { background: var(--ticket); color: var(--ticket-ink); border-radius: var(--radius-lg); padding: 14px var(--space-4); display: grid; gap: 10px; }
+.row { color: var(--ticket-muted); display: flex; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.route { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font: 500 30px/1 var(--font-data); letter-spacing: 0.04em; }
 .route svg { width: 34px; height: 14px; flex: none; opacity: 0.7; animation: var(--kf-fly) 2.6s ease-in-out 3; }
-.foot { border-top: 1px dashed rgba(35, 65, 75, 0.35); padding-top: var(--space-2); }
+.foot { border-top: 1px dashed color-mix(in srgb, var(--ticket-ink) 35%, transparent); padding-top: var(--space-2); }
 /* A flight still to schedule: one slim line of what is known. */
 .slim { padding: 10px 14px; gap: 6px; }
-.slimRoute { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--pass-ink); font-size: 13px; letter-spacing: 0.06em; }
+.slimRoute { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ticket-ink); font-size: 13px; letter-spacing: 0.06em; }
 .slimRoute svg { width: 18px; height: 8px; flex: none; opacity: 0.7; }
 
 @media (max-width: 600px) {

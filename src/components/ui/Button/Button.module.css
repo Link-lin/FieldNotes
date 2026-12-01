@@ -5,7 +5,7 @@
   font-size: var(--text-md); font-weight: 500; line-height: 1.2; text-decoration: none;
   transition: background 0.2s, transform 0.15s, border-color 0.2s, opacity 0.2s;
 }
-.button:hover { background: var(--card); }
+.button:hover { background: var(--surface-raised); }
 .button:active { transform: scale(0.97); }
 .button:disabled { opacity: 0.45; cursor: not-allowed; }
 /* Beats a variant's hover (fill, dangerFill), so a disabled button never looks enabled. */
@@ -13,16 +13,16 @@
 .button svg { width: 15px; height: 15px; flex: none; }
 
 .outline {}
-.fill { background: var(--ink); color: var(--paper); }
+.fill { background: var(--ink); color: var(--surface); }
 .fill:hover { background: var(--ink); opacity: 0.9; }
-.quiet { border-color: var(--ctl); color: var(--ink-2); padding: 6px 12px; font-size: var(--text-sm); min-height: 30px; }
+.quiet { border-color: var(--control-border); color: var(--ink-2); padding: 6px 12px; font-size: var(--text-sm); min-height: 30px; }
 .quiet:hover { border-color: var(--ink); color: var(--ink); }
-.danger { border-color: var(--vermilion-ink); color: var(--vermilion-ink); }
-.danger:hover { background: var(--vermilion-soft); }
-.dangerFill { background: var(--vermilion-ink); border-color: var(--vermilion-ink); color: #fff; }
-.dangerFill:hover { background: var(--vermilion-ink); opacity: 0.9; }
+.danger { border-color: var(--danger-ink); color: var(--danger-ink); }
+.danger:hover { background: var(--danger-soft); }
+.dangerFill { background: var(--danger-ink); border-color: var(--danger-ink); color: var(--on-danger); }
+.dangerFill:hover { background: var(--danger-ink); opacity: 0.9; }
 .link { border: 0; border-bottom: 1px solid transparent; border-radius: 0; padding: 6px 2px; min-height: 0; font-weight: 600; line-height: inherit; }
-.link:hover { background: none; border-bottom-color: var(--ink); color: var(--vermilion-ink); }
+.link:hover { background: none; border-bottom-color: var(--ink); color: var(--accent-ink); }
 .link:active { transform: none; }
 
 .lg { padding: 12px 18px; font-size: var(--text-base); }

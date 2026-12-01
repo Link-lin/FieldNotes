@@ -658,7 +658,7 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-          <text x="11" y="40" textAnchor="middle" fontFamily="var(--mono)" fontSize="10" fill="currentColor">
+          <text x="11" y="40" textAnchor="middle" fontFamily="var(--font-data)" fontSize="10" fill="currentColor">
             N
           </text>
         </svg>
