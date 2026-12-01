@@ -10,12 +10,7 @@ export type FontFaceSetLike = {
  * needed so switching themes never paints a fallback face before the theme's own fonts arrive.
  */
 export const THEME_FONT_SPECS: Record<Theme, readonly string[]> = {
-  paper: [
-    '700 1em "Source Serif 4"',
-    '500 1em "Source Serif 4"',
-    '400 1em "IBM Plex Mono"',
-    '500 1em "IBM Plex Mono"',
-  ],
+  paper: ['700 1em "Source Serif 4"', '500 1em "Source Serif 4"', '400 1em "IBM Plex Mono"', '500 1em "IBM Plex Mono"'],
   instrument: ['800 1em "Archivo Variable"', '400 1em "Inter Variable"', '600 1em "Inter Variable"'],
   archipelago: [
     '800 1em "Bricolage Grotesque Variable"',
