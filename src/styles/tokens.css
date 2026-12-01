@@ -45,6 +45,25 @@
     --frost-bg: rgba(255, 255, 255, 0.72);
     --day-panel-bg: var(--surface-raised);
     --day-panel-outline: var(--rule);
+    --day-panel-border: var(--stroke) solid var(--day-panel-outline);
+    --day-panel-sep-border: var(--day-panel-border);
+    --day-panel-pad: var(--space-5);
+    --day-panel-pad-sm: var(--space-4);
+    --day-panel-shadow: var(--shadow);
+    --day-panel-gap: var(--space-3);
+    --day-panel-head-pad: var(--space-3);
+    --day-panel-head-border: var(--hairline);
+    --day-panel-sub-mt: var(--space-2);
+    --day-panel-sub-mb: var(--space-1);
+    --timeline-line: var(--hairline);
+    --timeline-ml: 12px;
+    --timeline-pl: 22px;
+    --timeline-gap: 0px;
+    --timeline-row-py: 12px;
+    --timeline-row-py-first: 6px;
+    --timeline-row-divider: var(--hairline);
+    --timeline-dot-bg: var(--day-panel-bg);
+    --timeline-hit-inset: 2px -8px 2px -8px;
     --scrim: rgba(22, 22, 20, 0.3);
     /* Planned-cost breakdown, one neutral hue per event type */
     --cost-flight: #161614;
@@ -145,6 +164,21 @@
     --shadow-key: inset 0 -3px 0 #d4d4ce, 0 1px 2px rgba(0, 0, 0, 0.06);
     --shadow-key-pressed: inset 0 -1px 0 #d4d4ce;
     --shadow-key-ink: inset 0 -3px 0 rgba(0, 0, 0, 0.28);
+    --shadow-key-ink-pressed: inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+
+    /* Shared button press and primary-action tokens */
+    --button-bg: var(--surface-raised);
+    --button-shadow: var(--shadow-key);
+    --button-shadow-active: var(--shadow-key-pressed);
+    --button-shadow-fill: var(--shadow-key-ink);
+    --button-shadow-fill-active: var(--shadow-key-ink-pressed);
+    --button-press: translateY(1px);
+    --button-press-dur: 90ms;
+    --action-primary-bg: var(--accent-fill);
+    --action-primary-color: var(--on-accent);
+    --action-primary-border: var(--accent-fill);
+    --action-primary-weight: 700;
+    --ai-plan-border-style: solid;
 
     /* Stacking */
     --z-header: 5;
@@ -224,6 +258,25 @@
     --frost-bg: var(--surface-raised);
     --day-panel-bg: transparent;
     --day-panel-outline: transparent;
+    --day-panel-border: 0;
+    --day-panel-sep-border: var(--hairline);
+    --day-panel-pad: 0px;
+    --day-panel-pad-sm: 0px;
+    --day-panel-shadow: none;
+    --day-panel-gap: 14px;
+    --day-panel-head-pad: 0px;
+    --day-panel-head-border: 0;
+    --day-panel-sub-mt: 14px;
+    --day-panel-sub-mb: 6px;
+    --timeline-line: 1px solid var(--ink-3);
+    --timeline-ml: 5px;
+    --timeline-pl: 18px;
+    --timeline-gap: 14px;
+    --timeline-row-py: 0px;
+    --timeline-row-py-first: 0px;
+    --timeline-row-divider: 0;
+    --timeline-dot-bg: var(--surface);
+    --timeline-hit-inset: -10px -14px -10px -10px;
     --scrim: rgba(58, 48, 38, 0.38);
     --cost-flight: var(--ink);
     --cost-lodging: #5e8fa0;
@@ -303,6 +356,21 @@
     --shadow-key: none;
     --shadow-key-pressed: none;
     --shadow-key-ink: none;
+    --shadow-key-ink-pressed: none;
+
+    /* Shared button press and primary-action tokens */
+    --button-bg: transparent;
+    --button-shadow: none;
+    --button-shadow-active: none;
+    --button-shadow-fill: none;
+    --button-shadow-fill-active: none;
+    --button-press: scale(0.97);
+    --button-press-dur: 150ms;
+    --action-primary-bg: var(--ink);
+    --action-primary-color: var(--on-ink);
+    --action-primary-border: var(--ink);
+    --action-primary-weight: 500;
+    --ai-plan-border-style: solid;
 
     /* Motion */
     --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -356,6 +424,25 @@
     --frost-bg: var(--surface-raised);
     --day-panel-bg: var(--surface-raised);
     --day-panel-outline: var(--ink);
+    --day-panel-border: var(--stroke) solid var(--day-panel-outline);
+    --day-panel-sep-border: var(--day-panel-border);
+    --day-panel-pad: var(--space-5);
+    --day-panel-pad-sm: var(--space-4);
+    --day-panel-shadow: var(--shadow);
+    --day-panel-gap: var(--space-3);
+    --day-panel-head-pad: var(--space-3);
+    --day-panel-head-border: var(--hairline);
+    --day-panel-sub-mt: var(--space-2);
+    --day-panel-sub-mb: var(--space-1);
+    --timeline-line: var(--hairline);
+    --timeline-ml: 12px;
+    --timeline-pl: 22px;
+    --timeline-gap: 0px;
+    --timeline-row-py: 12px;
+    --timeline-row-py-first: 6px;
+    --timeline-row-divider: var(--hairline);
+    --timeline-dot-bg: var(--day-panel-bg);
+    --timeline-hit-inset: 2px -8px 2px -8px;
     --scrim: rgba(31, 35, 64, 0.35);
     --cost-flight: #7db8f0;
     --cost-lodging: #c7b2f0;
@@ -437,6 +524,21 @@
     --shadow-key: none;
     --shadow-key-pressed: none;
     --shadow-key-ink: none;
+    --shadow-key-ink-pressed: none;
+
+    /* Shared button press and primary-action tokens */
+    --button-bg: var(--surface-raised);
+    --button-shadow: var(--shadow-sm);
+    --button-shadow-active: none;
+    --button-shadow-fill: var(--shadow-sm);
+    --button-shadow-fill-active: none;
+    --button-press: translateY(2px);
+    --button-press-dur: var(--dur-fast);
+    --action-primary-bg: var(--accent-fill);
+    --action-primary-color: var(--on-accent);
+    --action-primary-border: var(--ink);
+    --action-primary-weight: 800;
+    --ai-plan-border-style: dashed;
 
     /* Motion */
     --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);

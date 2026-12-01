@@ -61,56 +61,22 @@
   padding-top: var(--space-1);
 }
 
-/* Instrument: orange key-styled New trip and crisp white AI-plan button. */
-:global([data-theme="instrument"]) .titleRow > .newTrip {
-  background: var(--accent-fill);
-  border-color: var(--accent-fill);
-  color: var(--on-accent);
-  font-weight: 700;
-  box-shadow: var(--shadow-key-ink);
-  transition: transform 90ms var(--ease-spring), opacity var(--dur-fast) var(--ease-out);
+/* Primary New trip CTA and foot AI-plan link inherit Button's shared press treatment via tokens. */
+.titleRow > .newTrip {
+  background: var(--action-primary-bg);
+  border-color: var(--action-primary-border);
+  color: var(--action-primary-color);
+  font-weight: var(--action-primary-weight);
 }
 
-:global([data-theme="instrument"]) .titleRow > .newTrip:active {
-  transform: translateY(1px);
+.titleRow > .newTrip:hover {
+  background: var(--action-primary-bg);
 }
 
-:global([data-theme="instrument"]) .actionsFoot > .aiPlan {
+.actionsFoot > .aiPlan {
   min-height: 44px;
-  border-radius: var(--radius-md);
-  border: var(--stroke) solid var(--card-outline);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow);
-  font-weight: 600;
-}
-
-/* Archipelago: chunky coral New trip pill and dashed cream AI-plan pill. */
-:global([data-theme="archipelago"]) .titleRow > .newTrip {
-  background: var(--accent-fill);
-  border: var(--stroke) solid var(--ink);
-  color: var(--on-accent);
-  box-shadow: var(--shadow-sm);
-  font-weight: 800;
-}
-
-:global([data-theme="archipelago"]) .titleRow > .newTrip:hover {
-  opacity: 1;
-}
-
-:global([data-theme="archipelago"]) .titleRow > .newTrip:active {
-  transform: translateY(2px);
-}
-
-:global([data-theme="archipelago"]) .actionsFoot > .aiPlan {
-  min-height: 46px;
-  border: var(--stroke) dashed var(--ink);
-  background: var(--surface-raised);
-  color: var(--ink);
-  font-weight: 800;
-}
-
-:global([data-theme="archipelago"]) .actionsFoot > .aiPlan:active {
-  transform: translateY(2px);
+  border-style: var(--ai-plan-border-style);
+  font-weight: var(--action-primary-weight);
 }
 
 @media (min-width: 1061px) and (min-height: 620px) {

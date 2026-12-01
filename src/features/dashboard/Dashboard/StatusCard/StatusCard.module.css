@@ -53,38 +53,23 @@
   overflow-wrap: anywhere;
 }
 
-.cta {
+.card > .cta {
   justify-self: start;
   margin-top: var(--space-2);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 38px;
-  padding: 0 var(--space-4);
-  border: var(--stroke) solid var(--ink);
-  border-radius: var(--radius-pill);
-  background: var(--ink);
-  color: var(--on-ink);
-  font-size: var(--text-md);
-  font-weight: 600;
-  text-decoration: none;
-  transition: transform var(--dur-fast) var(--ease-spring), opacity var(--dur-fast) var(--ease-out);
 }
 
-.cta:hover {
-  opacity: 0.92;
-}
-
-.cta:active {
-  transform: scale(0.97);
-}
-
-/* Instrument: frosted card, Doto timing & route, black pill CTA with key press. */
+/* Instrument: frosted card (falling back to --surface-raised when backdrop-filter is unsupported), Doto timing & route. */
 :global([data-theme="instrument"]) .card {
-  background: var(--frost-bg);
-  backdrop-filter: blur(24px) saturate(1.6);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  background: var(--surface-raised);
   box-shadow: var(--shadow-float);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  :global([data-theme="instrument"]) .card {
+    background: var(--frost-bg);
+    backdrop-filter: blur(24px) saturate(1.6);
+    -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  }
 }
 
 :global([data-theme="instrument"]) .timing {
@@ -102,43 +87,25 @@
   color: var(--ink);
 }
 
-:global([data-theme="instrument"]) .cta {
-  box-shadow: var(--shadow-key-ink);
-}
-
-:global([data-theme="instrument"]) .cta:active {
-  transform: translateY(1px);
-}
-
-/* Archipelago: cream card with hard drop shadow, coral ink-outlined CTA that dips into its shadow. */
+/* Archipelago: cream card with hard drop shadow, coral ink-outlined CTA inheriting Button's shared press dip. */
 :global([data-theme="archipelago"]) .card {
   box-shadow: var(--shadow);
 }
 
-:global([data-theme="archipelago"]) .cta {
+:global([data-theme="archipelago"]) .card > .cta {
   background: var(--accent-fill);
   color: var(--on-accent);
-  border: var(--stroke) solid var(--ink);
-  box-shadow: var(--shadow-sm);
+  border-color: var(--ink);
   font-weight: 800;
 }
 
-:global([data-theme="archipelago"]) .cta:hover {
+:global([data-theme="archipelago"]) .card > .cta:hover {
+  background: var(--accent-fill);
   opacity: 1;
 }
 
-:global([data-theme="archipelago"]) .cta:active {
-  transform: translateY(2px);
-}
-
-@media (max-width: 600px) {
+@media (max-width: 1060px) {
   .card {
     width: 100%;
-  }
-}
-
-@media (pointer: coarse) {
-  .cta {
-    min-height: 44px;
   }
 }

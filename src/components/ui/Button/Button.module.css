@@ -1,29 +1,39 @@
 .button {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
-  border: var(--stroke) solid var(--ink); background: none; border-radius: var(--radius-pill);
+  border: var(--stroke) solid var(--ink); background: var(--button-bg); border-radius: var(--radius-pill);
   padding: 9px 16px; min-height: 36px;
   font-size: var(--text-md); font-weight: 500; line-height: 1.2; text-decoration: none;
-  transition: background 0.2s, transform 0.15s, border-color 0.2s, opacity 0.2s;
+  box-shadow: var(--button-shadow);
+  transition:
+    background 0.2s,
+    transform var(--button-press-dur) var(--ease-spring),
+    box-shadow var(--button-press-dur) var(--ease-spring),
+    border-color 0.2s,
+    opacity 0.2s;
 }
 .button:hover { background: var(--surface-raised); }
-.button:active { transform: scale(0.97); }
+.button:active { transform: var(--button-press); box-shadow: var(--button-shadow-active); }
 .button:disabled { opacity: 0.45; cursor: not-allowed; }
 /* Beats a variant's hover (fill, dangerFill), so a disabled button never looks enabled. */
 .button:disabled:hover { opacity: 0.45; }
+.button:disabled:active { transform: none; box-shadow: var(--button-shadow); }
 .button svg { width: 15px; height: 15px; flex: none; }
 
 .outline {}
-.fill { background: var(--ink); color: var(--on-ink); }
-.fill:hover { background: var(--ink); opacity: 0.9; }
-.quiet { border-color: var(--control-border); color: var(--ink-2); padding: 6px 12px; font-size: var(--text-sm); min-height: 30px; }
+.fill { background: var(--ink); color: var(--on-ink); box-shadow: var(--button-shadow-fill); }
+.fill:hover { background: var(--ink); opacity: 0.92; }
+.fill:active { box-shadow: var(--button-shadow-fill-active); }
+.quiet { border-color: var(--control-border); background: none; color: var(--ink-2); padding: 6px 12px; font-size: var(--text-sm); min-height: 30px; box-shadow: none; }
 .quiet:hover { border-color: var(--ink); color: var(--ink); }
+.quiet:active { box-shadow: none; }
 .danger { border-color: var(--danger-ink); color: var(--danger-ink); }
 .danger:hover { background: var(--danger-soft); }
-.dangerFill { background: var(--danger-ink); border-color: var(--danger-ink); color: var(--on-danger); }
-.dangerFill:hover { background: var(--danger-ink); opacity: 0.9; }
-.link { border: 0; border-bottom: 1px solid transparent; border-radius: 0; padding: 6px 2px; min-height: 0; font-weight: 600; line-height: inherit; }
+.dangerFill { background: var(--danger-ink); border-color: var(--danger-ink); color: var(--on-danger); box-shadow: var(--button-shadow-fill); }
+.dangerFill:hover { background: var(--danger-ink); opacity: 0.92; }
+.dangerFill:active { box-shadow: var(--button-shadow-fill-active); }
+.link { border: 0; border-bottom: 1px solid transparent; border-radius: 0; background: none; box-shadow: none; padding: 6px 2px; min-height: 0; font-weight: 600; line-height: inherit; }
 .link:hover { background: none; border-bottom-color: var(--ink); color: var(--accent-ink); }
-.link:active { transform: none; }
+.link:active { transform: none; box-shadow: none; }
 
 .lg { padding: 12px 18px; font-size: var(--text-base); }
 .block { width: 100%; }

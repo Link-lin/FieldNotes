@@ -25,13 +25,17 @@
   border: var(--stroke) solid var(--ink);
   background: var(--surface-raised);
   color: var(--ink);
+  box-shadow: var(--button-shadow);
   display: grid;
   place-items: center;
-  transition: transform var(--dur-fast) var(--ease-spring), background-color var(--dur-fast) var(--ease-out);
+  transition:
+    transform var(--button-press-dur) var(--ease-spring),
+    box-shadow var(--button-press-dur) var(--ease-spring),
+    background-color var(--dur-fast) var(--ease-out);
 }
 
 .zoom button:hover { background: var(--surface-inset); }
-.zoom button:active { transform: scale(0.95); }
+.zoom button:active { transform: var(--button-press); box-shadow: var(--button-shadow-active); }
 .zoom svg { width: 16px; height: 16px; }
 
 .legend {
@@ -50,30 +54,12 @@
 .ongoing { background: var(--ink); transform: rotate(45deg) scale(0.8); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--ink); }
 .past { border: 2px solid var(--ink-3); border-radius: 50%; background: var(--surface); }
 
-/* Instrument: physical round white keys with --shadow-key. */
+/* Instrument: borderless white round physical keys. */
 :global([data-theme="instrument"]) .zoom button {
-  border: 0;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-key);
-  transition: transform 90ms var(--ease-spring), box-shadow 90ms var(--ease-out);
+  border-color: transparent;
 }
 
-:global([data-theme="instrument"]) .zoom button:active {
-  transform: translateY(1px);
-  box-shadow: var(--shadow-key-pressed);
-}
-
-/* Archipelago: chunky ink-outlined buttons with hard shadow + cream legend pill over sea. */
-:global([data-theme="archipelago"]) .zoom button {
-  border: var(--stroke) solid var(--ink);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-sm);
-}
-
-:global([data-theme="archipelago"]) .zoom button:active {
-  transform: translateY(2px);
-}
-
+/* Archipelago: cream legend pill over sea. */
 :global([data-theme="archipelago"]) .legend {
   padding: 6px var(--space-3);
   border: var(--stroke) solid var(--ink);
@@ -90,4 +76,9 @@
 
 @media (max-width: 520px) {
   .zoom { flex-direction: column; }
+  .legend {
+    padding: 5px var(--space-3);
+    border-radius: var(--radius-lg);
+    background: var(--surface-raised);
+  }
 }
