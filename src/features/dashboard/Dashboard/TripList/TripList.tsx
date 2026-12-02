@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { BookingTaskDTO, TripSummaryDTO } from "@/shared/dto";
-import { Button } from "@/components/ui/Button/Button";
+import { ButtonLink } from "@/components/ui/Button/Button";
 import { PlusIcon } from "@/components/ui/Icon/icons";
 import { cx } from "@/lib/cx";
 import { TripCard } from "./TripCard/TripCard";
@@ -18,7 +18,6 @@ type Props = {
   selectedId: string | null;
   onShowOnGlobe: (id: string) => void;
   canCreate: boolean;
-  onCreate: () => void;
   className?: string;
 };
 
@@ -34,7 +33,6 @@ export function TripList({
   selectedId,
   onShowOnGlobe,
   canCreate,
-  onCreate,
   className,
 }: Props) {
   const bookingByTrip = useMemo(() => {
@@ -68,9 +66,9 @@ export function TripList({
               Your trips
             </h1>
             {canCreate ? (
-              <Button className={styles.newTrip} variant="fill" onClick={onCreate}>
+              <ButtonLink className={styles.newTrip} variant="fill" href="/trips/new">
                 <PlusIcon /> New trip
-              </Button>
+              </ButtonLink>
             ) : null}
           </div>
           <TripFilters trips={trips} value={filter} onChange={onFilter} />

@@ -1,0 +1,828 @@
+"use client";
+
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  aiMoneySchema,
+  MAX_CHAT_MESSAGE_CHARS,
+  MAX_DRAFT_CHAT_MESSAGES,
+  MAX_DRAFT_ITEMS,
+  type AiProposedItem,
+  type DirectChangeReceipt,
+  type DraftTripState,
+  type ProposalOp,
+  type TripChatMessageDTO,
+  type TripChatStateDTO,
+  type TripProposalDTO,
+} from "@/shared/ai-chat";
+import { Banner } from "@/components/ui/Banner/Banner";
+import { Button } from "@/components/ui/Button/Button";
+import { CheckIcon, ResetIcon } from "@/components/ui/Icon/icons";
+import { Tag } from "@/components/ui/Tag/Tag";
+import { api } from "@/lib/api";
+import { streamAiChat } from "@/lib/ai-stream";
+import { cx } from "@/lib/cx";
+import { plural } from "@/lib/format";
+import { MessageBody } from "./MessageBody/MessageBody";
+import styles from "./AiChatPanel.module.css";
+
+export type AiChatPanelProps =
+  | {
+      mode: "trip";
+      tripId: string;
+      tripTitle: string;
+      hasItems: boolean;
+      aiConfigured: boolean;
+      initialMessages?: TripChatMessageDTO[];
+      pendingProposalCount: number;
+      onClose?: () => void;
+      onDirectChange: (receipt: DirectChangeReceipt) => void;
+      onProposal: (proposal: TripProposalDTO) => void;
+      onUndoDirectChange: (receipt: DirectChangeReceipt) => Promise<void>;
+      onCleared: () => void;
+      onJumpToPlan?: () => void;
+    }
+  | {
+      mode: "draft";
+      aiConfigured: boolean;
+      draftTrip: Partial<DraftTripState>;
+      draftItems: Array<{ opId: string; item: AiProposedItem }>;
+      messages: Array<{ role: "user" | "assistant"; content: string }>;
+      onMessagesChange: (messages: Array<{ role: "user" | "assistant"; content: string }>) => void;
+      onDraftProposal: (summary: string, ops: ProposalOp[]) => void;
+      onJumpToPlan?: () => void;
+    };
+
+type ProposalBadge = { summary: string; count: number };
+type UndoState = "idle" | "undoing" | "undone" | "error";
+type StreamErrorState = { message: string; retryPrompt?: string };
+
+const EMPTY_PLAN_STARTERS = [
+  "5 days in Kyoto this spring",
+  "Long weekend beach trip",
+  "Help me pick a destination",
+] as const;
+
+const EXISTING_PLAN_STARTERS = [
+  "Check my schedule for gaps",
+  "Suggest dinner spots for Day 1",
+  "Estimate a realistic budget",
+] as const;
+
+let localIdSeq = 0;
+function nextLocalId(prefix: string): string {
+  localIdSeq += 1;
+  return `${prefix}-${localIdSeq}`;
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function receiptKey(r: DirectChangeReceipt): string {
+  return `${r.itemId}:${r.itemVersion}:${r.kind}`;
+}
+
+/** Keeps draftTrip compliant with `draftTripStatePartialSchema` even while the user is mid-typing a budget. */
+function sanitizeDraftTrip(raw: Partial<DraftTripState>): Partial<DraftTripState> {
+  const out: Partial<DraftTripState> = {};
+  if (raw.title && raw.title.trim()) out.title = raw.title.trim().slice(0, 120);
+  if (raw.destination && raw.destination.trim()) out.destination = raw.destination.trim().slice(0, 160);
+  if (raw.startDate && raw.startDate.trim()) out.startDate = raw.startDate.trim().slice(0, 10);
+  if (raw.endDate && raw.endDate.trim()) out.endDate = raw.endDate.trim().slice(0, 10);
+  if (raw.timeZone && raw.timeZone.trim()) out.timeZone = raw.timeZone.trim().slice(0, 100);
+  if (raw.budget === null) {
+    out.budget = null;
+  } else if (raw.budget) {
+    const parsed = aiMoneySchema.safeParse(raw.budget);
+    if (parsed.success) out.budget = parsed.data;
+  }
+  return out;
+}
+
+function SparkleIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
+      <path
+        d="M8 1.5l1.6 4.4L14 7.5l-4.4 1.6L8 13.5l-1.6-4.4L2 7.5l4.4-1.6L8 1.5z"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * In-app AI Planner chat panel (`CHAT-1`–`CHAT-7`), used in both `/trips/new` (`mode="draft"`)
+ * and the expandable `/trips/[tripId]` split dock (`mode="trip"`).
+ */
+export function AiChatPanel(props: AiChatPanelProps) {
+  const headingId = useId();
+  const inputId = useId();
+  const privacyId = useId();
+
+  const isTripMode = props.mode === "trip";
+  const tripId = isTripMode ? props.tripId : null;
+  const initialTripMessages = isTripMode ? props.initialMessages : undefined;
+
+  const [tripMessages, setTripMessages] = useState<TripChatMessageDTO[]>(() =>
+    isTripMode ? (props.initialMessages ?? []) : [],
+  );
+  const [prevInitialMessages, setPrevInitialMessages] = useState(initialTripMessages);
+  const [loadedTripId, setLoadedTripId] = useState<string | null>(null);
+  const [fetchedConfigured, setFetchedConfigured] = useState<{ tripId: string; value: boolean } | null>(null);
+  const [input, setInput] = useState("");
+  const [streaming, setStreaming] = useState(false);
+  const [streamingText, setStreamingText] = useState("");
+  const [toolStatus, setToolStatus] = useState<string | null>(null);
+  const [liveReceipts, setLiveReceipts] = useState<DirectChangeReceipt[]>([]);
+  const [liveProposal, setLiveProposal] = useState<ProposalBadge | null>(null);
+  const [proposalMetaById, setProposalMetaById] = useState<Record<string, ProposalBadge>>({});
+  const [draftProposalByIndex, setDraftProposalByIndex] = useState<Record<number, ProposalBadge>>({});
+  const [undoStates, setUndoStates] = useState<Record<string, UndoState>>({});
+  const [errorState, setErrorState] = useState<StreamErrorState | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const threadRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const keepClearBtnRef = useRef<HTMLButtonElement | null>(null);
+  const stickToBottomRef = useRef(true);
+  const streamingRef = useRef(false);
+
+  // Sync parent-supplied initialMessages when idle (without an effect).
+  if (isTripMode && initialTripMessages !== prevInitialMessages) {
+    setPrevInitialMessages(initialTripMessages);
+    if (initialTripMessages !== undefined && !streaming) {
+      setTripMessages(initialTripMessages);
+    }
+  }
+
+  const resolvedConfigured =
+    isTripMode && fetchedConfigured?.tripId === tripId ? fetchedConfigured.value : props.aiConfigured;
+  const loadingHistory = isTripMode && initialTripMessages === undefined && loadedTripId !== tripId;
+
+  // Self-load persisted chat state when `mode="trip"` and `initialMessages` is omitted.
+  useEffect(() => {
+    if (!isTripMode || !tripId || initialTripMessages !== undefined) return;
+    let cancelled = false;
+    void api<TripChatStateDTO>("GET", `/api/trips/${tripId}/chat`).then((res) => {
+      if (cancelled) return;
+      setLoadedTripId(tripId);
+      if (res.ok) {
+        setTripMessages(res.data.messages);
+        setFetchedConfigured({ tripId, value: res.data.aiConfigured });
+        setErrorState(null);
+        const byId: Record<string, ProposalBadge> = {};
+        for (const p of res.data.pendingProposals) {
+          byId[p.id] = { summary: p.summary, count: p.ops.filter((o) => o.status === "pending").length };
+        }
+        setProposalMetaById((prev) => ({ ...byId, ...prev }));
+      } else {
+        setErrorState({ message: res.message });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isTripMode, tripId, initialTripMessages]);
+
+  // Abort active SSE stream on unmount or trip switch.
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, [tripId]);
+
+  useEffect(() => {
+    if (confirmClear) keepClearBtnRef.current?.focus();
+  }, [confirmClear]);
+
+  const resizeTextarea = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+  }, []);
+
+  const messageCount = isTripMode ? tripMessages.length : props.messages.length;
+
+  // Auto-scroll when new content arrives and the user hasn't scrolled up to read earlier messages.
+  useEffect(() => {
+    const el = threadRef.current;
+    if (!el || !stickToBottomRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [messageCount, streamingText, toolStatus, liveReceipts.length, liveProposal, streaming]);
+
+  function onThreadScroll() {
+    const el = threadRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickToBottomRef.current = distanceFromBottom < 64;
+  }
+
+  const starters = useMemo(() => {
+    if (!isTripMode || !props.hasItems) return EMPTY_PLAN_STARTERS;
+    return EXISTING_PLAN_STARTERS;
+  }, [isTripMode, props]);
+
+  function stopStreaming() {
+    abortRef.current?.abort();
+  }
+
+  async function handleUndo(receipt: DirectChangeReceipt) {
+    if (!isTripMode) return;
+    const key = receiptKey(receipt);
+    setUndoStates((prev) => ({ ...prev, [key]: "undoing" }));
+    try {
+      await props.onUndoDirectChange(receipt);
+      setUndoStates((prev) => ({ ...prev, [key]: "undone" }));
+    } catch {
+      setUndoStates((prev) => ({ ...prev, [key]: "error" }));
+    }
+  }
+
+  async function handleConfirmClear() {
+    if (!isTripMode || clearing) return;
+    setClearing(true);
+    setErrorState(null);
+    const res = await api<void>("DELETE", `/api/trips/${props.tripId}/chat`);
+    setClearing(false);
+    setConfirmClear(false);
+    if (!res.ok) {
+      setErrorState({ message: res.message });
+      return;
+    }
+    setTripMessages([]);
+    setProposalMetaById({});
+    setUndoStates({});
+    props.onCleared();
+  }
+
+  async function sendPrompt(rawText: string) {
+    const text = rawText.trim();
+    if (!text || !resolvedConfigured || streamingRef.current) return;
+    const bounded = text.slice(0, MAX_CHAT_MESSAGE_CHARS);
+
+    setInput("");
+    if (textareaRef.current) textareaRef.current.style.height = "auto";
+    setErrorState(null);
+    setConfirmClear(false);
+    setStreaming(true);
+    streamingRef.current = true;
+    setStreamingText("");
+    setToolStatus(null);
+    setLiveReceipts([]);
+    setLiveProposal(null);
+    stickToBottomRef.current = true;
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    if (props.mode === "trip") {
+      const optimisticId = nextLocalId("optimistic-user");
+      const optimisticUser: TripChatMessageDTO = {
+        id: optimisticId,
+        role: "user",
+        content: bounded,
+        metadata: null,
+        createdAt: nowIso(),
+      };
+      setTripMessages((prev) => [...prev, optimisticUser]);
+
+      const turn = {
+        text: "",
+        receipts: [] as DirectChangeReceipt[],
+        proposal: null as { id: string; badge: ProposalBadge } | null,
+        gotDone: false,
+        gotError: false,
+      };
+
+      const res = await streamAiChat(
+        `/api/trips/${props.tripId}/chat`,
+        { message: bounded },
+        {
+          signal: controller.signal,
+          onEvent: (event) => {
+            if (event.type === "token") {
+              turn.text += event.text;
+              setStreamingText(turn.text);
+              setToolStatus(null);
+            } else if (event.type === "tool_status") {
+              setToolStatus(event.label);
+            } else if (event.type === "direct_change") {
+              turn.receipts = [...turn.receipts, event.receipt];
+              setLiveReceipts(turn.receipts);
+              props.onDirectChange(event.receipt);
+            } else if (event.type === "proposal") {
+              const badge: ProposalBadge = {
+                summary: event.proposal.summary,
+                count: event.proposal.ops.filter((o) => o.status === "pending").length || event.proposal.ops.length,
+              };
+              turn.proposal = { id: event.proposal.id, badge };
+              setLiveProposal(badge);
+              setProposalMetaById((prev) => ({ ...prev, [event.proposal.id]: badge }));
+              props.onProposal(event.proposal);
+            } else if (event.type === "done") {
+              turn.gotDone = true;
+              const fallbackMeta =
+                turn.receipts.length > 0 || turn.proposal
+                  ? {
+                      ...(turn.receipts.length > 0 ? { directChanges: turn.receipts } : {}),
+                      ...(turn.proposal ? { proposalId: turn.proposal.id } : {}),
+                    }
+                  : null;
+              const finalMsg: TripChatMessageDTO =
+                "id" in event.message
+                  ? {
+                      ...event.message,
+                      metadata: event.message.metadata ?? fallbackMeta,
+                    }
+                  : {
+                      id: nextLocalId("local-assistant"),
+                      role: "assistant",
+                      content: event.message.content || turn.text,
+                      metadata: fallbackMeta,
+                      createdAt: nowIso(),
+                    };
+              setTripMessages((prev) => [...prev, finalMsg]);
+              setStreamingText("");
+              setToolStatus(null);
+              setLiveReceipts([]);
+              setLiveProposal(null);
+            } else if (event.type === "error") {
+              turn.gotError = true;
+              setErrorState({ message: event.message, retryPrompt: bounded });
+            }
+          },
+        },
+      );
+
+      if (abortRef.current === controller) abortRef.current = null;
+      streamingRef.current = false;
+      setStreaming(false);
+      setToolStatus(null);
+
+      const hasPartial = Boolean(turn.text.trim() || turn.receipts.length > 0 || turn.proposal);
+      if (!res.ok && !res.aborted) {
+        if (!hasPartial) {
+          setTripMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+        }
+        setErrorState({ message: res.message, retryPrompt: bounded });
+      } else if (!turn.gotDone && hasPartial) {
+        const fallbackMeta =
+          turn.receipts.length > 0 || turn.proposal
+            ? {
+                ...(turn.receipts.length > 0 ? { directChanges: turn.receipts } : {}),
+                ...(turn.proposal ? { proposalId: turn.proposal.id } : {}),
+              }
+            : null;
+        setTripMessages((prev) => [
+          ...prev,
+          {
+            id: nextLocalId("local-assistant"),
+            role: "assistant",
+            content: turn.text.trim() || (turn.proposal ? turn.proposal.badge.summary : ""),
+            metadata: fallbackMeta,
+            createdAt: nowIso(),
+          },
+        ]);
+      } else if (turn.gotError && !hasPartial) {
+        setTripMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+      }
+
+      setStreamingText("");
+      setLiveReceipts([]);
+      setLiveProposal(null);
+      return;
+    }
+
+    // mode === "draft"
+    const previousMessages = props.messages;
+    const nextMessages: Array<{ role: "user" | "assistant"; content: string }> = [
+      ...previousMessages,
+      { role: "user", content: bounded },
+    ];
+    props.onMessagesChange(nextMessages);
+
+    const draftTurn = {
+      text: "",
+      proposal: null as ProposalBadge | null,
+      gotDone: false,
+      gotError: false,
+    };
+
+    const res = await streamAiChat(
+      "/api/ai/chat/draft",
+      {
+        messages: nextMessages.slice(-MAX_DRAFT_CHAT_MESSAGES),
+        draftTrip: sanitizeDraftTrip(props.draftTrip),
+        draftItems: props.draftItems.slice(0, MAX_DRAFT_ITEMS),
+      },
+      {
+        signal: controller.signal,
+        onEvent: (event) => {
+          if (event.type === "token") {
+            draftTurn.text += event.text;
+            setStreamingText(draftTurn.text);
+            setToolStatus(null);
+          } else if (event.type === "tool_status") {
+            setToolStatus(event.label);
+          } else if (event.type === "draft_proposal") {
+            const badge: ProposalBadge = { summary: event.summary, count: event.ops.length };
+            draftTurn.proposal = badge;
+            setLiveProposal(badge);
+            props.onDraftProposal(event.summary, event.ops);
+          } else if (event.type === "done") {
+            draftTurn.gotDone = true;
+            const content =
+              event.message.content || draftTurn.text || (draftTurn.proposal ? draftTurn.proposal.summary : "");
+            const assistantIndex = nextMessages.length;
+            if (draftTurn.proposal) {
+              const savedBadge = draftTurn.proposal;
+              setDraftProposalByIndex((prev) => ({ ...prev, [assistantIndex]: savedBadge }));
+            }
+            props.onMessagesChange([...nextMessages, { role: "assistant", content }]);
+            setStreamingText("");
+            setToolStatus(null);
+            setLiveProposal(null);
+          } else if (event.type === "error") {
+            draftTurn.gotError = true;
+            setErrorState({ message: event.message, retryPrompt: bounded });
+          }
+        },
+      },
+    );
+
+    if (abortRef.current === controller) abortRef.current = null;
+    streamingRef.current = false;
+    setStreaming(false);
+    setToolStatus(null);
+
+    const hasPartial = Boolean(draftTurn.text.trim() || draftTurn.proposal);
+    if (!res.ok && !res.aborted) {
+      if (!hasPartial) props.onMessagesChange(previousMessages);
+      setErrorState({ message: res.message, retryPrompt: bounded });
+    } else if (!draftTurn.gotDone && hasPartial) {
+      const assistantIndex = nextMessages.length;
+      if (draftTurn.proposal) {
+        const savedBadge = draftTurn.proposal;
+        setDraftProposalByIndex((prev) => ({ ...prev, [assistantIndex]: savedBadge }));
+      }
+      props.onMessagesChange([
+        ...nextMessages,
+        { role: "assistant", content: draftTurn.text.trim() || draftTurn.proposal!.summary },
+      ]);
+    } else if (draftTurn.gotError && !hasPartial) {
+      props.onMessagesChange(previousMessages);
+    }
+
+    setStreamingText("");
+    setLiveProposal(null);
+  }
+
+  function handleFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    void sendPrompt(input);
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      if (!streaming && resolvedConfigured && input.trim()) {
+        void sendPrompt(input);
+      }
+    }
+  }
+
+  const pendingCount = isTripMode ? props.pendingProposalCount : 0;
+  const showEmptyState = resolvedConfigured && !loadingHistory && messageCount === 0 && !streaming;
+
+  return (
+    <section className={styles.panel} aria-labelledby={headingId} data-ai-chat-panel>
+      <header className={styles.bar}>
+        <div className={styles.barTitle}>
+          <span className={styles.barIcon} aria-hidden="true">
+            <SparkleIcon />
+          </span>
+          <h2 id={headingId} className={styles.heading}>
+            AI Planner
+          </h2>
+        </div>
+        <div className={styles.barActions}>
+          {isTripMode && tripMessages.length > 0 && !streaming ? (
+            <Button
+              variant="quiet"
+              onClick={() => setConfirmClear((v) => !v)}
+              disabled={clearing}
+              aria-expanded={confirmClear}
+            >
+              Clear chat
+            </Button>
+          ) : null}
+          {isTripMode && props.onClose ? (
+            <button type="button" className={styles.close} aria-label="Close AI Planner" onClick={props.onClose}>
+              ×
+            </button>
+          ) : null}
+        </div>
+      </header>
+
+      {isTripMode && confirmClear ? (
+        <div className={styles.confirmBar} role="region" aria-label="Confirm clearing chat">
+          <p className={styles.confirmText}>Clear this chat and discard any pending proposals?</p>
+          <div className="cluster">
+            <Button ref={keepClearBtnRef} variant="quiet" onClick={() => setConfirmClear(false)} disabled={clearing}>
+              Keep
+            </Button>
+            <Button variant="danger" onClick={() => void handleConfirmClear()} disabled={clearing}>
+              {clearing ? "Clearing…" : "Clear chat"}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {isTripMode && pendingCount > 0 && props.onJumpToPlan ? (
+        <div className={styles.jumpStrip}>
+          <Button variant="outline" block onClick={props.onJumpToPlan}>
+            View plan ({pendingCount} proposed)
+          </Button>
+        </div>
+      ) : null}
+
+      <div ref={threadRef} className={styles.thread} onScroll={onThreadScroll}>
+        {!resolvedConfigured ? (
+          <div className={styles.unconfigured}>
+            <Banner tone="info" role="status">
+              <p className={styles.unconfiguredTitle}>AI Planner isn’t configured on this server</p>
+              <p className={styles.unconfiguredBody}>
+                Set <code>AI_BASE_URL</code> to enable in-app trip planning. Manual planning on the left works normally.
+              </p>
+            </Banner>
+          </div>
+        ) : null}
+
+        {loadingHistory ? (
+          <p className={cx("muted", styles.statusNote)} role="status">
+            Loading conversation…
+          </p>
+        ) : null}
+
+        {showEmptyState ? (
+          <div className={styles.empty}>
+            <p className={styles.emptyTitle}>
+              {!isTripMode || !props.hasItems ? "Where are you thinking of going?" : `Adjust ${props.tripTitle}`}
+            </p>
+            <p className={styles.emptyNote}>
+              {!isTripMode || !props.hasItems
+                ? "Tell me your destination, dates or how many days, rough budget, and pace — or fill in the plan on the left manually."
+                : "Small tweaks apply right away with Undo. Bigger changes stage on the plan for your review."}
+            </p>
+            <div className={styles.starters} role="group" aria-label="Suggested prompts">
+              {starters.map((prompt) => (
+                <button key={prompt} type="button" className={styles.chip} onClick={() => void sendPrompt(prompt)}>
+                  {prompt}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {isTripMode
+          ? tripMessages.map((msg) => {
+              const directChanges = msg.metadata?.directChanges ?? [];
+              const proposalId = msg.metadata?.proposalId;
+              const proposalBadge = proposalId ? proposalMetaById[proposalId] : undefined;
+              return (
+                <article
+                  key={msg.id}
+                  className={styles.turn}
+                  data-role={msg.role}
+                  aria-label={msg.role === "user" ? "Your message" : "AI Planner reply"}
+                >
+                  {msg.content ? (
+                    <div className={styles.bubble} data-role={msg.role}>
+                      <MessageBody content={msg.content} />
+                    </div>
+                  ) : null}
+
+                  {directChanges.map((receipt) => {
+                    const key = receiptKey(receipt);
+                    const state = undoStates[key] ?? "idle";
+                    return (
+                      <div key={key} className={styles.receiptCard} data-receipt>
+                        <div className={styles.receiptHead}>
+                          <span className={styles.receiptBadge}>
+                            <CheckIcon /> Applied
+                          </span>
+                          <strong className={styles.receiptTitle}>{receipt.title}</strong>
+                        </div>
+                        <p className={styles.receiptSummary}>{receipt.summary}</p>
+                        <div className={styles.receiptActions}>
+                          {state === "undone" ? (
+                            <span className={cx("mono", styles.undoneLabel)}>Undone</span>
+                          ) : (
+                            <Button
+                              variant="quiet"
+                              disabled={state === "undoing"}
+                              onClick={() => void handleUndo(receipt)}
+                            >
+                              <ResetIcon />
+                              {state === "undoing" ? "Undoing…" : state === "error" ? "Retry undo" : "Undo"}
+                            </Button>
+                          )}
+                          {state === "error" ? (
+                            <span className={styles.inlineError}>Couldn’t undo that change.</span>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {proposalId ? (
+                    <div className={styles.proposalCard} data-proposal-card>
+                      <div className={styles.proposalHead}>
+                        <Tag tone="need">Proposed</Tag>
+                        {proposalBadge ? (
+                          <span className={cx("mono", styles.proposalCount)}>
+                            {plural(proposalBadge.count, "change")}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className={styles.proposalSummary}>
+                        {proposalBadge?.summary ?? "Proposed changes staged on the plan for your review."}
+                      </p>
+                      {props.onJumpToPlan ? (
+                        <div>
+                          <Button variant="outline" onClick={props.onJumpToPlan}>
+                            Review on plan
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })
+          : props.messages.map((msg, idx) => {
+              const badge = msg.role === "assistant" ? draftProposalByIndex[idx] : undefined;
+              return (
+                <article
+                  key={`${idx}-${msg.role}`}
+                  className={styles.turn}
+                  data-role={msg.role}
+                  aria-label={msg.role === "user" ? "Your message" : "AI Planner reply"}
+                >
+                  {msg.content ? (
+                    <div className={styles.bubble} data-role={msg.role}>
+                      <MessageBody content={msg.content} />
+                    </div>
+                  ) : null}
+                  {badge ? (
+                    <div className={styles.proposalCard} data-proposal-card>
+                      <div className={styles.proposalHead}>
+                        <Tag tone="need">Proposed</Tag>
+                        <span className={cx("mono", styles.proposalCount)}>{plural(badge.count, "change")}</span>
+                      </div>
+                      <p className={styles.proposalSummary}>{badge.summary}</p>
+                      {props.onJumpToPlan ? (
+                        <div>
+                          <Button variant="outline" onClick={props.onJumpToPlan}>
+                            Review on plan
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
+
+        {streaming ? (
+          <article className={styles.turn} data-role="assistant" aria-live="polite" aria-label="AI Planner replying">
+            {toolStatus ? (
+              <div className={styles.toolPill} role="status">
+                <span className={styles.pulseDot} aria-hidden="true" />
+                <span>{toolStatus}</span>
+              </div>
+            ) : null}
+
+            {streamingText ? (
+              <div className={styles.bubble} data-role="assistant">
+                <MessageBody content={streamingText} streaming />
+              </div>
+            ) : !toolStatus ? (
+              <div className={styles.toolPill} role="status">
+                <span className={styles.pulseDot} aria-hidden="true" />
+                <span>Thinking…</span>
+              </div>
+            ) : null}
+
+            {liveReceipts.map((receipt) => {
+              const key = receiptKey(receipt);
+              return (
+                <div key={key} className={styles.receiptCard} data-receipt>
+                  <div className={styles.receiptHead}>
+                    <span className={styles.receiptBadge}>
+                      <CheckIcon /> Applied
+                    </span>
+                    <strong className={styles.receiptTitle}>{receipt.title}</strong>
+                  </div>
+                  <p className={styles.receiptSummary}>{receipt.summary}</p>
+                </div>
+              );
+            })}
+
+            {liveProposal ? (
+              <div className={styles.proposalCard} data-proposal-card>
+                <div className={styles.proposalHead}>
+                  <Tag tone="need">Proposed</Tag>
+                  <span className={cx("mono", styles.proposalCount)}>{plural(liveProposal.count, "change")}</span>
+                </div>
+                <p className={styles.proposalSummary}>{liveProposal.summary}</p>
+                {props.onJumpToPlan ? (
+                  <div>
+                    <Button variant="outline" onClick={props.onJumpToPlan}>
+                      Review on plan
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </article>
+        ) : null}
+      </div>
+
+      <div className={styles.composerWrap}>
+        {errorState ? (
+          <Banner tone="danger" role="alert" className={styles.errorBanner}>
+            <p className={styles.errorText}>{errorState.message}</p>
+            <div className="cluster">
+              {errorState.retryPrompt ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const prompt = errorState.retryPrompt!;
+                    void sendPrompt(prompt);
+                  }}
+                >
+                  Retry
+                </Button>
+              ) : null}
+              <Button variant="quiet" onClick={() => setErrorState(null)}>
+                Dismiss
+              </Button>
+            </div>
+          </Banner>
+        ) : null}
+
+        <form className={styles.composer} onSubmit={handleFormSubmit}>
+          <label htmlFor={inputId} className="visually-hidden">
+            Message AI Planner
+          </label>
+          <textarea
+            ref={textareaRef}
+            id={inputId}
+            className={styles.input}
+            rows={1}
+            maxLength={MAX_CHAT_MESSAGE_CHARS}
+            value={input}
+            disabled={!resolvedConfigured}
+            aria-describedby={privacyId}
+            placeholder={
+              resolvedConfigured
+                ? isTripMode
+                  ? "Ask to add stops, adjust times, or plan a day…"
+                  : "Describe your trip idea, dates, budget, or vibe…"
+                : "AI Planner is not configured on this server"
+            }
+            onChange={(e) => {
+              setInput(e.target.value);
+              resizeTextarea();
+            }}
+            onKeyDown={handleKeyDown}
+          />
+          {streaming ? (
+            <Button variant="outline" className={styles.sendBtn} onClick={stopStreaming}>
+              Stop
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              variant="fill"
+              className={styles.sendBtn}
+              disabled={!resolvedConfigured || !input.trim()}
+            >
+              Send
+            </Button>
+          )}
+        </form>
+
+        <p id={privacyId} className={styles.privacy}>
+          Don’t share passport numbers, payment cards, or booking confirmation codes.
+        </p>
+      </div>
+    </section>
+  );
+}
