@@ -23,6 +23,12 @@ import { useLiveRevision } from "@/lib/use-live-revision";
 import { isAiDraft } from "@/shared/drafts";
 import { tripRevision } from "@/shared/revision";
 import { canEdit as mayEdit, canManage as mayManage } from "@/shared/roles";
+import {
+  computeLodgingByNight,
+  computeTripSanityChecks,
+  continuingLodgingForDate,
+  type TripSanityWarning,
+} from "@/shared/trip-insights";
 import type { AiAutoPrompt, AiChatContext } from "../AiChatPanel/AiChatPanel";
 import { AddFab } from "./AddFab/AddFab";
 import { BookingList } from "./BookingList/BookingList";
@@ -36,6 +42,7 @@ import { createMapFocus } from "./MapPanel/map-focus";
 import { pointing } from "./MapPanel/pointing";
 import { ProposalBar } from "./ProposalBar/ProposalBar";
 import { RecentlyDeleted } from "./RecentlyDeleted/RecentlyDeleted";
+import { SanityChecks } from "./SanityChecks/SanityChecks";
 import { ShareDialog } from "./ShareDialog/ShareDialog";
 import { Timeline } from "./Timeline/Timeline";
 import { TripChatDock } from "./TripChatDock/TripChatDock";
@@ -112,7 +119,7 @@ export function TripPage({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { trip, items } = data;
+  const { trip, items, dayNotes } = data;
   const canEdit = mayEdit(trip.role); // events, bookings, notes and AI chat
   const canManage = mayManage(trip.role); // the trip itself, sharing and deletion
 
@@ -198,6 +205,9 @@ export function TripPage({
   }
 
   const { byDate, inRange, days: liveDays } = useMemo(() => tripDays(trip, items), [trip, items]);
+  const lodgingByNight = useMemo(() => computeLodgingByNight(items), [items]);
+  const sanityWarnings = useMemo(() => computeTripSanityChecks(trip, items), [trip, items]);
+  const itemById = useMemo(() => new Map<string, PlanItemDTO>(items.map((item) => [item.id, item])), [items]);
 
   const itemDateById = useMemo(
     () => new Map<string, string | null>(items.map((item) => [item.id, item.timelineDate])),
@@ -758,6 +768,51 @@ export function TripPage({
     });
   }
 
+  function jumpToSanityWarning(warning: TripSanityWarning) {
+    let switchedTab = false;
+    if (view !== "itinerary") {
+      selectView("itinerary");
+      switchedTab = true;
+    }
+    if (day !== "all" && day !== warning.date && days.includes(warning.date)) {
+      selectDay(warning.date, false);
+      switchedTab = true;
+    }
+    const targetItem = warning.itemIds.length > 0 ? (itemById.get(warning.itemIds[0]!) ?? null) : null;
+    const scrollToTarget = (attempts = 0) => {
+      const selector = targetItem
+        ? `[data-timeline] [data-hl="${CSS.escape(targetItem.id)}"]`
+        : `[data-day-section="${CSS.escape(warning.date)}"]`;
+      const el = root.current?.querySelector<HTMLElement>(selector);
+      if (!el) {
+        if (attempts < 4) requestAnimationFrame(() => scrollToTarget(attempts + 1));
+        return;
+      }
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+      if (targetItem) {
+        panels.openEvent(targetItem, { trigger: `[data-sanity-jump="${warning.id}"]` });
+      }
+    };
+    if (switchedTab) requestAnimationFrame(() => requestAnimationFrame(() => scrollToTarget()));
+    else requestAnimationFrame(() => scrollToTarget());
+  }
+
+  function askAiToFixWarning(warning: TripSanityWarning) {
+    if (!canEdit || !chatConfigured) return;
+    const outsideDay = isOutside(trip, warning.date);
+    const num = dayNumber(trip, warning.date);
+    const label = outsideDay ? fmtDay(warning.date) : `Day ${num} · ${fmtDay(warning.date)}`;
+    autoPromptSeq.current += 1;
+    setChatContext(null);
+    if (!effectiveChatOpen) setChatState(true);
+    setAutoPrompt({
+      id: autoPromptSeq.current,
+      text: `Please help fix this schedule issue on ${label} (${warning.date}): ${warning.title}. ${warning.detail}`,
+      context: { kind: "day", date: warning.date, label },
+    });
+  }
+
   function handleProposalReceived(proposal: TripProposalDTO) {
     setPendingProposals((prev) => mergeProposalList(prev, proposal));
     setProposalConflicts([]);
@@ -920,6 +975,7 @@ export function TripPage({
                 canEdit={canEdit}
                 canManage={canManage}
                 compact={view === "bookings"}
+                activeDay={day}
                 items={items}
                 onOpenEvent={(i) => panels.openEvent(i, { trigger: "[data-up-next]" })}
                 onAdd={() => panels.openAdd(all ? "" : day, "[data-add-top]")}
@@ -945,6 +1001,15 @@ export function TripPage({
               <TripViewNav selected={view} toBook={toBook.length} overdue={overdueCount} onSelect={selectView} />
               {view === "itinerary" ? <TripHighlights data={data} /> : null}
             </div>
+            {view === "itinerary" && sanityWarnings.length > 0 ? (
+              <SanityChecks
+                warnings={sanityWarnings}
+                canEdit={canEdit}
+                aiConfigured={chatConfigured}
+                onJumpToWarning={jumpToSanityWarning}
+                onAskAiToFix={canEdit && chatConfigured ? askAiToFixWarning : undefined}
+              />
+            ) : null}
           </div>
           {view === "bookings" ? (
             <BookingList
@@ -1008,6 +1073,8 @@ export function TripPage({
                       const hasUnscheduled = unscheduled.length > 0 || proposedUnscheduled.length > 0;
                       const dayProposedCount = canEdit ? (proposalView.pendingCountByDate.get(d) ?? 0) : 0;
                       const outside = isOutside(trip, d);
+                      const continuingLodging = continuingLodgingForDate(lodgingByNight, d);
+                      const dayNote = dayNotes[d] ?? null;
                       return (
                         <DaySection
                           key={d}
@@ -1022,6 +1089,16 @@ export function TripPage({
                           }
                           outside={outside}
                           empty={!hasTimed && !hasUnscheduled}
+                          dayNote={dayNote}
+                          tripId={trip.id}
+                          date={d}
+                          canEditDayNote={canEdit}
+                          onDayNoteSaved={() => router.refresh()}
+                          continuingLodging={continuingLodging}
+                          onOpenLodging={(itemId) => {
+                            const found = itemById.get(itemId);
+                            if (found) panels.openEvent(found, { trigger: `[data-stay-item="${itemId}"]` });
+                          }}
                           proposedCount={dayProposedCount}
                           onAdd={canEdit ? () => panels.openAdd(d, `[data-add-day="${d}"]`) : undefined}
                           onFillWithAi={

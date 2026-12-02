@@ -16,6 +16,7 @@ import { hashInvitationToken, newInvitationToken } from "@/server/modules/invita
 import { insertItem } from "@/server/modules/items/items.repository";
 import { scheduleErrors, toValues } from "@/server/modules/items/items.rules";
 import { matchDestination } from "@/server/modules/places/catalog";
+import { upsertDayNoteRow } from "@/server/modules/trips/day-notes.repository";
 import { deleteTripRow, insertTrip } from "@/server/modules/trips/trips.repository";
 import { itemInputSchema, toFieldErrors } from "@/shared/schemas";
 import { addDays, dateInZone } from "@/shared/time";
@@ -89,6 +90,8 @@ export type TripSpec = {
   ownerPoint?: { latitude: number; longitude: number };
   /** A cover (DASH-8) from `scripts/demo-covers`: original abstract pictures, made for these test trips. */
   cover?: "hawaii" | "kyoto";
+  /** Optional per-day titles and notes (PLAN-7). */
+  dayNotes?: Record<string, { title?: string | null; note?: string | null }>;
   items: ItemSpec[];
   viewers: Viewer[];
 };
@@ -117,6 +120,20 @@ export function demoTrips(today: string): TripSpec[] {
     budget: { amount: "7500", currency: "USD" },
     ownerPoint: { latitude: 20.8, longitude: -156.33 },
     cover: "hawaii",
+    dayNotes: {
+      [d(0)]: {
+        title: "Touchdown on Oʻahu",
+        note: "Grab malasadas near the airport if we land early; sunset at Waikīkī is around 18:10.",
+      },
+      [d(1)]: {
+        title: "Pearl Harbor & Diamond Head",
+        note: "No bags allowed inside Pearl Harbor — lock backpacks in the trunk before parking.",
+      },
+      [d(4)]: {
+        title: "Road to Hāna",
+        note: "Download offline maps before leaving Wailea; fill the gas tank in Pāʻia.",
+      },
+    },
     viewers: [
       { kind: "accepted-friend", role: "editor" },
       { kind: "pending", email: "jordan.test@example.com", role: "owner" },
@@ -164,13 +181,14 @@ export function demoTrips(today: string): TripSpec[] {
       },
       {
         type: "lodging",
-        title: "Check in: Outrigger Reef Waikiki (4 nights)",
+        title: "Check in: Outrigger Reef Waikiki",
         location: "2169 Kalia Rd, Honolulu, HI 96815",
         // Google place link with @lat,lon and tracking parameters that are stripped on save.
         mapUrl:
           "https://www.google.com/maps/place/Outrigger+Reef+Waikiki+Beach+Resort/@21.27825,-157.83295,17z?entry=ttu&g_ep=EgoyMDI2",
         date: d(0),
         time: "15:00",
+        durationMinutes: 4320,
         bookingStatus: "booked",
         price: usd("1896.48"),
         links: [
@@ -226,8 +244,10 @@ export function demoTrips(today: string): TripSpec[] {
         type: "meal",
         title: "Garlic shrimp at Giovanni's",
         location: "Giovanni's Shrimp Truck, Kahuku",
+        // ~49 km from Diamond Head, 25 min after the hike ends: triggers a realistic PLAN-8 tight_transfer check.
+        mapUrl: "21.67880, -157.94990",
         date: d(1),
-        time: "17:00",
+        time: "15:25",
         bookingStatus: "not_required",
         price: usd("32", "estimate"),
         ai: true,
@@ -319,6 +339,7 @@ export function demoTrips(today: string): TripSpec[] {
         mapUrl: "https://www.google.com/maps/search/?api=1&query=20.68860%2C-156.44260",
         date: d(3),
         time: "15:00",
+        durationMinutes: 4320,
         bookingStatus: "booked",
         price: usd("1587.30"),
       },
@@ -691,6 +712,7 @@ export function demoTrips(today: string): TripSpec[] {
         location: "Bukchon Hanok Village, Seoul",
         date: addDays(today, 90),
         time: "15:00",
+        durationMinutes: 2880, // covers both nights of the 2-night Seoul trip (0 PLAN-8 sanity warnings)
         bookingStatus: "needs_booking",
         price: { amount: "380000", currency: "KRW", label: "quote" },
       },
@@ -823,6 +845,14 @@ export async function seedDemoTrips(
         if (item.ai && values.price_source) values.price_source = item.priceConfirmed ? "owner" : "ai";
         if (item.ai && item.reviewed) values.reviewed_at = now;
         await insertItem(tx, trip.id, item.ai ? "ai" : "manual", values);
+      }
+
+      if (spec.dayNotes) {
+        for (const [date, entry] of Object.entries(spec.dayNotes)) {
+          const title = entry.title?.trim() || null;
+          const note = entry.note?.trim() || null;
+          if (title || note) await upsertDayNoteRow(tx, trip.id, date, title, note);
+        }
       }
 
       if (spec.cover && !(await saveCover(tx, trip.id, trip.version, demoCover(spec.cover))))

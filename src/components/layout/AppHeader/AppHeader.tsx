@@ -15,7 +15,7 @@ type Props = {
 /** Top bar: logo, atlas link and the account menu. Theme and account settings live on /settings. */
 export function AppHeader({ name, email, ownedCount, sharedCount, signOut }: Props) {
   return (
-    <header className={styles.header}>
+    <header className={styles.header} data-print-hide>
       <Logo href="/" />
       <div className={styles.right}>
         <nav className={`mono ${styles.nav}`} aria-label="Main">

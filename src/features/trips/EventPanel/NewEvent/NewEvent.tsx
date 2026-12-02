@@ -220,6 +220,7 @@ export function NewEvent({
             tripZone={trip.timeZone}
             tripDates={trip}
             currentZone={null}
+            itemType={v.type}
             error={error}
           />
         </SectionFrame>

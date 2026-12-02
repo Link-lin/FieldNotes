@@ -99,3 +99,42 @@
 @media (max-width: 600px) {
   .sectionNav { display: grid; justify-content: stretch; }
 }
+
+/* TRIP-12: clean full-width printable / PDF itinerary sheet. */
+@media print {
+  .wrap {
+    display: block !important;
+    padding: 0 !important;
+  }
+
+  .planPane {
+    width: 100% !important;
+    container-type: normal !important;
+  }
+
+  .trip {
+    gap: 18px;
+    animation: none !important;
+  }
+
+  .sectionNav {
+    padding-bottom: 8px;
+    border-bottom: 1px solid #bbb;
+  }
+
+  .grid {
+    display: block !important;
+  }
+
+  .mainColumn {
+    gap: 18px;
+  }
+
+  .main {
+    gap: 16px;
+  }
+
+  .eventDock {
+    display: none !important;
+  }
+}

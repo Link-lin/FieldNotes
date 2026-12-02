@@ -2,7 +2,7 @@ import "server-only";
 import type { TripRow } from "@/server/core/db/schema";
 import { ITEM_CAP } from "@/server/modules/items/items.service";
 import type { AiProposedItem, DraftTripState, TripProposalDTO } from "@/shared/ai-chat";
-import type { GmailConnectionState, PlanItemDTO } from "@/shared/dto";
+import type { GmailConnectionState, PlanItemDTO, TripDayNoteDTO } from "@/shared/dto";
 import { trimAmount } from "@/shared/money";
 
 /*
@@ -12,6 +12,7 @@ import { trimAmount } from "@/shared/money";
  */
 
 const MAX_NOTE_SNAPSHOT_CHARS = 300;
+const MAX_DAY_NOTES_SNAPSHOT = 60;
 
 function truncateNotes(notes: string | null | undefined): string | null {
   if (!notes) return null;
@@ -127,16 +128,49 @@ export type TripContextInput = {
   trip: TripRow;
   role: "owner" | "editor";
   items: PlanItemDTO[];
+  dayNotes?: Record<string, TripDayNoteDTO>;
   pendingProposals: TripProposalDTO[];
   today: string;
   gmailStatus?: GmailConnectionState;
 };
+
+function serializeDayNotes(
+  dayNotes: Record<string, TripDayNoteDTO> | undefined,
+  trip: Pick<TripRow, "start_date" | "end_date">,
+  items: readonly PlanItemDTO[],
+): Record<string, { title?: string; note?: string }> {
+  const out: Record<string, { title?: string; note?: string }> = {};
+  if (!dayNotes) return out;
+  const itemDates = new Set<string>();
+  for (const item of items) {
+    if (item.timelineDate) itemDates.add(item.timelineDate);
+  }
+  let count = 0;
+  for (const date of Object.keys(dayNotes).sort()) {
+    if (count >= MAX_DAY_NOTES_SNAPSHOT) break;
+    const onTrip = (date >= trip.start_date && date <= trip.end_date) || itemDates.has(date);
+    if (!onTrip) continue;
+    const entry = dayNotes[date];
+    if (!entry) continue;
+    const title = entry.title?.trim() || null;
+    const note = truncateNotes(entry.note);
+    if (title || note) {
+      out[date] = {
+        ...(title ? { title } : {}),
+        ...(note ? { note } : {}),
+      };
+      count += 1;
+    }
+  }
+  return out;
+}
 
 /** Builds system instructions + a fresh live snapshot for an existing trip chat turn. */
 export function buildTripContext({
   trip,
   role,
   items,
+  dayNotes,
   pendingProposals,
   today,
   gmailStatus = "disconnected",
@@ -145,6 +179,8 @@ export function buildTripContext({
     trip.budget_amount !== null && trip.budget_currency
       ? { amount: trimAmount(trip.budget_amount), currency: trip.budget_currency }
       : null;
+
+  const serializedDayNotes = serializeDayNotes(dayNotes, trip, items);
 
   const snapshot = {
     trip: {
@@ -159,6 +195,7 @@ export function buildTripContext({
       itemCount: items.length,
       itemCap: ITEM_CAP,
     },
+    ...(Object.keys(serializedDayNotes).length > 0 ? { dayNotes: serializedDayNotes } : {}),
     items: items.map(serializeLiveItem),
     pendingProposals: pendingProposals.map(serializePendingProposal),
   };

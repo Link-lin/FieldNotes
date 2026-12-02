@@ -5,7 +5,17 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
-import { EditIcon, GlobeIcon, PlusIcon, ShareIcon, StatusIcon } from "@/components/ui/Icon/icons";
+import {
+  CalendarIcon,
+  DownloadIcon,
+  EditIcon,
+  GlobeIcon,
+  PlusIcon,
+  PrinterIcon,
+  ShareIcon,
+  StatusIcon,
+} from "@/components/ui/Icon/icons";
+import { Menu, MenuAnchor, MenuItem } from "@/components/ui/Menu/Menu";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { TripCover } from "@/components/ui/TripCover/TripCover";
 import { dashboardUrl } from "@/lib/dashboard-return";
@@ -24,6 +34,8 @@ type Props = {
   /** May edit the trip and share it (owners). */
   canManage: boolean;
   compact?: boolean;
+  /** Currently selected day tab ("all" or "YYYY-MM-DD"), used for single-day .ics export (TRIP-12). */
+  activeDay?: string;
   /** Itinerary items for the Up next card's event and flight route lines. */
   items?: PlanItemDTO[];
   onOpenEvent?: (item: PlanItemDTO) => void;
@@ -60,6 +72,7 @@ export function TripHeader({
   canEdit,
   canManage,
   compact = false,
+  activeDay = "all",
   items,
   onOpenEvent,
   onAdd,
@@ -72,8 +85,12 @@ export function TripHeader({
   const router = useRouter();
   // The cover open at full size, by version: one replaced or removed elsewhere closes it.
   const [viewing, setViewing] = useState<string | null>(null);
+  const [failedCoverVersion, setFailedCoverVersion] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
   const showVisual = !compact;
+  const showCover = Boolean(trip.cover && failedCoverVersion !== trip.cover.version);
   const facts = tripHeaderFacts(trip);
+  const singleDay = activeDay !== "all" ? activeDay : null;
 
   return (
     <>
@@ -82,6 +99,7 @@ export function TripHeader({
           <Link
             className={cx("mono", styles.back)}
             href="/"
+            data-print-hide
             onClick={(e) => {
               // Return to the dashboard as it was (filter, scroll, focus on this trip; TRIP-1).
               const url = dashboardUrl();
@@ -127,7 +145,7 @@ export function TripHeader({
             </span>
           </div>
         </div>
-        <div className={styles.actions}>
+        <div className={styles.actions} data-print-hide>
           {canEdit ? (
             <Button className={cx(styles.action, styles.addAction)} variant="fill" data-add-top onClick={onAdd}>
               <span className={styles.keyCap} aria-hidden="true">
@@ -172,6 +190,48 @@ export function TripHeader({
               </Button>
             </>
           ) : null}
+          <Menu
+            open={exportOpen}
+            onOpenChange={setExportOpen}
+            className={styles.exportMenu}
+            popupClassName={styles.exportPopup}
+            trigger={({ ref, ...props }) => (
+              <Button ref={ref} className={styles.action} variant="outline" data-export-trip {...props}>
+                <span className={styles.keyCap} aria-hidden="true">
+                  <DownloadIcon />
+                </span>
+                <span className={styles.actionLabel}>Export</span>
+              </Button>
+            )}
+          >
+            <MenuAnchor
+              icon={<CalendarIcon />}
+              href={`/api/trips/${trip.id}/calendar.ics`}
+              download
+              onClick={() => setExportOpen(false)}
+            >
+              Download calendar (.ics)
+            </MenuAnchor>
+            {singleDay ? (
+              <MenuAnchor
+                icon={<CalendarIcon />}
+                href={`/api/trips/${trip.id}/calendar.ics?day=${encodeURIComponent(singleDay)}`}
+                download
+                onClick={() => setExportOpen(false)}
+              >
+                Download this day (.ics)
+              </MenuAnchor>
+            ) : null}
+            <MenuItem
+              icon={<PrinterIcon />}
+              onClick={() => {
+                setExportOpen(false);
+                requestAnimationFrame(() => window.print());
+              }}
+            >
+              Print / Save PDF
+            </MenuItem>
+          </Menu>
           {trip.atlasLocation ? (
             <ButtonLink className={styles.action} variant={canEdit ? "quiet" : "outline"} href={`/?focus=${trip.id}`}>
               <span className={cx(styles.keyCap, styles.globeCap)} aria-hidden="true">
@@ -182,7 +242,7 @@ export function TripHeader({
           ) : null}
         </div>
         <UpNext className={styles.upNext} trip={trip} items={items} onOpen={onOpenEvent} compact={compact} />
-        {showVisual && !trip.cover ? (
+        {showVisual && !showCover ? (
           <Stamp
             className={styles.stamp}
             city={trip.destination.split(",")[0] ?? trip.destination}
@@ -191,7 +251,7 @@ export function TripHeader({
             status={trip.status}
           />
         ) : null}
-        {showVisual && trip.cover ? (
+        {showVisual && showCover && trip.cover ? (
           <button
             type="button"
             className={styles.cover}
@@ -199,7 +259,11 @@ export function TripHeader({
             onClick={() => setViewing(trip.cover?.version ?? null)}
             aria-label="Show the trip's cover"
           >
-            <TripCover cover={trip.cover} size="small" />
+            <TripCover
+              cover={trip.cover}
+              size="small"
+              onError={() => setFailedCoverVersion(trip.cover?.version ?? null)}
+            />
           </button>
         ) : null}
       </header>

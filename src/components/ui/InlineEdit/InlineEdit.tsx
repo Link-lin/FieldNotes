@@ -114,7 +114,7 @@ export function InlineEdit({
             ) : (
               children
             )}
-            <span className={styles.pencil} aria-hidden="true">
+            <span className={styles.pencil} aria-hidden="true" data-print-hide>
               <EditIcon />
             </span>
           </button>

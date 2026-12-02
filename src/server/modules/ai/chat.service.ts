@@ -22,6 +22,8 @@ import * as itemsRepo from "@/server/modules/items/items.repository";
 import { scheduleErrors, toValues } from "@/server/modules/items/items.rules";
 import { getItem, ITEM_CAP, updateItemByAi } from "@/server/modules/items/items.service";
 import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
+import { listDayNotes } from "@/server/modules/trips/day-notes.repository";
+import { dayNotesDto } from "@/server/modules/trips/trips.mapper";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
 import { countUsage } from "@/server/modules/usage/usage.service";
 import {
@@ -37,7 +39,7 @@ import {
   type TripChatStateDTO,
   type TripProposalDTO,
 } from "@/shared/ai-chat";
-import type { GmailConnectionState, PlanItemDTO } from "@/shared/dto";
+import type { GmailConnectionState, PlanItemDTO, TripDayNoteDTO } from "@/shared/dto";
 import type { ItemInput } from "@/shared/schemas";
 import { dateInZone } from "@/shared/time";
 import { canAccessProposalRow, chatMessageDto, proposalDto } from "./chat.mapper";
@@ -252,6 +254,7 @@ type LiveTripSnapshot = {
   role: "owner" | "editor";
   today: string;
   items: PlanItemDTO[];
+  dayNotes: Record<string, TripDayNoteDTO>;
   itemsById: Map<string, { dto: PlanItemDTO; row: PlanItemRow }>;
   pendingProposals: TripProposalDTO[];
 };
@@ -260,8 +263,9 @@ async function loadTripSnapshot(db: Kysely<DB>, actor: Actor, tripId: string, no
   const access = await requireTripEditor(db, actor, tripId);
   const role: "owner" | "editor" = access.role === "owner" ? "owner" : "editor";
   const today = dateInZone(access.trip.time_zone, now.getTime());
-  const [rows, proposals] = await Promise.all([
+  const [rows, dayNoteRows, proposals] = await Promise.all([
     itemsRepo.liveItems(db, access.trip.id),
+    listDayNotes(db, access.trip.id),
     chatRepo.pendingProposals(db, access.trip.id),
   ]);
   const itemsById = new Map<string, { dto: PlanItemDTO; row: PlanItemRow }>();
@@ -277,6 +281,7 @@ async function loadTripSnapshot(db: Kysely<DB>, actor: Actor, tripId: string, no
     role,
     today,
     items: dtos,
+    dayNotes: dayNotesDto(dayNoteRows),
     itemsById,
     pendingProposals: proposals.filter((row) => canAccessProposalRow(row, actor.userId)).map(proposalDto),
   };
@@ -371,6 +376,7 @@ export async function streamTripChatTurn(
           trip: snapshot.trip,
           role: snapshot.role,
           items: snapshot.items,
+          dayNotes: snapshot.dayNotes,
           pendingProposals: snapshot.pendingProposals,
           today: snapshot.today,
           gmailStatus: gmailTracker.expired ? "expired" : gmailState,

@@ -21,10 +21,25 @@
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   flex-wrap: wrap;
   padding-bottom: var(--day-panel-head-pad);
   border-bottom: var(--day-panel-head-border);
+}
+
+.headLead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+
+.dayHeadline {
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .meta {
@@ -49,6 +64,7 @@
   font-weight: var(--label-weight-strong);
 }
 
+.dayNoteBtn,
 .askDayBtn {
   display: inline-flex;
   align-items: center;
@@ -67,16 +83,162 @@
   transition: border-color var(--dur-fast), color var(--dur-fast), background var(--dur-fast);
 }
 
+.dayNoteBtn:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+  background: var(--surface-inset);
+}
+
 .askDayBtn:hover {
   border-color: var(--accent-ink);
   color: var(--accent-ink);
   background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-raised));
 }
 
+.dayNoteBtn svg,
 .askDayBtn svg {
   width: 12px;
   height: 12px;
   flex: none;
+}
+
+/* PLAN-7: calm day note display strip & inline editor */
+.dayNote {
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--control-border);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--surface-inset);
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.noteForm {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--stroke) solid var(--card-outline);
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+}
+
+.noteFields {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.noteField {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.noteFieldLabel {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.noteField input,
+.noteField textarea {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: var(--stroke) solid var(--control-border);
+  border-radius: var(--radius-xs);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: var(--text-md);
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.noteField input:focus-visible,
+.noteField textarea:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.noteError {
+  color: var(--danger-ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.noteFormActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.clearNoteBtn {
+  margin-left: auto;
+  color: var(--danger-ink);
+}
+
+/* PLAN-6: quiet continuing lodging indicator on Days 2..N */
+.stayStrip {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.stayBtn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: var(--stroke) solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+  color: var(--ink);
+  text-align: left;
+  font-size: var(--text-sm);
+  transition: border-color var(--dur-fast), background var(--dur-fast);
+}
+
+.stayBtn:hover {
+  border-color: var(--ink);
+  background: var(--surface-raised);
+}
+
+.stayLead {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.stayLead svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--ink-2);
+}
+
+.stayPrefix {
+  color: var(--ink-2);
+}
+
+.stayTitle {
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.stayNight {
+  color: var(--ink-3);
+}
+
+@media (min-width: 601px) {
+  .stayNight::before {
+    content: "· ";
+    color: var(--ink-3);
+  }
 }
 
 .sub {
@@ -177,6 +339,19 @@
 :global([data-theme="archipelago"]) .add:hover {
   background: var(--accent-wash);
   border-color: var(--ink);
+}
+
+:global([data-theme="paper"]) .dayNote,
+:global([data-theme="paper"]) .stayBtn {
+  background: var(--surface-raised);
+}
+
+:global([data-theme="archipelago"]) .stayBtn {
+  border-color: var(--ink);
+}
+
+:global([data-theme="archipelago"]) .dayNote {
+  border-left-color: var(--ink);
 }
 
 @media (max-width: 600px) {

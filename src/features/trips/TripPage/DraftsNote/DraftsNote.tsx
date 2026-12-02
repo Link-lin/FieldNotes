@@ -17,7 +17,7 @@ export function DraftsNote({
 }) {
   if (compact) {
     return (
-      <div className={styles.compact} role="status" data-drafts-compact="true">
+      <div className={styles.compact} role="status" data-drafts-compact="true" data-print-hide>
         <span className={styles.compactText}>
           <strong>{count === 1 ? "1 unverified AI draft" : `${count} unverified AI drafts`}</strong> on this trip
         </span>
@@ -28,15 +28,17 @@ export function DraftsNote({
     );
   }
   return (
-    <Banner tone="info" className={styles.note}>
-      <p>
-        <b>{count === 1 ? "1 event is an AI draft" : `${count} events are AI drafts`}</b> that nobody has checked yet.
-        Open one to check it, or mark them all reviewed once the plan looks right. Prices stay estimates until you
-        confirm them in each event.
-      </p>
-      <Button data-review-all onClick={onReviewAll} disabled={busy}>
-        {busy ? "Marking…" : count === 1 ? "Mark it reviewed" : "Mark all reviewed"}
-      </Button>
-    </Banner>
+    <div data-print-hide>
+      <Banner tone="info" className={styles.note}>
+        <p>
+          <b>{count === 1 ? "1 event is an AI draft" : `${count} events are AI drafts`}</b> that nobody has checked yet.
+          Open one to check it, or mark them all reviewed once the plan looks right. Prices stay estimates until you
+          confirm them in each event.
+        </p>
+        <Button data-review-all onClick={onReviewAll} disabled={busy}>
+          {busy ? "Marking…" : count === 1 ? "Mark it reviewed" : "Mark all reviewed"}
+        </Button>
+      </Banner>
+    </div>
   );
 }

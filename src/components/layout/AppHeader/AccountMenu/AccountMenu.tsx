@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Menu, MenuHeader, MenuItem, MenuLink } from "@/components/ui/Menu/Menu";
 import { initials, plural } from "@/lib/format";
+import { clearOfflineTripCache } from "@/lib/offline-cache";
 import styles from "./AccountMenu.module.css";
 
 type Props = {
@@ -37,8 +38,10 @@ export function AccountMenu({ name, email, ownedCount, sharedCount, signOut }: P
       <MenuLink href="/settings" onClick={() => setOpen(false)}>
         Settings
       </MenuLink>
-      <form action={signOut}>
-        <MenuItem type="submit">Sign out</MenuItem>
+      <form action={signOut} onSubmit={() => void clearOfflineTripCache()}>
+        <MenuItem type="submit" onClick={() => void clearOfflineTripCache()}>
+          Sign out
+        </MenuItem>
       </form>
     </Menu>
   );

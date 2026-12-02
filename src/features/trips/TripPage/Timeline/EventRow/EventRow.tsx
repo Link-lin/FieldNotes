@@ -105,43 +105,45 @@ export function EventRow({
         onClick={onOpen}
       />
       {canEdit ? (
-        <Menu
-          className={styles.menu}
-          popupClassName={styles.popup}
-          open={menuOpen}
-          onOpenChange={onMenu}
-          trigger={(props) => (
-            <button
-              className={styles.kebab}
-              type="button"
-              data-menu={item.id}
-              aria-label={`Actions for ${item.title}`}
-              {...props}
-            >
-              <DotsIcon />
-            </button>
-          )}
-        >
-          <MenuItem icon={<EditIcon />} onClick={onEdit}>
-            Edit event
-          </MenuItem>
-          {onAskAi ? (
-            <MenuItem icon={<SparkleIcon />} onClick={onAskAi}>
-              Ask AI
+        <div data-print-hide>
+          <Menu
+            className={styles.menu}
+            popupClassName={styles.popup}
+            open={menuOpen}
+            onOpenChange={onMenu}
+            trigger={(props) => (
+              <button
+                className={styles.kebab}
+                type="button"
+                data-menu={item.id}
+                aria-label={`Actions for ${item.title}`}
+                {...props}
+              >
+                <DotsIcon />
+              </button>
+            )}
+          >
+            <MenuItem icon={<EditIcon />} onClick={onEdit}>
+              Edit event
             </MenuItem>
-          ) : null}
-          {draft ? (
-            <MenuItem icon={<CheckIcon />} onClick={onReview}>
-              Mark as reviewed
+            {onAskAi ? (
+              <MenuItem icon={<SparkleIcon />} onClick={onAskAi}>
+                Ask AI
+              </MenuItem>
+            ) : null}
+            {draft ? (
+              <MenuItem icon={<CheckIcon />} onClick={onReview}>
+                Mark as reviewed
+              </MenuItem>
+            ) : null}
+            <MenuItem icon={<CopyIcon />} onClick={onDuplicate}>
+              Duplicate
             </MenuItem>
-          ) : null}
-          <MenuItem icon={<CopyIcon />} onClick={onDuplicate}>
-            Duplicate
-          </MenuItem>
-          <MenuItem icon={<TrashIcon />} danger onClick={onDelete}>
-            Delete event
-          </MenuItem>
-        </Menu>
+            <MenuItem icon={<TrashIcon />} danger onClick={onDelete}>
+              Delete event
+            </MenuItem>
+          </Menu>
+        </div>
       ) : null}
       {/* Untimed rows sit under Unscheduled or Undated, which already say there is no time. */}
       {hasTime(item) ? <span className={styles.time}>{eventTimeText(item, tripZone)}</span> : null}
@@ -157,11 +159,11 @@ export function EventRow({
             </span>
           ) : null}
           {item.mapUrl ? (
-            <ButtonLink variant="quiet" external href={item.mapUrl}>
+            <ButtonLink variant="quiet" external href={item.mapUrl} data-print-hide>
               Open in {item.mapProvider ?? "map"} ↗
             </ButtonLink>
           ) : item.location ? (
-            <ButtonLink variant="quiet" external href={googleSearchUrl(item.location)}>
+            <ButtonLink variant="quiet" external href={googleSearchUrl(item.location)} data-print-hide>
               Open in Google Maps ↗
             </ButtonLink>
           ) : null}
@@ -176,6 +178,7 @@ export function EventRow({
           {draft ? <Tag tone="soft">AI draft, unverified</Tag> : null}
         </span>
       ) : null}
+      {item.notes ? <p className={styles.printNotes}>{item.notes}</p> : null}
       {showOverlays ? (
         <div className={styles.proposalSlot}>
           {pendingEdit && onApplyProposalOp && onDismissProposalOp ? (

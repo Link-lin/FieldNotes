@@ -27,7 +27,7 @@ export function FlightCard({ item, className }: { item: PlanItemDTO; className?:
 
   if (!f.departure.localDateTime && !f.arrival.localDateTime) {
     return (
-      <div className={cx(styles.pass, styles.slim, className)} data-placeholder>
+      <div className={cx(styles.pass, styles.slim, className)} data-placeholder data-flight-card>
         <div className={cx("mono", styles.row)}>
           <span className={styles.slimRoute}>
             <PlaneIcon />
@@ -48,7 +48,7 @@ export function FlightCard({ item, className }: { item: PlanItemDTO; className?:
   }
 
   return (
-    <div className={cx(styles.pass, className)}>
+    <div className={cx(styles.pass, className)} data-flight-card>
       <div className={cx("mono", styles.row)}>
         <span>Flight segment{carrier ? ` · ${carrier}` : ""}</span>
         <span>{status}</span>

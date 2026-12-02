@@ -6,6 +6,8 @@ import { listInvitations } from "@/server/modules/invitations/invitations.servic
 import { getTripDetail } from "@/server/modules/trips/trips.service";
 import { actorFor } from "@/server/auth/actor";
 import { flightReadyToBook } from "@/shared/booking";
+import { addDays } from "@/shared/time";
+import { computeLodgingByNight, computeTripSanityChecks, continuingLodgingForDate } from "@/shared/trip-insights";
 import { upNext } from "@/features/trips/trip-days";
 import {
   HAWAII_TITLE,
@@ -112,6 +114,17 @@ describe("test trips seed", () => {
     expect(detail.plannedTotals.map((t) => t.currency).sort()).toEqual(["EUR", "USD"]);
     expect(detail.budgetComparison).toMatchObject({ currency: "USD", over: false });
     expect(detail.plannedTotals.find((t) => t.currency === "USD")!.unverifiedCount).toBeGreaterThan(0);
+
+    // On-the-road essentials: day titles/notes (PLAN-7), multi-night continuing stays (PLAN-6), and sanity checks (PLAN-8).
+    expect(Object.keys(detail.dayNotes).length).toBeGreaterThanOrEqual(3);
+    expect(detail.dayNotes[detail.trip.startDate]?.title).toBe("Touchdown on Oʻahu");
+    const lodgingByNight = computeLodgingByNight(items);
+    expect(continuingLodgingForDate(lodgingByNight, addDays(detail.trip.startDate, 1)).length).toBeGreaterThanOrEqual(
+      1,
+    );
+    const warnings = computeTripSanityChecks(detail.trip, items);
+    expect(warnings.some((w) => w.kind === "overlap")).toBe(true);
+    expect(warnings.some((w) => w.kind === "tight_transfer")).toBe(true);
   });
 
   it("adds sharing entries in every state, a shared trip, a past trip over budget and an empty trip", async () => {
@@ -172,6 +185,9 @@ describe("test trips seed", () => {
     expect(kyoto.trip.role).toBe("viewer");
     expect(kyoto.budgetComparison).toMatchObject({ currency: "JPY", over: true });
     expect((await getTripDetail(testDb(), owner, ids[LISBON_TITLE]!, NOW)).items).toHaveLength(0);
+    // Seoul is a clean multi-night trip with zero sanity-check warnings.
+    const seoul = await getTripDetail(testDb(), owner, ids[SEOUL_TITLE]!, NOW);
+    expect(computeTripSanityChecks(seoul.trip, seoul.items)).toEqual([]);
 
     // Happening now: day 2 of 3, and Up next skips today's sunrise (10:00 in Hawaii) for tonight's dinner.
     expect(byTitle[KAUAI_TITLE]).toMatchObject({ role: "owner", status: "ongoing", dayIndex: 2, dayCount: 3 });

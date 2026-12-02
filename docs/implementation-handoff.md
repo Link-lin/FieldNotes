@@ -10,6 +10,7 @@ Read this first, then [AGENTS.md](../AGENTS.md). Keep this file to about one pag
   - **Themes & `/settings`:** Three per-account themes (**Paper**, **Instrument** default, **Archipelago**; `THEME-1`–`THEME-3`). Theme switching, **Gmail bookings** (`GMAIL-1`–`GMAIL-2`), Sign-in methods (when Apple or WeChat is configured), and Account deletion (`DeleteAccountDialog`) live on `/settings`. `AppHeader` holds only the logo, `Atlas` link, and simplified `AccountMenu` (identity summary → **Settings** → **Sign out**).
   - **Gmail booking sync (`GMAIL-1`–`GMAIL-5`):** Migration `0016_gmail_connections`, AES-256-GCM token encryption (`src/server/modules/gmail/crypto.ts`), HTML stripping & Luhn/SSN/passport PII scrubbing (`scrub.ts`), incremental Google OAuth (`/api/integrations/gmail/{connect,callback}` + `DELETE /api/integrations/gmail`), `/settings` **Gmail bookings** card, read-only AI Planner tools (`search_gmail_bookings`, `read_gmail_message`) with post-read direct-apply prompt-injection lock and server-verified `emailEvidence` (`Booked` + confirmed `quote` proposals requiring explicit **Apply**), and **Scan Gmail** / **Reconnect Gmail** / email-source badges / shared-trip privacy caution across `/trips/[tripId]` and `/trips/new`.
   - **In-app AI Planner (`CHAT-1`–`CHAT-7`):** Full server engine in `src/server/modules/ai/` (dual-mode SSE adapter for `/v1/responses` and `/v1/chat/completions`, bounded tool loop, context snapshots, per-user rate limit, `trip_chat_messages` + `trip_proposals` repositories/services, and atomic `POST /api/trips` with `initialItems` + `initialMessages`), unified `/trips/new` split workspace (`NewTripWorkspace` + `AiChatPanel`), and expandable trip-page AI chat dock (`TripChatDock` + `AiChatPanel`) with direct-apply Undo and in-place on-trip Proposals (`ProposalBar`, `ProposedCard`, `TripProposalBanner`, inline diff & delete overlays).
+  - **On-the-Road Essentials (`PLAN-6`–`PLAN-8`, `TRIP-12`–`TRIP-13`):** Migration `0017_trip_day_notes`, `PUT /api/trips/[tripId]/days/[date]` (with `TripDetailDTO.dayNotes`, version bumping, and AI Planner context inclusion), pure nightly lodging & sanity-check engine (`src/shared/trip-insights.ts`), RFC 5545 `.ics` generator + `GET /api/trips/[tripId]/calendar.ics` (`src/shared/ics.ts`), trip-page UI (continuing `"Staying at:"` lodging strip + lodging `WhenFields` Nights helper, inline day title/note editor, collapsible `SanityChecks` drawer with jump & `Ask AI to fix`, all-role `Export` menu + `@media print` itinerary sheet), and privacy-safe offline read-only PWA (`src/app/manifest.ts`, `public/sw.js`, `OfflineBanner`, sign-out cache purge).
 - **Not built yet:**
   - **ATLAS-4 click-the-globe point picker** (catalog search works).
 - **Still open for hand checks:**
@@ -34,7 +35,7 @@ Read this first, then [AGENTS.md](../AGENTS.md). Keep this file to about one pag
 ## Open decisions for the owner
 
 - **Before launch:** Public sign-in shell vs VPN-only ingress, and backup retention schedule for `pg_dump`.
-- **Later scope:** Currency conversion (owner-entered rate vs live server-side rates), paid-spend reporting, calendar `.ics` export, and printable day sheets.
+- **Later scope:** Currency conversion (owner-entered rate vs live server-side rates) and paid-spend reporting.
 
 ## Working notes
 

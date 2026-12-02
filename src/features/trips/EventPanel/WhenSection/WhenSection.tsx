@@ -55,6 +55,7 @@ export function WhenSection({ trip, item, canEdit, onSaved }: Props) {
         tripZone={trip.timeZone}
         tripDates={trip}
         currentZone={item.timeZone}
+        itemType={item.type}
         error={field.error}
       />
     </EditSection>

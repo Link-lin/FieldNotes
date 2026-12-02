@@ -139,9 +139,13 @@ export type BudgetComparisonDTO = {
   over: boolean;
 };
 
+/** PLAN-7: optional per-day headline and reminder note. */
+export type TripDayNoteDTO = { title: string | null; note: string | null };
+
 export type TripDetailDTO = {
   trip: TripSummaryDTO & { version: number; budget: MoneyDTO | null; today: string };
   items: PlanItemDTO[];
+  dayNotes: Record<string, TripDayNoteDTO>;
   plannedTotals: PlannedTotalDTO[];
   budgetComparison: BudgetComparisonDTO | null;
   /** As in DashboardDTO; empty for viewers. */

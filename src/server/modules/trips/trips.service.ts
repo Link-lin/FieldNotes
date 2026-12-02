@@ -7,7 +7,13 @@ import type { DB, TripRow } from "@/server/core/db/schema";
 import { conflict, fieldConflict, HttpError, invalid } from "@/server/core/http/errors";
 import type { Later } from "@/server/core/later";
 import type { Actor } from "@/server/auth/actor";
-import { requireOwnerAccount, requireTripOwner, requireTripRead, type TripAccess } from "@/server/auth/access";
+import {
+  requireOwnerAccount,
+  requireTripEditor,
+  requireTripOwner,
+  requireTripRead,
+  type TripAccess,
+} from "@/server/auth/access";
 import { insertInitialMessages } from "@/server/modules/ai/chat.repository";
 import { compareItems, itemDto } from "@/server/modules/items/items.mapper";
 import { insertItem, liveItems } from "@/server/modules/items/items.repository";
@@ -16,7 +22,8 @@ import { ITEM_CAP } from "@/server/modules/items/items.service";
 import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
 import { matchDestination } from "@/server/modules/places/catalog";
 import { proposedItemToItemInput } from "@/shared/ai-chat";
-import type { FieldError, TripDetailDTO, TripSummaryDTO } from "@/shared/dto";
+import type { FieldError, TripDayNoteDTO, TripDetailDTO, TripSummaryDTO } from "@/shared/dto";
+import { buildTripIcs, icsFilename } from "@/shared/ics";
 import { trimAmount } from "@/shared/money";
 import { tripRevision } from "@/shared/revision";
 import { mergeFields, tripFieldsOf, type TripFields } from "@/shared/fields";
@@ -24,16 +31,18 @@ import {
   itemInputSchema,
   toFieldErrors,
   tripFieldsSchema,
+  type DayNoteInput,
   type TripFieldsPatch,
   type TripInput,
   type TripPatch,
 } from "@/shared/schemas";
-import { dateInZone } from "@/shared/time";
+import { dateInZone, isDate } from "@/shared/time";
 import { budgetComparison, plannedTotals, recentCurrencies } from "./budget.repository";
+import { deleteDayNoteRow, listDayNotes, upsertDayNoteRow } from "./day-notes.repository";
 import { applyTimeZoneChange } from "./time-zone.service";
 import { countUsage } from "@/server/modules/usage/usage.service";
-import { tripSummary } from "./trips.mapper";
-import { deleteTripRow, insertTrip, updateTripRow } from "./trips.repository";
+import { dayNotesDto, tripSummary } from "./trips.mapper";
+import { bumpTripVersion, deleteTripRow, insertTrip, updateTripRow } from "./trips.repository";
 
 /** A trip page: the trip, its live items in timeline order, money totals and budget comparison. */
 export async function getTripDetail(
@@ -45,7 +54,8 @@ export async function getTripDetail(
   const access = await requireTripRead(db, actor, tripId);
   const { trip, role } = access;
   const today = dateInZone(trip.time_zone, now.getTime());
-  const items = (await liveItems(db, trip.id)).map((r) => itemDto(r, trip.time_zone, today)).sort(compareItems);
+  const [itemRows, dayNoteRows] = await Promise.all([liveItems(db, trip.id), listDayNotes(db, trip.id)]);
+  const items = itemRows.map((r) => itemDto(r, trip.time_zone, today)).sort(compareItems);
   return {
     trip: {
       ...tripSummary(trip, access, now),
@@ -57,6 +67,7 @@ export async function getTripDetail(
       today,
     },
     items,
+    dayNotes: dayNotesDto(dayNoteRows),
     plannedTotals: await plannedTotals(db, trip.id),
     budgetComparison: await budgetComparison(db, trip.id),
     recentCurrencies: role === "owner" ? await recentCurrencies(db, actor.userId) : [],
@@ -286,4 +297,67 @@ export async function deleteTrip(db: Kysely<DB>, actor: Actor, tripId: string, e
     if (trip.version !== expectedVersion) throw conflict();
     await deleteTripRow(tx, trip.id);
   });
+}
+
+/**
+ * PLAN-7: set or clear a day's optional headline and reminder note.
+ * Accepts dates within the trip's [start_date, end_date] or dates that currently hold a live item.
+ * Runs under the trip lock and bumps `trips.version` so live updates (TRIP-11) propagate.
+ */
+export async function upsertDayNote(
+  db: Kysely<DB>,
+  actor: Actor,
+  tripId: string,
+  localDate: string,
+  input: DayNoteInput,
+): Promise<TripDayNoteDTO> {
+  return db.transaction().execute(async (tx) => {
+    const { trip } = await requireTripEditor(tx, actor, tripId, true);
+    if (!isDate(localDate)) {
+      throw invalid([{ path: "date", code: "invalid", message: "Use a real date (YYYY-MM-DD)." }]);
+    }
+    const inTripRange = localDate >= trip.start_date && localDate <= trip.end_date;
+    if (!inTripRange) {
+      const today = dateInZone(trip.time_zone, Date.now());
+      const rows = await liveItems(tx, trip.id);
+      const hasItemOnDate = rows.some((row) => itemDto(row, trip.time_zone, today).timelineDate === localDate);
+      if (!hasItemOnDate) {
+        throw invalid([{ path: "date", code: "out_of_range", message: "Choose a date on this trip." }]);
+      }
+    }
+    const title = input.title?.trim() || null;
+    const note = input.note?.trim() || null;
+    if (title === null && note === null) {
+      await deleteDayNoteRow(tx, trip.id, localDate);
+    } else {
+      await upsertDayNoteRow(tx, trip.id, localDate, title, note);
+    }
+    await bumpTripVersion(tx, trip.id);
+    return { title, note };
+  });
+}
+
+/**
+ * TRIP-12: export a trip (or one selected day) as an RFC 5545 `.ics` calendar file.
+ * Any authorized role (owner, editor, or viewer) may export; strangers get 404.
+ */
+export async function exportTripCalendar(
+  db: Kysely<DB>,
+  actor: Actor,
+  tripId: string,
+  day: string | null = null,
+  now = new Date(),
+): Promise<{ ics: string; filename: string }> {
+  const access = await requireTripRead(db, actor, tripId);
+  const { trip } = access;
+  const trimmedDay = day?.trim() || null;
+  if (trimmedDay !== null && !isDate(trimmedDay)) {
+    throw invalid([{ path: "day", code: "invalid", message: "Use a real date (YYYY-MM-DD)." }]);
+  }
+  const today = dateInZone(trip.time_zone, now.getTime());
+  const [itemRows, dayNoteRows] = await Promise.all([liveItems(db, trip.id), listDayNotes(db, trip.id)]);
+  const items = itemRows.map((r) => itemDto(r, trip.time_zone, today)).sort(compareItems);
+  const summary = tripSummary(trip, access, now);
+  const ics = buildTripIcs(summary, items, dayNotesDto(dayNoteRows), { day: trimmedDay, now });
+  return { ics, filename: icsFilename(trip.title, trimmedDay) };
 }

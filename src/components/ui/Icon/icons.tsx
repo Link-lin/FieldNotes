@@ -84,6 +84,45 @@ export const ClockIcon = () => (
     <path d="M8 4.5V8l2.2 1.5" />
   </svg>
 );
+export const BedIcon = () => (
+  <svg viewBox="0 0 16 16" strokeWidth={1.5} {...s} aria-hidden="true">
+    <path d="M2 12.5V5.5M14 12.5V8.5a2 2 0 0 0-2-2H6.5v6M2 10.5h12" />
+    <circle cx="4.5" cy="7.5" r="1.2" />
+  </svg>
+);
+export const NoteIcon = () => (
+  <svg viewBox="0 0 16 16" strokeWidth={1.5} {...s} aria-hidden="true">
+    <rect x="2.5" y="2" width="11" height="12" rx="1.5" />
+    <path d="M5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
+  </svg>
+);
+export const DownloadIcon = () => (
+  <svg viewBox="0 0 16 16" strokeWidth={1.5} {...s} aria-hidden="true">
+    <path d="M8 2.5v7.5M5 7.5 8 10.5l3-3M2.5 12.5v1h11v-1" />
+  </svg>
+);
+export const CalendarIcon = () => (
+  <svg viewBox="0 0 16 16" strokeWidth={1.5} {...s} aria-hidden="true">
+    <rect x="2" y="3" width="12" height="11" rx="1.5" />
+    <path d="M5 1.8V4M11 1.8V4M2 6.5h12" />
+  </svg>
+);
+export const PrinterIcon = () => (
+  <svg viewBox="0 0 16 16" strokeWidth={1.5} {...s} aria-hidden="true">
+    <path d="M4.5 6V2.5h7V6M4.5 11.5H3a1.5 1.5 0 0 1-1.5-1.5V7.5A1.5 1.5 0 0 1 3 6h10a1.5 1.5 0 0 1 1.5 1.5V10a1.5 1.5 0 0 1-1.5 1.5h-1.5" />
+    <rect x="4.5" y="9.5" width="7" height="4" rx=".5" />
+  </svg>
+);
+export const ChevronDownIcon = () => (
+  <svg viewBox="0 0 16 16" strokeWidth={1.6} {...s} aria-hidden="true">
+    <path d="M4 6l4 4 4-4" />
+  </svg>
+);
+export const WifiOffIcon = () => (
+  <svg viewBox="0 0 16 16" strokeWidth={1.5} {...s} aria-hidden="true">
+    <path d="M2 2l12 12M5.2 5.2a7.5 7.5 0 0 0-3.2 1.8M14 7a7.5 7.5 0 0 0-5.4-2.3M4.5 9.6a4.5 4.5 0 0 1 3.5-1.4M11.5 9.6a4.5 4.5 0 0 0-1-.7M8 12.6v.01" />
+  </svg>
+);
 export const PlaneIcon = () => (
   <svg viewBox="0 0 34 14" strokeWidth={1.4} {...s} aria-hidden="true">
     <path d="M1 7h30M26 2l6 5-6 5" />
