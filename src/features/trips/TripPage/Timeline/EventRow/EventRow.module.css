@@ -7,8 +7,10 @@
 .event[data-numbered="true"]::before { display: none; }
 /* Linked highlight (row, pin and stop line together): a soft wash with an accent edge. */
 .event::after { content: ""; position: absolute; inset: var(--timeline-hit-inset); border-radius: var(--radius-lg); background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 10%, transparent), color-mix(in srgb, var(--accent) 3%, transparent) 75%); box-shadow: inset 3px 0 0 var(--accent); opacity: 0; transition: opacity 0.25s; z-index: -1; pointer-events: none; }
-.event[data-lit]::after { opacity: 1; }
-.event[data-lit] .time { color: var(--accent-ink); }
+.event[data-lit]::after,
+.event[data-selected="true"]::after { opacity: 1; }
+.event[data-lit] .time,
+.event[data-selected="true"] .time { color: var(--accent-ink); }
 .num { position: absolute; left: calc(-1 * var(--timeline-pl) - 12px); top: var(--timeline-row-py); z-index: 1; }
 .event:first-child .num { top: var(--timeline-row-py-first); }
 /* The row's details button covers the whole row (the same area as the highlight); links and the
@@ -16,7 +18,8 @@
 .open { position: absolute; inset: var(--timeline-hit-inset); z-index: 0; border: 0; padding: 0; background: none; border-radius: var(--radius-lg); cursor: pointer; }
 .open:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .links > a { position: relative; z-index: 1; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
-.event[data-lit] .num { box-shadow: 0 0 0 4px var(--accent-soft), 0 0 0 5px color-mix(in srgb, var(--accent) 35%, transparent); }
+.event[data-lit] .num,
+.event[data-selected="true"] .num { box-shadow: 0 0 0 4px var(--accent-soft), 0 0 0 5px color-mix(in srgb, var(--accent) 35%, transparent); }
 /* Room for the three-dot button. */
 .event[data-editable="true"] > :is(.time, .title, .flight) { margin-right: 40px; }
 .event[data-menu-open="true"] { z-index: 8; }
@@ -37,6 +40,12 @@
 .placeName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .place svg { width: 14px; height: 14px; flex: none; }
 .nopin { font-size: 12px; color: var(--ink-3); }
+
+/* Inline AI proposal overlays sit above the stretched details button so their actions work independently. */
+.proposalSlot { position: relative; z-index: 2; display: grid; gap: var(--space-2); margin-top: var(--space-2); }
+.event[data-proposed-delete="true"] .title { text-decoration: line-through; color: var(--ink-3); }
+.event[data-proposed-delete="true"] .time { text-decoration: line-through; }
+.event[data-proposed-delete="true"] .flight { opacity: 0.72; }
 
 @media (pointer: coarse) {
   .event[data-editable="true"] > :is(.time, .title, .flight) { margin-right: 52px; }

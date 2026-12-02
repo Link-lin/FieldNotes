@@ -1,66 +1,20 @@
 import "server-only";
-import { z } from "zod";
+import { aiItemPatchSchema, type AiItemPatchDTO } from "@/shared/ai-chat";
 import type { FieldError, PlanItemDTO } from "@/shared/dto";
+import { itemInputOf } from "@/shared/fields";
 import { trimAmount } from "@/shared/money";
 import type { ItemInput } from "@/shared/schemas";
-import { itemInputOf } from "@/shared/fields";
 
-export { itemInputOf };
+export { aiItemPatchSchema, itemInputOf };
+export type AiItemPatch = AiItemPatchDTO;
 
 /*
- * What a connected AI chat may change on an existing item (CONNECT-3, CONNECT-4), as pure rules: the shape of its
- * patch, and how the patch merges onto the stored item. The merged item then goes through the same schema and schedule
- * checks as an edit in the app, so this file only adds what is specific to an AI: no `Booked`, no quote, no book-by
- * date, no map link, and a place change drops the map pin.
+ * What the in-app AI planner may change on an existing item (CHAT-5), as pure rules: the shape of its
+ * patch (shared via src/shared/ai-chat.ts), and how the patch merges onto the stored item. The merged
+ * item then goes through the same schema and schedule checks as an edit in the app, so this file only
+ * adds what is specific to an AI: no `Booked`, no quote, no book-by date, no map link, and a place
+ * change drops the map pin.
  */
-
-const endpointPatch = z
-  .object({
-    airportCode: z.string().max(4).nullable().optional(),
-    localDateTime: z.string().max(16).nullable().optional(),
-    timeZone: z.string().max(100).nullable().optional(),
-  })
-  .strict();
-
-/** `null` clears an optional field; a field that is left out is left alone. */
-export const aiItemPatchSchema = z
-  .object({
-    title: z.string().max(200).optional(),
-    type: z
-      .enum(["lodging", "transport", "meal", "activity", "other"], {
-        message:
-          "An item can't become a flight, and a flight can't become another type. Delete it and add the right one.",
-      })
-      .optional(),
-    location: z.string().max(500).nullable().optional(),
-    notes: z.string().max(5000).nullable().optional(),
-    links: z
-      .array(z.object({ label: z.string().max(80), url: z.string().max(2048) }).strict())
-      .max(20)
-      .optional(),
-    plannedPrice: z
-      .object({ amount: z.string().max(40), currency: z.string().max(3) })
-      .strict()
-      .nullable()
-      .optional(),
-    localDate: z.string().max(10).nullable().optional(),
-    localTime: z.string().max(5).nullable().optional(),
-    timeZone: z.string().max(100).nullable().optional(),
-    durationMinutes: z.number().int().nullable().optional(),
-    bookingStatus: z.enum(["Needs booking", "Not required"]).optional(),
-    flightDetails: z
-      .object({
-        plannedDepartureDate: z.string().max(10).nullable().optional(),
-        airline: z.string().max(120).nullable().optional(),
-        flightNumber: z.string().max(24).nullable().optional(),
-        departure: endpointPatch.optional(),
-        arrival: endpointPatch.optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-export type AiItemPatch = z.infer<typeof aiItemPatchSchema>;
 
 const blank = (v: string | null | undefined): string | null =>
   v === undefined || v === null || v.trim() === "" ? null : v.trim();

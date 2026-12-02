@@ -1,16 +1,19 @@
 "use client";
 
+import type { ApplyProposalOverride } from "@/shared/ai-chat";
 import type { PlanItemDTO } from "@/shared/dto";
 import { isAiDraft } from "@/shared/drafts";
 import { googleSearchUrl } from "@/shared/map-links";
 import { ButtonLink } from "@/components/ui/Button/Button";
-import { CheckIcon, CopyIcon, DotsIcon, EditIcon, PinIcon, TrashIcon } from "@/components/ui/Icon/icons";
+import { CheckIcon, CopyIcon, DotsIcon, EditIcon, PinIcon, SparkleIcon, TrashIcon } from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { priceText } from "@/lib/format";
 import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
 import { eventTimeText, hasTime } from "@/features/trips/trip-days";
 import { FlightCard } from "@/features/trips/FlightCard/FlightCard";
+import type { ProposedDelete, ProposedEdit } from "../../proposal-view";
+import { ProposedDeleteOverlay, ProposedEditOverlay } from "../../ProposedCard/ProposedCard";
 import styles from "./EventRow.module.css";
 
 type Props = {
@@ -27,6 +30,23 @@ type Props = {
   onReview: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  /** Opens AI Planner with this event attached as composer context (owners/editors when AI is configured). */
+  onAskAi?: () => void;
+  /** Currently open in the docked EventPanel (highlights the row cleanly). */
+  selected?: boolean;
+  /** Pending AI edit proposal targeting this row (CHAT-4). */
+  pendingEdit?: ProposedEdit | null;
+  /** Pending AI deletion proposal targeting this row (CHAT-4). */
+  pendingDelete?: ProposedDelete | null;
+  proposalBusy?: boolean;
+  recentCurrencies?: string[];
+  defaultCurrency?: string;
+  onApplyProposalOp?: (
+    proposalId: string,
+    opId: string,
+    override?: ApplyProposalOverride,
+  ) => Promise<string | null> | void;
+  onDismissProposalOp?: (proposalId: string, opId: string) => void;
 };
 
 /**
@@ -47,9 +67,20 @@ export function EventRow({
   onReview,
   onDuplicate,
   onDelete,
+  onAskAi,
+  selected = false,
+  pendingEdit = null,
+  pendingDelete = null,
+  proposalBusy = false,
+  recentCurrencies = [],
+  defaultCurrency,
+  onApplyProposalOp,
+  onDismissProposalOp,
 }: Props) {
   const f = item.flightDetails;
   const draft = isAiDraft(item);
+  const showOverlays =
+    canEdit && Boolean(onApplyProposalOp && onDismissProposalOp) && Boolean(pendingEdit || pendingDelete);
   return (
     <li
       className={styles.event}
@@ -57,6 +88,9 @@ export function EventRow({
       data-numbered={!!num}
       data-editable={canEdit}
       data-menu-open={menuOpen}
+      data-selected={selected ? "true" : undefined}
+      data-proposed-edit={pendingEdit ? "true" : undefined}
+      data-proposed-delete={pendingDelete ? "true" : undefined}
     >
       {num ? <StopNumber n={num.n} need={num.need} className={styles.num} /> : null}
       <button
@@ -64,6 +98,7 @@ export function EventRow({
         className={styles.open}
         data-details={item.id}
         aria-haspopup="dialog"
+        aria-current={selected ? "true" : undefined}
         aria-label={`Details for ${item.title}`}
         onClick={onOpen}
       />
@@ -88,6 +123,11 @@ export function EventRow({
           <MenuItem icon={<EditIcon />} onClick={onEdit}>
             Edit event
           </MenuItem>
+          {onAskAi ? (
+            <MenuItem icon={<SparkleIcon />} onClick={onAskAi}>
+              Ask AI
+            </MenuItem>
+          ) : null}
           {draft ? (
             <MenuItem icon={<CheckIcon />} onClick={onReview}>
               Mark as reviewed
@@ -133,6 +173,31 @@ export function EventRow({
           {item.bookingStatus === "booked" ? <Tag tone="booked">Booked</Tag> : null}
           {draft ? <Tag tone="soft">AI draft, unverified</Tag> : null}
         </span>
+      ) : null}
+      {showOverlays ? (
+        <div className={styles.proposalSlot}>
+          {pendingEdit && onApplyProposalOp && onDismissProposalOp ? (
+            <ProposedEditOverlay
+              item={item}
+              proposalId={pendingEdit.proposalId}
+              op={pendingEdit.op}
+              busy={proposalBusy}
+              recentCurrencies={recentCurrencies}
+              defaultCurrency={defaultCurrency}
+              onApply={onApplyProposalOp}
+              onDismiss={onDismissProposalOp}
+            />
+          ) : null}
+          {pendingDelete && onApplyProposalOp && onDismissProposalOp ? (
+            <ProposedDeleteOverlay
+              proposalId={pendingDelete.proposalId}
+              op={pendingDelete.op}
+              busy={proposalBusy}
+              onConfirmDelete={onApplyProposalOp}
+              onKeep={onDismissProposalOp}
+            />
+          ) : null}
+        </div>
       ) : null}
     </li>
   );

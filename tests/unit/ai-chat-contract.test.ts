@@ -1,0 +1,390 @@
+import { describe, expect, it } from "vitest";
+import {
+  aiItemPatchSchema,
+  aiProposedItemSchema,
+  aiStreamEventSchema,
+  applyProposalRequestSchema,
+  dismissProposalRequestSchema,
+  draftChatRequestSchema,
+  MAX_CHAT_MESSAGE_CHARS,
+  MAX_DRAFT_CHAT_MESSAGES,
+  MAX_DRAFT_ITEMS,
+  MAX_INITIAL_ITEMS,
+  MAX_INITIAL_MESSAGES,
+  proposalOpSchema,
+  proposedItemToItemInput,
+  tripChatPostSchema,
+} from "@/shared/ai-chat";
+import { createTripSchema, itemInputSchema, tripInputSchema } from "@/shared/schemas";
+
+const UUID_1 = "11111111-1111-4111-8111-111111111111";
+const UUID_2 = "22222222-2222-4222-8222-222222222222";
+const UUID_3 = "33333333-3333-4333-8333-333333333333";
+
+const validActivity = {
+  type: "activity" as const,
+  title: "Fushimi Inari sunrise hike",
+  bookingStatus: "not_required" as const,
+  localDate: "2026-11-17",
+  localTime: "06:30",
+  location: "Fushimi Inari Taisha, Kyoto",
+  plannedPrice: { amount: "0", currency: "JPY" },
+};
+
+const validFlight = {
+  type: "flight" as const,
+  title: "SFO to HND",
+  bookingStatus: "needs_booking" as const,
+  airline: "ANA",
+  flightNumber: "NH 7",
+  departure: { airportCode: "sfo", localDateTime: "2026-11-15T12:15", timeZone: "america/los_angeles" },
+  arrival: { airportCode: "hnd", localDateTime: "2026-11-16T16:35", timeZone: "asia/tokyo" },
+  plannedPrice: { amount: "980", currency: "USD" },
+};
+
+describe("aiProposedItemSchema (CHAT-4, CHAT-5)", () => {
+  it("accepts valid non-flight and flight items and converts cleanly to ItemInput", () => {
+    const act = aiProposedItemSchema.parse(validActivity);
+    expect(act.type).toBe("activity");
+    expect(act.links).toEqual([]);
+    expect(act.notes).toBeNull();
+    expect(itemInputSchema.safeParse(proposedItemToItemInput(act)).success).toBe(true);
+
+    const fl = aiProposedItemSchema.parse(validFlight);
+    expect(fl.type).toBe("flight");
+    if (fl.type === "flight") {
+      expect(fl.departure.airportCode).toBe("SFO");
+      expect(fl.departure.timeZone).toBe("America/Los_Angeles");
+      expect(fl.arrival.airportCode).toBe("HND");
+      expect(fl.arrival.timeZone).toBe("Asia/Tokyo");
+    }
+    const flightInput = proposedItemToItemInput(fl);
+    expect(flightInput.plannedPrice).toEqual({ amount: "980", currency: "USD", label: "estimate" });
+    expect(itemInputSchema.safeParse(flightInput).success).toBe(true);
+
+    const placeholderFlight = aiProposedItemSchema.parse({
+      type: "flight",
+      title: "Return flight home",
+      plannedDepartureDate: "2026-11-24",
+    });
+    expect(placeholderFlight.bookingStatus).toBe("needs_booking");
+    expect(itemInputSchema.safeParse(proposedItemToItemInput(placeholderFlight)).success).toBe(true);
+  });
+
+  it("rejects Booked, raw mapUrl, coordinates, bookingDueDate, and price quotes", () => {
+    expect(aiProposedItemSchema.safeParse({ ...validActivity, bookingStatus: "booked" }).success).toBe(false);
+    expect(aiProposedItemSchema.safeParse({ ...validActivity, bookingStatus: "Booked" }).success).toBe(false);
+    expect(aiProposedItemSchema.safeParse({ ...validFlight, bookingStatus: "booked" }).success).toBe(false);
+    expect(aiProposedItemSchema.safeParse({ ...validFlight, bookingStatus: "not_required" }).success).toBe(false);
+    expect(
+      aiProposedItemSchema.safeParse({ ...validActivity, mapUrl: "https://maps.google.com/?q=35,135" }).success,
+    ).toBe(false);
+    expect(
+      aiProposedItemSchema.safeParse({ ...validActivity, coordinates: { latitude: 35, longitude: 135 } }).success,
+    ).toBe(false);
+    expect(aiProposedItemSchema.safeParse({ ...validActivity, bookingDueDate: "2026-10-01" }).success).toBe(false);
+    expect(
+      aiProposedItemSchema.safeParse({
+        ...validActivity,
+        plannedPrice: { amount: "45", currency: "USD", label: "quote" },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("enforces time/date and flight cross-field rules", () => {
+    expect(aiProposedItemSchema.safeParse({ ...validActivity, localDate: null, localTime: "09:00" }).success).toBe(
+      false,
+    );
+    expect(
+      aiProposedItemSchema.safeParse({
+        ...validFlight,
+        departure: { airportCode: "SFO", localDateTime: "2026-11-15T12:15", timeZone: null },
+      }).success,
+    ).toBe(false);
+    expect(
+      aiProposedItemSchema.safeParse({
+        ...validFlight,
+        plannedDepartureDate: "2026-11-15",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("proposalOpSchema", () => {
+  it("accepts all four proposal op kinds", () => {
+    const setDetails = proposalOpSchema.parse({
+      opId: "op-1",
+      kind: "set_trip_details",
+      status: "pending",
+      title: "Kyoto Autumn",
+      startDate: "2026-11-15",
+      endDate: "2026-11-22",
+      timeZone: "asia/tokyo",
+      budget: { amount: "4000", currency: "USD" },
+    });
+    expect(setDetails.kind).toBe("set_trip_details");
+    if (setDetails.kind === "set_trip_details") expect(setDetails.timeZone).toBe("Asia/Tokyo");
+
+    const addOp = proposalOpSchema.parse({
+      opId: "op-2",
+      kind: "add_item",
+      status: "pending",
+      item: validActivity,
+    });
+    expect(addOp.kind).toBe("add_item");
+
+    const updateOp = proposalOpSchema.parse({
+      opId: "op-3",
+      kind: "update_item",
+      status: "pending",
+      itemId: UUID_1,
+      itemTitle: "Dinner at Gion",
+      baseVersion: 2,
+      patch: { localTime: "19:30", plannedPrice: { amount: "80", currency: "USD" } },
+      changes: [{ field: "Time", before: "18:30", after: "19:30" }],
+    });
+    expect(updateOp.kind).toBe("update_item");
+
+    const deleteOp = proposalOpSchema.parse({
+      opId: "op-4",
+      kind: "delete_item",
+      status: "pending",
+      itemId: UUID_1,
+      itemTitle: "Duplicate transfer",
+      baseVersion: 1,
+      reason: "Replaced by bullet train",
+    });
+    expect(deleteOp.kind).toBe("delete_item");
+  });
+
+  it("rejects empty or invalid proposal op payloads", () => {
+    expect(proposalOpSchema.safeParse({ opId: "op-1", kind: "set_trip_details", status: "pending" }).success).toBe(
+      false,
+    );
+    expect(
+      proposalOpSchema.safeParse({
+        opId: "op-1",
+        kind: "set_trip_details",
+        status: "pending",
+        startDate: "2026-11-22",
+        endDate: "2026-11-15",
+      }).success,
+    ).toBe(false);
+    expect(
+      proposalOpSchema.safeParse({
+        opId: "op-3",
+        kind: "update_item",
+        status: "pending",
+        itemId: UUID_1,
+        itemTitle: "Dinner",
+        baseVersion: 1,
+        patch: {},
+        changes: [],
+      }).success,
+    ).toBe(false);
+    expect(
+      proposalOpSchema.safeParse({
+        opId: "op-3",
+        kind: "update_item",
+        status: "pending",
+        itemId: "not-a-uuid",
+        itemTitle: "Dinner",
+        baseVersion: 1,
+        patch: { title: "Late dinner" },
+        changes: [],
+      }).success,
+    ).toBe(false);
+    expect(aiItemPatchSchema.safeParse({ bookingStatus: "Booked" }).success).toBe(false);
+  });
+});
+
+describe("chat, proposal action, and SSE schemas", () => {
+  it("validates tripChatPostSchema and rejects empty or oversized messages", () => {
+    expect(tripChatPostSchema.parse({ message: "  Add dinner in Gion  " })).toEqual({ message: "Add dinner in Gion" });
+    expect(tripChatPostSchema.safeParse({ message: "   " }).success).toBe(false);
+    expect(tripChatPostSchema.safeParse({ message: "a".repeat(MAX_CHAT_MESSAGE_CHARS + 1) }).success).toBe(false);
+    expect(tripChatPostSchema.safeParse({ message: "Hi", extra: true }).success).toBe(false);
+  });
+
+  it("validates draftChatRequestSchema and enforces message and draft item bounds", () => {
+    const ok = draftChatRequestSchema.parse({
+      messages: [{ role: "user", content: "Plan 5 days in Kyoto" }],
+      draftTrip: { destination: "Kyoto, Japan" },
+      draftItems: [{ opId: "op-1", item: validActivity }],
+    });
+    expect(ok.messages).toHaveLength(1);
+    expect(ok.draftItems).toHaveLength(1);
+
+    expect(draftChatRequestSchema.safeParse({ messages: [] }).success).toBe(false);
+    expect(
+      draftChatRequestSchema.safeParse({
+        messages: Array.from({ length: MAX_DRAFT_CHAT_MESSAGES + 1 }, () => ({ role: "user", content: "hi" })),
+      }).success,
+    ).toBe(false);
+    expect(
+      draftChatRequestSchema.safeParse({
+        messages: [{ role: "user", content: "hi" }],
+        draftItems: Array.from({ length: MAX_DRAFT_ITEMS + 1 }, (_, i) => ({ opId: `op-${i}`, item: validActivity })),
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates apply and dismiss proposal requests including edit-before-apply overrides", () => {
+    expect(applyProposalRequestSchema.parse({})).toEqual({});
+    expect(applyProposalRequestSchema.parse({ opId: "op-1" })).toEqual({ opId: "op-1" });
+    expect(applyProposalRequestSchema.safeParse({ opId: "" }).success).toBe(false);
+    expect(dismissProposalRequestSchema.parse({ opId: "op-2" })).toEqual({ opId: "op-2" });
+
+    // Valid overrides paired with opId
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-1",
+        override: { item: validActivity },
+      }).success,
+    ).toBe(true);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-2",
+        override: { patch: { title: "Updated dinner", localTime: "20:00" } },
+      }).success,
+    ).toBe(true);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-3",
+        override: { tripDetails: { title: "Autumn in Kyoto", budget: { amount: "4200", currency: "USD" } } },
+      }).success,
+    ).toBe(true);
+
+    // Rejected: override without opId, empty override, multiple override keys, CHAT-5 violations
+    expect(applyProposalRequestSchema.safeParse({ override: { item: validActivity } }).success).toBe(false);
+    expect(applyProposalRequestSchema.safeParse({ opId: "op-1", override: {} }).success).toBe(false);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-1",
+        override: { item: validActivity, patch: { title: "Both" } },
+      }).success,
+    ).toBe(false);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-1",
+        override: { item: { ...validActivity, bookingStatus: "booked" } },
+      }).success,
+    ).toBe(false);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-1",
+        override: { item: { ...validActivity, mapUrl: "https://maps.google.com/?q=kyoto" } },
+      }).success,
+    ).toBe(false);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-2",
+        override: { patch: { bookingStatus: "Booked" } },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates every AiStreamEvent variant", () => {
+    const events = [
+      { type: "token", text: "Hello" },
+      { type: "tool_status", label: "Adding dinner…" },
+      {
+        type: "direct_change",
+        receipt: {
+          kind: "add_item",
+          itemId: UUID_1,
+          title: "Dinner at Gion",
+          summary: "Added Dinner at Gion",
+          itemVersion: 1,
+          undoPayload: { kind: "delete_created" },
+        },
+      },
+      {
+        type: "proposal",
+        proposal: {
+          id: UUID_1,
+          tripId: UUID_2,
+          messageId: UUID_3,
+          status: "pending",
+          summary: "Add 3 Kyoto stops",
+          ops: [{ opId: "op-1", kind: "add_item", status: "pending", item: validActivity }],
+          createdAt: "2026-12-01T00:00:00.000Z",
+          resolvedAt: null,
+        },
+      },
+      {
+        type: "draft_proposal",
+        summary: "Draft Kyoto itinerary",
+        ops: [{ opId: "op-1", kind: "set_trip_details", status: "pending", title: "Kyoto" }],
+      },
+      { type: "done", message: { role: "assistant", content: "Done!" } },
+      {
+        type: "done",
+        message: {
+          id: UUID_3,
+          role: "assistant",
+          content: "Added dinner.",
+          metadata: { proposalId: UUID_1 },
+          createdAt: "2026-12-01T00:00:00.000Z",
+        },
+      },
+      { type: "error", code: "provider_timeout", message: "The AI planner timed out." },
+    ];
+    for (const ev of events) {
+      expect(aiStreamEventSchema.safeParse(ev).success).toBe(true);
+    }
+    expect(aiStreamEventSchema.safeParse({ type: "unknown", text: "x" }).success).toBe(false);
+  });
+});
+
+describe("createTripSchema backwards compatibility & AI initial payloads (CHAT-1)", () => {
+  const baseTrip = {
+    title: "Kyoto Autumn",
+    destination: "Kyoto, Japan",
+    startDate: "2026-11-15",
+    endDate: "2026-11-22",
+    timeZone: "Asia/Tokyo",
+    budget: { amount: "3500", currency: "USD" },
+  };
+
+  it("remains backwards-compatible with manual trip creation", () => {
+    expect(tripInputSchema).toBe(createTripSchema);
+    const parsed = createTripSchema.parse(baseTrip);
+    expect(parsed.initialItems).toBeUndefined();
+    expect(parsed.initialMessages).toBeUndefined();
+  });
+
+  it("accepts optional initialItems and initialMessages and enforces bounds and AI safety", () => {
+    const parsed = createTripSchema.parse({
+      ...baseTrip,
+      initialItems: [validActivity, validFlight],
+      initialMessages: [
+        { role: "user", content: "Plan a week in Kyoto" },
+        { role: "assistant", content: "Here is a starter plan." },
+      ],
+    });
+    expect(parsed.initialItems).toHaveLength(2);
+    expect(parsed.initialMessages).toHaveLength(2);
+
+    expect(
+      createTripSchema.safeParse({
+        ...baseTrip,
+        initialItems: [{ ...validActivity, bookingStatus: "booked" }],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      createTripSchema.safeParse({
+        ...baseTrip,
+        initialItems: Array.from({ length: MAX_INITIAL_ITEMS + 1 }, () => validActivity),
+      }).success,
+    ).toBe(false);
+
+    expect(
+      createTripSchema.safeParse({
+        ...baseTrip,
+        initialMessages: Array.from({ length: MAX_INITIAL_MESSAGES + 1 }, () => ({ role: "user", content: "hi" })),
+      }).success,
+    ).toBe(false);
+  });
+});

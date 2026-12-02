@@ -52,7 +52,7 @@ describe("event field saves (TRIP-10)", () => {
   it("saves one field over a newer version that changed another, and bumps the trip version", async () => {
     const t = await createTrip(testDb(), owner, tripInput, NOW);
     const i = await createItem(testDb(), owner, t.id, event());
-    // A connected chat moves the event after the view opened.
+    // The AI planner moves the event after the view opened.
     const moved = (await updateItemByAi(testDb(), owner, t.id, i.id, { localTime: "09:30" }, NOW)).item;
     const before = (await getTripDetail(testDb(), owner, t.id, NOW)).trip.version;
     const saved = await updateItemFields(

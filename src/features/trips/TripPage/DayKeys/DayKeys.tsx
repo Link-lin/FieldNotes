@@ -15,6 +15,10 @@ type Props = {
   pinCount: number;
   selected: string;
   onSelect: (day: string, focus: boolean) => void;
+  /** Pending AI proposal count per date (CHAT-4). */
+  proposedByDate?: ReadonlyMap<string, number>;
+  /** Total pending AI proposals across the whole trip (CHAT-4). */
+  totalProposedCount?: number;
 };
 
 /** Matches scroll-padding-inline: var(--space-4) in DayKeys.module.css. */
@@ -25,16 +29,33 @@ const STRIP_PAD = 16;
  * with ARIA tabs, arrow-key navigation, snapping scroll strip, and per-theme art
  * (Paper text tabs, Instrument physical keys with LED, Archipelago islands on a dotted sea route).
  */
-export function DayKeys({ trip, days, byDate, eventCount, pinCount, selected, onSelect }: Props) {
+export function DayKeys({
+  trip,
+  days,
+  byDate,
+  eventCount,
+  pinCount,
+  selected,
+  onSelect,
+  proposedByDate,
+  totalProposedCount = 0,
+}: Props) {
   const keys = ["all", ...days];
   const index = keys.indexOf(selected);
   const list = byDate.get(selected) ?? [];
-  const summary =
+  const selectedProposed = selected === "all" ? totalProposedCount : (proposedByDate?.get(selected) ?? 0);
+  const summaryBase =
     selected === "all"
       ? `${plural(eventCount, "event")}, ${plural(pinCount, "pin")}`
       : list.length
         ? `${plural(list.length, "event")}, ${plural(list.filter((i) => i.coordinates).length, "pin")}`
-        : "Nothing planned";
+        : selectedProposed > 0
+          ? `${selectedProposed} proposed`
+          : "Nothing planned";
+  const summary =
+    selectedProposed > 0 && (selected === "all" || list.length > 0)
+      ? `${summaryBase} · ${selectedProposed} proposed`
+      : summaryBase;
 
   const hint =
     selected === "all" ? summary : `${dayTag(trip, selected)}${selected === trip.today ? " · Today" : ""} · ${summary}`;
@@ -125,13 +146,17 @@ export function DayKeys({ trip, days, byDate, eventCount, pinCount, selected, on
             aria-describedby="trip-day-summary"
             onChange={(e) => onSelect(e.target.value, false)}
           >
-            <option value="all">Whole trip</option>
-            {days.map((d) => (
-              <option key={d} value={d}>
-                {fmtDay(d)} · {dayTag(trip, d)}
-                {d === trip.today ? " · Today" : ""}
-              </option>
-            ))}
+            <option value="all">Whole trip{totalProposedCount > 0 ? ` · ${totalProposedCount} proposed` : ""}</option>
+            {days.map((d) => {
+              const propCount = proposedByDate?.get(d) ?? 0;
+              return (
+                <option key={d} value={d}>
+                  {fmtDay(d)} · {dayTag(trip, d)}
+                  {d === trip.today ? " · Today" : ""}
+                  {propCount > 0 ? ` · ${propCount} proposed` : ""}
+                </option>
+              );
+            })}
           </select>
           <Button
             className={styles.step}
@@ -158,12 +183,14 @@ export function DayKeys({ trip, days, byDate, eventCount, pinCount, selected, on
             srPrefix=""
             date="Whole trip"
             counts={`${plural(eventCount, "event")}, ${plural(pinCount, "pin")}`}
+            proposedCount={totalProposedCount}
           />
           {days.map((d, i) => {
             const dayList = byDate.get(d) ?? [];
             const pins = dayList.filter((item) => item.coordinates).length;
             const outside = isOutside(trip, d);
             const n = dayNumber(trip, d);
+            const propCount = proposedByDate?.get(d) ?? 0;
             return (
               <DayKey
                 key={d}
@@ -179,8 +206,13 @@ export function DayKeys({ trip, days, byDate, eventCount, pinCount, selected, on
                 srPrefix={outside ? "Outside trip dates" : "Day "}
                 date={fmtDay(d)}
                 counts={
-                  dayList.length ? `${plural(dayList.length, "event")}, ${plural(pins, "pin")}` : "Nothing planned"
+                  dayList.length
+                    ? `${plural(dayList.length, "event")}, ${plural(pins, "pin")}`
+                    : propCount > 0
+                      ? `${propCount} proposed`
+                      : "Nothing planned"
                 }
+                proposedCount={propCount}
               />
             );
           })}
@@ -204,6 +236,7 @@ function DayKey({
   srPrefix,
   date,
   counts,
+  proposedCount = 0,
 }: {
   id: string;
   selected: boolean;
@@ -218,6 +251,7 @@ function DayKey({
   srPrefix: string;
   date: string;
   counts: string;
+  proposedCount?: number;
 }) {
   return (
     <button
@@ -231,6 +265,7 @@ function DayKey({
       data-outside={outside || undefined}
       data-empty={empty || undefined}
       data-today={today || undefined}
+      data-has-proposals={proposedCount > 0 ? "true" : undefined}
       data-hl-day={id === "all" ? undefined : id}
       onClick={onSelect}
     >
@@ -244,6 +279,12 @@ function DayKey({
           {hideVisualNum ? <span aria-hidden="true">{num}</span> : num}
         </span>
         {today ? <span className={cx("mono", styles.today)}>Today</span> : null}
+        {proposedCount > 0 ? (
+          <span className={cx("mono", styles.proposedBadge)} title={`${proposedCount} proposed`}>
+            +{proposedCount}
+            <span className="visually-hidden"> proposed</span>
+          </span>
+        ) : null}
       </span>
       <span className={styles.date}>{date}</span>
       <span className={styles.counts}>{counts}</span>

@@ -167,7 +167,7 @@ export function useInlineField<T>({
       setStatus({
         state: "error",
         message:
-          "Couldn't undo: it was changed elsewhere meanwhile (in another tab or window, by someone you share the trip with, or by a connected chat).",
+          "Couldn't undo: it was changed elsewhere meanwhile (in another tab or window, by someone you share the trip with, or by the AI planner).",
       });
     else setStatus({ state: "error", message: `Couldn't undo. ${r.message}`, undo: fn });
   }

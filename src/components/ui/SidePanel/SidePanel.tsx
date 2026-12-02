@@ -24,8 +24,8 @@ type Props = {
   /** A sticky foot for a form's main actions. */
   footer?: React.ReactNode;
   children: React.ReactNode;
-  /** "page": the same surface as a page of its own (the phone event page): no wash and no focus trap. */
-  presentation?: "panel" | "page";
+  /** "dock": inline non-modal desktop side pane beside content; "page": standalone phone event page. */
+  presentation?: "panel" | "dock" | "page";
   /** The event view is wide for its map; forms and lists are narrower. */
   size?: "wide" | "medium";
   closeLabel: string;
@@ -80,6 +80,7 @@ export function SidePanel({
   const own = useRef<HTMLElement>(null);
   const ref = panelRef ?? own;
   const isPanel = presentation === "panel";
+  const isDock = presentation === "dock";
   const { onKeyDown, close } = useDialog(ref, {
     active: isPanel && open,
     onClose,
@@ -89,9 +90,46 @@ export function SidePanel({
   });
 
   const exited = useRef(onExited);
+  const closeCb = useRef(onClose);
+  const dockOpts = useRef({ triggerSelector, fallbackFocus, initialFocus });
   useEffect(() => {
     exited.current = onExited;
+    closeCb.current = onClose;
+    dockOpts.current = { triggerSelector, fallbackFocus, initialFocus };
   });
+
+  // Docked non-modal presentation: focus initial control when opening, and unmount immediately on close.
+  const wasDockOpen = useRef(false);
+  useEffect(() => {
+    if (!isDock) {
+      wasDockOpen.current = false;
+      return;
+    }
+    if (open && !wasDockOpen.current) {
+      wasDockOpen.current = true;
+      const target =
+        dockOpts.current.initialFocus?.() ?? ref.current?.querySelector<HTMLElement>("[data-panel-close]") ?? null;
+      target?.focus();
+      return;
+    }
+    if (!open && wasDockOpen.current) {
+      wasDockOpen.current = false;
+      const inside = Boolean(ref.current?.contains(document.activeElement)) || document.activeElement === document.body;
+      exited.current?.();
+      if (inside) {
+        requestAnimationFrame(() => {
+          const sel = dockOpts.current.triggerSelector;
+          const trig = sel ? document.querySelector<HTMLElement>(sel) : null;
+          const visible = (el: HTMLElement | null) => !!el && el.isConnected && el.getClientRects().length > 0;
+          const fallback = visible(trig) ? trig : (dockOpts.current.fallbackFocus?.() ?? null);
+          fallback?.focus();
+        });
+      }
+    } else if (!open) {
+      exited.current?.();
+    }
+  }, [isDock, open, ref]);
+
   useEffect(() => {
     if (open || !isPanel) return;
     if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -102,10 +140,19 @@ export function SidePanel({
     return () => clearTimeout(t);
   }, [open, isPanel]);
 
+  function handleDockKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "Escape" && !e.defaultPrevented) {
+      e.stopPropagation();
+      e.preventDefault();
+      closeCb.current();
+    }
+  }
+
   const surface = (
     <section
       className={cx(styles.panel, className)}
       data-presentation={presentation}
+      data-event-dock={isDock ? "true" : undefined}
       data-size={size}
       data-bar-wraps={barWraps || undefined}
       role={isPanel ? "dialog" : undefined}
@@ -113,7 +160,7 @@ export function SidePanel({
       aria-label={label}
       aria-labelledby={label ? undefined : labelledBy}
       ref={ref}
-      onKeyDown={isPanel ? onKeyDown : undefined}
+      onKeyDown={isPanel ? onKeyDown : isDock ? handleDockKeyDown : undefined}
       inert={isPanel && !open}
     >
       <div className={styles.bar}>
@@ -128,7 +175,7 @@ export function SidePanel({
             disabled={closeDisabled}
             onClick={close}
           >
-            {!isPanel && closeText ? closeText : "×"}
+            {presentation === "page" && closeText ? closeText : "×"}
           </button>
         </div>
       </div>
@@ -140,6 +187,7 @@ export function SidePanel({
     </section>
   );
 
+  if (isDock) return open ? surface : null;
   if (!isPanel) return <main className={styles.page}>{surface}</main>;
   return createPortal(
     <div

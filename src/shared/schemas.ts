@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { aiProposedItemSchema, chatMessageInputSchema, MAX_INITIAL_ITEMS, MAX_INITIAL_MESSAGES } from "./ai-chat";
 import { AMOUNT_PATTERN } from "./money";
 import { isCurrencyCode } from "./currencies";
 import {
@@ -55,11 +56,18 @@ const atlasPoint = z
 const startsBeforeEnd = (t: { startDate: string; endDate: string }) => t.startDate <= t.endDate;
 const startsBeforeEndIssue = { path: ["endDate"], message: "The trip can't end before it starts." };
 
-export const tripInputSchema = z
-  .object(tripShape)
+export const createTripSchema = z
+  .object({
+    ...tripShape,
+    initialItems: z.array(aiProposedItemSchema).max(MAX_INITIAL_ITEMS).optional(),
+    initialMessages: z.array(chatMessageInputSchema).max(MAX_INITIAL_MESSAGES).optional(),
+  })
   .strict()
   .refine(startsBeforeEnd, startsBeforeEndIssue)
   .refine(tripLengthOk, tripLengthIssue);
+
+export const tripInputSchema = createTripSchema;
+export type CreateTripInput = z.infer<typeof createTripSchema>;
 
 export const tripPatchSchema = z
   .object({

@@ -12,6 +12,11 @@ export function lastWriteAt(): number {
   return writing > 0 ? Date.now() : lastWrite;
 }
 
+/** Record a same-tab mutation made outside `api` (such as an AI chat SSE direct apply). */
+export function markOwnWrite(): void {
+  lastWrite = Date.now();
+}
+
 /**
  * Same-origin call to a Route Handler with a JSON body, or a `FormData` one (the trip cover's upload). The browser sends
  * Origin; the server checks it.

@@ -4,7 +4,7 @@ import type { DB } from "@/server/core/db/schema";
 import { errorTag } from "@/server/core/http/respond";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
 import type { PlanItemDTO } from "@/shared/dto";
-import type { ImportLocationResult } from "@/shared/import";
+import type { PlaceLookupResult } from "@/shared/places";
 import { openStreetMapPointUrl } from "@/shared/map-links";
 import { findPlaceCandidates, placeLookupConfigured } from "./geocode.service";
 
@@ -45,8 +45,8 @@ export async function autoPin(
       .where("id", "in", itemIds)
       .where("deleted_at", "is", null)
       .execute();
-    // One lookup per place name: a chat often adds the same place twice.
-    const lookups = new Map<string, Promise<ImportLocationResult | null>>();
+    // One lookup per place name: an AI planner often adds the same place twice.
+    const lookups = new Map<string, Promise<PlaceLookupResult | null>>();
     let pinned = 0;
     for (const row of rows) {
       const place = row.location?.trim();

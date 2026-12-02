@@ -7,11 +7,9 @@ import { DEFAULT_THEME, type Theme } from "@/shared/theme";
 import { areThemeFontsLoaded, loadThemeFonts } from "./theme-fonts";
 import { createThemeSaver, reconcileObservedTheme, shouldKeepThemeLock, type ThemeSaver } from "./theme-save";
 
-export type ThemeSwitchSource = "header" | "menu";
-
 type ThemeContextValue = {
   theme: Theme;
-  setTheme: (next: Theme, source?: ThemeSwitchSource) => void;
+  setTheme: (next: Theme) => void;
 };
 
 const ThemeContext = createContext<ThemeContextValue>({
@@ -39,17 +37,10 @@ const INTERACTIVE_SELECTOR =
   'button:not(:disabled), a[href], summary, label, input:not(:disabled), select:not(:disabled), [role="radio"], [role="menuitemradio"], [role="tab"]';
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
-function findSwitchFocus(source: ThemeSwitchSource): HTMLElement | null {
+function findSwitchFocus(): HTMLElement | null {
   const visible = (el: HTMLElement | null) => (el && el.offsetParent !== null ? el : null);
-  if (source === "menu") {
-    return (
-      visible(document.querySelector<HTMLElement>('[data-theme-switch="menu"] [aria-checked="true"]')) ??
-      visible(document.querySelector<HTMLElement>('button[aria-label="Account menu"]')) ??
-      visible(document.querySelector<HTMLElement>('[data-theme-switch="header"] [aria-checked="true"]'))
-    );
-  }
   return (
-    visible(document.querySelector<HTMLElement>('[data-theme-switch="header"] [aria-checked="true"]')) ??
+    visible(document.querySelector<HTMLElement>('[data-theme-switch="settings"] [aria-checked="true"]')) ??
     visible(document.querySelector<HTMLElement>('button[aria-label="Account menu"]'))
   );
 }
@@ -64,7 +55,6 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
   const wantedRef = useRef<Theme>(initialTheme);
   const unsavedRef = useRef(false);
   const lockedRef = useRef(false);
-  const sourceRef = useRef<ThemeSwitchSource>("header");
   const switchSeqRef = useRef(0);
   const activeTransitionRef = useRef<ViewTransitionLike | null>(null);
   const toast = useToast();
@@ -81,14 +71,13 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
         if (saved === wantedRef.current) unsavedRef.current = false;
       },
       onError: (_failed, retry) => {
-        const source = sourceRef.current;
         toastRef.current({
           message: SAVE_FAILED_MESSAGE,
           actionLabel: "Try again",
           onAction: retry,
           quiet: true,
-          placement: "after-header",
-          afterFocus: () => findSwitchFocus(source),
+          placement: "after-theme",
+          afterFocus: () => findSwitchFocus(),
         });
       },
     });
@@ -234,8 +223,7 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
     };
   }, []);
 
-  const setTheme = useCallback((next: Theme, source?: ThemeSwitchSource) => {
-    if (source) sourceRef.current = source;
+  const setTheme = useCallback((next: Theme) => {
     if (next === wantedRef.current) return;
     wantedRef.current = next;
     unsavedRef.current = true;

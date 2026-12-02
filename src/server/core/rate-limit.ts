@@ -1,9 +1,9 @@
 import "server-only";
 
 /**
- * A fixed-window counter kept in memory for this server process (technical design: AI connector). It bounds a runaway
- * AI chat and a flood of app registrations; it is not abuse protection against a determined attacker, and a second
- * server process would count separately.
+ * A fixed-window counter kept in memory for this server process (technical design: In-App AI Planner). It bounds
+ * runaway AI chat turns per user; it is not abuse protection against a determined attacker, and a second server
+ * process would count separately.
  */
 type Window = { start: number; count: number };
 const globalForLimits = globalThis as unknown as { __fnRateWindows?: Map<string, Window> };

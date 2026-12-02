@@ -48,7 +48,7 @@ type Common = {
   ai?: boolean;
   /** An AI price the owner has confirmed (BUDGET-4): source stays "ai", price becomes the owner's. */
   priceConfirmed?: boolean;
-  /** An AI draft the owner has marked reviewed (IMPORT-7): no draft tag, and a flight gets its arrival-airport pin. */
+  /** An AI draft the owner has marked reviewed (CHAT-5): no draft tag, and a flight gets its arrival-airport pin. */
   reviewed?: boolean;
 };
 type EventSpec = Common & {

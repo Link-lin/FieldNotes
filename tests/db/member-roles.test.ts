@@ -38,7 +38,6 @@ vi.mock("@/server/auth/session", async () => {
 });
 const places = await import("@/app/api/atlas/places/route");
 const resolve = await import("@/app/api/places/resolve/route");
-const importPreview = await import("@/app/api/import/preview/route");
 const memberRoute = await import("@/app/api/trips/[tripId]/invitations/[invitationId]/route");
 const membersRoute = await import("@/app/api/trips/[tripId]/invitations/route");
 
@@ -384,11 +383,9 @@ describe("account-level helpers", () => {
     }
   });
 
-  it("keeps creating trips and importing for the allowlist, whatever the trip role", async () => {
+  it("keeps creating trips for the allowlist, whatever the trip role", async () => {
     await expectHttp(createTrip(db(), coOwner, tripInput, NOW), 403);
     await expectHttp(createTrip(db(), editor, tripInput, NOW), 403);
-    session.actor = coOwner;
-    expect((await importPreview.POST(req("POST", { responseText: "{}", ownerProvidedBudget: null }))).status).toBe(403);
   });
 
   it("blocks a creator removed from the allowlist but not a co-owner, who never needed it", async () => {

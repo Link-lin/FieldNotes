@@ -111,47 +111,31 @@ export interface UsageCountsTable {
   count: number; // bigint, parsed to a number by the client
 }
 
-/** An app that registered itself for the AI connector. Its id is its client_id; it is a public client. */
-export interface OAuthClientsTable {
+export type ChatRole = "user" | "assistant";
+export type ProposalStatus = "pending" | "applied" | "discarded";
+
+/** CHAT-6: persisted in-app AI planner conversation per trip. */
+export interface TripChatMessagesTable {
   id: Generated<string>;
-  name: string;
-  redirect_uris: string[];
+  trip_id: string;
+  user_id: string | null;
+  role: ChatRole;
+  content: string;
+  metadata_json: ColumnType<unknown | null, string | null | undefined, string | null>;
   created_at: Stamp;
 }
 
-export type ConnectorScope = "trips:read" | "trips:read trips:write";
-
-/** One person's approval of one app. Live while not revoked and not expired. */
-export interface OAuthGrantsTable {
+/** CHAT-4, CHAT-6: staged AI plan changes rendered on the trip page until applied or discarded. */
+export interface TripProposalsTable {
   id: Generated<string>;
-  user_id: string;
-  client_id: string;
-  scope: ConnectorScope;
-  /** The MCP address the approval is for; a token is accepted only there. */
-  resource: string;
+  trip_id: string;
+  created_by_user_id: string | null;
+  message_id: string | null;
+  status: Generated<ProposalStatus>;
+  summary: string;
+  ops_json: ColumnType<unknown, string, string>;
   created_at: Stamp;
-  last_used_at: Date | null;
-  expires_at: Date;
-  revoked_at: Date | null;
-}
-
-export interface OAuthCodesTable {
-  code_hash: Buffer;
-  grant_id: string;
-  redirect_uri: string;
-  code_challenge: string;
-  expires_at: Date;
-  used_at: Date | null;
-}
-
-export interface OAuthTokensTable {
-  token_hash: Buffer;
-  grant_id: string;
-  kind: "access" | "refresh";
-  scope: ConnectorScope;
-  expires_at: Date;
-  /** Refresh tokens only: when it was exchanged for a new pair. */
-  used_at: Date | null;
+  resolved_at: Date | null;
 }
 
 export type ItemType = "flight" | "lodging" | "transport" | "meal" | "activity" | "other";
@@ -217,11 +201,11 @@ export interface DB {
   import_receipts: ImportReceiptsTable;
   plan_items: PlanItemsTable;
   usage_counts: UsageCountsTable;
-  oauth_clients: OAuthClientsTable;
-  oauth_grants: OAuthGrantsTable;
-  oauth_codes: OAuthCodesTable;
-  oauth_tokens: OAuthTokensTable;
+  trip_chat_messages: TripChatMessagesTable;
+  trip_proposals: TripProposalsTable;
 }
 
 export type TripRow = Selectable<TripsTable>;
 export type PlanItemRow = Selectable<PlanItemsTable>;
+export type TripChatMessageRow = Selectable<TripChatMessagesTable>;
+export type TripProposalRow = Selectable<TripProposalsTable>;

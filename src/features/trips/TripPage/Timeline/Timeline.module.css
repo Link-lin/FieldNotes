@@ -7,3 +7,29 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--timeline-gap);
 }
+
+.proposedRow {
+  position: relative;
+  padding-block: max(var(--timeline-row-py), var(--space-2));
+}
+
+.proposedRow:first-child {
+  padding-top: max(var(--timeline-row-py-first), var(--space-1));
+}
+
+/* Dashed accent marker on the timeline rail for proposed additions. */
+.proposedRow::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--timeline-pl) - 6px);
+  top: calc(max(var(--timeline-row-py), var(--space-2)) + 14px);
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  border: 2px dashed var(--accent-ink);
+}
+
+.proposedRow:first-child::before {
+  top: calc(max(var(--timeline-row-py-first), var(--space-1)) + 14px);
+}

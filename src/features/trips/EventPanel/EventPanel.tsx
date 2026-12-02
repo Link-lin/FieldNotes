@@ -6,7 +6,7 @@ import { isAiDraft } from "@/shared/drafts";
 import { providerLabel } from "@/shared/map-links";
 import { Banner } from "@/components/ui/Banner/Banner";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
-import { CheckIcon, CopyIcon, DotsIcon, TrashIcon } from "@/components/ui/Icon/icons";
+import { CheckIcon, CopyIcon, DotsIcon, SparkleIcon, TrashIcon } from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { FormError } from "@/components/ui/Field/Field";
 import { Modal, ModalActions } from "@/components/ui/Modal/Modal";
@@ -27,8 +27,8 @@ import { WhenSection } from "./WhenSection/WhenSection";
 import { bookingForType, saveEventFields } from "./event-edit";
 import styles from "./EventPanel.module.css";
 
-/** Asked before the panel goes away by other means (browser Back): true to let it go, false after asking about unsaved changes. */
-export type PanelGuard = () => boolean;
+/** Asked before the panel goes away or switches to another event/form: true to proceed now, false after running/asking about unsaved changes. */
+export type PanelGuard = (proceed?: () => void) => boolean;
 
 type Props = {
   trip: TripDetailDTO["trip"];
@@ -56,6 +56,8 @@ type Props = {
   onNotesSaved: (item: PlanItemDTO) => void;
   onDuplicate?: (item: PlanItemDTO) => void;
   onDelete?: (item: PlanItemDTO) => void;
+  /** Opens AI Planner with this event attached as composer context (owners/editors when AI is configured). */
+  onAskAi?: (item: PlanItemDTO) => void;
   /** Whether place lookup is set up (MAP-2). */
   placeLookup?: boolean;
   /** Marks this AI draft reviewed, or back to a draft (IMPORT-7); resolves with the saved event, or null if it failed. */
@@ -64,7 +66,8 @@ type Props = {
   recentCurrencies: string[];
   /** Opened with the row menu's Edit event: the title starts open. */
   focusTitle?: boolean;
-  presentation?: "panel" | "page";
+  presentation?: "panel" | "dock" | "page";
+  className?: string;
   triggerSelector?: string;
   guardRef?: React.RefObject<PanelGuard | null>;
 };
@@ -134,13 +137,17 @@ export function EventPanel(props: Props) {
     if (focusTitle) ref.current?.querySelector<HTMLElement>("#ev-title")?.focus();
   }, [focusTitle]);
 
-  // Browser Back while the panel is open (TRIP-1): it closes at once when nothing is saving or unsaved, notes included;
-  // otherwise it stays and goes the way the close button does (wait, ask, save the notes).
+  // Browser Back or switching events while docked (TRIP-1): proceed immediately when clean,
+  // otherwise settle saves / ask about unsaved changes / flush notes before continuing.
   useEffect(() => {
     if (!guardRef) return;
-    guardRef.current = () => {
+    guardRef.current = (proceed?: () => void) => {
       if (!edits.busy() && !isDirty() && !notesRef.current?.pending()) return true;
-      requestClose();
+      if (proceed) {
+        void leave(() => proceed());
+      } else {
+        requestClose();
+      }
       return false;
     };
     return () => {
@@ -328,8 +335,8 @@ export function EventPanel(props: Props) {
       {gone ? (
         <div className={styles.gone}>
           <Banner tone="info" role="status">
-            This event was deleted elsewhere: in another tab or window, by someone you share the trip with, or by a
-            connected chat.
+            This event was deleted elsewhere: in another tab or window, by someone you share the trip with, or by the AI
+            planner.
           </Banner>
         </div>
       ) : null}
@@ -343,6 +350,7 @@ export function EventPanel(props: Props) {
         onClose={requestClose}
         onExited={props.onExited}
         presentation={presentation}
+        className={props.className}
         size="wide"
         label="Add to itinerary"
         closeLabel="Close without adding"
@@ -408,6 +416,7 @@ export function EventPanel(props: Props) {
         onClose={requestClose}
         onExited={props.onExited}
         presentation={presentation}
+        className={props.className}
         size="wide"
         labelledBy={titleId}
         closeLabel={presentation === "page" ? "Back to trip" : "Close event"}
@@ -444,6 +453,17 @@ export function EventPanel(props: Props) {
         }
         actions={
           <>
+            {canEdit && props.onAskAi ? (
+              <Button
+                variant="quiet"
+                data-event-ask-ai
+                disabled={waiting}
+                aria-label={`Ask AI about ${item.title}`}
+                onClick={() => props.onAskAi!(item)}
+              >
+                <SparkleIcon /> Ask AI
+              </Button>
+            ) : null}
             {/* IMPORT-7: in the bar (under the tags on a phone, where the bar has no room). */}
             {reviewControl ? <span className={styles.reviewInBar}>{reviewControl}</span> : null}
             {canChange ? (

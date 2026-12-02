@@ -1,4 +1,4 @@
-import type { ImportLocationCandidate, ImportLocationResult } from "@/shared/import";
+import type { PlaceLookupCandidate, PlaceLookupResult } from "@/shared/places";
 import { haversineKm } from "@/shared/map-links";
 
 export type GeocodeRow = {
@@ -133,7 +133,7 @@ function regionsFor(parts: string[]): string[] {
 }
 
 /** Reject unrelated fallback results before they ever become selectable pins. */
-export function placeMatches(rows: GeocodeRow[], location: string, destination: string): ImportLocationResult {
+export function placeMatches(rows: GeocodeRow[], location: string, destination: string): PlaceLookupResult {
   const parts = searchParts(location, destination);
   const regions = regionsFor(parts);
   const name = nameFor(parts);
@@ -190,7 +190,7 @@ export function placeMatches(rows: GeocodeRow[], location: string, destination: 
           : 0;
       const kind = text(row.result_type) || "unknown";
       const precise = address ? kind === "building" : ["amenity", "building"].includes(kind);
-      const candidate: ImportLocationCandidate = {
+      const candidate: PlaceLookupCandidate = {
         label: row.formatted.slice(0, 300),
         latitude: Math.round(lat * 1e5) / 1e5,
         longitude: Math.round(lon * 1e5) / 1e5,

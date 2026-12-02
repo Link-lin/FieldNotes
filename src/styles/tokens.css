@@ -57,6 +57,7 @@
     --header-bg: rgba(255, 255, 255, 0.72);
     --header-shadow: 0 0.5px 0 rgba(0, 0, 0, 0.12);
     --header-gap: var(--space-4);
+    --header-h: 96px;
     --wave-layer: none;
     --wave-drift: none;
     --day-panel-bg: var(--surface-raised);
@@ -194,7 +195,6 @@
     --action-primary-color: var(--on-accent);
     --action-primary-border: var(--accent-fill);
     --action-primary-weight: 700;
-    --ai-plan-border-style: solid;
     --route-arrow-text: none;
     --route-arrow-dot: inline;
 
@@ -409,7 +409,6 @@
     --action-primary-color: var(--on-ink);
     --action-primary-border: var(--ink);
     --action-primary-weight: 500;
-    --ai-plan-border-style: solid;
     --route-arrow-text: inline;
     --route-arrow-dot: none;
 
@@ -603,7 +602,6 @@
     --action-primary-color: var(--on-accent);
     --action-primary-border: var(--ink);
     --action-primary-weight: 800;
-    --ai-plan-border-style: dashed;
     --route-arrow-text: inline;
     --route-arrow-dot: none;
 

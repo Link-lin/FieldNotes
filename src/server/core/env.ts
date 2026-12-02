@@ -41,7 +41,41 @@ export function mapsEmbedKey(): string | null {
   return key ? key : null;
 }
 
-/** The AI connector (technical design: AI connector) is on unless AI_CONNECTOR=off. */
-export function connectorEnabled(): boolean {
-  return process.env.AI_CONNECTOR?.trim().toLowerCase() !== "off";
+export type AiApiMode = "responses" | "chat";
+
+export type AiConfig = {
+  baseUrl: string;
+  apiKey: string | null;
+  model: string;
+  mode: AiApiMode;
+};
+
+/**
+ * In-app AI planner provider configuration (CHAT-7). Returns null when AI_BASE_URL is blank or
+ * invalid so manual trip creation and editing always work without crashing pages.
+ */
+export function aiConfig(): AiConfig | null {
+  const rawBase = process.env.AI_BASE_URL?.trim();
+  if (!rawBase) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawBase);
+  } catch {
+    console.error("[ai] invalid configuration");
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    console.error("[ai] invalid configuration");
+    return null;
+  }
+  const baseUrl = rawBase.replace(/\/+$/, "");
+  const apiKey = process.env.AI_API_KEY?.trim() || null;
+  const model = process.env.AI_MODEL?.trim() || "gpt-5.4";
+  const rawMode = process.env.AI_API_MODE?.trim().toLowerCase();
+  if (rawMode && rawMode !== "responses" && rawMode !== "chat") {
+    console.error("[ai] invalid configuration");
+    return null;
+  }
+  const mode: AiApiMode = rawMode === "chat" ? "chat" : "responses";
+  return { baseUrl, apiKey, model, mode };
 }

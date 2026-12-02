@@ -1,4 +1,56 @@
-.toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: var(--z-toast); max-width: calc(100vw - 32px); background: var(--ink); color: var(--on-ink); padding: 10px 18px; border-radius: var(--radius-pill); font-size: 14px; box-shadow: var(--shadow); animation: var(--kf-rise) 0.3s both; display: flex; align-items: center; gap: 10px; }
-.toast button { background: none; border: 0; border-radius: var(--radius-xs); text-decoration: underline; color: var(--accent-soft); font-weight: 600; padding: 6px 8px; min-height: 32px; }
+.toast {
+  position: fixed;
+  left: var(--space-4);
+  right: var(--space-4);
+  bottom: 96px;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: min(520px, calc(100vw - var(--space-8)));
+  z-index: var(--z-toast);
+  background: var(--ink);
+  color: var(--on-ink);
+  padding: 10px 18px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-md);
+  box-shadow: var(--shadow);
+  animation: var(--kf-rise) 0.3s both;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.toast button {
+  background: none;
+  border: 0;
+  border-radius: var(--radius-xs);
+  text-decoration: underline;
+  color: var(--accent-soft);
+  font-weight: 600;
+  padding: 6px 8px;
+  min-height: 32px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .toast button:focus-visible { outline-color: var(--on-ink); }
-@media (max-width: 560px) { .toast { bottom: 92px; } }
+@media (max-width: 560px) { .toast { bottom: 92px; border-radius: var(--radius-lg); } }
+
+/* Never cover the /trips/new sticky footer or a mobile AI chat composer. */
+:global(body:has([data-new-trip-workspace])) .toast {
+  bottom: 84px;
+}
+
+@media (min-width: 1061px) {
+  :global(body:has([data-new-trip-workspace])) .toast {
+    right: calc(clamp(400px, 36vw, 440px) + var(--space-4));
+  }
+}
+
+@media (max-width: 1060px) {
+  :global(body:has([data-chat-sheet])) .toast {
+    top: calc(var(--space-10) + var(--space-6));
+    bottom: auto;
+  }
+
+  :global(body:has([data-new-trip-workspace])) .toast {
+    bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+  }
+}

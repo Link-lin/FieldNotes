@@ -16,9 +16,10 @@ export function Button({
   block,
   className,
   type = "button",
+  ref,
   ...rest
-}: Look & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type={type} className={classes({ variant, size, block }, className)} {...rest} />;
+}: Look & React.ComponentProps<"button">) {
+  return <button ref={ref} type={type} className={classes({ variant, size, block }, className)} {...rest} />;
 }
 
 type LinkProps = Look &

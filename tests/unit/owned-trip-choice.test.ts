@@ -5,7 +5,7 @@ import {
   namesText,
   toDecision,
   validChoice,
-} from "@/components/layout/AppHeader/AccountMenu/DeleteAccountDialog/owned-trip-choice";
+} from "@/features/settings/SettingsPage/DeleteAccountDialog/owned-trip-choice";
 
 const trip = (over: Partial<OwnedTripDTO> = {}): OwnedTripDTO => ({
   id: "t1",

@@ -112,8 +112,7 @@ describe("trip length", () => {
     timeZone: "Asia/Tokyo",
     budget: null,
   };
-  it("accepts a trip of exactly the maximum length and rejects one day more, for new, edited and imported trips", async () => {
-    const { tripDraftSchema } = await import("@/shared/import");
+  it("accepts a trip of exactly the maximum length and rejects one day more, for new and edited trips", async () => {
     const { tripPatchSchema } = await import("@/shared/schemas");
     const longest = { ...trip, endDate: "2027-02-04" }; // 400 days including both ends
     const tooLong = { ...trip, endDate: "2027-02-05" };
@@ -121,6 +120,5 @@ describe("trip length", () => {
     const r = tripInputSchema.safeParse(tooLong);
     expect(r.success ? [] : toFieldErrors(r.error).map((e) => e.path)).toEqual(["endDate"]);
     expect(tripPatchSchema.safeParse({ ...tooLong, expectedVersion: 1 }).success).toBe(false);
-    expect(tripDraftSchema.safeParse(tooLong).success).toBe(false);
   });
 });

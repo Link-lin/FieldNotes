@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { FieldError, PlaceDTO, TripSummaryDTO } from "@/shared/dto";
 import { sameValue } from "@/shared/fields";
-import { ButtonLink } from "@/components/ui/Button/Button";
 import { Field, FieldGrid, FormError } from "@/components/ui/Field/Field";
 import { SectionFrame } from "@/components/ui/EditSection/EditSection";
 import { defaultCurrency } from "@/components/ui/CurrencyOptions/CurrencyOptions";
@@ -76,12 +75,6 @@ export function NewTrip({ formId, recentCurrencies, onDirty, onBusy, onCreated }
 
   return (
     <form id={formId} className={styles.form} onSubmit={submit} noValidate>
-      <p className={styles.alt}>
-        Planning with an AI chat already?{" "}
-        <ButtonLink variant="link" href="/import">
-          Start from an AI plan instead
-        </ButtonLink>
-      </p>
       <header className={styles.head}>
         <Field
           label="Trip name"

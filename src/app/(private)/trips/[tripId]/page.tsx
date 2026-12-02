@@ -1,18 +1,21 @@
 import { notFound } from "next/navigation";
 import { HttpError } from "@/server/core/http/errors";
-import { mapsEmbedKey } from "@/server/core/env";
+import { aiConfig, mapsEmbedKey } from "@/server/core/env";
 import { mailConfigured } from "@/server/core/mail";
 import { placeLookupConfigured } from "@/server/modules/places/geocode.service";
 import { currentActor, pageActor } from "@/server/auth/session";
 import { tripDetailForPage } from "@/server/modules/trips/trips.service";
 import { TripPage } from "@/features/trips/TripPage/TripPage";
 
-type Props = { params: Promise<{ tripId: string }>; searchParams: Promise<{ day?: string; view?: string }> };
+type Props = {
+  params: Promise<{ tripId: string }>;
+  searchParams: Promise<{ day?: string; view?: string; chat?: string }>;
+};
 
 export default async function TripRoute({ params, searchParams }: Props) {
   const { tripId } = await params;
   const actor = await pageActor();
-  const { day, view } = await searchParams;
+  const { day, view, chat } = await searchParams;
   const data = await tripDetailForPage(actor, tripId).catch((err: unknown) => {
     if (err instanceof HttpError && err.status === 404) notFound();
     throw err;
@@ -26,6 +29,8 @@ export default async function TripRoute({ params, searchParams }: Props) {
       mapsKey={mapsEmbedKey()}
       canEmail={mailConfigured()}
       placeLookup={placeLookupConfigured()}
+      aiConfigured={aiConfig() !== null}
+      initialChatOpen={chat === "1"}
     />
   );
 }

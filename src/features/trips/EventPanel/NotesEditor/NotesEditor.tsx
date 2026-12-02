@@ -76,7 +76,7 @@ export const NotesEditor = forwardRef<NotesEditorHandle, Props>(function NotesEd
         blocked.current = true;
         setStatus("conflict");
         setError(
-          "These notes were changed elsewhere (in another tab or window, by someone you share the trip with, or by a connected chat), so yours weren't saved. Your text is still here: copy it, close and reopen the event to see the notes as they are now, then add yours again.",
+          "These notes were changed elsewhere (in another tab or window, by someone you share the trip with, or by the AI planner), so yours weren't saved. Your text is still here: copy it, close and reopen the event to see the notes as they are now, then add yours again.",
         );
       } else {
         setStatus("error");

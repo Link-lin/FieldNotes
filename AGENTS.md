@@ -2,14 +2,13 @@
 
 ## Repository status
 
-The core app, owner-only AI import and read-only viewer invitations are implemented (see [README.md](README.md) for setup and what is built). Importing into an existing trip (TRIP-7) is proposed, not built.
+The core app, three per-account themes (`Paper`, `Instrument`, `Archipelago`), `/settings` page, sharing with roles (`viewer`, `editor`, `owner`), trip covers, live updates, migration `0015_ai_chat`, and the full in-app AI planner (`CHAT-1`–`CHAT-7`: `src/server/modules/ai/`, `/trips/new` split workspace, expandable trip-page AI chat dock, and on-trip proposals) are implemented (see [README.md](README.md) for setup and what is built).
 
-- [`PRD.md`](PRD.md): product scope, flows, requirements, assumptions, and open decisions.
-- [`docs/design/technical-design.md`](docs/design/technical-design.md): the system as built: architecture, data model, API contracts, domain rules, security, testing. Design-phase history is in `docs/design/archive/`.
+- [`PRD.md`](PRD.md): product scope, flows, requirements (`ACCESS-*`, `DASH-*`, `ATLAS-*`, `CHAT-1`–`CHAT-7`, `PLAN-*`, `FLIGHT-*`, `BOOK-*`, `TRIP-*`, `THEME-*`, `MAP-*`, `BUDGET-*`), assumptions, and open decisions.
+- [`docs/design/technical-design.md`](docs/design/technical-design.md): architecture, data model, API contracts, domain rules, in-app AI provider adapter, security, testing. Design-phase history is in `docs/design/archive/`.
 - [`docs/implementation-handoff.md`](docs/implementation-handoff.md): one page on current state, how to run it, next steps and open decisions.
-- [`docs/design/atlas-v1.md`](docs/design/atlas-v1.md) and [`docs/design/trip-page-v1.md`](docs/design/trip-page-v1.md): dashboard globe, and the trip page, day map, costs and dialogs.
-- [`docs/design/themes-v1.md`](docs/design/themes-v1.md): the three themes (Paper, Instrument, Archipelago): role tokens, type, shape, motion and the theme switch, with reference boards in `docs/design/themes/`.
-- [`docs/design/json-v1.schema.json`](docs/design/json-v1.schema.json), [`import-prompt-v1.md`](docs/design/import-prompt-v1.md), and [`import-example-v1.json`](docs/design/import-example-v1.json): external AI import contract.
+- [`docs/design/atlas-v1.md`](docs/design/atlas-v1.md) and [`docs/design/trip-page-v1.md`](docs/design/trip-page-v1.md): dashboard globe, trip page, day map, costs, panels, `/settings`, `/trips/new`, and AI chat dock.
+- [`docs/design/themes-v1.md`](docs/design/themes-v1.md): the three themes (Paper, Instrument, Archipelago): role tokens, type, shape, motion and the `/settings` theme picker, with reference boards in `docs/design/themes/`.
 - `.codex/skills/`: focused workflows for design, feature development, UI, backend, testing, and review.
 
 Stack: Next.js 16 (App Router, `src/proxy.ts`), React 19, TypeScript (strict), Auth.js v5 with the Kysely adapter and database sessions, Kysely 0.28 on PostgreSQL (`pg`), zod for input validation, d3-geo canvas globe, Vitest 3 with embedded PostgreSQL. Structure (details in README): `src/app` holds routes only; screens live in `src/features/<feature>/<Component>/` with child components nested inside; shared building blocks in `src/components/ui` and `src/components/layout`; global CSS in `src/styles`; the server in `src/server/{core,auth,modules/<feature>}` with services, repositories and mappers; `src/server/auth/access.ts` is the authorization boundary.
@@ -17,12 +16,11 @@ Stack: Next.js 16 (App Router, `src/proxy.ts`), React 19, TypeScript (strict), A
 ## Product and architecture constraints
 
 - Follow the sequence **PRD → technical design → implementation → testing → code review**. Update product/design documents when implementation changes a material decision.
-- The PRD defines scope. Keep later milestones—paid-spend reporting, email reminders, in-app AI, live weather/flight data, booking, packing, attachments, offline, and shared editing—out of MVP changes unless the user explicitly changes scope.
-- AI import uses an external AI chat. The app accepts supported JSON, validates and previews it, then commits only after owner confirmation. Do not add an in-app AI provider or silently repair/discard submitted data.
-- Treat trip content and pasted responses as private. Follow the technical design’s authentication, per-trip authorization, invitation, no-store, logging, and deletion requirements. A viewer is read-only and access is tied to an accepted grant.
-- Imported prices are estimates; money stays exact and grouped by currency. Do not convert currencies or present AI suggestions as confirmed bookings, current prices, or availability.
+- The PRD defines scope. Keep later milestones—paid-spend reporting, email reminders, live weather/flight data, booking, packing, attachments, offline, and simultaneous CRDT co-editing—out of MVP changes unless the user explicitly changes scope.
+- The in-app AI planner (`CHAT-1`–`CHAT-7`) connects to a server-configured OpenAI-compatible endpoint (`AI_BASE_URL`, e.g., `CLIProxyAPI` `/v1/responses` or `/v1/chat/completions`) and degrades cleanly when unconfigured. The AI can never mark an item `Booked`, change a user-`Booked` item's booking state, mark prices as confirmed quotes, supply raw coordinates or map URLs (`MAP-2` auto-pin runs server-side), or manage sharing/roles or delete a trip/account. Larger/structural/destructive changes always stage validated proposals rendered on the trip page for explicit user confirmation.
+- Treat trip content and AI chat messages as private. Follow the technical design’s authentication, per-trip authorization, invitation, no-store, logging, and deletion requirements. A viewer is read-only (denied on all AI chat endpoints) and access is tied to an accepted grant.
+- AI prices are estimates; money stays exact and grouped by currency. Do not convert currencies or present AI suggestions as confirmed bookings, current prices, or availability.
 - A flight item represents one segment. Preserve airport-local dates, times, and IANA zones; non-flight items inherit the trip zone only when no item zone is supplied.
-- Consult the published JSON schema, prompt, and fixture together. Keep schema v1 immutable after release; use a new format version for incompatible changes.
 
 ## General engineering approach
 
@@ -63,14 +61,6 @@ Skills add task-specific workflow; they do not override the PRD or this project 
 ## Validation
 
 Use the package scripts: `npm run format` (Prettier, 120 columns, for TypeScript and JavaScript; `npm run format:check` only checks), `npm run lint`, `npm run typecheck`, `npm test` (unit and PostgreSQL integration; `npm run test:unit` / `npm run test:db` separately) and `npm run build`. Database tests start their own embedded PostgreSQL. Local development is `npm run dev`, which starts the embedded database when needed and applies migrations first (`scripts/dev.ts`); `npm run db:start`, `npm run db:migrate` and `npm run dev:app` run each part alone (see README). `npm run db:seed:hawaii` loads test trips that cover every trip-page state (`scripts/demo-trips.ts`); when a feature adds a new state, add it there and to `tests/db/demo-seed.test.ts`.
-
-For changes to the import JSON files, validate JSON syntax with:
-
-```sh
-python3 -c 'import json, pathlib; p=pathlib.Path("docs/design"); [json.loads((p/n).read_text()) for n in ("json-v1.schema.json", "import-example-v1.json")]; print("JSON syntax valid")'
-```
-
-Syntax parsing is not full JSON Schema validation. Run other relevant checks only when the repository provides them and the task calls for them. Report checks that could not be run.
 
 ## Change hygiene and done criteria
 
