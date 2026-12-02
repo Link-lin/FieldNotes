@@ -237,4 +237,44 @@ describe("placeMarkerLabel", () => {
     assertInsideBounds(forced!, bounds);
     expect(boxesOverlap(forced!, markerBox)).toBe(false);
   });
+
+  it("pairs nearby vertical markers (Seoul/Kyoto) with their own label rather than sitting beside the neighbour", () => {
+    // Reproduces Seoul above Kyoto near the StatusCard keep-out box.
+    const statusCard: Box = [40, 40, 130, 95];
+    const seoul: [number, number] = [176, 148];
+    const kyoto: [number, number] = [194, 198];
+    const seoulBox: Box = [seoul[0] - 13, seoul[1] - 40, 44, 52];
+    const kyotoBox: Box = [kyoto[0] - 11, kyoto[1] - 11, 22, 22];
+    const markerBoxes = [seoulBox, kyotoBox];
+
+    const seoulLabel = placeMarkerLabel(seoul[0], seoul[1], 102, 22, bounds, markerBoxes, [], {
+      flag: true,
+      circle,
+      avoidBoxes: [statusCard],
+      otherPins: [kyoto],
+    });
+    expect(seoulLabel).not.toBeNull();
+    assertInsideBounds(seoulLabel!, bounds);
+    expect(boxesOverlap(seoulLabel!, seoulBox)).toBe(false);
+    expect(boxesOverlap(seoulLabel!, kyotoBox)).toBe(false);
+    expect(boxesOverlap(seoulLabel!, statusCard)).toBe(false);
+    // Seoul's label center must sit closer to Seoul's anchor Y than to Kyoto's anchor Y.
+    const seoulCenterY = seoulLabel![1] + seoulLabel![3] / 2;
+    expect(Math.abs(seoulCenterY - seoul[1])).toBeLessThan(Math.abs(seoulCenterY - kyoto[1]));
+
+    const kyotoLabel = placeMarkerLabel(kyoto[0], kyoto[1], 124, 22, bounds, markerBoxes, [seoulLabel!], {
+      circle,
+      avoidBoxes: [statusCard],
+      otherPins: [seoul],
+    });
+    expect(kyotoLabel).not.toBeNull();
+    assertInsideBounds(kyotoLabel!, bounds);
+    expect(boxesOverlap(kyotoLabel!, seoulLabel!)).toBe(false);
+    expect(boxesOverlap(kyotoLabel!, seoulBox)).toBe(false);
+    expect(boxesOverlap(kyotoLabel!, kyotoBox)).toBe(false);
+    const kyotoCenterY = kyotoLabel![1] + kyotoLabel![3] / 2;
+    expect(Math.abs(kyotoCenterY - kyoto[1])).toBeLessThan(Math.abs(kyotoCenterY - seoul[1]));
+    // Seoul's label sits above Kyoto's label (no vertical inversion).
+    expect(seoulCenterY).toBeLessThan(kyotoCenterY);
+  });
 });

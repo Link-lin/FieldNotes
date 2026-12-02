@@ -208,8 +208,8 @@ export function placeMarkerLabel(
       : []),
     [rightX, belowY],
     [leftX, belowY],
-    [pinX - w / 2, belowY + 4],
-    [pinX - w / 2, aboveY - 6],
+    [pinX - w / 2, belowY],
+    [pinX - w / 2, aboveY],
     [rightX + 4, midY],
     [leftX - 4, midY],
   ];
@@ -228,24 +228,30 @@ export function placeMarkerLabel(
 
   const anchorY = options.flag ? pinY - 14 : pinY;
   const otherPins = options.otherPins ?? [];
-  const closerToOther = (box: Box): boolean => {
-    if (!otherPins.length) return false;
+  /**
+   * 0 = unambiguously closer to own marker than to every other marker (both edge & Y)
+   * 1 = equidistant / sits in the gap between own marker and another marker
+   * 2 = clearly closer to another marker than to own marker
+   */
+  const pairingTier = (box: Box): number => {
+    if (!otherPins.length) return 0;
     const ownEdge = pointToBoxDist(pinX, anchorY, box);
     const ownDy = Math.abs(box[1] + box[3] / 2 - anchorY);
+    let tier = 0;
     for (const [ox, oy] of otherPins) {
       const otherEdge = pointToBoxDist(ox, oy, box);
       const otherDy = Math.abs(box[1] + box[3] / 2 - oy);
-      // Demote slots whose nearest edge AND vertical alignment clearly read as belonging to another marker.
-      if (otherEdge + 2 < ownEdge && otherDy + 4 < ownDy) return true;
+      if (otherEdge + 2 < ownEdge && otherDy + 4 < ownDy) return 2;
+      if (otherEdge <= ownEdge + 4 && otherDy <= ownDy + 4) tier = 1;
     }
-    return false;
+    return tier;
   };
 
-  // Prefer slots clearly associated with this marker first, then nearest to its anchor.
+  // Prefer slots unambiguously paired with this marker first, then nearest to its anchor.
   candidates.sort((a, b) => {
-    const aBad = Number(closerToOther(a));
-    const bBad = Number(closerToOther(b));
-    if (aBad !== bBad) return aBad - bBad;
+    const aTier = pairingTier(a);
+    const bTier = pairingTier(b);
+    if (aTier !== bTier) return aTier - bTier;
     const aEdge = pointToBoxDist(pinX, anchorY, a);
     const bEdge = pointToBoxDist(pinX, anchorY, b);
     if (Math.abs(aEdge - bEdge) > 3) return aEdge - bEdge;
