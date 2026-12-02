@@ -209,6 +209,7 @@ export function Dashboard({
                 focusKey={focusKey}
                 onSelect={select}
                 hasStatus={Boolean(data.statusTrip)}
+                initialTripId={data.statusTrip?.tripId ?? null}
               />
               {data.statusTrip ? <StatusCard className={styles.status} status={data.statusTrip} /> : null}
             </>

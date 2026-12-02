@@ -50,9 +50,27 @@
 
 .legend span { display: inline-flex; align-items: center; gap: var(--space-2); }
 .mk { width: 12px; height: 12px; display: inline-block; flex: none; }
-.upcoming { background: var(--accent); border-radius: 50%; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--accent); }
-.ongoing { background: var(--ink); transform: rotate(45deg) scale(0.8); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--ink); }
-.past { border: 2px solid var(--ink-3); border-radius: 50%; background: var(--surface); }
+.upcoming {
+  background: var(--globe-marker-upcoming);
+  border-radius: 50%;
+  border: 1.5px solid var(--globe-marker-outline);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--globe-marker-upcoming);
+}
+.ongoing {
+  background: var(--globe-marker-ongoing);
+  transform: rotate(45deg) scale(0.8);
+  border: 1.5px solid var(--globe-marker-outline);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--globe-marker-ongoing);
+}
+.past { border: 2px solid var(--globe-marker-past); border-radius: 50%; background: var(--globe-marker-past-fill); }
+
+/* Instrument & Archipelago: crisp ink-outlined legend chips without Paper's double halo ring. */
+:global([data-theme="instrument"]) .upcoming,
+:global([data-theme="instrument"]) .ongoing,
+:global([data-theme="archipelago"]) .upcoming,
+:global([data-theme="archipelago"]) .ongoing {
+  box-shadow: none;
+}
 
 /* Instrument: borderless white round physical keys. */
 :global([data-theme="instrument"]) .zoom button {

@@ -1,17 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { geoOrthographic, geoPath } from "d3-geo";
+import { geoOrthographic } from "d3-geo";
 import { useTheme } from "@/components/layout/ThemeProvider/ThemeProvider";
 import type { TripSummaryDTO } from "@/shared/dto";
 import { cx } from "@/lib/cx";
-import { drawGlobe, groupsOf, type GlobeColors, type GlobeView, type Pin } from "./drawGlobe";
+import { createGlobeCache, drawGlobe, groupsOf, type GlobeColors, type GlobeView, type Pin } from "./drawGlobe";
+import { initialGlobeRotation, rotationForPoint } from "./globe-layout";
 import { clampLat, clampZoom, glide, type Motion } from "./globe-motion";
 import { GlobeCallout } from "./GlobeCallout/GlobeCallout";
 import { GlobeControls } from "./GlobeControls/GlobeControls";
 import styles from "./Globe.module.css";
-
-const HOME: [number, number] = [-96, -26]; // rotation that centers Asia
 
 type Props = {
   trips: TripSummaryDTO[];
@@ -22,26 +21,34 @@ type Props = {
   className?: string;
   /** Whether a floating StatusCard overlaps the top-left corner on wide viewports. */
   hasStatus?: boolean;
+  /** Status card trip id so the globe opens centred on it when it has a point (atlas-v1). */
+  initialTripId?: string | null;
 };
 
-function css(name: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-}
-
 function readGlobeColors(): GlobeColors {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name: string) => cs.getPropertyValue(name).trim();
   return {
-    oceanA: css("--globe-ocean-a"),
-    oceanB: css("--globe-ocean-b"),
-    land: css("--globe-land"),
-    landLine: css("--globe-line"),
-    grid: css("--globe-grid"),
-    ink: css("--ink"),
-    ink3: css("--ink-3"),
-    surface: css("--surface"),
-    surfaceRaised: css("--surface-raised"),
-    accent: css("--accent"),
-    fontBody: css("--font-body"),
-    fontData: css("--font-data"),
+    oceanA: v("--globe-ocean-a"),
+    oceanB: v("--globe-ocean-b"),
+    land: v("--globe-land"),
+    landStyle: v("--globe-land-style"),
+    landAccent: v("--globe-land-accent"),
+    landLine: v("--globe-line"),
+    grid: v("--globe-grid"),
+    markerStyle: v("--globe-marker-style"),
+    markerUpcoming: v("--globe-marker-upcoming"),
+    markerOngoing: v("--globe-marker-ongoing"),
+    markerPast: v("--globe-marker-past"),
+    markerPastFill: v("--globe-marker-past-fill"),
+    markerOutline: v("--globe-marker-outline"),
+    ink: v("--ink"),
+    ink3: v("--ink-3"),
+    surface: v("--surface"),
+    surfaceRaised: v("--surface-raised"),
+    accent: v("--accent"),
+    fontBody: v("--font-body"),
+    fontData: v("--font-data"),
   };
 }
 
@@ -49,15 +56,25 @@ function readGlobeColors(): GlobeColors {
  * Dashboard globe (ATLAS-1, ATLAS-6): bundled Natural Earth land on a canvas, one marker per
  * located trip, status by shape. The trip list is the complete alternative.
  */
-export function Globe({ trips, selectedId, focusKey, onSelect, className, hasStatus = false }: Props) {
+export function Globe({
+  trips,
+  selectedId,
+  focusKey,
+  onSelect,
+  className,
+  hasStatus = false,
+  initialTripId = null,
+}: Props) {
   const wrap = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const callout = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   const [hintGone, setHintGone] = useState(false);
+  const initialHome = initialGlobeRotation(trips, initialTripId);
+  const homeRef = useRef<[number, number]>(initialHome);
   const state = useRef<GlobeView & Motion & { lastAct: number; anim: number; intro: boolean; lastFrame: number }>({
-    rot: [HOME[0] + 90, HOME[1] + 14],
+    rot: [initialHome[0] + 90, clampLat(initialHome[1] + 14)],
     zoom: 0.8,
     target: 0.8,
     vel: [0, 0],
@@ -76,6 +93,7 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className, hasSta
   });
   const data = useRef({ trips, selectedId, groups: groupsOf(trips) });
   const pins = useRef<Pin[]>([]);
+  const cacheRef = useRef(createGlobeCache());
   const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const { theme } = useTheme();
   const colorsRef = useRef<GlobeColors | null>(null);
@@ -92,7 +110,6 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className, hasSta
     const s = state.current;
     colorsRef.current = readGlobeColors();
     const projection = geoOrthographic().clipAngle(90).precision(0.3);
-    const path = geoPath(projection, ctx);
 
     function layout() {
       const r = el!.getBoundingClientRect();
@@ -111,7 +128,16 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className, hasSta
 
     function draw() {
       const colors = colorsRef.current ?? (colorsRef.current = readGlobeColors());
-      const out = drawGlobe(ctx!, projection, path, s, data.current.groups, data.current.selectedId, colors, reduce);
+      const out = drawGlobe(
+        ctx!,
+        projection,
+        s,
+        data.current.groups,
+        data.current.selectedId,
+        colors,
+        reduce,
+        cacheRef.current,
+      );
       pins.current = out;
       // Keep the callout next to the selected marker, inside the stage.
       const c = callout.current;
@@ -149,7 +175,12 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className, hasSta
     } | null = null;
     const onDown = (e: PointerEvent) => {
       touch();
-      el.setPointerCapture(e.pointerId);
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        // Synthetic pointerdown forwarded during a theme crossfade has no native pointer capture;
+        // window pointermove/pointerup listeners still track the drag cleanly.
+      }
       s.vel = [0, 0];
       drag = {
         x: e.clientX,
@@ -179,9 +210,10 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className, hasSta
       draw();
     };
     const onUp = (e: PointerEvent) => {
-      const click = drag && !drag.moved;
+      if (!drag) return;
+      const click = !drag.moved;
       // A release while still moving keeps the globe turning; a pause before release doesn't.
-      if (drag?.moved && !reduce && performance.now() - drag.lt < 80) s.vel = drag.v;
+      if (drag.moved && !reduce && performance.now() - drag.lt < 80) s.vel = drag.v;
       drag = null;
       if (!click) return;
       const r = el.getBoundingClientRect();
@@ -218,7 +250,7 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className, hasSta
       else if (k === "+" || k === "=") s.target = clampZoom(s.target * 1.2);
       else if (k === "-") s.target = clampZoom(s.target / 1.2);
       else if (k === "0") {
-        s.rot = [...HOME];
+        s.rot = [...homeRef.current];
         s.vel = [0, 0];
         s.target = 1;
       } else used = false;
@@ -230,8 +262,9 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className, hasSta
       }
     };
     el.addEventListener("pointerdown", onDown);
-    el.addEventListener("pointermove", onMove);
-    el.addEventListener("pointerup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("keydown", onKey);
     const ro = new ResizeObserver(() => {
@@ -242,12 +275,16 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className, hasSta
     if (stage.current) ro.observe(stage.current);
     layout();
 
-    // One short intro turn, then a decorative pulse that stops 10 s after the last interaction.
+    // One short intro turn ending on the status card's trip (or default home), then a decorative
+    // pulse that stops 10 s after the last interaction.
     const start = performance.now();
+    const home = homeRef.current;
+    const introStart: [number, number] = [home[0] + 90, clampLat(home[1] + 14)];
     s.lastAct = start;
     if (reduce) {
-      s.rot = [...HOME];
+      s.rot = [...home];
       s.zoom = s.target = 1;
+      s.intro = false;
       draw();
     }
     let frame = 0;
@@ -263,7 +300,8 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className, hasSta
       if (s.intro) {
         const k = Math.min(1, (now - start) / 1800);
         const e = 1 - Math.pow(1 - k, 3);
-        s.rot = [HOME[0] + 90 * (1 - e), HOME[1] + 14 * (1 - e)];
+        const curHome = homeRef.current;
+        s.rot = [introStart[0] + (curHome[0] - introStart[0]) * e, introStart[1] + (curHome[1] - introStart[1]) * e];
         s.zoom = s.target = 0.8 + 0.2 * e;
         if (k >= 1) s.intro = false;
         draw();
@@ -295,8 +333,9 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className, hasSta
       cancelAnimationFrame(s.anim);
       ro.disconnect();
       el.removeEventListener("pointerdown", onDown);
-      el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("keydown", onKey);
     };
@@ -305,19 +344,22 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className, hasSta
   // Keep the latest props for the canvas handlers, then redraw.
   useEffect(() => {
     onSelectRef.current = onSelect;
+    homeRef.current = initialGlobeRotation(trips, initialTripId);
     data.current = { trips, selectedId, groups: groupsOf(trips) };
     drawRef.current();
-  }, [trips, selectedId, onSelect]);
+  }, [trips, selectedId, onSelect, initialTripId]);
   // Re-read role tokens and redraw whenever the active theme changes (THEME-3), without reloading or resetting the view.
   useEffect(() => {
     let cancelled = false;
     colorsRef.current = readGlobeColors();
     drawRef.current();
-    void document.fonts?.ready.then(() => {
-      if (cancelled) return;
-      colorsRef.current = readGlobeColors();
-      drawRef.current();
-    });
+    if (document.fonts && document.fonts.status !== "loaded") {
+      void document.fonts.ready.then(() => {
+        if (cancelled) return;
+        colorsRef.current = readGlobeColors();
+        drawRef.current();
+      });
+    }
     return () => {
       cancelled = true;
     };
@@ -330,10 +372,7 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className, hasSta
     s.intro = false;
     s.vel = [0, 0];
     s.lastAct = performance.now();
-    const target: [number, number] = [
-      -t.atlasLocation.longitude,
-      -Math.max(-45, Math.min(50, t.atlasLocation.latitude)),
-    ];
+    const target = rotationForPoint(t.atlasLocation.latitude, t.atlasLocation.longitude);
     if (reduce) {
       s.rot = target;
       drawRef.current();
@@ -391,7 +430,7 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className, hasSta
             onZoomIn={() => zoomBy(1.25)}
             onZoomOut={() => zoomBy(0.8)}
             onReset={() => {
-              state.current.rot = [...HOME];
+              state.current.rot = [...homeRef.current];
               state.current.vel = [0, 0];
               zoomBy(1 / state.current.target);
             }}
