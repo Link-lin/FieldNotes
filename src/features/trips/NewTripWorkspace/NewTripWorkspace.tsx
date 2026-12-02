@@ -12,7 +12,7 @@ import {
   type ProposalOp,
   type SetTripDetailsOp,
 } from "@/shared/ai-chat";
-import type { FieldError, PlaceDTO, TripSummaryDTO } from "@/shared/dto";
+import type { FieldError, GmailBannerStatus, GmailConnectionState, PlaceDTO, TripSummaryDTO } from "@/shared/dto";
 import { formatMoney, trimAmount } from "@/shared/money";
 import { createTripSchema, toFieldErrors } from "@/shared/schemas";
 import { daysBetween, isDate } from "@/shared/time";
@@ -39,6 +39,8 @@ import styles from "./NewTripWorkspace.module.css";
 type Props = {
   aiConfigured: boolean;
   recentCurrencies: string[];
+  initialGmailStatus?: GmailConnectionState;
+  initialGmailBanner?: GmailBannerStatus | null;
 };
 
 type MobilePane = "plan" | "chat";
@@ -88,11 +90,35 @@ function mergeProposedDetails(
  * and a top SegmentedControl switcher on tablet/phone (`<= 1060 px`).
  * Nothing is written to PostgreSQL until the owner clicks Create trip.
  */
-export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
+export function NewTripWorkspace({
+  aiConfigured,
+  recentCurrencies,
+  initialGmailStatus = "disconnected",
+  initialGmailBanner = null,
+}: Props) {
   const router = useRouter();
   const toast = useToast();
   const formId = useId();
   const deviceZone = useClientValue(browserZone, "UTC");
+  const [gmailStatus, setGmailStatus] = useState<GmailConnectionState>(initialGmailStatus);
+
+  const handledGmailBannerRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialGmailBanner || handledGmailBannerRef.current === initialGmailBanner) return;
+    handledGmailBannerRef.current = initialGmailBanner;
+    if (initialGmailBanner === "connected") {
+      toast({ message: "Gmail connected. Ready to scan bookings.", quiet: true });
+    } else if (initialGmailBanner === "cancelled") {
+      toast({ message: "Gmail connection was cancelled.", quiet: true });
+    } else if (initialGmailBanner === "error") {
+      toast({ message: "Couldn’t connect Gmail. Try again from Settings.", quiet: true });
+    }
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("gmail")) {
+      url.searchParams.delete("gmail");
+      router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+    }
+  }, [initialGmailBanner, router, toast]);
 
   const [title, setTitle] = useState("");
   const [destination, setDestination] = useState("");
@@ -808,6 +834,8 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
         <AiChatPanel
           mode="draft"
           aiConfigured={aiConfigured}
+          gmailStatus={gmailStatus}
+          onGmailExpired={() => setGmailStatus("expired")}
           draftTrip={draftTrip}
           draftItems={draftItems}
           messages={messages}

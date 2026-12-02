@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { aiProposedItemSchema, type AiProposedItem } from "@/shared/ai-chat";
+import { aiProposedItemSchema, type AiProposedItem, type EmailVerifiedBooking } from "@/shared/ai-chat";
+import { flightReadyToBook } from "@/shared/booking";
 import type { FieldError } from "@/shared/dto";
 import { trimAmount } from "@/shared/money";
 import { toFieldErrors } from "@/shared/schemas";
@@ -25,23 +26,28 @@ type Props = {
   isBookedLocked?: boolean;
   /** Prevents changing the event type (e.g., flights or locked updates). */
   lockType?: boolean;
+  /** GMAIL-4: true when the underlying proposal op carries verified emailEvidence, allowing Booked and quote. */
+  emailVerified?: boolean;
+  initialEmailVerifiedBooking?: EmailVerifiedBooking;
   recentCurrencies?: string[];
   fallbackCurrency?: string;
   submitLabel: string;
   busy?: boolean;
   serverError?: string | null;
-  onSubmit: (edited: AiProposedItem) => void | Promise<void>;
+  onSubmit: (edited: AiProposedItem, emailVerifiedBooking?: EmailVerifiedBooking) => void | Promise<void>;
   onCancel: () => void;
 };
 
 /**
- * Compact inline editor for AI-proposed items (CHAT-4, CHAT-5), shared by `/trips/[tripId]`
+ * Compact inline editor for AI-proposed items (CHAT-4, CHAT-5, GMAIL-4), shared by `/trips/[tripId]`
  * (`ProposedCard`, `ProposedEditOverlay`) and `/trips/new` (`ProposedItinerary`).
  */
 export function ProposedItemEditor({
   item,
   isBookedLocked = false,
   lockType = false,
+  emailVerified = false,
+  initialEmailVerifiedBooking,
   recentCurrencies = [],
   fallbackCurrency,
   submitLabel,
@@ -62,12 +68,19 @@ export function ProposedItemEditor({
     isFlight || item.durationMinutes === null ? "" : String(item.durationMinutes),
   );
   const [location, setLocation] = useState(item.location ?? "");
-  const [bookingStatus, setBookingStatus] = useState<"needs_booking" | "not_required">(
-    isFlight ? "needs_booking" : item.bookingStatus,
+  const [bookingStatus, setBookingStatus] = useState<"needs_booking" | "not_required" | "booked">(
+    emailVerified && initialEmailVerifiedBooking?.bookingStatus === "booked"
+      ? "booked"
+      : isFlight
+        ? "needs_booking"
+        : item.bookingStatus,
   );
   const [priceAmount, setPriceAmount] = useState(item.plannedPrice ? trimAmount(item.plannedPrice.amount) : "");
   const [priceCurrency, setPriceCurrency] = useState(
     item.plannedPrice?.currency ?? fallbackCurrency ?? defaultCurrency(recentCurrencies),
+  );
+  const [priceLabel, setPriceLabel] = useState<"estimate" | "quote">(
+    emailVerified && initialEmailVerifiedBooking?.priceLabel === "quote" ? "quote" : "estimate",
   );
   const [notes, setNotes] = useState(item.notes ?? "");
 
@@ -141,7 +154,7 @@ export function ProposedItemEditor({
       candidate = {
         type: nonFlightType,
         title,
-        bookingStatus,
+        bookingStatus: bookingStatus === "booked" ? "needs_booking" : bookingStatus,
         localDate: localDate.trim() || null,
         localTime: localTime.trim() || null,
         timeZone: item.timeZone,
@@ -164,7 +177,31 @@ export function ProposedItemEditor({
       return;
     }
 
-    void onSubmit(parsed.data);
+    if (
+      emailVerified &&
+      bookingStatus === "booked" &&
+      parsed.data.type === "flight" &&
+      !flightReadyToBook(parsed.data)
+    ) {
+      setErrors([
+        {
+          path: "bookingStatus",
+          code: "flight_incomplete",
+          message: "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
+        },
+      ]);
+      requestAnimationFrame(() => document.getElementById(fieldId("bookingStatus"))?.focus());
+      return;
+    }
+
+    const nextVerified: EmailVerifiedBooking | undefined = emailVerified
+      ? {
+          ...(bookingStatus === "booked" && !isBookedLocked ? { bookingStatus: "booked" as const } : {}),
+          ...(parsed.data.plannedPrice ? { priceLabel } : {}),
+        }
+      : undefined;
+
+    void onSubmit(parsed.data, nextVerified);
   }
 
   return (
@@ -344,6 +381,23 @@ export function ProposedItemEditor({
               error={err("arrival.timeZone")}
             />
           </div>
+
+          {emailVerified ? (
+            <Field label="Booking" htmlFor={fieldId("bookingStatus")} error={err("bookingStatus")}>
+              {isBookedLocked ? (
+                <p className={styles.lockedNote}>Booked — change manually on the event.</p>
+              ) : (
+                <select
+                  id={fieldId("bookingStatus")}
+                  value={bookingStatus}
+                  onChange={(e) => setBookingStatus(e.target.value as "needs_booking" | "booked")}
+                >
+                  <option value="needs_booking">Needs booking</option>
+                  <option value="booked">Booked (from email)</option>
+                </select>
+              )}
+            </Field>
+          ) : null}
         </>
       ) : (
         <>
@@ -396,17 +450,18 @@ export function ProposedItemEditor({
                 placeholder="Neighborhood or address"
               />
             </Field>
-            <Field label="Booking" htmlFor={fieldId("bookingStatus")}>
+            <Field label="Booking" htmlFor={fieldId("bookingStatus")} error={err("bookingStatus")}>
               {isBookedLocked ? (
                 <p className={styles.lockedNote}>Booked — change manually on the event.</p>
               ) : (
                 <select
                   id={fieldId("bookingStatus")}
                   value={bookingStatus}
-                  onChange={(e) => setBookingStatus(e.target.value as "needs_booking" | "not_required")}
+                  onChange={(e) => setBookingStatus(e.target.value as "needs_booking" | "not_required" | "booked")}
                 >
                   <option value="not_required">Not required</option>
                   <option value="needs_booking">Needs booking</option>
+                  {emailVerified ? <option value="booked">Booked (from email)</option> : null}
                 </select>
               )}
             </Field>
@@ -414,26 +469,41 @@ export function ProposedItemEditor({
         </>
       )}
 
-      <Field
-        label="Estimated price"
-        htmlFor={fieldId("plannedPrice")}
-        error={err("plannedPrice")}
-        errorId={fieldId("price-err")}
-      >
-        <MoneyInput
-          amountId={fieldId("plannedPrice")}
-          currencyId={fieldId("plannedPriceCurrency")}
-          amount={priceAmount}
-          currency={priceCurrency}
-          onAmount={setPriceAmount}
-          onCurrency={setPriceCurrency}
-          recent={recentCurrencies}
-          currencyLabel="Estimated price currency"
-          placeholder="0"
-          invalid={!!err("plannedPrice")}
-          describedBy={err("plannedPrice") ? fieldId("price-err") : undefined}
-        />
-      </Field>
+      <div className={emailVerified ? styles.grid : undefined}>
+        <Field
+          label={emailVerified ? "Planned price" : "Estimated price"}
+          htmlFor={fieldId("plannedPrice")}
+          error={err("plannedPrice")}
+          errorId={fieldId("price-err")}
+        >
+          <MoneyInput
+            amountId={fieldId("plannedPrice")}
+            currencyId={fieldId("plannedPriceCurrency")}
+            amount={priceAmount}
+            currency={priceCurrency}
+            onAmount={setPriceAmount}
+            onCurrency={setPriceCurrency}
+            recent={recentCurrencies}
+            currencyLabel={emailVerified ? "Planned price currency" : "Estimated price currency"}
+            placeholder="0"
+            invalid={!!err("plannedPrice")}
+            describedBy={err("plannedPrice") ? fieldId("price-err") : undefined}
+          />
+        </Field>
+        {emailVerified ? (
+          <Field label="Price type" htmlFor={fieldId("priceLabel")}>
+            <select
+              id={fieldId("priceLabel")}
+              value={priceLabel}
+              disabled={!priceAmount.trim()}
+              onChange={(e) => setPriceLabel(e.target.value as "estimate" | "quote")}
+            >
+              <option value="quote">Confirmed quote</option>
+              <option value="estimate">Unverified estimate</option>
+            </select>
+          </Field>
+        ) : null}
+      </div>
 
       <Field label="Notes" htmlFor={fieldId("notes")} error={err("notes")}>
         <textarea

@@ -39,6 +39,7 @@ type Props = {
   /** Pending AI deletion proposal targeting this row (CHAT-4). */
   pendingDelete?: ProposedDelete | null;
   proposalBusy?: boolean;
+  isSharedTrip?: boolean;
   recentCurrencies?: string[];
   defaultCurrency?: string;
   onApplyProposalOp?: (
@@ -72,6 +73,7 @@ export function EventRow({
   pendingEdit = null,
   pendingDelete = null,
   proposalBusy = false,
+  isSharedTrip = false,
   recentCurrencies = [],
   defaultCurrency,
   onApplyProposalOp,
@@ -182,6 +184,7 @@ export function EventRow({
               proposalId={pendingEdit.proposalId}
               op={pendingEdit.op}
               busy={proposalBusy}
+              isSharedTrip={isSharedTrip}
               recentCurrencies={recentCurrencies}
               defaultCurrency={defaultCurrency}
               onApply={onApplyProposalOp}

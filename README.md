@@ -2,7 +2,7 @@
 
 A private trip planner: a globe of every trip, and a page per trip with a day-by-day itinerary, an outline map, booking tasks and planned costs. Product scope is in [PRD.md](PRD.md); architecture in [docs/design/technical-design.md](docs/design/technical-design.md).
 
-**Built so far:** Google sign-in (and, if you set them up, Apple and WeChat) with an owner allowlist, three per-account themes (Paper, Instrument, Archipelago) managed on `/settings` alongside Sign-in methods and account deletion, an integrated **AI Planner** (`CLIProxyAPI` `/v1/responses` or `/v1/chat/completions`) with a unified `/trips/new` split workspace and an expandable trip-page chat dock with direct-apply Undo and on-trip Proposals (`CHAT-1`–`CHAT-7`), trips (create, edit, time-zone change, delete, and an optional cover image that shows on the trip's card and page), dashboard globe and list, trip page with an itinerary and a dedicated Bookings view (open an event, mark it booked, set a book-by date), events (add, edit, duplicate, delete with undo), AI-draft review (**Mark as reviewed** / **Mark all reviewed** with Undo), costs and budget, editing events and trip details in place in one right-hand panel, an outline day map with an optional Google road-route view, sharing by email or single-use link with roles, an event side panel with an embedded Google map and notes, place-name lookup and automatic coordinate pins, live updates, and privacy-safe daily usage counts.
+**Built so far:** Google sign-in (and, if you set them up, Apple and WeChat) with an owner allowlist, three per-account themes (Paper, Instrument, Archipelago) managed on `/settings` alongside **Gmail bookings** (opt-in read-only Gmail OAuth connection with AES-256-GCM encrypted tokens), Sign-in methods, and account deletion, an integrated **AI Planner** (`CLIProxyAPI` `/v1/responses` or `/v1/chat/completions`) with a unified `/trips/new` split workspace and an expandable trip-page chat dock with direct-apply Undo and on-trip Proposals (`CHAT-1`–`CHAT-7`), trips (create, edit, time-zone change, delete, and an optional cover image that shows on the trip's card and page), dashboard globe and list, trip page with an itinerary and a dedicated Bookings view (open an event, mark it booked, set a book-by date), events (add, edit, duplicate, delete with undo), AI-draft review (**Mark as reviewed** / **Mark all reviewed** with Undo), costs and budget, editing events and trip details in place in one right-hand panel, an outline day map with an optional Google road-route view, sharing by email or single-use link with roles, an event side panel with an embedded Google map and notes, place-name lookup and automatic coordinate pins, live updates, and privacy-safe daily usage counts.
 
 Owners share a trip from its **Share** dialog: invite one email with a role (**viewer** reads, **editor** also changes events, bookings and notes, **owner** also edits the trip, shares it and deletes it), send the one-time link by email (when the server has email set up, see `SMTP_URL` below; otherwise copy it and send it yourself), or invite someone **by link** with just a name or note (for a contact without a Google address; whoever opens the link first joins), and change a role, revoke access or send a new link later. The invitee opens the link, signs in with the matching account and gets that role. The person who created a trip is always an owner. When an owner deletes their account (from `/settings`), each trip they own stays with another owner, goes to someone they choose (the next person in line is suggested) or is deleted; a trip always keeps an owner.
 
@@ -53,6 +53,7 @@ In `.env.local`:
 
 - `AUTH_SECRET`: run `npx auth secret` or `openssl rand -base64 33`.
 - `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`: create an OAuth client (type "Web application") in Google Cloud Console → APIs & Services → Credentials. Add `http://localhost:3000/api/auth/callback/google` as an authorized redirect URI.
+- `TOKEN_ENCRYPTION_KEY` (optional): dedicated secret for AES-256-GCM encryption of stored Gmail OAuth tokens; when unset, a key is derived via HKDF-SHA256 from `AUTH_SECRET`. See [Gmail booking sync](#gmail-booking-sync).
 - `TRIP_OWNER_EMAILS`: your Google address (comma-separated for more than one). Only these accounts can create trips. A Gmail address matches whatever the dots, `+tag` or googlemail.com spelling.
 - `GOOGLE_MAPS_EMBED_API_KEY` (optional): shows a Google map in each event's side panel and enables **Road route** on a day tab. In Google Cloud Console, enable the **Maps Embed API**, create an API key, and restrict it to **Maps Embed API only** and to your site (for example `http://localhost:3000/*`). The road iframe loads only after a user selects it and sends that segment's pinned coordinates to Google. Without the key the local outline map and external Google Maps links still work. You do not need to enable Maps JavaScript or Routes API for this feature.
 - `GEOAPIFY_API_KEY` (optional): looks up place names for the custom outline map when you choose **Find place on map** in an event's Place & map section, and on its own whenever an event with a place name but no map link is added or its place changes. An automatic lookup pins the event only when there is one clear match, a few seconds later, and the event view says the pin was found automatically; you can move or remove it in the editor. Create a Geoapify project and key, then add it here; restart `npm run dev`. Only the place name and trip destination go to Geoapify. Without this key, manual links and coordinates still work. The Google Maps Embed key cannot perform this lookup.
@@ -61,6 +62,20 @@ In `.env.local`:
 - `SMTP_URL` and `MAIL_FROM` (optional, both needed): make the Share dialog email each invitation instead of leaving you to copy it. `SMTP_URL` is your mail service's address with its login, for example `smtps://user:password@smtp.example.com:465` (or `smtp://…:587`; percent-encode special characters in the password) and `MAIL_FROM` an address it lets you send from, for example `Field Notes <notes@example.com>`. Any SMTP service works (your mail provider, or Resend, Postmark, Mailgun); send from a domain with SPF and DKIM so invitations don't land in spam. The email holds only the trip title, your name, what the role allows and the link. To try it without sending real mail, run a mail catcher such as Mailpit and use `SMTP_URL=smtp://localhost:1025`. If sending fails, the invitation is kept and the dialog shows the message to copy.
 - `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`, and `AI_API_MODE` (optional): configure the in-app AI trip planner (for example `CLIProxyAPI` at `http://127.0.0.1:8317/v1`, or `http://host.docker.internal:8317/v1` / a Compose service name when running the app in Docker). Leave `AI_BASE_URL` blank to run without an AI provider; manual trip creation and editing work normally. `AI_MODEL` defaults to `gpt-5.4`; `AI_API_MODE` defaults to `responses` (`${AI_BASE_URL}/responses`) and accepts `chat` (`${AI_BASE_URL}/chat/completions`).
 - `APP_ORIGIN`: `http://localhost:3000` locally; your https origin in production. Every write must come from this origin, and Auth.js uses it for callback URLs unless `AUTH_URL` is set.
+
+## Gmail booking sync
+
+Regular sign-in asks Google only who you are (`openid email profile`). Users who want the AI Planner to search their own booking confirmation emails can opt in on `/settings` (**Gmail bookings** → **Connect Gmail**), which requests read-only `gmail.readonly` access and stores encrypted tokens per user (raw emails are never saved).
+
+One-time Google Cloud Console setup (~2 minutes, reusing your existing `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET`):
+
+1. Enable the **Gmail API** under **APIs & Services → Library → Gmail API → Enable**.
+2. Under **APIs & Services → Credentials → your OAuth 2.0 Client ID**, add Authorized redirect URIs:
+   - `http://localhost:3000/api/integrations/gmail/callback` (local)
+   - `<APP_ORIGIN>/api/integrations/gmail/callback` (production)
+3. Under **OAuth consent screen → Audience / Test users**, add each `@gmail.com` account that will connect Gmail.
+
+**Testing mode vs. Production:** Leaving the Google OAuth consent screen in **Testing** mode requires no Google security verification audit, and Google expires refresh tokens after 7 days (Field Notes detects `invalid_grant`, marks the connection `Reconnect needed`, and offers a 1-click **Reconnect Gmail** link). Switching an app with a restricted scope (`gmail.readonly`) to **In production** without verification is blocked or shows an unverified-app warning and requires Google's restricted-scope verification audit for external users; for personal/self-hosted use, **Testing** mode with listed test users is the simplest path.
 
 ## Signing in with Apple
 
@@ -156,7 +171,7 @@ src/
   app/                  routes: pages and API route handlers (thin), and the site icons
   features/             screens, one folder per component, children nested inside
     dashboard/Dashboard/        Hero, TripList, Globe, ...
-    settings/SettingsPage/      ThemePicker, Sign-in methods, DeleteAccountDialog
+    settings/SettingsPage/      ThemePicker, GmailSection, Sign-in methods, DeleteAccountDialog
     trips/TripPage/             TripHeader, TripViewNav, BookingList, DayKeys, Timeline, MapPanel, CostsSection, ShareDialog, ...
     trips/EventPanel/           the event view and its in-place editing (the trip page's side panel, and the phone event page)
     trips/TripDetails/          the trip details and New trip panel
@@ -173,7 +188,7 @@ src/
   server/
     core/               db client and schema types, env, HTTP helpers and the route() wrapper
     auth/               Auth.js setup, session, actor, sign-in gate, per-trip access checks
-    modules/<feature>/  service (rules), repository (SQL), mapper (DTOs): trips, items, covers, dashboard, account, places, invitations, usage
+    modules/<feature>/  service (rules), repository (SQL), mapper (DTOs): trips, items, covers, dashboard, account, places, invitations, usage, gmail, ai
   data/                 bundled place and airport lists
 db/migrations/          SQL migrations
 Dockerfile, docker-compose.yml, docker/, docker.env.example   self-hosting with Docker (see above)

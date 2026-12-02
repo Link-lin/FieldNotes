@@ -113,6 +113,19 @@ export interface UsageCountsTable {
 
 export type ChatRole = "user" | "assistant";
 export type ProposalStatus = "pending" | "applied" | "discarded";
+export type GmailConnectionStatus = "active" | "expired";
+
+/** GMAIL-1, GMAIL-2: per-user encrypted read-only Gmail OAuth credentials. */
+export interface UserGmailConnectionsTable {
+  user_id: string;
+  gmail_email: string;
+  access_token_enc: string;
+  refresh_token_enc: string;
+  access_expires_at: ColumnType<Date, Date | string, Date | string>;
+  status: Generated<GmailConnectionStatus>;
+  connected_at: Stamp;
+  last_used_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+}
 
 /** CHAT-6: persisted in-app AI planner conversation per trip. */
 export interface TripChatMessagesTable {
@@ -203,9 +216,11 @@ export interface DB {
   usage_counts: UsageCountsTable;
   trip_chat_messages: TripChatMessagesTable;
   trip_proposals: TripProposalsTable;
+  user_gmail_connections: UserGmailConnectionsTable;
 }
 
 export type TripRow = Selectable<TripsTable>;
 export type PlanItemRow = Selectable<PlanItemsTable>;
 export type TripChatMessageRow = Selectable<TripChatMessagesTable>;
 export type TripProposalRow = Selectable<TripProposalsTable>;
+export type UserGmailConnectionRow = Selectable<UserGmailConnectionsTable>;

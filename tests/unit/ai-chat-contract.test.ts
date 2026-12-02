@@ -196,6 +196,99 @@ describe("proposalOpSchema", () => {
     ).toBe(false);
     expect(aiItemPatchSchema.safeParse({ bookingStatus: "Booked" }).success).toBe(false);
   });
+  it("validates email-verified proposal ops while preserving strict CHAT-5 rules (GMAIL-4)", () => {
+    const evidence = {
+      messageId: "msg_flight_1",
+      subject: "ANA Flight NH7 Confirmation",
+      sender: "ANA <confirm@ana.co.jp>",
+      date: "Tue, 10 Nov 2026 09:15:00 -0800",
+    };
+
+    // Valid email-verified add_item with complete FLIGHT-2 fields and confirmed quote
+    const okAdd = proposalOpSchema.safeParse({
+      opId: "op-email-1",
+      kind: "add_item",
+      status: "pending",
+      item: validFlight,
+      emailEvidence: evidence,
+      emailVerifiedBooking: { bookingStatus: "booked", priceLabel: "quote" },
+    });
+    expect(okAdd.success).toBe(true);
+
+    // Rejected: emailVerifiedBooking without emailEvidence
+    expect(
+      proposalOpSchema.safeParse({
+        opId: "op-email-2",
+        kind: "add_item",
+        status: "pending",
+        item: validActivity,
+        emailVerifiedBooking: { bookingStatus: "booked" },
+      }).success,
+    ).toBe(false);
+
+    // Rejected: Booked flight without complete FLIGHT-2 fields
+    expect(
+      proposalOpSchema.safeParse({
+        opId: "op-email-3",
+        kind: "add_item",
+        status: "pending",
+        item: { type: "flight", title: "Incomplete flight", plannedDepartureDate: "2026-11-15" },
+        emailEvidence: evidence,
+        emailVerifiedBooking: { bookingStatus: "booked" },
+      }).success,
+    ).toBe(false);
+
+    // Valid email-verified update_item changing only bookingStatus/priceLabel via emailVerifiedBooking
+    expect(
+      proposalOpSchema.safeParse({
+        opId: "op-email-4",
+        kind: "update_item",
+        status: "pending",
+        itemId: UUID_1,
+        itemTitle: "ANA NH7",
+        baseVersion: 1,
+        patch: {},
+        changes: [{ field: "Booking", before: "Needs booking", after: "Booked" }],
+        emailEvidence: evidence,
+        emailVerifiedBooking: { bookingStatus: "booked", priceLabel: "quote" },
+      }).success,
+    ).toBe(true);
+
+    // Rejected: update_item emailVerifiedBooking without emailEvidence
+    expect(
+      proposalOpSchema.safeParse({
+        opId: "op-email-5",
+        kind: "update_item",
+        status: "pending",
+        itemId: UUID_1,
+        itemTitle: "ANA NH7",
+        baseVersion: 1,
+        patch: { notes: "H8K2QP" },
+        changes: [],
+        emailVerifiedBooking: { bookingStatus: "booked" },
+      }).success,
+    ).toBe(false);
+
+    // Valid apply override with emailVerifiedBooking + gmail_expired SSE event
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-email-1",
+        override: { item: validFlight, emailVerifiedBooking: { bookingStatus: "booked", priceLabel: "quote" } },
+      }).success,
+    ).toBe(true);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-email-4",
+        override: { patch: {}, emailVerifiedBooking: { bookingStatus: "booked" } },
+      }).success,
+    ).toBe(true);
+    expect(
+      aiStreamEventSchema.safeParse({
+        type: "gmail_expired",
+        message: "Your Gmail connection expired.",
+      }).success,
+    ).toBe(true);
+  });
 });
 
 describe("chat, proposal action, and SSE schemas", () => {

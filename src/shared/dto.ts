@@ -206,3 +206,16 @@ export type OwnedTripDTO = {
   otherOwners: string[];
   people: Array<{ id: string; name: string; role: Role }>;
 };
+
+/** GMAIL-1: per-user read-only Gmail connection state shown on /settings and AI Planner controls. */
+export type GmailConnectionState = "disconnected" | "connected" | "expired";
+
+export type GmailStatusDTO = {
+  available: boolean;
+  status: GmailConnectionState;
+  email: string | null;
+  connectedAt: string | null;
+  lastUsedAt: string | null;
+};
+
+export type GmailBannerStatus = "connected" | "cancelled" | "error";

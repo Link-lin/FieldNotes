@@ -23,11 +23,17 @@ export function Button({
 }
 
 type LinkProps = Look &
-  Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & { href: string; external?: boolean };
+  Omit<React.ComponentProps<"a">, "href"> & {
+    href: string;
+    external?: boolean;
+    /** Use a plain <a> for server redirects (such as OAuth flows) instead of Next.js client routing. */
+    native?: boolean;
+  };
 
 /** A link that looks like a Button. `external` opens in a new tab without sharing the opener. */
-export function ButtonLink({ variant, size, block, className, href, external, ...rest }: LinkProps) {
+export function ButtonLink({ variant, size, block, className, href, external, native, ref, ...rest }: LinkProps) {
   const cls = classes({ variant, size, block }, className);
-  if (external) return <a className={cls} href={href} target="_blank" rel="noopener noreferrer" {...rest} />;
-  return <Link className={cls} href={href} {...rest} />;
+  if (external) return <a ref={ref} className={cls} href={href} target="_blank" rel="noopener noreferrer" {...rest} />;
+  if (native) return <a ref={ref} className={cls} href={href} {...rest} />;
+  return <Link ref={ref} className={cls} href={href} {...rest} />;
 }

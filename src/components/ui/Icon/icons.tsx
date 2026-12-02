@@ -36,6 +36,12 @@ export const SparkleIcon = () => (
     <path d="M8 1.5l1.6 4.4L14 7.5l-4.4 1.6L8 13.5l-1.6-4.4L2 7.5l4.4-1.6L8 1.5z" />
   </svg>
 );
+export const MailIcon = () => (
+  <svg viewBox="0 0 16 16" strokeWidth={1.5} {...s} aria-hidden="true">
+    <rect x="2" y="3.5" width="12" height="9" rx="1.5" />
+    <path d="M2.5 4.5L8 8.8l5.5-4.3" />
+  </svg>
+);
 export const TrashIcon = () => (
   <svg viewBox="0 0 16 16" strokeWidth={1.5} {...s} aria-hidden="true">
     <path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.6 8.5h6.8l.6-8.5M6.7 7v4M9.3 7v4" />

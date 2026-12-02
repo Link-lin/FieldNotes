@@ -4,6 +4,8 @@ import type { DB } from "@/server/core/db/schema";
 import type { Actor } from "@/server/auth/actor";
 import { ownerEmails } from "@/server/core/env";
 import { HttpError, invalid } from "@/server/core/http/errors";
+import { findGmailConnection } from "@/server/modules/gmail/gmail.repository";
+import { revokeGmailTokensBestEffort } from "@/server/modules/gmail/gmail.service";
 import { deleteTripRow } from "@/server/modules/trips/trips.repository";
 import type { FieldError, OwnedTripDTO } from "@/shared/dto";
 import { emailKey } from "@/shared/email";
@@ -87,8 +89,8 @@ export async function setAccountTheme(db: Kysely<DB>, actor: Actor, theme: Theme
  * change that would leave a trip without an owner waits for this one, or makes it refuse, instead of racing it.
  */
 export async function deleteAccount(db: Kysely<DB>, actor: Actor, decisions: TripDecision[] = []): Promise<void> {
-  await db.transaction().execute(async (tx) => {
-    if (!(await lockUserForDeletion(tx, actor.userId))) return; // already deleted
+  const gmailConnectionToRevoke = await db.transaction().execute(async (tx) => {
+    if (!(await lockUserForDeletion(tx, actor.userId))) return null; // already deleted
     const owned = await plans(tx, actor, true);
     const choices = new Map(decisions.map((d) => [d.tripId, d]));
     const outOfDate: FieldError[] = [];
@@ -154,7 +156,14 @@ export async function deleteAccount(db: Kysely<DB>, actor: Actor, decisions: Tri
         );
       }
     }
+    const gmailRow = await findGmailConnection(tx, actor.userId);
     for (const id of remove) await deleteTripRow(tx, id);
     await tx.deleteFrom("User").where("id", "=", actor.userId).execute();
+    return gmailRow ?? null;
   });
+
+  // Best-effort Google grant revocation outside the DB transaction so account deletion is never blocked.
+  if (gmailConnectionToRevoke) {
+    await revokeGmailTokensBestEffort(gmailConnectionToRevoke);
+  }
 }

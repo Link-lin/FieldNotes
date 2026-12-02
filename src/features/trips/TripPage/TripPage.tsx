@@ -12,7 +12,7 @@ import type {
   TripChatStateDTO,
   TripProposalDTO,
 } from "@/shared/ai-chat";
-import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
+import type { GmailBannerStatus, GmailConnectionState, PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { ITEM_FIELDS, itemInputOf } from "@/shared/fields";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { TripDetails } from "@/features/trips/TripDetails/TripDetails";
@@ -94,6 +94,9 @@ export function TripPage({
   placeLookup,
   aiConfigured = false,
   initialChatOpen = false,
+  initialGmailStatus = "disconnected",
+  initialGmailBanner = null,
+  isSharedTrip = false,
 }: {
   data: TripDetailDTO;
   initialDay: string | null;
@@ -103,6 +106,9 @@ export function TripPage({
   placeLookup: boolean;
   aiConfigured?: boolean;
   initialChatOpen?: boolean;
+  initialGmailStatus?: GmailConnectionState;
+  initialGmailBanner?: GmailBannerStatus | null;
+  isSharedTrip?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -124,6 +130,7 @@ export function TripPage({
   const [chatMessages, setChatMessages] = useState<TripChatMessageDTO[]>([]);
   const [pendingProposals, setPendingProposals] = useState<TripProposalDTO[]>([]);
   const [chatConfigured, setChatConfigured] = useState(aiConfigured);
+  const [gmailStatus, setGmailStatus] = useState<GmailConnectionState>(initialGmailStatus);
   const [chatLoaded, setChatLoaded] = useState(false);
   const [proposalBusy, setProposalBusy] = useState(false);
   const [proposalConflicts, setProposalConflicts] = useState<ApplyProposalConflict[]>([]);
@@ -155,11 +162,31 @@ export function TripPage({
       setChatMessages(res.data.messages);
       setPendingProposals(res.data.pendingProposals.filter((p) => p.status === "pending"));
       setChatConfigured(res.data.aiConfigured);
+      setGmailStatus(res.data.gmailStatus);
     });
     return () => {
       cancelled = true;
     };
   }, [canEdit, trip.id, effectiveChatOpen]);
+
+  // GMAIL-3: show brief feedback toast after returning from Gmail OAuth and clean the query param.
+  const handledGmailBannerRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialGmailBanner || handledGmailBannerRef.current === initialGmailBanner) return;
+    handledGmailBannerRef.current = initialGmailBanner;
+    if (initialGmailBanner === "connected") {
+      toast({ message: "Gmail connected. Ready to scan bookings.", quiet: true });
+    } else if (initialGmailBanner === "cancelled") {
+      toast({ message: "Gmail connection was cancelled.", quiet: true });
+    } else if (initialGmailBanner === "error") {
+      toast({ message: "Couldn’t connect Gmail. Try again from Settings.", quiet: true });
+    }
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("gmail")) {
+      url.searchParams.delete("gmail");
+      router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+    }
+  }, [initialGmailBanner, router, toast]);
 
   function setChatState(next: boolean) {
     if (!canEdit) return;
@@ -868,6 +895,7 @@ export function TripPage({
       editsByItemId={canEdit ? proposalView.editsByItemId : undefined}
       deletesByItemId={canEdit ? proposalView.deletesByItemId : undefined}
       proposalBusy={proposalBusy}
+      isSharedTrip={isSharedTrip}
       recentCurrencies={data.recentCurrencies}
       defaultCurrency={defaultCurrency}
       onApplyProposalOp={canEdit ? (pid, oid, ov) => applyProposal(pid, oid, ov) : undefined}
@@ -935,6 +963,8 @@ export function TripPage({
                   busy={proposalBusy}
                   conflicts={proposalConflicts}
                   ownerOnlyCount={ownerOnlyPendingCount}
+                  isSharedTrip={isSharedTrip}
+                  hasEmailEvidence={proposalView.hasEmailEvidence}
                   stepIndex={proposalStepIndex}
                   stepTotal={proposalView.orderedTargets.length}
                   onStepPrev={() => stepToProposal(proposalStepIndex - 1)}
@@ -1117,6 +1147,8 @@ export function TripPage({
           pendingProposals={pendingProposals}
           liveItemVersions={liveItemVersions}
           aiConfigured={chatConfigured}
+          gmailStatus={gmailStatus}
+          onGmailExpired={() => setGmailStatus("expired")}
           hasItems={items.length > 0}
           pendingProposalCount={proposalView.pendingCount}
           loading={chatLoading}

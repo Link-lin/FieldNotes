@@ -15,9 +15,10 @@ import {
   type TripProposalDTO,
 } from "@/shared/ai-chat";
 import { Banner } from "@/components/ui/Banner/Banner";
-import { Button } from "@/components/ui/Button/Button";
-import { CheckIcon, ResetIcon, SparkleIcon } from "@/components/ui/Icon/icons";
+import { Button, ButtonLink } from "@/components/ui/Button/Button";
+import { CheckIcon, MailIcon, ResetIcon, SparkleIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
+import type { GmailConnectionState } from "@/shared/dto";
 import { api } from "@/lib/api";
 import { streamAiChat } from "@/lib/ai-stream";
 import { cx } from "@/lib/cx";
@@ -42,6 +43,8 @@ export type AiChatPanelProps =
       tripTitle: string;
       hasItems: boolean;
       aiConfigured: boolean;
+      gmailStatus?: GmailConnectionState;
+      onGmailExpired?: () => void;
       initialMessages?: TripChatMessageDTO[];
       onMessagesChange?: (messages: TripChatMessageDTO[]) => void;
       pendingProposals?: TripProposalDTO[];
@@ -63,6 +66,8 @@ export type AiChatPanelProps =
   | {
       mode: "draft";
       aiConfigured: boolean;
+      gmailStatus?: GmailConnectionState;
+      onGmailExpired?: () => void;
       draftTrip: Partial<DraftTripState>;
       draftItems: Array<{ opId: string; item: AiProposedItem }>;
       messages: Array<{ role: "user" | "assistant"; content: string }>;
@@ -89,6 +94,9 @@ const EXISTING_PLAN_STARTERS = [
 
 const EVENT_QUICK_ACTIONS = ["Suggest alternatives nearby", "Shift time", "Add a stop before this"] as const;
 const DAY_QUICK_ACTIONS = ["Fill open gaps", "Rebalance pace"] as const;
+const TRIP_SCAN_GMAIL_PROMPT =
+  "Search my Gmail for flight, hotel, car rental, and reservation confirmations matching this trip's destination and dates, and propose updates or missing bookings.";
+const DRAFT_SCAN_GMAIL_PROMPT = "Search my Gmail for upcoming travel booking confirmations and draft a trip from them.";
 
 function formatContextChipLabel(ctx: AiChatContext): string {
   if (ctx.kind === "event") {
@@ -180,6 +188,10 @@ export function AiChatPanel(props: AiChatPanelProps) {
   const [prevInitialMessages, setPrevInitialMessages] = useState(initialTripMessages);
   const [loadedTripId, setLoadedTripId] = useState<string | null>(null);
   const [fetchedConfigured, setFetchedConfigured] = useState<{ tripId: string; value: boolean } | null>(null);
+  const [fetchedGmailStatus, setFetchedGmailStatus] = useState<{ tripId: string; value: GmailConnectionState } | null>(
+    null,
+  );
+  const [expiredMidTurn, setExpiredMidTurn] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [streamingText, setStreamingText] = useState("");
@@ -227,6 +239,13 @@ export function AiChatPanel(props: AiChatPanelProps) {
 
   const resolvedConfigured =
     isTripMode && fetchedConfigured?.tripId === tripId ? fetchedConfigured.value : props.aiConfigured;
+  const resolvedGmailStatus: GmailConnectionState = expiredMidTurn
+    ? "expired"
+    : isTripMode && fetchedGmailStatus?.tripId === tripId
+      ? fetchedGmailStatus.value
+      : (props.gmailStatus ?? "disconnected");
+  const reconnectReturnTo = isTripMode ? `/trips/${props.tripId}?chat=1` : "/trips/new";
+  const scanGmailPrompt = isTripMode ? TRIP_SCAN_GMAIL_PROMPT : DRAFT_SCAN_GMAIL_PROMPT;
   const loadingHistory =
     isTripMode && (props.loading === true || (initialTripMessages === undefined && loadedTripId !== tripId));
 
@@ -253,6 +272,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
       if (res.ok) {
         setTripMessages(res.data.messages);
         setFetchedConfigured({ tripId, value: res.data.aiConfigured });
+        setFetchedGmailStatus({ tripId, value: res.data.gmailStatus });
         setErrorState(null);
         const byId: Record<string, ProposalBadge> = {};
         for (const p of res.data.pendingProposals) {
@@ -450,6 +470,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
               setToolStatus(null);
               setLiveReceipts([]);
               setLiveProposal(null);
+            } else if (event.type === "gmail_expired") {
+              setExpiredMidTurn(event.message);
+              props.onGmailExpired?.();
             } else if (event.type === "error") {
               turn.gotError = true;
               setErrorState({ message: event.message, retryPrompt: bounded });
@@ -550,6 +573,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
             setStreamingText("");
             setToolStatus(null);
             setLiveProposal(null);
+          } else if (event.type === "gmail_expired") {
+            setExpiredMidTurn(event.message);
+            props.onGmailExpired?.();
           } else if (event.type === "error") {
             draftTurn.gotError = true;
             setErrorState({ message: event.message, retryPrompt: bounded });
@@ -735,6 +761,16 @@ export function AiChatPanel(props: AiChatPanelProps) {
                 : "Small tweaks apply right away with Undo. Bigger changes stage on the plan for your review."}
             </p>
             <div className={styles.starters} role="group" aria-label="Suggested prompts">
+              {resolvedGmailStatus === "connected" ? (
+                <button
+                  type="button"
+                  className={cx(styles.chip, styles.gmailChip)}
+                  onClick={() => void sendPrompt(scanGmailPrompt)}
+                >
+                  <MailIcon />
+                  <span>Scan Gmail for bookings</span>
+                </button>
+              ) : null}
               {starters.map((prompt) => (
                 <button key={prompt} type="button" className={styles.chip} onClick={() => void sendPrompt(prompt)}>
                   {prompt}
@@ -1029,6 +1065,39 @@ export function AiChatPanel(props: AiChatPanelProps) {
           </div>
         ) : null}
 
+        {resolvedConfigured && resolvedGmailStatus === "expired" ? (
+          <Banner tone="warn" role="status" className={styles.gmailExpiredBanner} data-gmail-expired-banner>
+            <p className={styles.gmailExpiredText}>
+              {expiredMidTurn ?? "Gmail connection expired — reconnect to scan bookings."}
+            </p>
+            <ButtonLink
+              native
+              variant="outline"
+              className={styles.reconnectBtn}
+              href={`/api/integrations/gmail/connect?returnTo=${encodeURIComponent(reconnectReturnTo)}`}
+              data-gmail-reconnect
+            >
+              <MailIcon />
+              Reconnect Gmail
+            </ButtonLink>
+          </Banner>
+        ) : null}
+
+        {resolvedConfigured && resolvedGmailStatus === "connected" ? (
+          <div className={styles.gmailActionRow}>
+            <button
+              type="button"
+              className={cx(styles.chip, styles.scanGmailBtn)}
+              disabled={streaming}
+              onClick={() => void sendPrompt(scanGmailPrompt)}
+              data-scan-gmail
+            >
+              <MailIcon />
+              <span>Scan Gmail</span>
+            </button>
+          </div>
+        ) : null}
+
         <form className={styles.composer} onSubmit={handleFormSubmit}>
           <label htmlFor={inputId} className="visually-hidden">
             Message AI Planner
@@ -1072,7 +1141,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
         </form>
 
         <p id={privacyId} className={styles.privacy}>
-          Don’t share passport numbers, payment cards, or booking confirmation codes.
+          {resolvedGmailStatus === "connected"
+            ? "Don’t share passport numbers or payment cards."
+            : "Don’t share passport numbers, payment cards, or booking confirmation codes."}
         </p>
       </div>
     </section>

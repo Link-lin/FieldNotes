@@ -16,6 +16,9 @@ type Props = {
   conflicts: ApplyProposalConflict[];
   /** Shown when an editor views a proposal that also contains owner-only trip detail edits. */
   ownerOnlyCount?: number;
+  /** GMAIL-5: show shared-trip privacy caution when pending ops include email-sourced bookings. */
+  isSharedTrip?: boolean;
+  hasEmailEvidence?: boolean;
   stepIndex?: number;
   stepTotal?: number;
   onStepPrev?: () => void;
@@ -46,6 +49,8 @@ export function ProposalBar({
   busy,
   conflicts,
   ownerOnlyCount = 0,
+  isSharedTrip = false,
+  hasEmailEvidence = false,
   stepIndex = 0,
   stepTotal = 0,
   onStepPrev,
@@ -132,6 +137,16 @@ export function ProposalBar({
               Discard all
             </Button>
           </div>
+        </div>
+      ) : null}
+
+      {pendingCount > 0 && isSharedTrip && hasEmailEvidence ? (
+        <div className={styles.sharedCaution} role="note" data-shared-email-caution>
+          <WarnIcon />
+          <span>
+            This trip is shared — everyone invited can see notes and confirmation codes. Use <strong>Edit</strong> to
+            remove anything private before applying.
+          </span>
         </div>
       ) : null}
 
