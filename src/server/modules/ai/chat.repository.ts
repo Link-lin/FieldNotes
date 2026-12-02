@@ -1,5 +1,4 @@
 import "server-only";
-import { sql } from "kysely";
 import type { Conn, Tx } from "@/server/core/db/client";
 import type { ChatRole, ProposalStatus, TripChatMessageRow, TripProposalRow } from "@/server/core/db/schema";
 import { notFound } from "@/server/core/http/errors";
@@ -148,33 +147,8 @@ export async function updateProposal(
     .executeTakeFirstOrThrow();
 }
 
-/** Clears chat messages for a trip and discards any pending proposals cleanly. */
+/** Deletes all chat messages and proposals for a trip for a clean fresh start (CHAT-6). */
 export async function clearTripChatRows(tx: Tx, tripId: string): Promise<void> {
-  const pending = await tx
-    .selectFrom("trip_proposals")
-    .select(["id", "ops_json"])
-    .where("trip_id", "=", tripId)
-    .where("status", "=", "pending")
-    .forUpdate()
-    .execute();
-
-  for (const row of pending) {
-    const rawOps = Array.isArray(row.ops_json) ? row.ops_json : [];
-    const nextOps = rawOps.map((op) =>
-      op && typeof op === "object" && (op as { status?: unknown }).status === "pending"
-        ? { ...(op as Record<string, unknown>), status: "dismissed" }
-        : op,
-    );
-    await tx
-      .updateTable("trip_proposals")
-      .set({
-        status: "discarded",
-        ops_json: JSON.stringify(nextOps),
-        resolved_at: sql<Date>`now()`,
-      })
-      .where("id", "=", row.id)
-      .execute();
-  }
-
+  await tx.deleteFrom("trip_proposals").where("trip_id", "=", tripId).execute();
   await tx.deleteFrom("trip_chat_messages").where("trip_id", "=", tripId).execute();
 }

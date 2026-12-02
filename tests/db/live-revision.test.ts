@@ -65,7 +65,7 @@ describe("trip revision (TRIP-11)", () => {
     expect((await tripRev(owner, t.id)).revision).not.toBe((await tripRev(viewer, t.id)).revision);
   });
 
-  it("moves when an event is added or a connected chat changes one, and when your role changes", async () => {
+  it("moves when an event is added or the AI planner changes one, and when your role changes", async () => {
     const t = await createTrip(testDb(), owner, tripInput, NOW);
     await grant(t.id, editor, "accepted", "editor");
     const first = (await tripRev(editor, t.id)).revision;

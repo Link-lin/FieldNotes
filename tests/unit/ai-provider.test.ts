@@ -294,6 +294,40 @@ describe("provider adapter (/v1/responses and /v1/chat/completions)", () => {
     ).rejects.toSatisfy((err: unknown) => err instanceof AiProviderError && err.code === "aborted");
   });
 
+  it("throws upstream_truncated when an SSE stream closes without completion", async () => {
+    nextHandler = (_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write('event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Halfway"}\n\n');
+      res.end();
+    };
+    await expect(
+      collect(
+        streamProviderTurn({
+          config: { baseUrl, apiKey: null, model: "gpt-5.4", mode: "responses" },
+          instructions: "sys",
+          messages: [{ role: "user", content: "hi" }],
+          tools: [],
+        }),
+      ),
+    ).rejects.toMatchObject({ name: "AiProviderError", code: "upstream_truncated" });
+
+    nextHandler = (_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write('data: {"choices":[{"delta":{"content":"Halfway"},"finish_reason":null}]}\n\n');
+      res.end();
+    };
+    await expect(
+      collect(
+        streamProviderTurn({
+          config: { baseUrl, apiKey: null, model: "gpt-5.4", mode: "chat" },
+          instructions: "sys",
+          messages: [{ role: "user", content: "hi" }],
+          tools: [],
+        }),
+      ),
+    ).rejects.toMatchObject({ name: "AiProviderError", code: "upstream_truncated" });
+  });
+
   it("omits empty tools array when building requests", () => {
     const req = buildProviderRequest({
       config: { baseUrl: "http://127.0.0.1:8317/v1", apiKey: null, model: "gpt-5.4", mode: "responses" },

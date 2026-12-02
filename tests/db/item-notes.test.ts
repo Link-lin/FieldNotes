@@ -72,7 +72,7 @@ describe("event notes (TRIP-10)", () => {
   it("saves over a newer version when only the event's other fields changed, given the notes it started from (TRIP-11)", async () => {
     const t = await createTrip(testDb(), owner, tripInput, NOW);
     const i = await createItem(testDb(), owner, t.id, event({ notes: "Old" }));
-    // A connected chat moves the event after the panel opened.
+    // The AI planner moves the event after the panel opened.
     const { updateItemByAi } = await import("@/server/modules/items/items.service");
     const moved = (await updateItemByAi(testDb(), owner, t.id, i.id, { localTime: "09:30" }, NOW)).item;
     expect(moved.version).toBe(i.version + 1);

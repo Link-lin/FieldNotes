@@ -173,6 +173,7 @@ export async function applyProposal(
       if (op.kind === "delete_item") {
         const row = await loadOptionalItemForUpdate(tx, currentTrip.id, op.itemId);
         if (!row || row.deleted_at !== null) {
+          op.status = "dismissed";
           conflicts.push({
             opId: op.opId,
             message: `"${op.itemTitle}" was already deleted since this proposal was created.`,
@@ -197,6 +198,7 @@ export async function applyProposal(
       if (op.kind === "update_item") {
         const row = await loadOptionalItemForUpdate(tx, currentTrip.id, op.itemId);
         if (!row || row.deleted_at !== null) {
+          op.status = "dismissed";
           conflicts.push({
             opId: op.opId,
             message: `"${op.itemTitle}" was deleted since this proposal was created.`,

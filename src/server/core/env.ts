@@ -51,8 +51,8 @@ export type AiConfig = {
 };
 
 /**
- * In-app AI planner provider configuration (CHAT-7). Returns null when AI_BASE_URL is blank so
- * manual trip creation and editing work without an AI provider.
+ * In-app AI planner provider configuration (CHAT-7). Returns null when AI_BASE_URL is blank or
+ * invalid so manual trip creation and editing always work without crashing pages.
  */
 export function aiConfig(): AiConfig | null {
   const rawBase = process.env.AI_BASE_URL?.trim();
@@ -61,17 +61,20 @@ export function aiConfig(): AiConfig | null {
   try {
     parsed = new URL(rawBase);
   } catch {
-    throw new Error("AI_BASE_URL must be a valid http:// or https:// URL.");
+    console.error("[ai] invalid configuration");
+    return null;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error("AI_BASE_URL must be a valid http:// or https:// URL.");
+    console.error("[ai] invalid configuration");
+    return null;
   }
   const baseUrl = rawBase.replace(/\/+$/, "");
   const apiKey = process.env.AI_API_KEY?.trim() || null;
   const model = process.env.AI_MODEL?.trim() || "gpt-5.4";
   const rawMode = process.env.AI_API_MODE?.trim().toLowerCase();
   if (rawMode && rawMode !== "responses" && rawMode !== "chat") {
-    throw new Error('AI_API_MODE must be "responses" or "chat".');
+    console.error("[ai] invalid configuration");
+    return null;
   }
   const mode: AiApiMode = rawMode === "chat" ? "chat" : "responses";
   return { baseUrl, apiKey, model, mode };

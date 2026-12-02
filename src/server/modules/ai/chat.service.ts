@@ -16,16 +16,17 @@ import { getItem, ITEM_CAP, updateItemByAi } from "@/server/modules/items/items.
 import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
 import { countUsage } from "@/server/modules/usage/usage.service";
-import type {
-  AiProposedItem,
-  AiStreamEvent,
-  ChatMessageMetadata,
-  DirectChangeReceipt,
-  DraftChatRequest,
-  DraftTripState,
-  ProposalOp,
-  TripChatStateDTO,
-  TripProposalDTO,
+import {
+  MAX_CHAT_MESSAGE_CHARS,
+  type AiProposedItem,
+  type AiStreamEvent,
+  type ChatMessageMetadata,
+  type DirectChangeReceipt,
+  type DraftChatRequest,
+  type DraftTripState,
+  type ProposalOp,
+  type TripChatStateDTO,
+  type TripProposalDTO,
 } from "@/shared/ai-chat";
 import type { PlanItemDTO } from "@/shared/dto";
 import type { ItemInput } from "@/shared/schemas";
@@ -197,6 +198,7 @@ export async function streamTripChatTurn(
 
   async function* run(): AsyncGenerator<AiStreamEvent> {
     let assistantText = "";
+    let needStepSep = false;
     const directChanges: DirectChangeReceipt[] = [];
     const createdProposalIds: string[] = [];
 
@@ -233,6 +235,19 @@ export async function streamTripChatTurn(
         })) {
           if (signal?.aborted) return;
           if (chunk.type === "text_delta") {
+            if (
+              needStepSep &&
+              stepText.length === 0 &&
+              assistantText.trim().length > 0 &&
+              chunk.text.trim().length > 0
+            ) {
+              const sep = assistantText.endsWith("\n\n") ? "" : assistantText.endsWith("\n") ? "\n" : "\n\n";
+              if (sep) {
+                assistantText += sep;
+                yield { type: "token", text: sep };
+              }
+              needStepSep = false;
+            }
             stepText += chunk.text;
             assistantText += chunk.text;
             yield { type: "token", text: chunk.text };
@@ -244,6 +259,7 @@ export async function streamTripChatTurn(
         }
 
         if (stepToolCalls.length === 0) break;
+        if (assistantText.trim().length > 0) needStepSep = true;
 
         turnMessages.push({
           role: "assistant",
@@ -272,6 +288,25 @@ export async function streamTripChatTurn(
           }
 
           if (tc.name === "apply_small_change") {
+            if (directChanges.length >= 1) {
+              turnMessages.push({
+                role: "tool",
+                callId: tc.id,
+                name: tc.name,
+                output: JSON.stringify({
+                  ok: false,
+                  errors: [
+                    {
+                      path: "",
+                      code: "direct_apply_limit",
+                      message:
+                        "Only one small change can be applied directly per turn. Use propose_changes to stage additional changes for review.",
+                    },
+                  ],
+                }),
+              });
+              continue;
+            }
             const validated = validateSmallChangeArgs(parsedJson.value, {
               trip: snapshot.trip,
               itemsById: snapshot.itemsById,
@@ -492,6 +527,7 @@ export async function streamDraftChatTurn(
 
   async function* run(): AsyncGenerator<AiStreamEvent> {
     let assistantText = "";
+    let needStepSep = false;
     let emittedDraftProposal = false;
 
     const currentDraftTrip: Partial<DraftTripState> = { ...body.draftTrip };
@@ -524,6 +560,19 @@ export async function streamDraftChatTurn(
         })) {
           if (signal?.aborted) return;
           if (chunk.type === "text_delta") {
+            if (
+              needStepSep &&
+              stepText.length === 0 &&
+              assistantText.trim().length > 0 &&
+              chunk.text.trim().length > 0
+            ) {
+              const sep = assistantText.endsWith("\n\n") ? "" : assistantText.endsWith("\n") ? "\n" : "\n\n";
+              if (sep) {
+                assistantText += sep;
+                yield { type: "token", text: sep };
+              }
+              needStepSep = false;
+            }
             stepText += chunk.text;
             assistantText += chunk.text;
             yield { type: "token", text: chunk.text };
@@ -535,6 +584,7 @@ export async function streamDraftChatTurn(
         }
 
         if (stepToolCalls.length === 0) break;
+        if (assistantText.trim().length > 0) needStepSep = true;
 
         turnMessages.push({
           role: "assistant",
@@ -615,7 +665,11 @@ export async function streamDraftChatTurn(
         yield { type: "token", text: fallback };
       }
 
-      yield { type: "done", message: { role: "assistant", content: assistantText } };
+      const clampedText =
+        assistantText.length <= MAX_CHAT_MESSAGE_CHARS
+          ? assistantText
+          : `${assistantText.slice(0, MAX_CHAT_MESSAGE_CHARS - 1)}…`;
+      yield { type: "done", message: { role: "assistant", content: clampedText } };
     } catch (err) {
       if (signal?.aborted) return;
       if (err instanceof AiProviderError) {

@@ -531,6 +531,10 @@ describe("staged proposals: apply, partial apply, conflicts, dismiss, roles, and
     const afterClear = (await (await chatRoute.GET(req("GET"), ctx({ tripId: trip.id }))).json()) as TripChatStateDTO;
     expect(afterClear.messages).toEqual([]);
     expect(afterClear.pendingProposals).toEqual([]);
+    // Clear chat deletes proposal rows outright so no ops_json content lingers (CHAT-6).
+    expect(await testDb().selectFrom("trip_proposals").select("id").where("trip_id", "=", trip.id).execute()).toEqual(
+      [],
+    );
 
     // Whole-proposal dismiss test
     queue.push(
@@ -669,6 +673,145 @@ describe("/api/ai/chat/draft, extended POST /api/trips, cascade delete, and rate
     await deleteTrip(testDb(), owner, createdTrip.id, detail.trip.version);
     expect(await testDb().selectFrom("trip_chat_messages").select("id").execute()).toHaveLength(0);
     expect(await testDb().selectFrom("trip_proposals").select("id").execute()).toHaveLength(0);
+  });
+
+  it("caps direct apply at 1 per turn, separates multi-step text, and auto-dismisses orphaned proposal ops", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    const existing = await createItem(
+      testDb(),
+      owner,
+      trip.id,
+      event({ title: "Temp Stop", localDate: "2026-11-16", localTime: "10:00" }),
+      NOW,
+    );
+    session.actor = owner;
+
+    // Emit two apply_small_change calls in one response (plus prefix text across steps).
+    queue.push(
+      (_req, res) =>
+        writeResponsesEvents(res, [
+          {
+            event: "response.output_text.delta",
+            data: { type: "response.output_text.delta", delta: "First pass for you." },
+          },
+          {
+            event: "response.output_item.done",
+            data: {
+              type: "response.output_item.done",
+              output_index: 0,
+              item: {
+                id: "fc_1",
+                type: "function_call",
+                call_id: "call_small_1",
+                name: "apply_small_change",
+                arguments: JSON.stringify({
+                  action: "add_item",
+                  summary: "Added Coffee",
+                  item: { type: "meal", title: "Coffee", localDate: "2026-11-16", localTime: "08:00" },
+                }),
+              },
+            },
+          },
+          {
+            event: "response.output_item.done",
+            data: {
+              type: "response.output_item.done",
+              output_index: 1,
+              item: {
+                id: "fc_2",
+                type: "function_call",
+                call_id: "call_small_2",
+                name: "apply_small_change",
+                arguments: JSON.stringify({
+                  action: "add_item",
+                  summary: "Added Lunch",
+                  item: { type: "meal", title: "Lunch", localDate: "2026-11-16", localTime: "12:30" },
+                }),
+              },
+            },
+          },
+          { event: "response.completed", data: { type: "response.completed", response: { output: [] } } },
+        ]),
+      responsesText("I've added Coffee directly."),
+    );
+
+    const turnEvents = await readSseEvents(
+      await chatRoute.POST(req("POST", { message: "Add coffee and lunch" }), ctx({ tripId: trip.id })),
+    );
+    const directEvents = turnEvents.filter((e) => e.type === "direct_change");
+    expect(directEvents).toHaveLength(1);
+    const doneEvt = turnEvents.find((e) => e.type === "done");
+    expect(doneEvt?.type).toBe("done");
+    if (doneEvt?.type === "done") {
+      expect(doneEvt.message.content).toBe("First pass for you.\n\nI've added Coffee directly.");
+    }
+    // Second tool call received the direct_apply_limit error in the continuation request.
+    const secondReqInput = seenRequests[seenRequests.length - 1]!.body.input as Array<Record<string, unknown>>;
+    const secondToolOut = secondReqInput.find(
+      (m) => m.type === "function_call_output" && m.call_id === "call_small_2",
+    );
+    expect(String(secondToolOut?.output ?? "")).toContain("direct_apply_limit");
+
+    // Stage an update_item proposal, delete the target item manually, then apply -> op is auto-dismissed.
+    queue.push(
+      responsesToolCall("call_orphan", "propose_changes", {
+        summary: "Adjust temp stop",
+        ops: [{ kind: "update_item", itemId: existing.id, patch: { localTime: "11:00" } }],
+      }),
+      responsesText("Proposed adjusting Temp Stop."),
+    );
+    const propEvts = await readSseEvents(
+      await chatRoute.POST(req("POST", { message: "Move Temp Stop" }), ctx({ tripId: trip.id })),
+    );
+    const prop = propEvts.find((e) => e.type === "proposal");
+    if (prop?.type !== "proposal") throw new Error("Expected proposal");
+
+    const { deleteItem } = await import("@/server/modules/items/items.service");
+    await deleteItem(testDb(), owner, trip.id, existing.id, existing.version);
+
+    const applyRes = await applyRoute.POST(req("POST", {}), ctx({ tripId: trip.id, proposalId: prop.proposal.id }));
+    expect(applyRes.status).toBe(200);
+    const applied = (await applyRes.json()) as ApplyProposalResponse;
+    expect(applied.conflicts).toHaveLength(1);
+    expect(applied.proposal.status).toBe("discarded");
+    expect(applied.proposal.ops[0]?.status).toBe("dismissed");
+  });
+
+  it("clamps >8,000-char draft assistant replies so subsequent draft turns never fail with 422", async () => {
+    session.actor = owner;
+    const hugeReply = "Day 1 itinerary details. ".repeat(400); // > 9,000 chars
+    expect(hugeReply.length).toBeGreaterThan(8000);
+    queue.push(responsesText(hugeReply), responsesText("Shorter follow-up."));
+
+    const turn1 = await readSseEvents(
+      await draftRoute.POST(
+        req("POST", {
+          messages: [{ role: "user", content: "Write a very detailed 7-day Japan itinerary" }],
+          draftTrip: {},
+          draftItems: [],
+        }),
+      ),
+    );
+    const done1 = turn1.find((e) => e.type === "done");
+    if (done1?.type !== "done") throw new Error("Expected done");
+    expect(done1.message.content.length).toBe(8000);
+    expect(done1.message.content.endsWith("…")).toBe(true);
+
+    // Sending that exact returned assistant message back on turn 2 must pass validation (200, not 422).
+    const turn2Res = await draftRoute.POST(
+      req("POST", {
+        messages: [
+          { role: "user", content: "Write a very detailed 7-day Japan itinerary" },
+          { role: "assistant", content: done1.message.content },
+          { role: "user", content: "Now add Kyoto" },
+        ],
+        draftTrip: {},
+        draftItems: [],
+      }),
+    );
+    expect(turn2Res.status).toBe(200);
+    const turn2 = await readSseEvents(turn2Res);
+    expect(turn2.some((e) => e.type === "done")).toBe(true);
   });
 
   it("rate-limits excessive chat turns with 429", async () => {

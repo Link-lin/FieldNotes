@@ -508,9 +508,12 @@ async function* readResponsesStream(body: ReadableStream<Uint8Array>): AsyncGene
     }
   }
 
+  let emittedToolCall = false;
   for (const entry of pending) {
+    if (entry.emitted) emittedToolCall = true;
     if (!entry.emitted && entry.done && entry.name) {
       entry.emitted = true;
+      emittedToolCall = true;
       yield {
         type: "tool_call",
         call: { id: entry.callId, name: entry.name, argumentsJson: entry.argumentsJson || "{}" },
@@ -518,6 +521,12 @@ async function* readResponsesStream(body: ReadableStream<Uint8Array>): AsyncGene
     }
   }
   if (!completed) {
+    if (!emittedToolCall) {
+      throw new AiProviderError(
+        "upstream_truncated",
+        "The AI provider disconnected before finishing its reply. Try again.",
+      );
+    }
     yield { type: "completed" };
   }
 }
@@ -550,6 +559,8 @@ async function* readChatCompletionsStream(body: ReadableStream<Uint8Array>): Asy
       }
     }
   };
+
+  let sawFinish = false;
 
   for await (const frame of parseSseStream(body)) {
     const trimmed = frame.data.trim();
@@ -600,10 +611,17 @@ async function* readChatCompletionsStream(body: ReadableStream<Uint8Array>): Asy
     }
     const finishReason = choice.finish_reason;
     if (typeof finishReason === "string" && finishReason.length > 0) {
+      sawFinish = true;
       yield* flushCalls();
     }
   }
 
+  if (!sawFinish) {
+    throw new AiProviderError(
+      "upstream_truncated",
+      "The AI provider disconnected before finishing its reply. Try again.",
+    );
+  }
   yield* flushCalls();
   yield { type: "completed" };
 }

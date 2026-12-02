@@ -39,17 +39,24 @@ describe("aiConfig (CHAT-7)", () => {
     });
   });
 
-  it("rejects malformed or non-http(s) AI_BASE_URL values", () => {
+  it("returns null and logs a safe error for malformed or non-http(s) AI_BASE_URL values", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubEnv("AI_BASE_URL", "not-a-url");
-    expect(() => aiConfig()).toThrow("AI_BASE_URL must be a valid http:// or https:// URL.");
+    expect(aiConfig()).toBeNull();
 
     vi.stubEnv("AI_BASE_URL", "ftp://proxy.example.com/v1");
-    expect(() => aiConfig()).toThrow("AI_BASE_URL must be a valid http:// or https:// URL.");
+    expect(aiConfig()).toBeNull();
+
+    expect(spy).toHaveBeenCalledWith("[ai] invalid configuration");
+    spy.mockRestore();
   });
 
-  it("rejects invalid AI_API_MODE values instead of silently falling back", () => {
+  it("returns null and logs a safe error for invalid AI_API_MODE values", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubEnv("AI_BASE_URL", "http://127.0.0.1:8317/v1");
     vi.stubEnv("AI_API_MODE", "other");
-    expect(() => aiConfig()).toThrow('AI_API_MODE must be "responses" or "chat".');
+    expect(aiConfig()).toBeNull();
+    expect(spy).toHaveBeenCalledWith("[ai] invalid configuration");
+    spy.mockRestore();
   });
 });
