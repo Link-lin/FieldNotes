@@ -1,22 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
   boxesOverlap,
+  boxInsideCircle,
   DEFAULT_HOME,
   groupStatus,
   initialGlobeRotation,
   markerAppearance,
   placeMarkerLabel,
   rotationForPoint,
+  statusPriority,
   type Box,
   type Bounds,
+  type Circle,
   type MarkerStyleTokens,
 } from "@/features/dashboard/Dashboard/Globe/globe-layout";
 
 const PAPER_TOKENS: MarkerStyleTokens = {
   markerStyle: "pin",
   markerUpcoming: "#de4f2a",
-  markerOngoing: "#de4f2a",
-  markerPast: "#516b55",
+  markerOngoing: "#3a3026",
+  markerPast: "#766a55",
   markerPastFill: "#faf5e8",
   markerOutline: "transparent",
   surface: "#faf5e8",
@@ -36,7 +39,7 @@ const INSTRUMENT_TOKENS: MarkerStyleTokens = {
 
 const ARCHIPELAGO_TOKENS: MarkerStyleTokens = {
   markerStyle: "flag",
-  markerUpcoming: "#f5c242",
+  markerUpcoming: "#ffd166",
   markerOngoing: "#ff7a5c",
   markerPast: "#1f2340",
   markerPastFill: "#fffdf8",
@@ -95,11 +98,18 @@ describe("markerAppearance", () => {
       stroke: "#faf5e8",
       flagFill: null,
     });
+    expect(markerAppearance("ongoing", PAPER_TOKENS)).toEqual({
+      shape: "diamond",
+      style: "pin",
+      fill: "#3a3026",
+      stroke: "#faf5e8",
+      flagFill: null,
+    });
     expect(markerAppearance("past", PAPER_TOKENS)).toEqual({
       shape: "ring",
       style: "pin",
       fill: "#faf5e8",
-      stroke: "#516b55",
+      stroke: "#766a55",
       flagFill: null,
     });
   });
@@ -134,7 +144,7 @@ describe("markerAppearance", () => {
       style: "flag",
       fill: "#fffdf8",
       stroke: "#1f2340",
-      flagFill: "#f5c242",
+      flagFill: "#ffd166",
     });
     expect(markerAppearance("past", ARCHIPELAGO_TOKENS)).toEqual({
       shape: "ring",
@@ -148,6 +158,7 @@ describe("markerAppearance", () => {
 
 describe("placeMarkerLabel", () => {
   const bounds: Bounds = { minX: 40, maxX: 360, minY: 40, maxY: 360 };
+  const circle: Circle = { cx: 200, cy: 200, r: 160 };
 
   function assertInsideBounds(box: Box, b: Bounds) {
     expect(box[0]).toBeGreaterThanOrEqual(b.minX);
@@ -156,31 +167,57 @@ describe("placeMarkerLabel", () => {
     expect(box[1] + box[3]).toBeLessThanOrEqual(b.maxY);
   }
 
-  it("clamps edge markers strictly inside the globe edge and clear of the marker itself", () => {
+  it("clamps edge and diagonal rim markers strictly inside the globe circle and clear of the marker", () => {
+    // All test pins lie inside the globe circle (r = 160 around (200, 200)), including 45-degree diagonal rims.
     const edgePins: Array<[number, number]> = [
-      [352, 200], // right edge
-      [48, 200], // left edge
-      [200, 48], // top edge
-      [200, 352], // bottom edge
-      [345, 55], // top-right corner
+      [352, 200], // right rim
+      [48, 200], // left rim
+      [200, 48], // top rim
+      [200, 352], // bottom rim
+      [304, 96], // NE diagonal rim (~147 px from center)
+      [96, 96], // NW diagonal rim
+      [304, 304], // SE diagonal rim
+      [96, 304], // SW diagonal rim
     ];
     for (const [x, y] of edgePins) {
       const markerBox: Box = [x - 10, y - 10, 20, 20];
-      const placed = placeMarkerLabel(x, y, 120, 22, bounds, [markerBox], []);
+      const placed = placeMarkerLabel(x, y, 110, 22, bounds, [markerBox], [], { circle });
       expect(placed).not.toBeNull();
       assertInsideBounds(placed!, bounds);
+      expect(boxInsideCircle(placed!, circle)).toBe(true);
       expect(boxesOverlap(placed!, markerBox)).toBe(false);
     }
   });
 
+  it("keeps labels clear of floating avoidBoxes such as the desktop StatusCard", () => {
+    const statusCard: Box = [40, 40, 140, 120];
+    const x = 145;
+    const y = 170;
+    const markerBox: Box = [x - 10, y - 10, 20, 20];
+    const placed = placeMarkerLabel(x, y, 110, 22, bounds, [markerBox], [], {
+      circle,
+      avoidBoxes: [statusCard],
+    });
+    expect(placed).not.toBeNull();
+    expect(boxInsideCircle(placed!, circle)).toBe(true);
+    expect(boxesOverlap(placed!, statusCard)).toBe(false);
+    expect(boxesOverlap(placed!, markerBox)).toBe(false);
+  });
+
   it("clears Archipelago flag poles without overlapping the marker or flag box", () => {
-    const x = 335;
-    const y = 70;
-    const flagMarkerBox: Box = [x - 10, y - 30, 34, 40];
-    const placed = placeMarkerLabel(x, y, 110, 22, bounds, [flagMarkerBox], [], { flag: true });
+    const x = 290;
+    const y = 110;
+    const flagMarkerBox: Box = [x - 13, y - 40, 44, 52];
+    const placed = placeMarkerLabel(x, y, 100, 22, bounds, [flagMarkerBox], [], { flag: true, circle });
     expect(placed).not.toBeNull();
     assertInsideBounds(placed!, bounds);
+    expect(boxInsideCircle(placed!, circle)).toBe(true);
     expect(boxesOverlap(placed!, flagMarkerBox)).toBe(false);
+  });
+
+  it("ranks status priority ongoing > upcoming > past for label placement", () => {
+    expect(statusPriority("ongoing")).toBeLessThan(statusPriority("upcoming"));
+    expect(statusPriority("upcoming")).toBeLessThan(statusPriority("past"));
   });
 
   it("avoids already-placed labels and falls back on force without ever covering a marker", () => {
