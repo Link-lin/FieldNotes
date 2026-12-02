@@ -1,0 +1,687 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Actor } from "@/server/auth/actor";
+import { resetRateLimits } from "@/server/core/rate-limit";
+import {
+  createItem,
+  restoreItem,
+  reviewItems,
+  updateItem,
+  updateItemBooking,
+} from "@/server/modules/items/items.service";
+import { createTrip, deleteTrip, getTripDetail } from "@/server/modules/trips/trips.service";
+import {
+  aiStreamEventSchema,
+  type AiStreamEvent,
+  type ApplyProposalResponse,
+  type TripChatStateDTO,
+} from "@/shared/ai-chat";
+import { event, grant, makeActor, NOW, reset, testDb, tripInput } from "./helpers";
+
+const session = vi.hoisted(() => ({ actor: null as Actor | null }));
+vi.mock("@/server/auth/session", async () => {
+  const { HttpError } = await import("@/server/core/http/errors");
+  return {
+    currentActor: async () => session.actor,
+    requireActor: async () => {
+      if (!session.actor) throw new HttpError(401, "unauthenticated", "Sign in to continue.");
+      return session.actor;
+    },
+  };
+});
+
+const tripsRoute = await import("@/app/api/trips/route");
+const chatRoute = await import("@/app/api/trips/[tripId]/chat/route");
+const applyRoute = await import("@/app/api/trips/[tripId]/proposals/[proposalId]/apply/route");
+const dismissRoute = await import("@/app/api/trips/[tripId]/proposals/[proposalId]/dismiss/route");
+const draftRoute = await import("@/app/api/ai/chat/draft/route");
+
+type MockReq = { path: string; body: Record<string, unknown> };
+type MockStep = (req: MockReq, res: ServerResponse) => void;
+
+let server: Server;
+let mockBaseUrl = "";
+let queue: MockStep[] = [];
+const seenRequests: MockReq[] = [];
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+function writeResponsesEvents(res: ServerResponse, events: Array<{ event: string; data: unknown }>) {
+  res.writeHead(200, { "Content-Type": "text/event-stream" });
+  for (const e of events) {
+    res.write(`event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`);
+  }
+  res.end();
+}
+
+function responsesText(text: string): MockStep {
+  return (_req, res) =>
+    writeResponsesEvents(res, [
+      { event: "response.output_text.delta", data: { type: "response.output_text.delta", delta: text } },
+      { event: "response.completed", data: { type: "response.completed", response: { output: [] } } },
+    ]);
+}
+
+function responsesToolCall(callId: string, name: string, args: unknown, prefixText = ""): MockStep {
+  const argsJson = JSON.stringify(args);
+  return (_req, res) =>
+    writeResponsesEvents(res, [
+      ...(prefixText
+        ? [{ event: "response.output_text.delta", data: { type: "response.output_text.delta", delta: prefixText } }]
+        : []),
+      {
+        event: "response.output_item.added",
+        data: {
+          type: "response.output_item.added",
+          output_index: 0,
+          item: { id: `item_${callId}`, type: "function_call", call_id: callId, name, arguments: "" },
+        },
+      },
+      {
+        event: "response.function_call_arguments.delta",
+        data: {
+          type: "response.function_call_arguments.delta",
+          item_id: `item_${callId}`,
+          output_index: 0,
+          delta: argsJson,
+        },
+      },
+      {
+        event: "response.output_item.done",
+        data: {
+          type: "response.output_item.done",
+          output_index: 0,
+          item: { id: `item_${callId}`, type: "function_call", call_id: callId, name, arguments: argsJson },
+        },
+      },
+      { event: "response.completed", data: { type: "response.completed", response: { output: [] } } },
+    ]);
+}
+
+function chatCompletionsToolCall(callId: string, name: string, args: unknown): MockStep {
+  const argsJson = JSON.stringify(args);
+  return (_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    res.write(
+      `data: ${JSON.stringify({
+        choices: [
+          {
+            delta: {
+              tool_calls: [{ index: 0, id: callId, type: "function", function: { name, arguments: argsJson } }],
+            },
+            finish_reason: "tool_calls",
+          },
+        ],
+      })}\n\n`,
+    );
+    res.write("data: [DONE]\n\n");
+    res.end();
+  };
+}
+
+function chatCompletionsText(text: string): MockStep {
+  return (_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: "stop" }] })}\n\n`);
+    res.write("data: [DONE]\n\n");
+    res.end();
+  };
+}
+
+async function readSseEvents(res: Response): Promise<AiStreamEvent[]> {
+  const text = await res.text();
+  const events: AiStreamEvent[] = [];
+  for (const chunk of text.split("\n\n")) {
+    const line = chunk
+      .split("\n")
+      .find((l) => l.startsWith("data:"))
+      ?.slice(5)
+      .trim();
+    if (!line) continue;
+    events.push(aiStreamEventSchema.parse(JSON.parse(line)));
+  }
+  return events;
+}
+
+const ORIGIN = "http://localhost:3000";
+const req = (method: string, body?: unknown, origin: string | null = ORIGIN) =>
+  new Request(`${ORIGIN}/api/ai-test`, {
+    method,
+    headers: { "content-type": "application/json", ...(origin ? { origin } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+const ctx = <T extends object>(p: T) => ({ params: Promise.resolve(p) });
+
+let owner: Actor, editor: Actor, viewer: Actor, stranger: Actor;
+
+beforeAll(async () => {
+  server = createServer(async (incoming, res) => {
+    const raw = await readBody(incoming);
+    const parsed: MockReq = {
+      path: incoming.url ?? "",
+      body: raw ? (JSON.parse(raw) as Record<string, unknown>) : {},
+    };
+    seenRequests.push(parsed);
+    const step = queue.shift();
+    if (!step) {
+      res.writeHead(500).end("Unexpected AI request");
+      return;
+    }
+    step(parsed, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  if (!addr || typeof addr === "string") throw new Error("Failed to bind mock server");
+  mockBaseUrl = `http://127.0.0.1:${addr.port}/v1`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+});
+
+beforeEach(async () => {
+  await reset();
+  resetRateLimits();
+  queue = [];
+  seenRequests.length = 0;
+  owner = await makeActor("owner@example.com", "Link");
+  editor = await makeActor("editor@example.com", "Alex");
+  viewer = await makeActor("viewer@example.com", "Sam");
+  stranger = await makeActor("stranger@example.com", "Eve");
+  session.actor = null;
+  vi.stubEnv("AI_BASE_URL", mockBaseUrl);
+  vi.stubEnv("AI_API_KEY", "test-key");
+  vi.stubEnv("AI_MODEL", "gpt-5.4");
+  vi.stubEnv("AI_API_MODE", "responses");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("AI chat authorization, origin checks, and unconfigured fallback (CHAT-2, CHAT-6, CHAT-7)", () => {
+  it("returns 503 on chat/draft turns and aiConfigured: false on GET when AI_BASE_URL is unset", async () => {
+    vi.stubEnv("AI_BASE_URL", "");
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    session.actor = owner;
+
+    const getRes = await chatRoute.GET(req("GET"), ctx({ tripId: trip.id }));
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers.get("cache-control")).toContain("no-store");
+    const state = (await getRes.json()) as TripChatStateDTO;
+    expect(state).toEqual({ aiConfigured: false, messages: [], pendingProposals: [] });
+
+    const postRes = await chatRoute.POST(req("POST", { message: "Hi" }), ctx({ tripId: trip.id }));
+    expect(postRes.status).toBe(503);
+    expect((await postRes.json()).error.code).toBe("ai_not_configured");
+
+    const draftRes = await draftRoute.POST(req("POST", { messages: [{ role: "user", content: "Plan Kyoto" }] }));
+    expect(draftRes.status).toBe(503);
+    expect((await draftRes.json()).error.code).toBe("ai_not_configured");
+  });
+
+  it("enforces session, Origin, and viewer/editor/stranger role boundaries", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    await grant(trip.id, viewer, "accepted", "viewer");
+    await grant(trip.id, editor, "accepted", "editor");
+
+    // Unauthenticated -> 401
+    expect((await chatRoute.GET(req("GET"), ctx({ tripId: trip.id }))).status).toBe(401);
+    expect((await draftRoute.POST(req("POST", { messages: [{ role: "user", content: "Hi" }] }))).status).toBe(401);
+
+    // Bad Origin -> 403
+    session.actor = owner;
+    expect(
+      (await chatRoute.POST(req("POST", { message: "Hi" }, "https://evil.example"), ctx({ tripId: trip.id }))).status,
+    ).toBe(403);
+    expect((await chatRoute.DELETE(req("DELETE", undefined, null), ctx({ tripId: trip.id }))).status).toBe(403);
+    expect((await draftRoute.POST(req("POST", { messages: [{ role: "user", content: "Hi" }] }, null))).status).toBe(
+      403,
+    );
+
+    // Viewer -> 403 everywhere
+    session.actor = viewer;
+    expect((await chatRoute.GET(req("GET"), ctx({ tripId: trip.id }))).status).toBe(403);
+    expect((await chatRoute.POST(req("POST", { message: "Hi" }), ctx({ tripId: trip.id }))).status).toBe(403);
+    expect((await chatRoute.DELETE(req("DELETE"), ctx({ tripId: trip.id }))).status).toBe(403);
+    expect((await draftRoute.POST(req("POST", { messages: [{ role: "user", content: "Hi" }] }))).status).toBe(403);
+
+    // Stranger -> 404 on trip chat, 403 on draft
+    session.actor = stranger;
+    expect((await chatRoute.GET(req("GET"), ctx({ tripId: trip.id }))).status).toBe(404);
+    expect((await chatRoute.POST(req("POST", { message: "Hi" }), ctx({ tripId: trip.id }))).status).toBe(404);
+    expect((await draftRoute.POST(req("POST", { messages: [{ role: "user", content: "Hi" }] }))).status).toBe(403);
+
+    // Non-allowlisted editor -> allowed on trip chat, denied on /api/ai/chat/draft
+    session.actor = editor;
+    expect((await chatRoute.GET(req("GET"), ctx({ tripId: trip.id }))).status).toBe(200);
+    expect((await draftRoute.POST(req("POST", { messages: [{ role: "user", content: "Hi" }] }))).status).toBe(403);
+  });
+});
+
+describe("direct apply, self-correction, and chat/completions fallback (CHAT-3, CHAT-4, CHAT-5)", () => {
+  it("self-corrects when the model emits Booked or an invalid date, then direct-applies add_item and update_item with Undo metadata", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    const existing = await createItem(testDb(), owner, trip.id, event({ title: "Ramen", localTime: "18:00" }), NOW);
+    session.actor = owner;
+
+    // Turn 1: model first tries Booked (rejected by server) -> self-corrects in step 2 to needs_booking -> succeeds!
+    queue.push(
+      responsesToolCall("call_bad", "apply_small_change", {
+        action: "add_item",
+        summary: "Add tea ceremony",
+        item: {
+          type: "activity",
+          title: "Uji Tea Ceremony",
+          bookingStatus: "booked",
+          localDate: "2026-02-30",
+          localTime: "14:00",
+        },
+      }),
+      responsesToolCall("call_good", "apply_small_change", {
+        action: "add_item",
+        summary: "Add Uji Tea Ceremony",
+        item: {
+          type: "activity",
+          title: "Uji Tea Ceremony",
+          bookingStatus: "needs_booking",
+          localDate: "2026-11-18",
+          localTime: "14:00",
+          location: "Uji, Kyoto",
+          plannedPrice: { amount: "35", currency: "USD" },
+        },
+      }),
+      responsesText("Added Uji Tea Ceremony on Nov 18 at 14:00 as an unverified estimate."),
+    );
+
+    const res = await chatRoute.POST(req("POST", { message: "Add a tea ceremony in Uji" }), ctx({ tripId: trip.id }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect(res.headers.get("x-accel-buffering")).toBe("no");
+
+    const events = await readSseEvents(res);
+    expect(seenRequests).toHaveLength(3);
+    // Verify the error feedback was passed back in step 2
+    const step2Input = seenRequests[1]!.body.input as Array<{ type: string; output?: string }>;
+    const toolErrOutput = step2Input.find((i) => i.type === "function_call_output")?.output ?? "";
+    expect(toolErrOutput).toContain('"ok":false');
+
+    const directEvt = events.find((e) => e.type === "direct_change");
+    expect(directEvt).toBeDefined();
+    if (directEvt?.type === "direct_change") {
+      expect(directEvt.receipt.kind).toBe("add_item");
+      expect(directEvt.receipt.title).toBe("Uji Tea Ceremony");
+      expect(directEvt.receipt.undoPayload).toEqual({ kind: "delete_created" });
+    }
+    const doneEvt = events.find((e) => e.type === "done");
+    expect(doneEvt?.type).toBe("done");
+
+    const detailAfterAdd = await getTripDetail(testDb(), owner, trip.id, NOW);
+    const added = detailAfterAdd.items.find((i) => i.title === "Uji Tea Ceremony")!;
+    expect(added.source).toBe("ai");
+    expect(added.bookingStatus).toBe("needs_booking");
+    expect(added.plannedPrice).toEqual({ amount: "35", currency: "USD", label: "estimate", source: "ai" });
+    expect(added.reviewedAt).toBeNull();
+
+    // Mark AI draft reviewed, then update it via chat completions mode to test both mode="chat" and update Undo metadata
+    await reviewItems(
+      testDb(),
+      owner,
+      trip.id,
+      { items: [{ id: added.id, expectedVersion: added.version }], reviewed: true },
+      NOW,
+    );
+
+    vi.stubEnv("AI_API_MODE", "chat");
+    queue.push(
+      chatCompletionsToolCall("call_upd", "apply_small_change", {
+        action: "update_item",
+        summary: "Move Ramen to 19:30",
+        itemId: existing.id,
+        patch: { localTime: "19:30", plannedPrice: { amount: "22", currency: "USD" } },
+      }),
+      chatCompletionsText("Moved Ramen to 19:30."),
+    );
+
+    const res2 = await chatRoute.POST(req("POST", { message: "Move Ramen to 19:30" }), ctx({ tripId: trip.id }));
+    const events2 = await readSseEvents(res2);
+    expect(seenRequests.at(-1)!.path).toBe("/v1/chat/completions");
+
+    const updEvt = events2.find((e) => e.type === "direct_change");
+    expect(updEvt?.type).toBe("direct_change");
+    if (updEvt?.type === "direct_change") {
+      expect(updEvt.receipt.kind).toBe("update_item");
+      expect(updEvt.receipt.undoPayload).toEqual({
+        kind: "restore_fields",
+        before: { localTime: "18:00", plannedPrice: null },
+      });
+    }
+
+    const detailAfterUpd = await getTripDetail(testDb(), owner, trip.id, NOW);
+    const updatedRamen = detailAfterUpd.items.find((i) => i.id === existing.id)!;
+    expect(updatedRamen.localTime).toBe("19:30");
+    expect(updatedRamen.plannedPrice).toEqual({ amount: "22", currency: "USD", label: "estimate", source: "ai" });
+
+    // Check GET /chat returns messages in exact order with metadata
+    const chatState = (await (await chatRoute.GET(req("GET"), ctx({ tripId: trip.id }))).json()) as TripChatStateDTO;
+    expect(chatState.aiConfigured).toBe(true);
+    expect(chatState.messages.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(chatState.messages[1]!.metadata?.directChanges?.[0]?.title).toBe("Uji Tea Ceremony");
+    expect(chatState.messages[3]!.metadata?.directChanges?.[0]?.undoPayload?.kind).toBe("restore_fields");
+
+    // Verify AI cannot alter booking status of a user-Booked item
+    await updateItemBooking(
+      testDb(),
+      owner,
+      trip.id,
+      updatedRamen.id,
+      { bookingStatus: "booked", bookingDueDate: null, expectedVersion: updatedRamen.version },
+      NOW,
+    );
+    vi.stubEnv("AI_API_MODE", "responses");
+    queue.push(
+      responsesToolCall("call_booked_err", "apply_small_change", {
+        action: "update_item",
+        summary: "Unbook Ramen",
+        itemId: updatedRamen.id,
+        patch: { bookingStatus: "Not required" },
+      }),
+      responsesText("That item is already marked Booked, so only you can change its booking status."),
+    );
+    const res3 = await chatRoute.POST(req("POST", { message: "Mark Ramen not required" }), ctx({ tripId: trip.id }));
+    await readSseEvents(res3);
+    const stillBooked = (await getTripDetail(testDb(), owner, trip.id, NOW)).items.find(
+      (i) => i.id === updatedRamen.id,
+    )!;
+    expect(stillBooked.bookingStatus).toBe("booked");
+  });
+});
+
+describe("staged proposals: apply, partial apply, conflicts, dismiss, roles, and clear chat (CHAT-4, CHAT-5, CHAT-6)", () => {
+  it("supports staging all 4 op kinds, partial apply, baseVersion conflict detection, role enforcement, and clear chat", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    await grant(trip.id, editor, "accepted", "editor");
+    const itemA = await createItem(testDb(), owner, trip.id, event({ title: "Temple Walk", localTime: "09:00" }), NOW);
+    const itemB = await createItem(testDb(), owner, trip.id, event({ title: "Old Transfer", localTime: "11:00" }), NOW);
+
+    session.actor = owner;
+    queue.push(
+      responsesToolCall("call_prop", "propose_changes", {
+        summary: "Refresh Kyoto schedule",
+        ops: [
+          { kind: "set_trip_details", title: "Kyoto & Osaka Autumn", budget: { amount: "4200", currency: "USD" } },
+          {
+            kind: "add_item",
+            item: {
+              type: "meal",
+              title: "Nishiki Market Lunch",
+              localDate: "2026-11-17",
+              localTime: "12:30",
+              location: "Nishiki Market, Kyoto",
+              plannedPrice: { amount: "2500", currency: "JPY" },
+            },
+          },
+          { kind: "update_item", itemId: itemA.id, patch: { localTime: "08:30" } },
+          { kind: "delete_item", itemId: itemB.id, reason: "Walking is faster" },
+        ],
+      }),
+      responsesText("I proposed 4 changes on the trip page for your review."),
+    );
+
+    const streamRes = await chatRoute.POST(
+      req("POST", { message: "Optimize my day and bump budget" }),
+      ctx({ tripId: trip.id }),
+    );
+    const events = await readSseEvents(streamRes);
+    const propEvt = events.find((e) => e.type === "proposal");
+    expect(propEvt?.type).toBe("proposal");
+    if (propEvt?.type !== "proposal") throw new Error("Expected proposal event");
+    const proposal = propEvt.proposal;
+    expect(proposal.ops).toHaveLength(4);
+    const [detailsOp, addOp, updateOp, deleteOp] = proposal.ops;
+
+    // Editor cannot apply a proposal containing set_trip_details (neither batch nor single-op)
+    session.actor = editor;
+    expect(
+      (await applyRoute.POST(req("POST", { opId: detailsOp!.opId }), ctx({ tripId: trip.id, proposalId: proposal.id })))
+        .status,
+    ).toBe(403);
+    expect((await applyRoute.POST(req("POST", {}), ctx({ tripId: trip.id, proposalId: proposal.id }))).status).toBe(
+      403,
+    );
+
+    // Editor CAN partially apply the add_item op alone
+    const partialRes = await applyRoute.POST(
+      req("POST", { opId: addOp!.opId }),
+      ctx({ tripId: trip.id, proposalId: proposal.id }),
+    );
+    expect(partialRes.status).toBe(200);
+    const partialBody = (await partialRes.json()) as ApplyProposalResponse;
+    expect(partialBody.appliedItemIds).toHaveLength(1);
+    expect(partialBody.conflicts).toEqual([]);
+    expect(partialBody.proposal.status).toBe("pending");
+    expect(partialBody.proposal.ops.find((o) => o.opId === addOp!.opId)?.status).toBe("applied");
+
+    // Manual edit to itemA bumps its version -> updateOp now has stale baseVersion!
+    await updateItem(
+      testDb(),
+      owner,
+      trip.id,
+      itemA.id,
+      { item: event({ title: "Temple Walk (Manual)", localTime: "09:15" }), expectedVersion: itemA.version },
+      NOW,
+    );
+
+    // Owner batch-applies remaining pending ops: detailsOp and deleteOp succeed, updateOp reports conflict without overwriting!
+    session.actor = owner;
+    const batchRes = await applyRoute.POST(req("POST", {}), ctx({ tripId: trip.id, proposalId: proposal.id }));
+    expect(batchRes.status).toBe(200);
+    const batchBody = (await batchRes.json()) as ApplyProposalResponse;
+    expect(batchBody.conflicts).toHaveLength(1);
+    expect(batchBody.conflicts[0]!.opId).toBe(updateOp!.opId);
+    expect(batchBody.proposal.status).toBe("pending");
+    expect(batchBody.proposal.ops.find((o) => o.opId === detailsOp!.opId)?.status).toBe("applied");
+    expect(batchBody.proposal.ops.find((o) => o.opId === deleteOp!.opId)?.status).toBe("applied");
+    expect(batchBody.proposal.ops.find((o) => o.opId === updateOp!.opId)?.status).toBe("pending");
+
+    const detail = await getTripDetail(testDb(), owner, trip.id, NOW);
+    expect(detail.trip.title).toBe("Kyoto & Osaka Autumn");
+    expect(detail.trip.budget).toEqual({ amount: "4200", currency: "USD" });
+    // Manual edit was preserved!
+    const keptA = detail.items.find((i) => i.id === itemA.id)!;
+    expect(keptA.title).toBe("Temple Walk (Manual)");
+    expect(keptA.localTime).toBe("09:15");
+    // Deleted itemB is soft-deleted and still restorable within 10 minutes
+    expect(detail.items.find((i) => i.id === itemB.id)).toBeUndefined();
+    const restored = await restoreItem(testDb(), owner, trip.id, itemB.id, NOW);
+    expect(restored.title).toBe("Old Transfer");
+
+    // Dismiss the conflicting op -> no pending ops remain, proposal resolves to "applied" (since other ops applied)
+    const dismissRes = await dismissRoute.POST(
+      req("POST", { opId: updateOp!.opId }),
+      ctx({ tripId: trip.id, proposalId: proposal.id }),
+    );
+    expect(dismissRes.status).toBe(200);
+    const dismissed = await dismissRes.json();
+    expect(dismissed.proposal.status).toBe("applied");
+    expect(dismissed.proposal.resolvedAt).not.toBeNull();
+
+    // Stage a second proposal, then DELETE /chat -> messages cleared & pending proposal discarded
+    queue.push(
+      responsesToolCall("call_prop2", "propose_changes", {
+        summary: "Extra stop",
+        ops: [{ kind: "add_item", item: { type: "activity", title: "Arashiyama", localDate: "2026-11-19" } }],
+      }),
+      responsesText("Proposed Arashiyama."),
+    );
+    await readSseEvents(await chatRoute.POST(req("POST", { message: "Add Arashiyama" }), ctx({ tripId: trip.id })));
+
+    const delRes = await chatRoute.DELETE(req("DELETE"), ctx({ tripId: trip.id }));
+    expect(delRes.status).toBe(204);
+    expect(delRes.headers.get("cache-control")).toContain("no-store");
+
+    const afterClear = (await (await chatRoute.GET(req("GET"), ctx({ tripId: trip.id }))).json()) as TripChatStateDTO;
+    expect(afterClear.messages).toEqual([]);
+    expect(afterClear.pendingProposals).toEqual([]);
+
+    // Whole-proposal dismiss test
+    queue.push(
+      responsesToolCall("call_prop3", "propose_changes", {
+        summary: "Discard me",
+        ops: [{ kind: "add_item", item: { type: "activity", title: "Skipped Stop", localDate: "2026-11-19" } }],
+      }),
+      responsesText("Proposed Skipped Stop."),
+    );
+    const evts3 = await readSseEvents(
+      await chatRoute.POST(req("POST", { message: "Suggest one more" }), ctx({ tripId: trip.id })),
+    );
+    const prop3 = evts3.find((e) => e.type === "proposal");
+    if (prop3?.type !== "proposal") throw new Error("Expected proposal");
+    const discardRes = await dismissRoute.POST(
+      req("POST", {}),
+      ctx({ tripId: trip.id, proposalId: prop3.proposal.id }),
+    );
+    expect(discardRes.status).toBe(200);
+    expect((await discardRes.json()).proposal.status).toBe("discarded");
+  });
+});
+
+describe("/api/ai/chat/draft, extended POST /api/trips, cascade delete, and rate limit (CHAT-1, CHAT-6)", () => {
+  it("streams draft proposals without writing to DB, commits initialItems + initialMessages on POST /api/trips, and cascades on delete", async () => {
+    session.actor = owner;
+    queue.push(
+      responsesToolCall("call_draft", "propose_changes", {
+        summary: "5 days in Kyoto",
+        ops: [
+          {
+            kind: "set_trip_details",
+            title: "Kyoto First Timer",
+            destination: "Kyoto, Japan",
+            startDate: "2026-11-15",
+            endDate: "2026-11-19",
+            timeZone: "Asia/Tokyo",
+            budget: { amount: "2800", currency: "USD" },
+          },
+          {
+            kind: "add_item",
+            item: {
+              type: "activity",
+              title: "Kiyomizu-dera Morning",
+              localDate: "2026-11-16",
+              localTime: "08:00",
+              location: "Kiyomizu-dera, Kyoto",
+              plannedPrice: { amount: "500", currency: "JPY" },
+            },
+          },
+        ],
+      }),
+      responsesText("Here is a starter Kyoto plan on the left!"),
+    );
+
+    const draftRes = await draftRoute.POST(
+      req("POST", {
+        messages: [{ role: "user", content: "Plan 5 days in Kyoto" }],
+        draftTrip: {},
+        draftItems: [],
+      }),
+    );
+    expect(draftRes.status).toBe(200);
+    expect(draftRes.headers.get("content-type")).toContain("text/event-stream");
+    expect(draftRes.headers.get("cache-control")).toContain("no-store");
+
+    const draftEvents = await readSseEvents(draftRes);
+    const draftProposal = draftEvents.find((e) => e.type === "draft_proposal");
+    expect(draftProposal?.type).toBe("draft_proposal");
+    if (draftProposal?.type !== "draft_proposal") throw new Error("Expected draft_proposal");
+    expect(draftProposal.ops).toHaveLength(2);
+
+    // No trip row created yet
+    const tripsBefore = await testDb().selectFrom("trips").select("id").execute();
+    expect(tripsBefore).toHaveLength(0);
+
+    // Commit trip atomically via POST /api/trips with initialItems & initialMessages
+    const addOp = draftProposal.ops[1]!;
+    if (addOp.kind !== "add_item") throw new Error("Expected add_item");
+
+    const createRes = await tripsRoute.POST(
+      req("POST", {
+        title: "Kyoto First Timer",
+        destination: "Kyoto, Japan",
+        startDate: "2026-11-15",
+        endDate: "2026-11-19",
+        timeZone: "Asia/Tokyo",
+        budget: { amount: "2800", currency: "USD" },
+        initialItems: [addOp.item],
+        initialMessages: [
+          { role: "user", content: "Plan 5 days in Kyoto" },
+          { role: "assistant", content: "Here is a starter Kyoto plan on the left!" },
+        ],
+      }),
+    );
+    expect(createRes.status).toBe(201);
+    const createdTrip = await createRes.json();
+
+    const detail = await getTripDetail(testDb(), owner, createdTrip.id, NOW);
+    expect(detail.items).toHaveLength(1);
+    expect(detail.items[0]!.source).toBe("ai");
+    expect(detail.items[0]!.plannedPrice).toEqual({ amount: "500", currency: "JPY", label: "estimate", source: "ai" });
+
+    const chatState = (await (
+      await chatRoute.GET(req("GET"), ctx({ tripId: createdTrip.id }))
+    ).json()) as TripChatStateDTO;
+    expect(chatState.messages.map((m) => ({ role: m.role, content: m.content }))).toEqual([
+      { role: "user", content: "Plan 5 days in Kyoto" },
+      { role: "assistant", content: "Here is a starter Kyoto plan on the left!" },
+    ]);
+
+    // Usage recorded ai_trip_created + ai_item_created
+    const usageRows = await testDb().selectFrom("usage_counts").selectAll().execute();
+    expect(usageRows.find((r) => r.name === "ai_trip_created")?.count).toBe(1);
+    expect(usageRows.find((r) => r.name === "ai_item_created")?.count).toBe(1);
+
+    // Invalid schedule in initialItems fails atomically without creating a trip row
+    const badCreate = await tripsRoute.POST(
+      req("POST", {
+        ...tripInput,
+        timeZone: "America/Los_Angeles",
+        initialItems: [
+          {
+            type: "activity",
+            title: "DST Gap Event",
+            localDate: "2026-03-08",
+            localTime: "02:30",
+          },
+        ],
+      }),
+    );
+    expect(badCreate.status).toBe(422);
+    expect(await testDb().selectFrom("trips").select("id").execute()).toHaveLength(1);
+
+    // Deleting the trip cascades chat messages and proposals
+    await deleteTrip(testDb(), owner, createdTrip.id, detail.trip.version);
+    expect(await testDb().selectFrom("trip_chat_messages").select("id").execute()).toHaveLength(0);
+    expect(await testDb().selectFrom("trip_proposals").select("id").execute()).toHaveLength(0);
+  });
+
+  it("rate-limits excessive chat turns with 429", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    session.actor = owner;
+    for (let i = 0; i < 20; i++) {
+      queue.push(responsesText(`ok ${i}`));
+      const res = await chatRoute.POST(req("POST", { message: `msg ${i}` }), ctx({ tripId: trip.id }));
+      expect(res.status).toBe(200);
+      await res.text();
+    }
+    const limited = await chatRoute.POST(req("POST", { message: "too many" }), ctx({ tripId: trip.id }));
+    expect(limited.status).toBe(429);
+    expect((await limited.json()).error.code).toBe("rate_limited");
+  });
+});

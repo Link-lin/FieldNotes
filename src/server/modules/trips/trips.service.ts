@@ -4,17 +4,24 @@ import type { Kysely } from "kysely";
 import { getDb } from "@/server/core/db/client";
 import type { Tx } from "@/server/core/db/client";
 import type { DB, TripRow } from "@/server/core/db/schema";
-import { conflict, fieldConflict, invalid } from "@/server/core/http/errors";
+import { conflict, fieldConflict, HttpError, invalid } from "@/server/core/http/errors";
+import type { Later } from "@/server/core/later";
 import type { Actor } from "@/server/auth/actor";
 import { requireOwnerAccount, requireTripOwner, requireTripRead, type TripAccess } from "@/server/auth/access";
+import { insertInitialMessages } from "@/server/modules/ai/chat.repository";
 import { compareItems, itemDto } from "@/server/modules/items/items.mapper";
-import { liveItems } from "@/server/modules/items/items.repository";
+import { insertItem, liveItems } from "@/server/modules/items/items.repository";
+import { scheduleErrors, toValues, type Values } from "@/server/modules/items/items.rules";
+import { ITEM_CAP } from "@/server/modules/items/items.service";
+import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
 import { matchDestination } from "@/server/modules/places/catalog";
-import type { TripDetailDTO, TripSummaryDTO } from "@/shared/dto";
+import { proposedItemToItemInput } from "@/shared/ai-chat";
+import type { FieldError, TripDetailDTO, TripSummaryDTO } from "@/shared/dto";
 import { trimAmount } from "@/shared/money";
 import { tripRevision } from "@/shared/revision";
 import { mergeFields, tripFieldsOf, type TripFields } from "@/shared/fields";
 import {
+  itemInputSchema,
   toFieldErrors,
   tripFieldsSchema,
   type TripFieldsPatch,
@@ -71,28 +78,100 @@ export async function getTripRevision(db: Kysely<DB>, actor: Actor, tripId: stri
  */
 export const tripDetailForPage = cache((actor: Actor, tripId: string) => getTripDetail(getDb(), actor, tripId));
 
-/** DASH-3: only allowlisted owners create trips; the destination is matched to the place catalog. */
+/**
+ * DASH-3, CHAT-1: only allowlisted owners create trips; the destination is matched to the place catalog.
+ * Optional `initialItems` (inserted as AI drafts) and `initialMessages` (saved to `trip_chat_messages`)
+ * commit in the same transaction as the trip, followed by server-side `autoPin` via `later`.
+ */
 export async function createTrip(
   db: Kysely<DB>,
   actor: Actor,
   input: TripInput,
   now = new Date(),
+  later?: Later,
 ): Promise<TripSummaryDTO> {
   requireOwnerAccount(actor);
+
+  const initialItems = input.initialItems ?? [];
+  const initialMessages = input.initialMessages ?? [];
+
+  if (initialItems.length > ITEM_CAP) {
+    throw new HttpError(409, "item_cap", `A trip can have at most ${ITEM_CAP} events.`);
+  }
+
+  const validatedValues: Values[] = [];
+  if (initialItems.length > 0) {
+    const errors: FieldError[] = [];
+    for (let i = 0; i < initialItems.length; i++) {
+      const prefix = `initialItems[${i}]`;
+      const itemInput = proposedItemToItemInput(initialItems[i]!);
+      const parsed = itemInputSchema.safeParse(itemInput);
+      if (!parsed.success) {
+        errors.push(
+          ...toFieldErrors(parsed.error).map((e) => ({ ...e, path: e.path ? `${prefix}.${e.path}` : prefix })),
+        );
+        continue;
+      }
+      const schedErrs = scheduleErrors(parsed.data, input.timeZone);
+      if (schedErrs.length) {
+        errors.push(...schedErrs.map((e) => ({ ...e, path: e.path ? `${prefix}.${e.path}` : prefix })));
+        continue;
+      }
+      const values = toValues(parsed.data, null);
+      if ("path" in values) {
+        errors.push({ ...values, path: values.path ? `${prefix}.${values.path}` : prefix });
+        continue;
+      }
+      if (parsed.data.plannedPrice) values.price_source = "ai";
+      validatedValues.push(values);
+    }
+    if (errors.length > 0) throw invalid(errors);
+  }
+
   const point = matchDestination(input.destination);
-  const row = await insertTrip(db, actor.userId, {
-    title: input.title,
-    destination: input.destination,
-    start_date: input.startDate,
-    end_date: input.endDate,
-    time_zone: input.timeZone,
-    budget_amount: input.budget?.amount ?? null,
-    budget_currency: input.budget?.currency ?? null,
-    atlas_latitude: point ? String(point.latitude) : null,
-    atlas_longitude: point ? String(point.longitude) : null,
-    atlas_source: point ? "catalog" : null,
+  const autoPinCandidates: string[] = [];
+
+  const row = await db.transaction().execute(async (tx) => {
+    const trip = await insertTrip(tx, actor.userId, {
+      title: input.title,
+      destination: input.destination,
+      start_date: input.startDate,
+      end_date: input.endDate,
+      time_zone: input.timeZone,
+      budget_amount: input.budget?.amount ?? null,
+      budget_currency: input.budget?.currency ?? null,
+      atlas_latitude: point ? String(point.latitude) : null,
+      atlas_longitude: point ? String(point.longitude) : null,
+      atlas_source: point ? "catalog" : null,
+    });
+
+    if (validatedValues.length > 0) {
+      const today = dateInZone(trip.time_zone, now.getTime());
+      for (const values of validatedValues) {
+        const itemRow = await insertItem(tx, trip.id, "ai", values);
+        if (wantsAutoPin(itemDto(itemRow, trip.time_zone, today))) {
+          autoPinCandidates.push(itemRow.id);
+        }
+      }
+    }
+
+    if (initialMessages.length > 0) {
+      await insertInitialMessages(tx, trip.id, actor.userId, initialMessages, now);
+    }
+
+    return trip;
   });
-  await countUsage(db, [{ name: "manual_trip_created" }]);
+
+  if (validatedValues.length > 0) {
+    await countUsage(db, [{ name: "ai_trip_created" }, { name: "ai_item_created", count: validatedValues.length }]);
+  } else {
+    await countUsage(db, [{ name: "manual_trip_created" }]);
+  }
+
+  if (later && autoPinCandidates.length > 0) {
+    later(async () => void (await autoPin(db, row.id, autoPinCandidates)));
+  }
+
   return tripSummary(row, { role: "owner", primaryOwner: true }, now);
 }
 
