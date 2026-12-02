@@ -229,7 +229,8 @@ export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, o
       <Banner tone="info">
         <p>
           Everyone you invite can see everything in this trip: all events, place names, map links and exact pinned
-          positions, planned prices, booking status and links. You can&apos;t share only part of a trip.
+          positions, planned prices, recorded paid amounts, booking status, confirmation references, links, checklist
+          items, and saved ideas. You can&apos;t share only part of a trip.
         </p>
         <ul>
           {ROLES.map((r) => (

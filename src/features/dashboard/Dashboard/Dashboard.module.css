@@ -15,13 +15,15 @@
   .stageWrap { position: relative; top: auto; height: auto; min-height: 0; grid-column: 1; order: 0; display: flex; flex-direction: column; gap: var(--space-3); }
   .hero { height: auto; }
   .trips { grid-column: 1; order: 1; }
-  .foot { grid-column: 1; order: 2; }
+  .spending { grid-column: 1; order: 2; }
+  .foot { grid-column: 1; order: 3; }
   .globe { position: relative; height: clamp(360px, 88vw, 480px); margin-inline: calc(-1 * var(--gutter)); width: auto; }
   .status { position: static; order: -1; max-width: none; width: 100%; }
   /* With trips, narrow screens keep the trip list first and the globe below it (DASH-7). */
   .dash[data-has-trips] .trips { order: 0; }
   .dash[data-has-trips] .stageWrap { order: 1; }
-  .dash[data-has-trips] .foot { order: 2; }
+  .dash[data-has-trips] .spending { order: 2; }
+  .dash[data-has-trips] .foot { order: 3; }
 }
 
 @media (min-width: 1061px) and (min-height: 620px) {
