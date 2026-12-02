@@ -17,8 +17,8 @@ import { BookingList } from "./BookingList/BookingList";
 import { CostsSection } from "./CostsSection/CostsSection";
 import { DaySection, SubHeading, TodayMark } from "./DaySection/DaySection";
 import { DraftsNote } from "./DraftsNote/DraftsNote";
-import { EventPanel } from "./EventPanel/EventPanel";
-import { DayTabs } from "./DayTabs/DayTabs";
+import { EventPanel } from "../EventPanel/EventPanel";
+import { DayKeys } from "./DayKeys/DayKeys";
 import { MapPanel } from "./MapPanel/MapPanel";
 import { createMapFocus } from "./MapPanel/map-focus";
 import { pointing } from "./MapPanel/pointing";
@@ -28,7 +28,7 @@ import { Timeline } from "./Timeline/Timeline";
 import { TripHeader } from "./TripHeader/TripHeader";
 import { TripHighlights } from "./TripHighlights/TripHighlights";
 import { TripViewNav, type TripView } from "./TripViewNav/TripViewNav";
-import { dayNumber, isOutside, pad2, tripDays, tripStops } from "./trip-days";
+import { dayNumber, isOutside, pad2, tripDays, tripStops } from "../trip-days";
 import { changesMessage, liveChanges } from "./live-changes";
 import { REVIEW_CHANGED, sendReview } from "./review-events";
 import styles from "./TripPage.module.css";
@@ -179,6 +179,18 @@ export function TripPage({
     return add ? `[data-add-day="${add.dataset.addDay}"]` : "#trip-title";
   }
 
+  // Focus a restored event's menu button on the exact render that brings it back (avoiding a blind timeout race).
+  const pendingRestoreFocusRef = useRef<string | null>(null);
+  useEffect(() => {
+    const id = pendingRestoreFocusRef.current;
+    if (!id || !items.some((item) => item.id === id)) return;
+    pendingRestoreFocusRef.current = null;
+    const frame = requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(`[data-menu="${CSS.escape(id)}"]`)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [items]);
+
   async function restoreEvent(item: PlanItemDTO) {
     const back = await api<PlanItemDTO>("POST", `/api/trips/${trip.id}/items/${item.id}/restore`);
     setRecentlyDeleted((l) => l.filter((x) => x.id !== item.id));
@@ -186,9 +198,18 @@ export function TripPage({
       toast({ message: back.status === 410 ? `"${item.title}" can no longer be restored.` : back.message });
       return;
     }
+    pendingRestoreFocusRef.current = item.id;
+    // Drop the pending focus if the person clicks or tabs away, or if refresh never returns the item.
+    const cancel = () => {
+      if (pendingRestoreFocusRef.current === item.id) pendingRestoreFocusRef.current = null;
+      window.removeEventListener("pointerdown", cancel, true);
+      window.removeEventListener("keydown", cancel, true);
+    };
+    window.addEventListener("pointerdown", cancel, { capture: true, once: true });
+    window.addEventListener("keydown", cancel, { capture: true, once: true });
+    setTimeout(cancel, 5000);
     router.refresh();
     toast({ message: "Event restored." });
-    setTimeout(() => document.querySelector<HTMLElement>(`[data-menu="${item.id}"]`)?.focus(), 300);
   }
 
   async function deleteEvent(item: PlanItemDTO) {
@@ -337,7 +358,7 @@ export function TripPage({
             {canEdit && drafts.length ? (
               <DraftsNote count={drafts.length} busy={reviewing} onReviewAll={() => void reviewEvents(drafts)} />
             ) : null}
-            <DayTabs
+            <DayKeys
               trip={trip}
               days={days}
               byDate={byDate}

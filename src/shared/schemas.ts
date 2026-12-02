@@ -13,6 +13,7 @@ import {
 import { parseWebUrl, MAX_URL_LENGTH } from "./map-links";
 import type { FieldError } from "./dto";
 import { ITEM_FIELDS, TRIP_FIELDS } from "./fields";
+import { THEMES } from "./theme";
 
 const dateStr = z.string().refine(isDate, { message: "Use a real date (YYYY-MM-DD)." });
 const timeStr = z.string().refine(isTime, { message: "Use a 24-hour time (HH:MM)." });
@@ -348,3 +349,8 @@ export const invitationRoleSchema = z.object({ role: memberRole }).strict();
 
 /** The token from an invitation link's fragment. Its format is checked by the service, which answers with one generic error. */
 export const invitationStageSchema = z.object({ token: z.string().max(200) }).strict();
+
+/** THEME-3: PATCH /api/account/theme saves the signed-in person's chosen theme. */
+export const accountThemeSchema = z
+  .object({ theme: z.enum(THEMES, { message: "Choose Paper, Instrument or Archipelago." }) })
+  .strict();

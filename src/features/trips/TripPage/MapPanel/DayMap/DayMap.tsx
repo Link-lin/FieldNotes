@@ -5,8 +5,8 @@ import { flushSync } from "react-dom";
 import { cx as cn } from "@/lib/cx";
 import { haversineKm } from "@/shared/map-links";
 import { prefersReducedMotion } from "../../day-motion";
-import type { Stop } from "../../trip-days";
-import { StopNumber } from "../../StopNumber/StopNumber";
+import type { Stop } from "@/features/trips/trip-days";
+import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
 import type { MapFocus, MapFocusStore } from "../map-focus";
 import { km } from "../StopList/StopList";
 import { clampView, fitView, H0, PAD, relaxView, viewOnDay, viewOnStop, W0, type Framing, type View } from "./camera";
@@ -658,7 +658,7 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-          <text x="11" y="40" textAnchor="middle" fontFamily="var(--mono)" fontSize="10" fill="currentColor">
+          <text x="11" y="40" textAnchor="middle" fontFamily="var(--font-data)" fontSize="10" fill="currentColor">
             N
           </text>
         </svg>

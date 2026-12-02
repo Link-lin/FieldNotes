@@ -1,40 +1,119 @@
-/* Design tokens (docs/design/trip-page-v1.md, Visual direction). Use these instead of raw values. */
+/* Design tokens (docs/design/themes-v1.md). Use role tokens instead of raw values. */
 @layer tokens {
-  :root {
-    /* Color */
-    --paper: #faf5e8;
-    --card: #fffdf6;
-    --line: #e4d9bf;
-    --ctl: #8e8066; /* control borders, 3.5:1 on paper */
-    --ink: #3a3026;
-    --ink-2: #675c4c;
-    --ink-3: #766a55;
-    --vermilion: #de4f2a;
-    --vermilion-ink: #a63615;
-    --vermilion-soft: #f8dacd;
-    --vermilion-wash: rgba(222, 79, 42, 0.09);
-    --forest: #516b55;
-    --forest-soft: #dde6d6;
-    --pass: #dcebee;
-    --pass-ink: #23414b;
-    --pass-muted: #34525c;
-    --ocean-a: #eaf3f4;
-    --ocean-b: #cbe0e6;
-    --land: #f4ebd3;
-    --land-line: #cdbe96;
-    --scrim: rgba(58, 48, 38, 0.38);
+  :root,
+  [data-theme="instrument"] {
+    /* Color (Instrument is the default theme and the :root fallback for bare error shells.) */
+    --surface: #ecece8;
+    --surface-pattern: none;
+    --surface-inset: #f4f4f1;
+    --surface-raised: #ffffff;
+    --rule: #dcdcd6;
+    --card-outline: var(--rule);
+    --control-border: #84847e;
+    --ink: #161614;
+    --on-ink: #ffffff;
+    --ink-2: #4a4a45;
+    --ink-3: #63635e;
+    --accent: #ff5a1f;
+    --accent-fill: #ff5a1f;
+    --on-accent: #161614;
+    --accent-ink: #b83a0e;
+    --accent-soft: #ffe3d6;
+    --accent-wash: rgba(255, 90, 31, 0.08);
+    --danger-ink: #b3261e;
+    --danger-line: #b3261e;
+    --danger-soft: #fce4e1;
+    --on-danger: #ffffff;
+    --caution-ink: #8a5300;
+    --caution-soft: #fff1d6;
+    --status-ink: var(--ink);
+    --status-line: var(--ink);
+    --status-soft: #e6e6e1;
+    --positive: #1f9d55;
+    --positive-ink: #187941;
+    --positive-soft: #ddf2e5;
+    --ticket: #f4f4f1;
+    --ticket-ink: #161614;
+    --ticket-muted: #4a4a45;
+    --ticket-edge: #c4c4bd;
+    --globe-ocean-a: #ffffff;
+    --globe-ocean-b: #e4e4df;
+    --globe-land: #d9d9d3;
+    --globe-land-style: dots;
+    --globe-land-accent: transparent;
+    --globe-line: #b5b5ae;
+    --globe-grid: rgba(22, 22, 20, 0.08);
+    --globe-marker-style: pin;
+    --globe-marker-upcoming: var(--accent);
+    --globe-marker-ongoing: var(--accent);
+    --globe-marker-past: var(--ink);
+    --globe-marker-past-fill: var(--surface-raised);
+    --globe-marker-outline: var(--ink);
+    --frost-surface: var(--surface-raised);
+    --frost-filter: none;
+    --float-border: var(--card-outline);
+    --float-shadow: var(--shadow-float);
+    --status-shadow: var(--shadow-float);
+    --header-bg: rgba(255, 255, 255, 0.72);
+    --header-shadow: 0 0.5px 0 rgba(0, 0, 0, 0.12);
+    --header-gap: var(--space-4);
+    --wave-layer: none;
+    --wave-drift: none;
+    --day-panel-bg: var(--surface-raised);
+    --day-panel-outline: var(--rule);
+    --day-panel-border: var(--stroke) solid var(--day-panel-outline);
+    --day-panel-sep-border: var(--day-panel-border);
+    --day-panel-pad: var(--space-5);
+    --day-panel-pad-sm: var(--space-4);
+    --day-panel-shadow: var(--shadow);
+    --day-panel-gap: var(--space-3);
+    --day-panel-head-pad: var(--space-3);
+    --day-panel-head-border: var(--hairline);
+    --day-panel-sub-mt: var(--space-2);
+    --day-panel-sub-mb: var(--space-1);
+    --timeline-line: var(--hairline);
+    --timeline-ml: 12px;
+    --timeline-pl: 22px;
+    --timeline-gap: 0px;
+    --timeline-row-py: 12px;
+    --timeline-row-py-first: 6px;
+    --timeline-row-divider: var(--hairline);
+    --timeline-dot-bg: var(--day-panel-bg);
+    --timeline-hit-inset: 2px -8px 2px -8px;
+    --scrim: rgba(22, 22, 20, 0.3);
     /* Planned-cost breakdown, one neutral hue per event type */
-    --cost-flight: var(--ink);
-    --cost-lodging: #5e8fa0;
-    --cost-activity: #9a8c70;
-    --cost-meal: #c9b48a;
-    --cost-transport: var(--pass-ink);
-    --cost-other: #b8ab8c;
+    --cost-flight: #161614;
+    --cost-lodging: #6e7681;
+    --cost-activity: #9a9a92;
+    --cost-meal: #c9c9c0;
+    --cost-transport: #4a4a45;
+    --cost-other: #b5b5ae;
 
     /* Type */
-    --serif: "Source Serif 4", "Songti SC", "Noto Serif CJK SC", Georgia, serif;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-display: "Archivo Variable", "Archivo", "Archivo Fallback", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-body: -apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-data: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --font-code: ui-monospace, "SF Mono", Menlo, monospace;
+    --font-panel: "Doto", "Doto Fallback", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --display-weight: 800;
+    --display-weight-sm: 700;
+    --display-stretch: 125%;
+    --display-scale: 0.78;
+    --heading-wrap: balance;
+    --body-numeric: tabular-nums;
+    --label-font: var(--font-body);
+    --label-weight: 600;
+    --label-weight-strong: 600;
+    --label-transform: none;
+    --label-tracking: 0;
+    --track-sm: 0;
+    --track-md: 0;
+    --track-tag: 0;
+    --track-sub: 0;
+    --track-section: 0;
+    --track-hero: 0;
+    --label-size: var(--text-xs);
+    --label-min: var(--text-xs);
     --text-2xs: 10.5px;
     --text-xs: 11.5px;
     --text-sm: 12.5px;
@@ -54,20 +133,70 @@
     --space-10: 40px;
     --gutter: clamp(16px, 4vw, 72px);
 
-    /* Radius */
+    /* Shape and depth */
     --radius-2xs: 3px; /* a photo print's corners (trip covers) */
     --radius-xs: 8px;
-    --radius-sm: 12px;
-    --radius-md: 14px;
-    --radius-lg: 18px;
-    --radius-xl: 20px;
-    --radius-2xl: 24px;
+    --radius-sm: 10px;
+    --radius-md: 12px;
+    --radius-lg: 14px;
+    --radius-xl: 18px;
+    --radius-2xl: 22px;
     --radius-pill: 999px;
+    --stroke: 1px;
+    --hairline: 0.5px solid var(--rule);
+    --hairline-dashed: var(--hairline);
+    --card-edge-inset: 0px;
+
+    /* Native checkboxes and radios (native in Paper/Instrument; stroke-outlined in Archipelago) */
+    --check-appearance: auto;
+    --check-size: auto;
+    --check-border: 0;
+    --check-bg: transparent;
+    --check-checked-bg: transparent;
+    --check-radio-checked-bg: transparent;
+
+    /* SegmentedControl */
+    --seg-track: rgba(118, 118, 128, 0.14);
+    --seg-border: 0px solid transparent;
+    --seg-pad: 3px;
+    --seg-gap: 2px;
+    --seg-radius: var(--radius-sm);
+    --seg-item-h: var(--control-h);
+    --seg-selected-weight: 700;
+    --seg-thumb: var(--surface-raised);
+    --seg-on-thumb: var(--ink);
+    --seg-thumb-radius: var(--radius-xs);
+    --seg-thumb-shadow: var(--shadow-sm);
+    --seg-danger-on-thumb: var(--danger-ink);
+    --seg-duration: var(--dur-base);
+    --seg-focus-color: var(--ink);
+    --seg-focus-offset: 2px;
 
     /* Elevation */
-    --shadow: 0 14px 40px rgba(60, 44, 20, 0.1);
-    --shadow-sm: 0 2px 6px rgba(60, 44, 20, 0.06);
-    --shadow-float: 0 10px 28px rgba(58, 48, 38, 0.32);
+    --shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
+    --shadow-float: 0 10px 30px rgba(0, 0, 0, 0.12);
+    --shadow-panel: -10px 0 40px rgba(0, 0, 0, 0.12);
+    --shadow-key: inset 0 -3px 0 #d4d4ce, 0 1px 2px rgba(0, 0, 0, 0.06);
+    --shadow-key-pressed: inset 0 -1px 0 #d4d4ce;
+    --shadow-key-ink: inset 0 -3px 0 rgba(0, 0, 0, 0.28);
+    --shadow-key-ink-pressed: inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+
+    /* Shared button press and primary-action tokens */
+    --button-bg: var(--surface-raised);
+    --button-shadow: var(--shadow-key);
+    --button-shadow-active: var(--shadow-key-pressed);
+    --button-shadow-fill: var(--shadow-key-ink);
+    --button-shadow-fill-active: var(--shadow-key-ink-pressed);
+    --button-press: translateY(1px);
+    --button-press-dur: 90ms;
+    --action-primary-bg: var(--accent-fill);
+    --action-primary-color: var(--on-accent);
+    --action-primary-border: var(--accent-fill);
+    --action-primary-weight: 700;
+    --ai-plan-border-style: solid;
+    --route-arrow-text: none;
+    --route-arrow-dot: inline;
 
     /* Stacking */
     --z-header: 5;
@@ -78,13 +207,432 @@
     --z-skip: 100;
 
     /* Motion */
-    --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+    --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+    --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+    --dur-fast: 100ms;
+    --dur-base: 220ms;
+    --dur-slow: 360ms;
+    --dur-dot: 180ms;
+    --card-rise-dur: var(--dur-slow);
+    --card-rise-ease: var(--ease-spring);
+    --pop-ease: var(--ease-spring);
+    --panel-timing-size: clamp(22px, 2vw, 28px);
 
     /* Control sizes; coarse pointers get 44 px touch targets. */
     --control-h: 42px;
     --tap: 34px;
+
+    /* Theme switch swatches (each always previews its own theme palette). */
+    --swatch-paper: linear-gradient(135deg, #faf5e8 50%, #3a3026 50%);
+    --swatch-instrument: radial-gradient(circle at 72% 72%, #ff5a1f 0 3.2px, transparent 3.6px),
+      linear-gradient(135deg, #ecece8 50%, #161614 50%);
+    --swatch-archipelago: linear-gradient(135deg, #8ed0d6 50%, #ff7a5c 50%);
     color-scheme: light;
   }
+
+  @media (max-width: 600px) {
+    :root:not([data-theme]),
+    [data-theme="instrument"] {
+      --display-stretch: 112%;
+    }
+  }
+
+  [data-theme="paper"] {
+    /* Color */
+    --surface: #faf5e8;
+    --surface-pattern: none;
+    --surface-inset: #faf5e8;
+    --surface-raised: #fffdf6;
+    --rule: #e4d9bf;
+    --card-outline: var(--rule);
+    --control-border: #8e8066; /* control borders, 3.5:1 on surface */
+    --ink: #3a3026;
+    --on-ink: #faf5e8;
+    --ink-2: #675c4c;
+    --ink-3: #766a55;
+    --accent: #de4f2a;
+    --accent-fill: #a63615;
+    --on-accent: #ffffff;
+    --accent-ink: #a63615;
+    --accent-soft: #f8dacd;
+    --accent-wash: rgba(222, 79, 42, 0.09);
+    --danger-ink: #a63615;
+    --danger-line: #de4f2a;
+    --danger-soft: #f8dacd;
+    --on-danger: #ffffff;
+    --caution-ink: #a63615;
+    --caution-soft: #f8dacd;
+    --status-ink: var(--accent-ink);
+    --status-line: var(--accent);
+    --status-soft: var(--accent-soft);
+    --positive: #516b55;
+    --positive-ink: #516b55;
+    --positive-soft: #dde6d6;
+    --ticket: #dcebee;
+    --ticket-ink: #23414b;
+    --ticket-muted: #34525c;
+    --ticket-edge: transparent;
+    --globe-ocean-a: #eaf3f4;
+    --globe-ocean-b: #cbe0e6;
+    --globe-land: #f4ebd3;
+    --globe-land-style: solid;
+    --globe-land-accent: transparent;
+    --globe-line: #cdbe96;
+    --globe-grid: rgba(90, 120, 135, 0.13);
+    --globe-marker-style: pin;
+    --globe-marker-upcoming: var(--accent);
+    --globe-marker-ongoing: var(--ink);
+    --globe-marker-past: var(--ink-3);
+    --globe-marker-past-fill: var(--surface);
+    --globe-marker-outline: transparent;
+    --frost-surface: var(--surface-raised);
+    --frost-filter: none;
+    --float-border: var(--ink);
+    --float-shadow: var(--shadow);
+    --status-shadow: var(--shadow-sm);
+    --header-bg: transparent;
+    --header-shadow: none;
+    --header-gap: 0px;
+    --wave-layer: none;
+    --wave-drift: none;
+    --day-panel-bg: transparent;
+    --day-panel-outline: transparent;
+    --day-panel-border: 0;
+    --day-panel-sep-border: var(--hairline);
+    --day-panel-pad: 0px;
+    --day-panel-pad-sm: 0px;
+    --day-panel-shadow: none;
+    --day-panel-gap: 14px;
+    --day-panel-head-pad: 0px;
+    --day-panel-head-border: 0;
+    --day-panel-sub-mt: 14px;
+    --day-panel-sub-mb: 6px;
+    --timeline-line: 1px solid var(--ink-3);
+    --timeline-ml: 5px;
+    --timeline-pl: 18px;
+    --timeline-gap: 14px;
+    --timeline-row-py: 0px;
+    --timeline-row-py-first: 0px;
+    --timeline-row-divider: 0;
+    --timeline-dot-bg: var(--surface);
+    --timeline-hit-inset: -10px -14px -10px -10px;
+    --scrim: rgba(58, 48, 38, 0.38);
+    --cost-flight: var(--ink);
+    --cost-lodging: #5e8fa0;
+    --cost-activity: #9a8c70;
+    --cost-meal: #c9b48a;
+    --cost-transport: var(--ticket-ink);
+    --cost-other: #b8ab8c;
+
+    /* Type */
+    --font-display: "Source Serif 4", "Source Serif 4 Fallback", "Songti SC", "Noto Serif CJK SC", Georgia, serif;
+    --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-data: "IBM Plex Mono", "IBM Plex Mono Fallback", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-code: "IBM Plex Mono", "IBM Plex Mono Fallback", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-panel: var(--font-data);
+    --display-weight: 700;
+    --display-weight-sm: 600;
+    --display-stretch: 100%;
+    --display-scale: 1;
+    --heading-wrap: wrap;
+    --body-numeric: normal;
+    --label-font: var(--font-data);
+    --label-weight: 400;
+    --label-weight-strong: 500;
+    --label-transform: uppercase;
+    --label-tracking: 0.14em;
+    --track-sm: 0.06em;
+    --track-md: 0.08em;
+    --track-tag: 0.1em;
+    --track-sub: 0.12em;
+    --track-section: 0.18em;
+    --track-hero: 0.2em;
+    --label-size: 11px;
+    --label-min: 0px;
+
+    /* Shape and depth */
+    --radius-xs: 8px;
+    --radius-sm: 12px;
+    --radius-md: 14px;
+    --radius-lg: 18px;
+    --radius-xl: 20px;
+    --radius-2xl: 24px;
+    --stroke: 1px;
+    --hairline: 1px solid var(--rule);
+    --hairline-dashed: 1px dashed var(--rule);
+    --card-edge-inset: 0px;
+
+    /* Native checkboxes and radios */
+    --check-appearance: auto;
+    --check-size: auto;
+    --check-border: 0;
+    --check-bg: transparent;
+    --check-checked-bg: transparent;
+    --check-radio-checked-bg: transparent;
+
+    /* SegmentedControl */
+    --seg-track: transparent;
+    --seg-border: 0px solid transparent;
+    --seg-pad: 0px;
+    --seg-gap: var(--space-2);
+    --seg-radius: var(--radius-pill);
+    --seg-item-h: 44px;
+    --seg-selected-weight: 600;
+    --seg-thumb: var(--ink);
+    --seg-on-thumb: var(--on-ink);
+    --seg-thumb-radius: var(--radius-pill);
+    --seg-thumb-shadow: none;
+    --seg-danger-on-thumb: var(--danger-soft);
+    --seg-duration: 0s;
+    --seg-focus-color: var(--ink);
+    --seg-focus-offset: 2px;
+
+    /* Elevation */
+    --shadow: 0 14px 40px rgba(60, 44, 20, 0.1);
+    --shadow-sm: 0 2px 6px rgba(60, 44, 20, 0.06);
+    --shadow-float: 0 10px 28px rgba(58, 48, 38, 0.32);
+    --shadow-panel: -24px 0 60px rgba(60, 44, 20, 0.16);
+    --shadow-key: none;
+    --shadow-key-pressed: none;
+    --shadow-key-ink: none;
+    --shadow-key-ink-pressed: none;
+
+    /* Shared button press and primary-action tokens */
+    --button-bg: transparent;
+    --button-shadow: none;
+    --button-shadow-active: none;
+    --button-shadow-fill: none;
+    --button-shadow-fill-active: none;
+    --button-press: scale(0.97);
+    --button-press-dur: 150ms;
+    --action-primary-bg: var(--ink);
+    --action-primary-color: var(--on-ink);
+    --action-primary-border: var(--ink);
+    --action-primary-weight: 500;
+    --ai-plan-border-style: solid;
+    --route-arrow-text: inline;
+    --route-arrow-dot: none;
+
+    /* Motion */
+    --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+    --ease-spring: var(--ease-out);
+    --dur-fast: 120ms;
+    --dur-base: 240ms;
+    --dur-slow: 380ms;
+    --card-rise-dur: 0.5s;
+    --card-rise-ease: ease;
+    --pop-ease: ease;
+    --panel-timing-size: clamp(
+      calc(20px * var(--display-scale)),
+      calc(1.8vw * var(--display-scale)),
+      calc(24px * var(--display-scale))
+    );
+  }
+
+  [data-theme="archipelago"] {
+    /* Color */
+    --surface: #8ed0d6;
+    --surface-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='34' viewBox='0 0 80 34'%3E%3Cpath d='M6 20q10-8 20 0t20 0' fill='none' stroke='%23B4E2E5' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+    --surface-inset: #fffdf8;
+    --surface-raised: #fffdf8;
+    --rule: #c9dcd8;
+    --card-outline: var(--ink);
+    --control-border: #1f2340;
+    --ink: #1f2340;
+    --on-ink: #fffdf8;
+    --ink-2: #2e3550;
+    --ink-3: #3f4560;
+    --accent: #ff7a5c;
+    --accent-fill: #ff7a5c;
+    --on-accent: #1f2340;
+    --accent-ink: #8a2c17;
+    --accent-soft: #ffe1d8;
+    --accent-wash: rgba(255, 122, 92, 0.14);
+    --danger-ink: #8e1d16;
+    --danger-line: #8e1d16;
+    --danger-soft: #ffe1db;
+    --on-danger: #ffffff;
+    --caution-ink: #6a4000;
+    --caution-soft: #ffefc9;
+    --status-ink: var(--accent-ink);
+    --status-line: var(--accent-ink);
+    --status-soft: var(--accent-soft);
+    --positive: #3e9e5c;
+    --positive-ink: #1e5632;
+    --positive-soft: #d7f0dc;
+    --ticket: #e6f1fc;
+    --ticket-ink: #1f2340;
+    --ticket-muted: #2e3550;
+    --ticket-edge: var(--ink);
+    --globe-ocean-a: #6cc4d3;
+    --globe-ocean-b: #2e8fa6;
+    --globe-land: #f3dfa6;
+    --globe-land-style: islands;
+    --globe-land-accent: #6cbf7e;
+    --globe-line: #1f2340;
+    --globe-grid: rgba(255, 253, 248, 0.35);
+    --globe-marker-style: flag;
+    --globe-marker-upcoming: #ffd166;
+    --globe-marker-ongoing: var(--accent);
+    --globe-marker-past: var(--ink);
+    --globe-marker-past-fill: var(--surface-raised);
+    --globe-marker-outline: var(--ink);
+    --frost-surface: var(--surface-raised);
+    --frost-filter: none;
+    --float-border: var(--ink);
+    --float-shadow: var(--shadow);
+    --status-shadow: var(--shadow);
+    --header-bg: transparent;
+    --header-shadow: none;
+    --header-gap: 0px;
+    --wave-layer: block;
+    --wave-drift: var(--kf-wave-drift) 14s linear infinite;
+    --day-panel-bg: var(--surface-raised);
+    --day-panel-outline: var(--ink);
+    --day-panel-border: var(--stroke) solid var(--day-panel-outline);
+    --day-panel-sep-border: var(--day-panel-border);
+    --day-panel-pad: var(--space-5);
+    --day-panel-pad-sm: var(--space-4);
+    --day-panel-shadow: var(--shadow);
+    --day-panel-gap: var(--space-3);
+    --day-panel-head-pad: var(--space-3);
+    --day-panel-head-border: var(--hairline);
+    --day-panel-sub-mt: var(--space-2);
+    --day-panel-sub-mb: var(--space-1);
+    --timeline-line: var(--hairline);
+    --timeline-ml: 12px;
+    --timeline-pl: 22px;
+    --timeline-gap: 0px;
+    --timeline-row-py: 12px;
+    --timeline-row-py-first: 6px;
+    --timeline-row-divider: var(--hairline);
+    --timeline-dot-bg: var(--day-panel-bg);
+    --timeline-hit-inset: 2px -8px 2px -8px;
+    --scrim: rgba(31, 35, 64, 0.35);
+    --cost-flight: #7db8f0;
+    --cost-lodging: #c7b2f0;
+    --cost-activity: #8fcfc0;
+    --cost-meal: #ffb55e;
+    --cost-transport: #c9cdd9;
+    --cost-other: #e2d6b8;
+
+    /* Type */
+    --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Bricolage Grotesque Fallback", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-body: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Bricolage Grotesque Fallback", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-data: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Bricolage Grotesque Fallback", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-code: ui-monospace, "SF Mono", Menlo, monospace;
+    --font-panel: var(--font-display);
+    --display-weight: 800;
+    --display-weight-sm: 700;
+    --display-stretch: 92%;
+    --display-scale: 0.82;
+    --heading-wrap: balance;
+    --body-numeric: tabular-nums;
+    --label-font: var(--font-body);
+    --label-weight: 700;
+    --label-weight-strong: 700;
+    --label-transform: none;
+    --label-tracking: 0;
+    --track-sm: 0;
+    --track-md: 0;
+    --track-tag: 0;
+    --track-sub: 0;
+    --track-section: 0;
+    --track-hero: 0;
+    --label-size: var(--text-xs);
+    --label-min: var(--text-xs);
+
+    /* Shape and depth */
+    --radius-xs: 10px;
+    --radius-sm: 14px;
+    --radius-md: 16px;
+    --radius-lg: 18px;
+    --radius-xl: 22px;
+    --radius-2xl: 28px;
+    --stroke: 2px;
+    --hairline: 2px dotted var(--rule);
+    --hairline-dashed: var(--hairline);
+    --card-edge-inset: 4px;
+
+    /* Native checkboxes and radios (2 px ink outline + ink check/dot) */
+    --check-appearance: none;
+    --check-size: 18px;
+    --check-border: var(--stroke) solid var(--control-border);
+    --check-bg: var(--surface-inset);
+    --check-checked-bg: var(--ink)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.2 6.2 4.8 8.8 9.8 3.2' fill='none' stroke='%23FFFDF8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / 12px 12px no-repeat;
+    --check-radio-checked-bg: radial-gradient(circle, var(--on-ink) 0 3.5px, var(--ink) 4px);
+
+    /* SegmentedControl */
+    --seg-track: var(--surface-raised);
+    --seg-border: var(--stroke) solid var(--card-outline);
+    --seg-pad: 3px;
+    --seg-gap: 2px;
+    --seg-radius: var(--radius-pill);
+    --seg-item-h: var(--control-h);
+    --seg-selected-weight: 700;
+    --seg-thumb: var(--ink);
+    --seg-on-thumb: var(--on-ink);
+    --seg-thumb-radius: var(--radius-pill);
+    --seg-thumb-shadow: none;
+    --seg-danger-on-thumb: var(--danger-soft);
+    --seg-duration: var(--dur-base);
+    --seg-focus-color: var(--seg-on-thumb);
+    --seg-focus-offset: -4px;
+
+    /* Elevation */
+    --shadow: 0 4px 0 #1f2340;
+    --shadow-sm: 0 3px 0 #1f2340;
+    --shadow-float: 0 6px 0 #1f2340, 0 14px 30px rgba(31, 78, 94, 0.22);
+    --shadow-panel: -6px 0 0 #1f2340;
+    --shadow-key: none;
+    --shadow-key-pressed: none;
+    --shadow-key-ink: none;
+    --shadow-key-ink-pressed: none;
+
+    /* Shared button press and primary-action tokens */
+    --button-bg: var(--surface-raised);
+    --button-shadow: var(--shadow-sm);
+    --button-shadow-active: none;
+    --button-shadow-fill: var(--shadow-sm);
+    --button-shadow-fill-active: none;
+    --button-press: translateY(2px);
+    --button-press-dur: var(--dur-fast);
+    --action-primary-bg: var(--accent-fill);
+    --action-primary-color: var(--on-accent);
+    --action-primary-border: var(--ink);
+    --action-primary-weight: 800;
+    --ai-plan-border-style: dashed;
+    --route-arrow-text: inline;
+    --route-arrow-dot: none;
+
+    /* Motion */
+    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --dur-fast: 140ms;
+    --dur-base: 280ms;
+    --dur-slow: 420ms;
+    --card-rise-dur: var(--dur-slow);
+    --card-rise-ease: var(--ease-spring);
+    --pop-ease: var(--ease-spring);
+    --panel-timing-size: clamp(30px, 3vw, 38px);
+  }
+
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    :root,
+    [data-theme="instrument"] {
+      --frost-surface: rgba(255, 255, 255, 0.72);
+      --frost-filter: blur(24px) saturate(1.6);
+    }
+
+    [data-theme="paper"],
+    [data-theme="archipelago"] {
+      --frost-surface: var(--surface-raised);
+      --frost-filter: none;
+    }
+  }
+
   @media (pointer: coarse) {
     :root { --tap: 44px; }
   }

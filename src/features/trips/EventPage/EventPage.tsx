@@ -9,9 +9,9 @@ import { useLiveRevision } from "@/lib/use-live-revision";
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { tripRevision } from "@/shared/revision";
 import { canEdit } from "@/shared/roles";
-import { EventPanel } from "../TripPage/EventPanel/EventPanel";
+import { EventPanel } from "../EventPanel/EventPanel";
 import { REVIEW_CHANGED, sendReview } from "../TripPage/review-events";
-import { tripDays, tripStops } from "../TripPage/trip-days";
+import { tripDays, tripStops } from "../trip-days";
 
 type Props = {
   data: TripDetailDTO;

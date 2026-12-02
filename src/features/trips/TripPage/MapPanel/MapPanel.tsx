@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { googleDayUrl, haversineKm } from "@/shared/map-links";
 import { ButtonLink } from "@/components/ui/Button/Button";
+import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
 import { fmtDay } from "@/lib/format";
-import type { Stop } from "../trip-days";
+import type { Stop } from "../../trip-days";
 import { DayMap } from "./DayMap/DayMap";
 import { GoogleRoadMap } from "./GoogleRoadMap/GoogleRoadMap";
 import type { MapFocusStore } from "./map-focus";
@@ -52,14 +53,16 @@ export function MapPanel({
           {!all && stops.length ? (
             <div className={styles.controls}>
               {mapsKey ? (
-                <div className={styles.views} role="group" aria-label="Map view">
-                  <button type="button" aria-pressed={!road} onClick={() => setShowRoad(false)}>
-                    Outline
-                  </button>
-                  <button type="button" aria-pressed={road} onClick={() => setShowRoad(true)}>
-                    Road route
-                  </button>
-                </div>
+                <SegmentedControl<"outline" | "road">
+                  mode="group"
+                  aria-label="Map view"
+                  value={road ? "road" : "outline"}
+                  onChange={(next) => setShowRoad(next === "road")}
+                  options={[
+                    { value: "outline", label: "Outline" },
+                    { value: "road", label: "Road route" },
+                  ]}
+                />
               ) : null}
               <ButtonLink
                 variant="quiet"

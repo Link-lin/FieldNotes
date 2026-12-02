@@ -1,0 +1,37 @@
+.menuGroup {
+  display: grid;
+  gap: var(--space-1);
+  padding: 0 0 var(--space-2);
+  margin-bottom: var(--space-1);
+  border-bottom: var(--hairline-dashed);
+}
+
+.heading {
+  padding: var(--space-1) var(--space-3);
+  color: var(--ink-3);
+}
+
+.menuList {
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+}
+
+.swatch {
+  width: var(--text-xs);
+  height: var(--text-xs);
+  border-radius: var(--radius-pill);
+  border: var(--stroke) solid color-mix(in srgb, currentColor 35%, transparent);
+  flex: none;
+}
+
+.swatch[data-swatch="paper"] {
+  background: var(--swatch-paper);
+}
+
+.swatch[data-swatch="instrument"] {
+  background: var(--swatch-instrument);
+}
+
+.swatch[data-swatch="archipelago"] {
+  background: var(--swatch-archipelago);
+}

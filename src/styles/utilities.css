@@ -1,7 +1,7 @@
 /* A few helpers used across many components. Keep this list short. */
 @layer utilities {
-  /* Small caps label in the monospace face: dates, eyebrows, counters. */
-  .mono { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; }
+  /* Small labels: uppercase mono in Paper, sentence-case UI labels in Instrument and Archipelago. */
+  .mono { font-family: var(--label-font); font-size: var(--label-size); font-weight: var(--label-weight); letter-spacing: var(--label-tracking); text-transform: var(--label-transform); font-variant-numeric: tabular-nums; }
   .muted { color: var(--ink-3); font-size: 13px; }
   .note { margin: 0; font-size: var(--text-md); color: var(--ink-3); }
   /* Horizontal group that wraps: buttons, tags. */

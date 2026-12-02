@@ -1,16 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { geoOrthographic, geoPath } from "d3-geo";
+import { geoOrthographic } from "d3-geo";
+import { useTheme } from "@/components/layout/ThemeProvider/ThemeProvider";
 import type { TripSummaryDTO } from "@/shared/dto";
 import { cx } from "@/lib/cx";
-import { drawGlobe, groupsOf, type GlobeView, type Pin } from "./drawGlobe";
+import {
+  createGlobeCache,
+  drawGlobe,
+  groupsOf,
+  invalidateGlobeBaseCache,
+  type GlobeCache,
+  type GlobeColors,
+  type GlobeView,
+  type Pin,
+} from "./drawGlobe";
+import { initialGlobeRotation, rotationForPoint } from "./globe-layout";
 import { clampLat, clampZoom, glide, type Motion } from "./globe-motion";
 import { GlobeCallout } from "./GlobeCallout/GlobeCallout";
 import { GlobeControls } from "./GlobeControls/GlobeControls";
 import styles from "./Globe.module.css";
-
-const HOME: [number, number] = [-96, -26]; // rotation that centers Asia
 
 type Props = {
   trips: TripSummaryDTO[];
@@ -19,25 +28,62 @@ type Props = {
   onSelect: (id: string | null, fromGlobe: boolean) => void;
   /** Placement from the page layout. */
   className?: string;
+  /** Whether a floating StatusCard overlaps the top-left corner on wide viewports. */
+  hasStatus?: boolean;
+  /** Status card trip id so the globe opens centred on it when it has a point (atlas-v1). */
+  initialTripId?: string | null;
 };
 
-function css(name: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function readGlobeColors(): GlobeColors {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name: string) => cs.getPropertyValue(name).trim();
+  return {
+    oceanA: v("--globe-ocean-a"),
+    oceanB: v("--globe-ocean-b"),
+    land: v("--globe-land"),
+    landStyle: v("--globe-land-style"),
+    landAccent: v("--globe-land-accent"),
+    landLine: v("--globe-line"),
+    grid: v("--globe-grid"),
+    markerStyle: v("--globe-marker-style"),
+    markerUpcoming: v("--globe-marker-upcoming"),
+    markerOngoing: v("--globe-marker-ongoing"),
+    markerPast: v("--globe-marker-past"),
+    markerPastFill: v("--globe-marker-past-fill"),
+    markerOutline: v("--globe-marker-outline"),
+    ink: v("--ink"),
+    ink3: v("--ink-3"),
+    surface: v("--surface"),
+    surfaceRaised: v("--surface-raised"),
+    accent: v("--accent"),
+    fontBody: v("--font-body"),
+    fontData: v("--font-data"),
+  };
 }
 
 /**
  * Dashboard globe (ATLAS-1, ATLAS-6): bundled Natural Earth land on a canvas, one marker per
  * located trip, status by shape. The trip list is the complete alternative.
  */
-export function Globe({ trips, selectedId, focusKey, onSelect, className }: Props) {
+export function Globe({
+  trips,
+  selectedId,
+  focusKey,
+  onSelect,
+  className,
+  hasStatus = false,
+  initialTripId = null,
+}: Props) {
   const wrap = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const callout = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   const [hintGone, setHintGone] = useState(false);
+  const initialHome = initialGlobeRotation(trips, initialTripId);
+  const homeRef = useRef<[number, number]>(initialHome);
   const state = useRef<GlobeView & Motion & { lastAct: number; anim: number; intro: boolean; lastFrame: number }>({
-    rot: [HOME[0] + 90, HOME[1] + 14],
+    rot: [initialHome[0] + 90, clampLat(initialHome[1] + 14)],
     zoom: 0.8,
     target: 0.8,
     vel: [0, 0],
@@ -56,8 +102,14 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
   });
   const data = useRef({ trips, selectedId, groups: groupsOf(trips) });
   const pins = useRef<Pin[]>([]);
+  const cacheRef = useRef<GlobeCache | null>(null);
+  const getCache = () => (cacheRef.current ??= createGlobeCache());
   const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const { theme } = useTheme();
+  const colorsRef = useRef<GlobeColors | null>(null);
   const drawRef = useRef<() => void>(() => {});
+  const scheduleThemeRedrawRef = useRef<() => void>(() => {});
+  const wakeRef = useRef<() => void>(() => {});
   const onSelectRef = useRef(onSelect);
 
   useEffect(() => {
@@ -68,38 +120,46 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
       return;
     }
     const s = state.current;
-    const colors = {
-      oceanA: css("--ocean-a"),
-      oceanB: css("--ocean-b"),
-      land: css("--land"),
-      landLine: css("--land-line"),
-      ink: css("--ink"),
-      ink3: css("--ink-3"),
-      paper: css("--paper"),
-      card: css("--card"),
-      verm: css("--vermilion"),
-    };
+    colorsRef.current = readGlobeColors();
     const projection = geoOrthographic().clipAngle(90).precision(0.3);
-    const path = geoPath(projection, ctx);
 
     function layout() {
       const r = el!.getBoundingClientRect();
       s.dpr = Math.min(window.devicePixelRatio || 1, 2);
       s.w = r.width;
       s.h = r.height;
-      el!.width = Math.round(r.width * s.dpr);
-      el!.height = Math.round(r.height * s.dpr);
-      // The globe is centred in the stage; beyond it (under the trip list on desktop) it may
-      // spill when zoomed, drawn faintly behind the list.
+      const cw = Math.round(r.width * s.dpr);
+      const ch = Math.round(r.height * s.dpr);
+      if (el!.width !== cw) el!.width = cw;
+      if (el!.height !== ch) el!.height = ch;
+      // The globe is centred in the stage, which matches the globe container.
       const st = stage.current?.getBoundingClientRect();
       s.sx = st ? st.left - r.left : 0;
       s.sy = st ? st.top - r.top : 0;
       s.sw = st?.width || r.width;
       s.sh = st?.height || r.height;
+      // Reserve the floating StatusCard's area on desktop (>= 1061 px) so labels & country names stay clear of it.
+      const statusEl = wrap.current?.parentElement?.querySelector<HTMLElement>("[data-status-card]");
+      if (statusEl && getComputedStyle(statusEl).position === "absolute") {
+        const cr = statusEl.getBoundingClientRect();
+        s.cardKeepOut = [cr.left - r.left - 8, cr.top - r.top - 8, cr.width + 16, cr.height + 16];
+      } else {
+        s.cardKeepOut = null;
+      }
     }
 
     function draw() {
-      const out = drawGlobe(ctx!, projection, path, s, data.current.groups, data.current.selectedId, colors, reduce);
+      const colors = colorsRef.current ?? (colorsRef.current = readGlobeColors());
+      const out = drawGlobe(
+        ctx!,
+        projection,
+        s,
+        data.current.groups,
+        data.current.selectedId,
+        colors,
+        reduce,
+        getCache(),
+      );
       pins.current = out;
       // Keep the callout next to the selected marker, inside the stage.
       const c = callout.current;
@@ -119,13 +179,26 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
     }
     drawRef.current = draw;
 
+    let frame = 0;
+    let idleDrawn = false;
+    const ensureLoop = () => {
+      if (reduce || frame) return;
+      idleDrawn = false;
+      s.lastFrame = 0;
+      frame = requestAnimationFrame(loop);
+    };
+    wakeRef.current = ensureLoop;
+
     const touch = () => {
       s.lastAct = performance.now();
       s.intro = false;
       setHintGone(true);
+      ensureLoop();
     };
-    // During a drag we also track the recent angular speed, so a release can coast.
+    // Track active pointers so single-finger drags turn the globe and two-finger pinches zoom it.
+    const activePointers = new Map<number, { x: number; y: number }>();
     let drag: {
+      pointerId: number;
       x: number;
       y: number;
       rot: [number, number];
@@ -135,11 +208,34 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
       lt: number;
       v: [number, number];
     } | null = null;
+    let pinch: { dist0: number; zoom0: number } | null = null;
+
+    const pointerDistance = () => {
+      const pts = [...activePointers.values()];
+      if (pts.length < 2) return 0;
+      return Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
+    };
+
     const onDown = (e: PointerEvent) => {
       touch();
-      el.setPointerCapture(e.pointerId);
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        // Synthetic pointerdown forwarded during a theme crossfade has no native pointer capture;
+        // window pointermove/pointerup listeners still track the drag cleanly.
+      }
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       s.vel = [0, 0];
+      cancelAnimationFrame(s.anim);
+      if (activePointers.size >= 2) {
+        drag = null;
+        const dist0 = pointerDistance();
+        if (dist0 > 0) pinch = { dist0, zoom0: s.zoom };
+        return;
+      }
+      pinch = null;
       drag = {
+        pointerId: e.pointerId,
         x: e.clientX,
         y: e.clientY,
         rot: [...s.rot] as [number, number],
@@ -149,11 +245,24 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
         lt: performance.now(),
         v: [0, 0],
       };
-      cancelAnimationFrame(s.anim);
     };
     const onMove = (e: PointerEvent) => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      if (pinch && activePointers.size >= 2) {
+        s.lastAct = performance.now();
+        const dist = pointerDistance();
+        if (dist > 0) {
+          const next = clampZoom(pinch.zoom0 * (dist / pinch.dist0));
+          s.zoom = s.target = next;
+          s.vel = [0, 0];
+          draw();
+        }
+        return;
+      }
+      if (!drag || drag.pointerId !== e.pointerId) return;
       s.lastAct = performance.now();
-      if (!drag) return;
       const dx = e.clientX - drag.x;
       const dy = e.clientY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
@@ -167,9 +276,32 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
       draw();
     };
     const onUp = (e: PointerEvent) => {
-      const click = drag && !drag.moved;
+      activePointers.delete(e.pointerId);
+      if (pinch) {
+        if (activePointers.size < 2) {
+          pinch = null;
+          // If one finger remains on the globe, resume dragging smoothly without firing a click.
+          const rem = activePointers.entries().next().value as [number, { x: number; y: number }] | undefined;
+          if (rem) {
+            drag = {
+              pointerId: rem[0],
+              x: rem[1].x,
+              y: rem[1].y,
+              rot: [...s.rot] as [number, number],
+              moved: true,
+              lx: rem[1].x,
+              ly: rem[1].y,
+              lt: performance.now(),
+              v: [0, 0],
+            };
+          }
+        }
+        return;
+      }
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      const click = !drag.moved;
       // A release while still moving keeps the globe turning; a pause before release doesn't.
-      if (drag?.moved && !reduce && performance.now() - drag.lt < 80) s.vel = drag.v;
+      if (drag.moved && !reduce && performance.now() - drag.lt < 80) s.vel = drag.v;
       drag = null;
       if (!click) return;
       const r = el.getBoundingClientRect();
@@ -185,6 +317,11 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
         }
       }
       onSelectRef.current(best ? best.g.trips[0]!.id : null, true);
+    };
+    const onCancel = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) pinch = null;
+      if (drag && drag.pointerId === e.pointerId) drag = null;
     };
     const onWheel = (e: WheelEvent) => {
       touch();
@@ -206,7 +343,7 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
       else if (k === "+" || k === "=") s.target = clampZoom(s.target * 1.2);
       else if (k === "-") s.target = clampZoom(s.target / 1.2);
       else if (k === "0") {
-        s.rot = [...HOME];
+        s.rot = [...homeRef.current];
         s.vel = [0, 0];
         s.target = 1;
       } else used = false;
@@ -218,32 +355,90 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
       }
     };
     el.addEventListener("pointerdown", onDown);
-    el.addEventListener("pointermove", onMove);
-    el.addEventListener("pointerup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("keydown", onKey);
-    const ro = new ResizeObserver(() => {
+    let pendingRedraw = 0;
+    let pendingRedraw2 = 0;
+    let deferNext = false;
+    const cancelPendingRedraw = () => {
+      deferNext = false;
+      if (pendingRedraw) {
+        cancelAnimationFrame(pendingRedraw);
+        pendingRedraw = 0;
+      }
+      if (pendingRedraw2) {
+        cancelAnimationFrame(pendingRedraw2);
+        pendingRedraw2 = 0;
+      }
+    };
+    const runLayoutAndDraw = () => {
       layout();
+      colorsRef.current = readGlobeColors();
       draw();
-    });
+    };
+    const scheduleLayoutAndDraw = (deferFrame = false) => {
+      if (deferFrame) deferNext = true;
+      if (pendingRedraw || pendingRedraw2) return;
+      pendingRedraw = requestAnimationFrame(() => {
+        pendingRedraw = 0;
+        const shouldDefer = deferNext && !reduce;
+        deferNext = false;
+        if (shouldDefer) {
+          // Defer a theme-switch 2x base redraw past the View Transition's capture/upload frame
+          // so the crossfade stays <= 50 ms even on cold theme switches.
+          pendingRedraw2 = requestAnimationFrame(() => {
+            pendingRedraw2 = 0;
+            runLayoutAndDraw();
+          });
+        } else {
+          runLayoutAndDraw();
+        }
+      });
+    };
+    scheduleThemeRedrawRef.current = () => scheduleLayoutAndDraw(true);
+
+    const ro = new ResizeObserver(() => scheduleLayoutAndDraw(false));
     ro.observe(wrap.current!);
     if (stage.current) ro.observe(stage.current);
+    const statusCardEl = wrap.current?.parentElement?.querySelector<HTMLElement>("[data-status-card]");
+    if (statusCardEl) ro.observe(statusCardEl);
     layout();
 
-    // One short intro turn, then a decorative pulse that stops 10 s after the last interaction.
+    // Repaint country names once web fonts finish loading (important under reduced motion or after intro).
+    let unmounted = false;
+    if (document.fonts && document.fonts.status !== "loaded") {
+      void document.fonts.ready.then(() => {
+        if (unmounted) return;
+        invalidateGlobeBaseCache(getCache());
+        colorsRef.current = readGlobeColors();
+        draw();
+      });
+    }
+
+    // One short intro turn ending on the status card's trip (or default home), then a decorative
+    // pulse that stops 10 s after the last interaction and stops its rAF loop until the next interaction.
     const start = performance.now();
+    const home = homeRef.current;
+    const introStart: [number, number] = [home[0] + 90, clampLat(home[1] + 14)];
     s.lastAct = start;
     if (reduce) {
-      s.rot = [...HOME];
+      s.rot = [...home];
       s.zoom = s.target = 1;
+      s.intro = false;
       draw();
     }
-    let frame = 0;
-    let idleDrawn = false;
-    const loop = (now: number) => {
-      frame = requestAnimationFrame(loop);
-      if (reduce || document.hidden) {
+    function loop(now: number) {
+      frame = 0;
+      if (reduce) {
         s.lastFrame = 0;
+        return;
+      }
+      if (document.hidden) {
+        s.lastFrame = 0;
+        frame = requestAnimationFrame(loop);
         return;
       }
       const dt = s.lastFrame ? Math.min(64, now - s.lastFrame) : 16;
@@ -251,17 +446,20 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
       if (s.intro) {
         const k = Math.min(1, (now - start) / 1800);
         const e = 1 - Math.pow(1 - k, 3);
-        s.rot = [HOME[0] + 90 * (1 - e), HOME[1] + 14 * (1 - e)];
+        const curHome = homeRef.current;
+        s.rot = [introStart[0] + (curHome[0] - introStart[0]) * e, introStart[1] + (curHome[1] - introStart[1]) * e];
         s.zoom = s.target = 0.8 + 0.2 * e;
         if (k >= 1) s.intro = false;
         draw();
+        frame = requestAnimationFrame(loop);
         return;
       }
       // Zoom glide and drag coast: draw every frame until they settle.
-      if (glide(s, dt, !!drag)) {
+      if (glide(s, dt, !!(drag || pinch))) {
         s.lastAct = now;
         s.pulse = now;
         draw();
+        frame = requestAnimationFrame(loop);
         return;
       }
       if (now - s.lastAct > 10000) {
@@ -270,32 +468,57 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
           s.pulse = 0;
           draw();
         }
+        // Stop scheduling animation frames while idle; ensureLoop() restarts on the next globe interaction.
         return;
       }
       idleDrawn = false;
-      if (now - s.pulse < 33) return;
-      s.pulse = now;
-      draw();
-    };
-    frame = requestAnimationFrame(loop);
+      if (now - s.pulse >= 33) {
+        s.pulse = now;
+        draw();
+      }
+      frame = requestAnimationFrame(loop);
+    }
+    if (!reduce) frame = requestAnimationFrame(loop);
     return () => {
-      cancelAnimationFrame(frame);
+      unmounted = true;
+      if (frame) cancelAnimationFrame(frame);
+      cancelPendingRedraw();
       cancelAnimationFrame(s.anim);
       ro.disconnect();
       el.removeEventListener("pointerdown", onDown);
-      el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("keydown", onKey);
     };
   }, [reduce]);
 
-  // Keep the latest props for the canvas handlers, then redraw.
+  // Keep the latest props for the canvas handlers, then redraw only when globe data changes.
   useEffect(() => {
     onSelectRef.current = onSelect;
+  }, [onSelect]);
+  useEffect(() => {
+    homeRef.current = initialGlobeRotation(trips, initialTripId);
     data.current = { trips, selectedId, groups: groupsOf(trips) };
     drawRef.current();
-  }, [trips, selectedId, onSelect]);
+  }, [trips, selectedId, initialTripId]);
+  // Re-read role tokens and coalesce with any StatusCard resize into one rAF redraw whenever the
+  // active theme changes (THEME-3), keeping theme-switch frames fast at full DPR.
+  useEffect(() => {
+    let cancelled = false;
+    scheduleThemeRedrawRef.current();
+    if (document.fonts && document.fonts.status !== "loaded") {
+      void document.fonts.ready.then(() => {
+        if (cancelled) return;
+        invalidateGlobeBaseCache(getCache());
+        scheduleThemeRedrawRef.current();
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [theme]);
   useEffect(() => {
     if (!focusKey || !selectedId) return;
     const t = trips.find((x) => x.id === selectedId);
@@ -304,10 +527,8 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
     s.intro = false;
     s.vel = [0, 0];
     s.lastAct = performance.now();
-    const target: [number, number] = [
-      -t.atlasLocation.longitude,
-      -Math.max(-45, Math.min(50, t.atlasLocation.latitude)),
-    ];
+    wakeRef.current();
+    const target = rotationForPoint(t.atlasLocation.latitude, t.atlasLocation.longitude);
     if (reduce) {
       s.rot = target;
       drawRef.current();
@@ -335,11 +556,17 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
     s.lastAct = performance.now();
     s.target = clampZoom(s.target * f); // the frame loop glides toward it
     if (reduce) s.zoom = s.target;
+    wakeRef.current();
     drawRef.current();
   };
 
   return (
-    <section className={cx(styles.globe, className)} aria-label="Globe" ref={wrap}>
+    <section
+      className={cx(styles.globe, className)}
+      aria-label="Globe"
+      data-has-status={hasStatus || undefined}
+      ref={wrap}
+    >
       {failed ? (
         <div className={styles.fallback}>
           <b>The globe can&apos;t load here</b>
@@ -360,7 +587,7 @@ export function Globe({ trips, selectedId, focusKey, onSelect, className }: Prop
             onZoomIn={() => zoomBy(1.25)}
             onZoomOut={() => zoomBy(0.8)}
             onReset={() => {
-              state.current.rot = [...HOME];
+              state.current.rot = [...homeRef.current];
               state.current.vel = [0, 0];
               zoomBy(1 / state.current.target);
             }}

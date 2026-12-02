@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { EditSection } from "@/components/ui/EditSection/EditSection";
 import { api } from "@/lib/api";
 import { useInlineField } from "@/lib/use-inline-field";
-import { TimeZoneSelect } from "../TimeZoneSelect/TimeZoneSelect";
-import { zoneLabel } from "../TimeZoneSelect/zones";
+import { TimeZoneSelect } from "@/components/ui/TimeZoneSelect/TimeZoneSelect";
+import { zoneLabel } from "@/components/ui/TimeZoneSelect/zones";
 import { impactBlocks, ZoneImpact, type Choice, type Impact } from "../ZoneImpact/ZoneImpact";
-import { saveTripFields, tripFailure } from "../trip-edit";
+import { saveTripFields, tripFailure } from "../../trip-edit";
 
 type Props = { tripId: string; zone: string; version: number };
 

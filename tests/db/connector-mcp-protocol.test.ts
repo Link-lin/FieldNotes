@@ -5,6 +5,7 @@ import type { Actor } from "@/server/auth/actor";
 import { resetRateLimits } from "@/server/core/rate-limit";
 import { REQUESTS_PER_MINUTE } from "@/server/modules/connector/mcp.http";
 import { disconnect, listConnections } from "@/server/modules/oauth/oauth.service";
+import { addDays, dateInZone } from "@/shared/time";
 
 const { POST, GET, DELETE } = await import("@/app/mcp/route");
 
@@ -462,11 +463,12 @@ describe("2026-07-28", () => {
 describe("who the tools act as", () => {
   it("is the person who approved: a trip shared with them is theirs to read, and another person's is not", async () => {
     const { createTrip } = await import("@/server/modules/trips/trips.service");
+    const startDate = addDays(dateInZone("Europe/Lisbon", Date.now()), 30);
     const t = await createTrip(testDb(), ann, {
       title: "Lisbon",
       destination: "Lisbon, Portugal",
-      startDate: "2026-11-01",
-      endDate: "2026-11-05",
+      startDate,
+      endDate: addDays(startDate, 4),
       timeZone: "Europe/Lisbon",
       budget: null,
     });

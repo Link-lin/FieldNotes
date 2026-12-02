@@ -16,7 +16,7 @@ Use this skill for screens, components, interactions, forms, and visual behavior
 ## Where things go
 
 - One component per folder: `Name/Name.tsx` (markup and behavior) and `Name/Name.module.css` (its styles). A component made only of shared building blocks may have no CSS file. Tiny parts that only make sense inside one component (a tab button, a list row) may share its file.
-- Nest a child inside the folder of the component that uses it (`TripPage/Timeline/EventRow/FlightCard/`). When two children of one parent share a component, it sits at the parent's level (`TripPage/StopNumber/`). When different screens share it, it moves to `src/components/ui/`.
+- Nest a child inside the folder of the component that uses it (`TripPage/MapPanel/DayMap/`). When two children of one parent share a component, it sits at the parent's level (`trips/StopNumber/`, used by the trip page's timeline and map and by the event view). When different screens share it, it moves to `src/components/ui/` (`MoneyInput`, used by the trip details, the event view and the import preview).
 - Screens live in `src/features/<feature>/`; app-wide frame in `src/components/layout/`; pages in `src/app` only fetch data and render a screen. Browser helpers are in `src/lib/`.
 
 ## Styling hierarchy

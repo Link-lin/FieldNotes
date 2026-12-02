@@ -7,6 +7,7 @@ import { initials, plural } from "@/lib/format";
 import { AiConnectorDialog } from "./AiConnectorDialog/AiConnectorDialog";
 import { DeleteAccountDialog } from "./DeleteAccountDialog/DeleteAccountDialog";
 import { SignInMethodsDialog, type SignInMethods } from "./SignInMethodsDialog/SignInMethodsDialog";
+import { ThemeSwitch } from "../ThemeSwitch/ThemeSwitch";
 import styles from "./AccountMenu.module.css";
 
 type Props = {
@@ -51,11 +52,12 @@ export function AccountMenu({ name, email, ownedCount, sharedCount, signOut, met
       >
         <MenuHeader>
           <b>{name}</b>
-          {email ? <span>{email}</span> : null}
+          {email ? <span className={styles.email}>{email}</span> : null}
           <span className="mono">
             Owner of {plural(ownedCount, "trip")} · invited to {sharedCount}
           </span>
         </MenuHeader>
+        <ThemeSwitch variant="menu" />
         <form action={signOut}>
           <MenuItem type="submit">Sign out</MenuItem>
         </form>

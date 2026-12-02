@@ -46,45 +46,47 @@ export function TripCard({
         <span className={cx("mono", styles.when)}>
           {dateRangeLabel(trip)} · <b>{relativeLabel(trip)}</b>
         </span>
-        <span className={styles.tags}>
-          <Tag tone={trip.status}>
-            <StatusIcon status={trip.status} />
-            {STATUS_LABEL[trip.status]}
-          </Tag>
-          <Tag tone="soft">{ROLE_LABEL[trip.role]}</Tag>
+        <span className={styles.topEnd}>
+          <span className={styles.tags}>
+            <Tag tone={trip.status}>
+              <StatusIcon status={trip.status} />
+              {STATUS_LABEL[trip.status]}
+            </Tag>
+            <Tag tone="soft">{ROLE_LABEL[trip.role]}</Tag>
+          </span>
+          {canManage(trip.role) ? (
+            <Menu
+              className={styles.menu}
+              popupClassName={styles.popup}
+              open={menuOpen}
+              onOpenChange={setMenuOpen}
+              trigger={(props) => (
+                <button
+                  className={styles.kebab}
+                  type="button"
+                  data-card-menu={trip.id}
+                  aria-label={`More for ${trip.title}`}
+                  {...props}
+                >
+                  <DotsIcon />
+                </button>
+              )}
+            >
+              <MenuLink icon={<EditIcon />} href={`/trips/${trip.id}?trip=details`} data-trip-link={trip.id}>
+                Trip details
+              </MenuLink>
+              <MenuLink icon={<ShareIcon />} href={`/trips/${trip.id}?share=1`} data-trip-link={trip.id}>
+                Share
+              </MenuLink>
+            </Menu>
+          ) : null}
         </span>
-        {canManage(trip.role) ? (
-          <Menu
-            className={styles.menu}
-            popupClassName={styles.popup}
-            open={menuOpen}
-            onOpenChange={setMenuOpen}
-            trigger={(props) => (
-              <button
-                className={styles.kebab}
-                type="button"
-                data-card-menu={trip.id}
-                aria-label={`More for ${trip.title}`}
-                {...props}
-              >
-                <DotsIcon />
-              </button>
-            )}
-          >
-            <MenuLink icon={<EditIcon />} href={`/trips/${trip.id}?trip=details`} data-trip-link={trip.id}>
-              Trip details
-            </MenuLink>
-            <MenuLink icon={<ShareIcon />} href={`/trips/${trip.id}?share=1`} data-trip-link={trip.id}>
-              Share
-            </MenuLink>
-          </Menu>
-        ) : null}
       </div>
-      <h3 className={styles.title}>
+      <h2 className={styles.title}>
         <Link href={`/trips/${trip.id}`} data-trip-link={trip.id}>
           {trip.title}
         </Link>
-      </h3>
+      </h2>
       <p className={styles.dest}>
         {trip.destination}
         {!trip.primaryOwner && trip.ownerName ? <span className="muted"> · shared by {trip.ownerName}</span> : null}

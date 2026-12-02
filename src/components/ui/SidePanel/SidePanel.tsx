@@ -94,6 +94,10 @@ export function SidePanel({
   });
   useEffect(() => {
     if (open || !isPanel) return;
+    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      exited.current?.();
+      return;
+    }
     const t = setTimeout(() => exited.current?.(), EXIT_MS + 60);
     return () => clearTimeout(t);
   }, [open, isPanel]);

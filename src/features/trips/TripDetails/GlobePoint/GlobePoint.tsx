@@ -8,7 +8,7 @@ import { EditSection } from "@/components/ui/EditSection/EditSection";
 import { Field } from "@/components/ui/Field/Field";
 import { api } from "@/lib/api";
 import { useInlineField } from "@/lib/use-inline-field";
-import { saveTripFields, tripFailure } from "../trip-edit";
+import { saveTripFields, tripFailure } from "../../trip-edit";
 import styles from "./GlobePoint.module.css";
 
 type Props = {

@@ -10,7 +10,7 @@
   font: inherit; color: inherit; text-align: left; line-height: inherit; letter-spacing: inherit;
   transition: background 0.15s, border-color 0.15s;
 }
-.trigger:hover, .trigger:focus-visible { background: var(--vermilion-wash); border-color: var(--line); }
+.trigger:hover, .trigger:focus-visible { background: var(--accent-wash); border-color: var(--rule); }
 .pencil { display: inline-grid; flex: none; opacity: 0.45; color: var(--ink-3); transition: opacity 0.15s; }
 .pencil svg { width: 13px; height: 13px; }
 .trigger:hover .pencil, .trigger:focus-visible .pencil { opacity: 1; }
@@ -19,4 +19,4 @@
 .placeholder { color: var(--ink-3); font-style: italic; font-weight: 400; }
 
 /* Open: the controls (inside Field, which styles them) sit in a quiet frame where the value was. */
-.editing { padding: var(--space-3); margin: calc(-1 * var(--space-3)); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--card); box-shadow: var(--shadow-sm); }
+.editing { padding: var(--space-3); margin: calc(-1 * var(--space-3)); border: var(--stroke) solid var(--card-outline); border-radius: var(--radius-md); background: var(--surface-raised); box-shadow: var(--shadow-sm); }

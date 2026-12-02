@@ -23,7 +23,7 @@ export function Stamp({
       </defs>
       <circle cx="60" cy="60" r="57" fill="none" stroke="currentColor" strokeWidth="2.5" />
       <circle cx="60" cy="60" r="35" fill="none" stroke="currentColor" strokeWidth="1.2" strokeDasharray="2 3" />
-      <text fontFamily="var(--mono)" fontSize="9.5" fontWeight="500" fill="currentColor">
+      <text fontFamily="var(--font-data)" fontSize="9.5" fontWeight="500" fill="currentColor">
         <textPath
           href="#stamp-arc"
           textLength="276"
@@ -34,14 +34,14 @@ export function Stamp({
         x="60"
         y="58"
         textAnchor="middle"
-        fontFamily="var(--serif)"
+        fontFamily="var(--font-display)"
         fontSize="20"
         fontWeight="700"
         fill="currentColor"
       >
         {fmtMonth(start)}
       </text>
-      <text x="60" y="73" textAnchor="middle" fontFamily="var(--mono)" fontSize="9" fill="currentColor">
+      <text x="60" y="73" textAnchor="middle" fontFamily="var(--font-data)" fontSize="9" fill="currentColor">
         {start.slice(0, 4)} · {days}D
       </text>
     </svg>

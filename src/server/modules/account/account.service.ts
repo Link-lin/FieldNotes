@@ -7,12 +7,15 @@ import { HttpError, invalid } from "@/server/core/http/errors";
 import { deleteTripRow } from "@/server/modules/trips/trips.repository";
 import type { FieldError, OwnedTripDTO } from "@/shared/dto";
 import { emailKey } from "@/shared/email";
+import { parseTheme, type Theme } from "@/shared/theme";
 import { ownedTripDto } from "./account.mapper";
 import {
   acceptedPeople,
   lockUserForDeletion,
   ownedTripRows,
   promoteToOwner,
+  readUserTheme,
+  writeUserTheme,
   type OwnedTripRow,
 } from "./account.repository";
 import { successionOrder, type Person } from "./account.rules";
@@ -56,6 +59,18 @@ async function plans(db: Conn, actor: Actor, lock: boolean): Promise<Plan[]> {
 /** ACCESS-10: the trips the person owns, for choosing what happens to each when they delete their account. */
 export async function listOwnedTrips(db: Kysely<DB>, actor: Actor): Promise<OwnedTripDTO[]> {
   return (await plans(db, actor, false)).map(ownedTripDto);
+}
+
+/** THEME-1: the person's saved theme, falling back to Instrument if the row is missing. */
+export async function getAccountTheme(db: Kysely<DB>, userId: string): Promise<Theme> {
+  return parseTheme(await readUserTheme(db, userId));
+}
+
+/** THEME-3: saves the caller's chosen theme on their own User row. */
+export async function setAccountTheme(db: Kysely<DB>, actor: Actor, theme: Theme): Promise<{ theme: Theme }> {
+  const saved = await writeUserTheme(db, actor.userId, theme);
+  if (!saved) throw new HttpError(401, "unauthenticated", "Sign in to continue.");
+  return { theme: saved };
 }
 
 /**

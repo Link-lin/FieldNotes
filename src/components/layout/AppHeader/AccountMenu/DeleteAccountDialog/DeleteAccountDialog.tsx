@@ -122,7 +122,7 @@ export function DeleteAccountDialog({
         </section>
       ) : null}
       {deleting.length ? (
-        <Banner tone="warn">
+        <Banner tone="danger">
           {deleting.length === 1 ? "This trip" : `These ${plural(deleting.length, "trip")}`} will be permanently deleted
           for everyone {deleting.length === 1 ? "it is" : "they are"} shared with:{" "}
           {deleting.map((t) => t.title).join(", ")}.

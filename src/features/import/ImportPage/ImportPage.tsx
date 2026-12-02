@@ -742,7 +742,7 @@ export function ImportPage() {
           )}
           {message ? <FormError id="import-preview-error">{message}</FormError> : null}
           {remaining ? (
-            <Banner tone="warn">
+            <Banner tone="danger">
               {remaining} unresolved {remaining === 1 ? "issue" : "issues"} in included content. Correct each issue,
               skip the affected item, or repair the response in your AI chat.
             </Banner>
@@ -759,7 +759,7 @@ export function ImportPage() {
             />
           ) : null}
           {pending ? (
-            <Banner tone="warn" role="status">
+            <Banner tone={commitState === "uncertain" ? "warn" : "danger"} role="status">
               <p>{message}</p>
               <div className={styles.actions}>
                 {commitState === "uncertain" ? (

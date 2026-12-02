@@ -1,8 +1,141 @@
-/* Lines of text, no box: day and time, the title on its own line, place and booking, the route. */
-.next { display: grid; gap: var(--space-2); justify-items: start; }
-.event { display: grid; gap: 6px; justify-items: start; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.event:hover .title { text-decoration: underline; }
-.when { color: var(--ink-3); }
-.title { font: 700 22px/1.25 var(--serif); color: var(--ink); text-wrap: balance; }
-.meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-md); color: var(--ink-2); }
-.route { justify-self: stretch; margin: 0; padding-top: var(--space-2); border-top: 1px solid var(--line); color: var(--ink-2); }
+/* Up next card (themes-v1 Theme art): Paper hairline card, Instrument white Doto card, Archipelago cream outlined card. */
+.card {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface-raised);
+  border: var(--stroke) solid var(--card-outline);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+
+.card[data-compact] {
+  padding: var(--space-3) var(--space-4);
+}
+
+.timing {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--panel-timing-size);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  line-height: 1.1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  text-wrap: balance;
+}
+
+.card[data-status="upcoming"] .timing {
+  color: var(--accent-ink);
+}
+
+.card[data-status="past"] .timing {
+  color: var(--ink-2);
+}
+
+.event {
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+  justify-self: stretch;
+  padding: var(--space-2) 0 0;
+  border: 0;
+  border-top: var(--hairline);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.event:hover .title {
+  text-decoration: underline;
+}
+
+.when {
+  color: var(--ink-3);
+  letter-spacing: var(--track-sm);
+}
+
+/* Uses loaded --display-weight (700 in Paper) so Source Serif 4 never triggers a synthetic-weight swap shift. */
+.title {
+  font-family: var(--font-display);
+  font-size: calc(19px * var(--display-scale));
+  line-height: 1.25;
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.route {
+  justify-self: stretch;
+  padding-top: var(--space-2);
+  border-top: var(--hairline);
+}
+
+/* Instrument: white card matching DaySection/StatusCard radius, Doto timing & flight codes with Doto-native ">". */
+:global([data-theme="instrument"]) .card {
+  box-shadow: var(--shadow);
+  border-radius: var(--radius-xl);
+}
+
+:global([data-theme="instrument"]) .timing {
+  font-family: var(--font-panel);
+  font-weight: 700;
+  font-stretch: normal;
+  letter-spacing: 0.02em;
+  color: var(--accent-ink);
+  animation: var(--kf-dot-fade) var(--dur-dot) steps(3, end) both;
+}
+
+:global([data-theme="instrument"]) .card[data-status="past"] .timing {
+  color: var(--ink-2);
+}
+
+:global([data-theme="instrument"]) .route {
+  font-family: var(--font-panel);
+  font-size: var(--text-base);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--ink);
+  text-transform: none;
+  animation: var(--kf-dot-fade) var(--dur-dot) steps(3, end) both;
+}
+
+:global([data-theme="instrument"]) .title {
+  animation: var(--kf-dot-fade) var(--dur-dot) steps(3, end) both;
+}
+
+:global([data-theme="instrument"]) .title[data-flight] {
+  font-family: var(--font-panel);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  font-stretch: normal;
+  letter-spacing: 0.02em;
+}
+
+/* Archipelago: cream card with --stroke ink outline and hard shadow, timing in display face. */
+:global([data-theme="archipelago"]) .card {
+  box-shadow: var(--shadow);
+  border-color: var(--ink);
+}
+
+:global([data-theme="archipelago"]) .timing {
+  color: var(--ink);
+}
+
+:global([data-theme="archipelago"]) .card[data-status="upcoming"] .timing {
+  color: var(--accent-ink);
+}

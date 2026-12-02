@@ -1,4 +1,5 @@
 import type { ColumnType, Generated, Selectable } from "kysely";
+import type { Theme } from "@/shared/theme";
 
 /** NUMERIC columns are read as exact decimal strings (pg default parser). */
 type Numeric = ColumnType<string, string, string>;
@@ -13,6 +14,8 @@ export interface UserTable {
   email: string | null;
   emailVerified: Date | null;
   image: string | null;
+  /** THEME-1: the account's appearance choice; defaults to Instrument. */
+  theme: Generated<Theme>;
 }
 
 export interface AccountTable {

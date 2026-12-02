@@ -1,4 +1,4 @@
-import type { Stop } from "../../trip-days";
+import type { Stop } from "@/features/trips/trip-days";
 
 /** Keep road routes within one day and break at flights; an arrival can start a ground leg. */
 export function roadRuns(stops: Stop[]): Stop[][] {

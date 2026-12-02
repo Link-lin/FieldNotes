@@ -7,7 +7,8 @@ The core app, owner-only AI import and read-only viewer invitations are implemen
 - [`PRD.md`](PRD.md): product scope, flows, requirements, assumptions, and open decisions.
 - [`docs/design/technical-design.md`](docs/design/technical-design.md): the system as built: architecture, data model, API contracts, domain rules, security, testing. Design-phase history is in `docs/design/archive/`.
 - [`docs/implementation-handoff.md`](docs/implementation-handoff.md): one page on current state, how to run it, next steps and open decisions.
-- [`docs/design/atlas-v1.md`](docs/design/atlas-v1.md) and [`docs/design/trip-page-v1.md`](docs/design/trip-page-v1.md): dashboard globe, and the trip page, day map, costs, dialogs and visual direction.
+- [`docs/design/atlas-v1.md`](docs/design/atlas-v1.md) and [`docs/design/trip-page-v1.md`](docs/design/trip-page-v1.md): dashboard globe, and the trip page, day map, costs and dialogs.
+- [`docs/design/themes-v1.md`](docs/design/themes-v1.md): the three themes (Paper, Instrument, Archipelago): role tokens, type, shape, motion and the theme switch, with reference boards in `docs/design/themes/`.
 - [`docs/design/json-v1.schema.json`](docs/design/json-v1.schema.json), [`import-prompt-v1.md`](docs/design/import-prompt-v1.md), and [`import-example-v1.json`](docs/design/import-example-v1.json): external AI import contract.
 - `.codex/skills/`: focused workflows for design, feature development, UI, backend, testing, and review.
 

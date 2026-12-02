@@ -1,4 +1,4 @@
 .wrap, .full { display: grid; gap: var(--space-3); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .full { justify-items: start; }
-.full textarea { width: 100%; min-width: 0; resize: vertical; font: var(--text-sm)/1.5 var(--mono); }
+.full textarea { width: 100%; min-width: 0; padding: 9px 14px; border: var(--stroke) solid var(--control-border); border-radius: var(--radius-md); background: var(--surface-inset); color: var(--ink); resize: vertical; font: var(--text-sm)/1.5 var(--font-code); font-variant-numeric: tabular-nums; }

@@ -7,11 +7,11 @@ import { sameValue } from "@/shared/fields";
 import { ButtonLink } from "@/components/ui/Button/Button";
 import { Field, FieldGrid, FormError } from "@/components/ui/Field/Field";
 import { SectionFrame } from "@/components/ui/EditSection/EditSection";
-import { defaultCurrency } from "@/features/currency/CurrencyOptions/CurrencyOptions";
-import { MoneyInput } from "@/features/currency/MoneyInput/MoneyInput";
+import { defaultCurrency } from "@/components/ui/CurrencyOptions/CurrencyOptions";
+import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { api } from "@/lib/api";
-import { DestinationInput } from "../DestinationInput/DestinationInput";
-import { TimeZoneSelect } from "../TimeZoneSelect/TimeZoneSelect";
+import { DestinationInput } from "@/components/ui/DestinationInput/DestinationInput";
+import { TimeZoneSelect } from "@/components/ui/TimeZoneSelect/TimeZoneSelect";
 import styles from "./NewTrip.module.css";
 
 type Props = {

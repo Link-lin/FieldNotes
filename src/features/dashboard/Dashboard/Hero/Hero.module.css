@@ -1,13 +1,16 @@
-.hero { padding: var(--space-6) var(--space-8) var(--space-2) 0; display: grid; gap: var(--space-5); align-content: start; }
-.eyebrow { color: var(--ink-3); letter-spacing: 0.2em; }
-.title {}
-.lede { color: var(--ink-2); max-width: 46ch; font-size: 16px; }
-.hero[data-has-trips] { gap: var(--space-3); }
-.hero[data-has-trips] .title { font-size: clamp(32px, 3vw, 40px); }
+.hero {
+  padding: var(--space-8) var(--gutter);
+  display: grid;
+  gap: var(--space-5);
+  align-content: center;
+  justify-items: start;
+}
+.eyebrow { color: var(--ink-3); letter-spacing: var(--track-hero); }
+.title {
+  font-size: clamp(calc(34px * var(--display-scale)), calc(4.2vw * var(--display-scale)), calc(58px * var(--display-scale)));
+}
+.lede { color: var(--ink-2); max-width: 46ch; font-size: var(--text-lg); }
 
-@media (max-width: 900px) { .hero { padding-right: 0; } }
-@media (min-width: 901px) and (min-height: 620px) {
-  .hero { padding: 0; gap: 14px; }
-  .title { font-size: clamp(34px, min(3.9vw, 6.4vh), 56px); }
-  .lede { font-size: var(--text-base); }
+@media (max-width: 1060px) {
+  .hero { padding: var(--space-4) 0; }
 }

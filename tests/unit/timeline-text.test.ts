@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlanItemDTO } from "@/shared/dto";
-import { hasTime, titleRestatesRoute } from "@/features/trips/TripPage/trip-days";
+import { hasTime, titleRestatesRoute } from "@/features/trips/trip-days";
 
 const endpoint = (localDateTime: string | null) => ({
   airportCode: "SFO",

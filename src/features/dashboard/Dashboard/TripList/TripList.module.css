@@ -1,11 +1,89 @@
-.col { padding: var(--space-6) var(--space-8) 72px 0; display: grid; gap: var(--space-4); align-content: start; }
-.head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
-.body { display: grid; gap: var(--space-4); align-content: start; }
-.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
-.empty { color: var(--ink-2); padding: var(--space-5); border: 1px dashed var(--ctl); border-radius: var(--radius-xl); display: grid; gap: 10px; justify-items: start; }
+.col {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
 
-@media (max-width: 900px) { .col { padding-right: 0; } }
-@media (min-width: 901px) and (min-height: 620px) {
-  .col { padding: 0; gap: var(--space-3); }
-  .list { gap: 10px; }
+.top {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.titleRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.heading {
+  margin: 0;
+  font-size: calc(32px * var(--display-scale));
+  line-height: 1.08;
+}
+
+.heading:focus,
+.emptyHeading:focus {
+  outline: none;
+}
+
+.emptyHeading {
+  margin: 0;
+  font-size: calc(24px * var(--display-scale));
+}
+
+.body {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.empty {
+  color: var(--ink-2);
+  padding: var(--space-5);
+  border: var(--stroke) dashed var(--control-border);
+  border-radius: var(--radius-xl);
+  background: var(--surface-raised);
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.actionsFoot {
+  padding-top: var(--space-1);
+}
+
+/* Primary New trip CTA and foot AI-plan link inherit Button's shared press treatment via tokens. */
+.titleRow > .newTrip {
+  background: var(--action-primary-bg);
+  border-color: var(--action-primary-border);
+  color: var(--action-primary-color);
+  font-weight: var(--action-primary-weight);
+}
+
+.titleRow > .newTrip:hover {
+  background: var(--action-primary-bg);
+}
+
+.actionsFoot > .aiPlan {
+  min-height: 44px;
+  border-style: var(--ai-plan-border-style);
+  font-weight: var(--action-primary-weight);
+}
+
+@media (min-width: 1061px) and (min-height: 620px) {
+  .col {
+    gap: var(--space-3);
+  }
+  .list {
+    gap: 10px;
+  }
 }

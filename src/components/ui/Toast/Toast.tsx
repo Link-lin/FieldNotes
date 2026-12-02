@@ -1,38 +1,42 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { dismissToast, EMPTY_TOAST_STATE, enqueueToast, type ToastSpec, type ToastState } from "./toast-queue";
 import styles from "./Toast.module.css";
 
-type ToastSpec = {
-  message: string;
-  actionLabel?: string;
-  onAction?: () => void;
-  /** Selector focused if the toast held focus when it closes. */
-  afterFocus?: string;
-  /** A passing note (a live update): it never replaces a toast that offers an action, such as Undo. */
-  quiet?: boolean;
-};
+export type { ToastSpec };
+
 type Ctx = (t: ToastSpec) => void;
 const ToastContext = createContext<Ctx>(() => {});
 export const useToast = () => useContext(ToastContext);
 
-/** Status toasts; an action toast takes focus, lasts at least 10 s and pauses on hover or focus. */
+function resolveFocusTarget(afterFocus: ToastSpec["afterFocus"]): HTMLElement | null {
+  if (typeof afterFocus === "function") return afterFocus();
+  if (typeof afterFocus === "string") return document.querySelector<HTMLElement>(afterFocus);
+  return null;
+}
+
+/** Status toasts; foreground action toasts take focus, quiet toasts never steal focus or displace Undo. */
 export function ToastProvider({ children }: { children: React.ReactNode }) {
-  const [toast, setToast] = useState<(ToastSpec & { key: number }) | null>(null);
+  const [state, setState] = useState<ToastState>(EMPTY_TOAST_STATE);
+  const toast = state.current;
   const box = useRef<HTMLDivElement>(null);
   const action = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seq = useRef(0);
 
-  const hide = useCallback((refocus: boolean) => {
-    const had = box.current?.contains(document.activeElement);
-    setToast((cur) => {
-      if (refocus && had) {
+  const close = useCallback((refocus: boolean, forceReturn = false) => {
+    const had = Boolean(box.current?.contains(document.activeElement));
+    setState((cur) => {
+      const closing = cur.current;
+      if (closing && (forceReturn || (refocus && had))) {
         const next =
-          (cur?.afterFocus && document.querySelector<HTMLElement>(cur.afterFocus)) ||
-          document.querySelector<HTMLElement>("h1[tabindex]");
-        requestAnimationFrame(() => next?.focus());
+          resolveFocusTarget(closing.afterFocus) ||
+          (closing.quiet ? null : document.querySelector<HTMLElement>("h1[tabindex]"));
+        if (next) requestAnimationFrame(() => next.focus());
       }
-      return null;
+      return dismissToast(cur);
     });
   }, []);
 
@@ -43,27 +47,67 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         timer.current = setTimeout(() => {
           if (box.current && (box.current.matches(":hover") || box.current.contains(document.activeElement)))
             schedule(1500);
-          else hide(true);
+          else close(true);
         }, delay);
       };
       schedule(ms);
     },
-    [hide],
+    [close],
   );
 
   const show = useCallback(
-    (t: ToastSpec) => setToast((cur) => (t.quiet && cur?.actionLabel ? cur : { ...t, key: Date.now() })),
+    (t: ToastSpec) =>
+      setState((cur) => {
+        seq.current += 1;
+        return enqueueToast(cur, t, seq.current);
+      }),
     [],
   );
 
   useEffect(() => {
     if (!toast) return;
-    if (toast.actionLabel) action.current?.focus();
+    if (toast.actionLabel && !toast.quiet) action.current?.focus();
     arm(toast.actionLabel ? 12000 : 3600);
     return () => {
       if (timer.current) clearTimeout(timer.current);
     };
   }, [toast, arm]);
+
+  const toastNode = toast ? (
+    <div
+      className={styles.toast}
+      data-toast
+      ref={box}
+      key={toast.key}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          close(true);
+        }
+      }}
+    >
+      <span>{toast.message}</span>
+      {toast.actionLabel ? (
+        <button
+          type="button"
+          ref={action}
+          onClick={() => {
+            const fn = toast.onAction;
+            const returnToSwitch = Boolean(toast.quiet && toast.afterFocus);
+            close(returnToSwitch, returnToSwitch);
+            fn?.();
+          }}
+        >
+          {toast.actionLabel}
+        </button>
+      ) : null}
+    </div>
+  ) : null;
+
+  const headerSlot =
+    toast?.placement === "after-header" && typeof document !== "undefined"
+      ? document.getElementById("header-toast-slot")
+      : null;
 
   return (
     <ToastContext.Provider value={show}>
@@ -71,35 +115,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       <div aria-live="polite" role="status" className="visually-hidden">
         {toast?.message}
       </div>
-      {toast ? (
-        <div
-          className={styles.toast}
-          data-toast
-          ref={box}
-          key={toast.key}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              hide(true);
-            }
-          }}
-        >
-          <span>{toast.message}</span>
-          {toast.actionLabel ? (
-            <button
-              type="button"
-              ref={action}
-              onClick={() => {
-                const fn = toast.onAction;
-                setToast(null);
-                fn?.();
-              }}
-            >
-              {toast.actionLabel}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {toastNode ? (headerSlot ? createPortal(toastNode, headerSlot) : toastNode) : null}
     </ToastContext.Provider>
   );
 }

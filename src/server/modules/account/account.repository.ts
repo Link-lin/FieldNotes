@@ -2,6 +2,7 @@ import "server-only";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/core/db/schema";
 import type { Role } from "@/shared/dto";
+import type { Theme } from "@/shared/theme";
 import type { Person } from "./account.rules";
 
 type Conn = Kysely<DB> | Transaction<DB>;
@@ -106,4 +107,21 @@ export async function acceptedPeople(
     role: r.role as Role,
     acceptedAt: r.accepted_at!,
   }));
+}
+
+/** THEME-1: the account's saved theme, or null if the account no longer exists. */
+export async function readUserTheme(db: Conn, userId: string): Promise<Theme | null> {
+  const row = await db.selectFrom("User").select("theme").where("id", "=", userId).executeTakeFirst();
+  return row ? row.theme : null;
+}
+
+/** THEME-3: saves the account's theme and returns it, or null if the account no longer exists. */
+export async function writeUserTheme(db: Conn, userId: string, theme: Theme): Promise<Theme | null> {
+  const row = await db
+    .updateTable("User")
+    .set({ theme })
+    .where("id", "=", userId)
+    .returning("theme")
+    .executeTakeFirst();
+  return row ? row.theme : null;
 }

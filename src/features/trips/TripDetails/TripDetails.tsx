@@ -8,19 +8,19 @@ import { Field } from "@/components/ui/Field/Field";
 import { InlineEdit } from "@/components/ui/InlineEdit/InlineEdit";
 import { SectionFrame } from "@/components/ui/EditSection/EditSection";
 import { PanelNotice, SidePanel } from "@/components/ui/SidePanel/SidePanel";
-import { defaultCurrency } from "@/features/currency/CurrencyOptions/CurrencyOptions";
-import { MoneyInput } from "@/features/currency/MoneyInput/MoneyInput";
+import { defaultCurrency } from "@/components/ui/CurrencyOptions/CurrencyOptions";
+import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { formatMoney } from "@/shared/money";
 import { PanelEdits, useInlineField, usePanelEdits } from "@/lib/use-inline-field";
 import { CoverSection } from "./CoverSection/CoverSection";
 import { DatesSection } from "./DatesSection/DatesSection";
 import { DeleteTripDialog } from "./DeleteTripDialog/DeleteTripDialog";
-import { DestinationInput } from "./DestinationInput/DestinationInput";
+import { DestinationInput } from "@/components/ui/DestinationInput/DestinationInput";
 import { GlobePoint } from "./GlobePoint/GlobePoint";
 import { NewTrip } from "./NewTrip/NewTrip";
-import { TripTitleField } from "./TripTitleField/TripTitleField";
+import { TripTitleField } from "../TripTitleField/TripTitleField";
 import { ZoneSection } from "./ZoneSection/ZoneSection";
-import { saveTripFields, tripFailure } from "./trip-edit";
+import { saveTripFields, tripFailure } from "../trip-edit";
 import styles from "./TripDetails.module.css";
 
 type Trip = TripDetailDTO["trip"];
@@ -110,6 +110,18 @@ export function TripDetails({
     else onClose();
   }
 
+  const restoreEditorFocus = () => {
+    requestAnimationFrame(() => {
+      const root = ref.current;
+      if (!root) return;
+      const target =
+        root.querySelector<HTMLElement>(
+          'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])',
+        ) ?? root.querySelector<HTMLElement>("[data-panel-close]");
+      target?.focus();
+    });
+  };
+
   const notice = waiting ? (
     <p className={styles.waiting} role="status">
       Saving…
@@ -118,7 +130,14 @@ export function TripDetails({
     <PanelNotice
       actions={
         <>
-          <Button data-discard-keep variant="quiet" onClick={() => setDiscard(null)}>
+          <Button
+            data-discard-keep
+            variant="quiet"
+            onClick={() => {
+              setDiscard(null);
+              restoreEditorFocus();
+            }}
+          >
             Keep editing
           </Button>
           <Button
