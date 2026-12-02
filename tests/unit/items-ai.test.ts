@@ -20,6 +20,8 @@ function makeActivity(over: Partial<PlanItemDTO> = {}): PlanItemDTO {
     bookingDueDate: "2026-10-01",
     bookingDueState: "upcoming",
     plannedPrice: { amount: "45.00", currency: "USD", label: "quote", source: "owner" },
+    paidPrice: null,
+    confirmationRef: null,
     localDate: "2026-11-17",
     localTime: "07:00",
     timeZone: null,

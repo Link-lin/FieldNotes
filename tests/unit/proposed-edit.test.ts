@@ -16,6 +16,8 @@ const baseItem: PlanItemDTO = {
   bookingDueDate: null,
   bookingDueState: null,
   plannedPrice: { amount: "20.0000", currency: "USD", label: "estimate", source: "ai" },
+  paidPrice: null,
+  confirmationRef: null,
   localDate: "2026-11-16",
   localTime: "18:30",
   timeZone: null,
