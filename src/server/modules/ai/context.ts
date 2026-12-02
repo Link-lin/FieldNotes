@@ -2,17 +2,19 @@ import "server-only";
 import type { TripRow } from "@/server/core/db/schema";
 import { ITEM_CAP } from "@/server/modules/items/items.service";
 import type { AiProposedItem, DraftTripState, TripProposalDTO } from "@/shared/ai-chat";
-import type { GmailConnectionState, PlanItemDTO, TripDayNoteDTO } from "@/shared/dto";
+import type { ChecklistItemDTO, GmailConnectionState, PlanItemDTO, TripDayNoteDTO, TripIdeaDTO } from "@/shared/dto";
 import { trimAmount } from "@/shared/money";
 
 /*
- * Context builder and system instructions for the in-app AI planner (CHAT-1, CHAT-3, CHAT-4, CHAT-5).
+ * Context builder and system instructions for the in-app AI planner (CHAT-1, CHAT-3, CHAT-4, CHAT-5, PREP-3, IDEA-2, GMAIL-6).
  * Produces concise, deterministic instructions and a fresh live snapshot of either an existing trip
- * or a /trips/new draft, capping long notes so prompts stay bounded.
+ * or a /trips/new draft, capping long notes and prep/ideas lists so prompts stay bounded.
  */
 
 const MAX_NOTE_SNAPSHOT_CHARS = 300;
 const MAX_DAY_NOTES_SNAPSHOT = 60;
+const MAX_CHECKLIST_SNAPSHOT = 100;
+const MAX_IDEAS_SNAPSHOT = 60;
 
 function truncateNotes(notes: string | null | undefined): string | null {
   if (!notes) return null;
@@ -25,7 +27,7 @@ function truncateNotes(notes: string | null | undefined): string | null {
 const SHARED_INVARIANTS = [
   "You are Field Notes' in-app AI Trip Planner. Be concise, warm, practical, and accurate.",
   "Strict product rules:",
-  "- Prices you suggest are estimates only (plannedPrice: { amount, currency }). Never present prices, hours, or availability as confirmed quotes or live data, and never convert currencies.",
+  "- Prices you suggest are estimates only (plannedPrice: { amount, currency }). Never present prices, hours, or availability as confirmed quotes or live data, never supply paidPrice (actual payments are recorded only by people), and never convert currencies.",
   "- Never mark any item Booked, and never change the bookingStatus of an item that is already booked. For add_item: flights use bookingStatus='needs_booking'; non-flights use 'needs_booking' or 'not_required'. For update_item patches: bookingStatus uses 'Needs booking' or 'Not required'.",
   "- Never supply map URLs, latitude/longitude coordinates, or bookingDueDate. Provide clear, specific place names in `location` so the server can pin them automatically.",
   "- Never offer to manage trip sharing, change member roles, or delete a trip or account.",
@@ -100,6 +102,15 @@ function serializePendingProposal(proposal: TripProposalDTO): Record<string, unk
         if (op.kind === "add_item") {
           return { kind: op.kind, opId: op.opId, type: op.item.type, title: op.item.title };
         }
+        if (op.kind === "add_checklist_items") {
+          return { kind: op.kind, opId: op.opId, count: op.items.length };
+        }
+        if (op.kind === "add_ideas") {
+          return { kind: op.kind, opId: op.opId, count: op.items.length };
+        }
+        if (op.kind === "promote_idea") {
+          return { kind: op.kind, opId: op.opId, ideaId: op.ideaId, ideaTitle: op.ideaTitle };
+        }
         return { kind: op.kind, opId: op.opId, itemId: op.itemId, itemTitle: op.itemTitle };
       }),
   };
@@ -114,8 +125,8 @@ function buildGmailGuidance(gmailStatus: GmailConnectionState, isDraft: boolean)
       "- Once you call `read_gmail_message`, `apply_small_change` is locked for the rest of this turn; stage all email-sourced changes with `propose_changes` for user review.",
       isDraft
         ? "- For any `add_item` op backed by a booking email you read in this turn, include `emailMessageId` set to that exact `messageId`. In `/trips/new` draft mode, items stage as draft suggestions until the trip is created."
-        : "- For any `add_item` or `update_item` op backed by a booking email you read in this turn, include `emailMessageId` set to that exact `messageId`. Only when citing a read confirmation email via `emailMessageId` may you set `verifiedBookingStatus: 'booked'` (flights still require both airports, local date-times, and time zones) and/or `verifiedPriceLabel: 'quote'` for confirmed prices.",
-      "- Include useful booking confirmation codes in `notes` (never payment card digits, SSNs, or passport numbers). When an email matches an existing itinerary item, prefer `update_item` over adding a duplicate.",
+        : "- For any `add_item` or `update_item` op backed by a booking email you read in this turn, include `emailMessageId` set to that exact `messageId`. Only when citing a read confirmation email via `emailMessageId` may you set `verifiedBookingStatus: 'booked'` (flights still require both airports, local date-times, and time zones), `verifiedPriceLabel: 'quote'` for confirmed prices, and `confirmationRef` (short booking/PNR code, <= 80 chars).",
+      "- Write a concise confirmation summary in `notes` (mentioning any attached PDF filenames from `pdfAttachments` so the traveler knows what is in Gmail; never include payment card digits, SSNs, or passport numbers). The server automatically attaches a clean Gmail link to the email. When an email matches an existing itinerary item, prefer `update_item` over adding a duplicate.",
     ].join("\n");
   }
   if (gmailStatus === "expired") {
@@ -129,10 +140,35 @@ export type TripContextInput = {
   role: "owner" | "editor";
   items: PlanItemDTO[];
   dayNotes?: Record<string, TripDayNoteDTO>;
+  checklist?: ChecklistItemDTO[];
+  ideas?: TripIdeaDTO[];
   pendingProposals: TripProposalDTO[];
   today: string;
   gmailStatus?: GmailConnectionState;
 };
+
+function serializeChecklist(checklist: readonly ChecklistItemDTO[] | undefined): Array<Record<string, unknown>> {
+  if (!checklist || checklist.length === 0) return [];
+  return checklist.slice(0, MAX_CHECKLIST_SNAPSHOT).map((item) => ({
+    id: item.id,
+    category: item.category,
+    label: item.label,
+    packed: item.packed,
+    ...(item.note ? { note: truncateNotes(item.note) } : {}),
+  }));
+}
+
+function serializeIdeas(ideas: readonly TripIdeaDTO[] | undefined): Array<Record<string, unknown>> {
+  if (!ideas || ideas.length === 0) return [];
+  return ideas.slice(0, MAX_IDEAS_SNAPSHOT).map((idea) => ({
+    id: idea.id,
+    type: idea.type,
+    title: idea.title,
+    ...(idea.location ? { location: idea.location } : {}),
+    ...(idea.estimatedPrice ? { estimatedPrice: idea.estimatedPrice } : {}),
+    ...(idea.notes ? { notes: truncateNotes(idea.notes) } : {}),
+  }));
+}
 
 function serializeDayNotes(
   dayNotes: Record<string, TripDayNoteDTO> | undefined,
@@ -171,6 +207,8 @@ export function buildTripContext({
   role,
   items,
   dayNotes,
+  checklist,
+  ideas,
   pendingProposals,
   today,
   gmailStatus = "disconnected",
@@ -181,6 +219,8 @@ export function buildTripContext({
       : null;
 
   const serializedDayNotes = serializeDayNotes(dayNotes, trip, items);
+  const serializedChecklist = serializeChecklist(checklist);
+  const serializedIdeas = serializeIdeas(ideas);
 
   const snapshot = {
     trip: {
@@ -197,6 +237,8 @@ export function buildTripContext({
     },
     ...(Object.keys(serializedDayNotes).length > 0 ? { dayNotes: serializedDayNotes } : {}),
     items: items.map(serializeLiveItem),
+    checklist: serializedChecklist,
+    ideas: serializedIdeas,
     pendingProposals: pendingProposals.map(serializePendingProposal),
   };
 
@@ -213,8 +255,8 @@ export function buildTripContext({
 
   const toolGuidance = [
     "Tool selection rules:",
-    "- Use `apply_small_change` ONLY when the user explicitly requests ONE small, low-risk change: adding 1 single event OR updating fields on 1 existing event. Never use it for deletions, trip details, or 2+ items.",
-    "- Use `propose_changes` for multi-item additions, full day/trip plans, ANY item deletion, batch edits, or trip-detail changes (`set_trip_details`). Proposals render on the trip page for the user to review and apply.",
+    "- Use `apply_small_change` ONLY when the user explicitly requests ONE small, low-risk change: adding 1 single event OR updating fields on 1 existing event. Never use it for deletions, trip details, checklist/idea ops, or 2+ items.",
+    "- Use `propose_changes` for multi-item additions, full day/trip plans, ANY item deletion, batch edits, packing/pre-trip checklist suggestions (`add_checklist_items`, avoiding duplicates already in `checklist`), brainstorming non-flight shortlist places (`add_ideas`), promoting a saved idea into the itinerary (`promote_idea`, never `booked`), or trip-detail changes (`set_trip_details`). Proposals render on the trip page for the user to review and apply.",
     role === "owner"
       ? "- The user is a trip `owner`, so you may propose `set_trip_details` when they ask to change the trip title, destination, dates, time zone, or budget."
       : "- The user is a trip `editor` (not an owner). Do NOT propose `set_trip_details` — only owners can change trip title, destination, dates, time zone, or budget.",

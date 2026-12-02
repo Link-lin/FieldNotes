@@ -1,6 +1,13 @@
 export const MAX_EMAIL_BODY_CHARS = 8_000;
+export const MAX_PDF_ATTACHMENTS = 10;
+export const MAX_PDF_FILENAME_CHARS = 120;
 
 export type GmailHeader = { name?: string; value?: string };
+
+export type GmailPdfAttachment = {
+  filename: string;
+  size?: number;
+};
 
 export type GmailMessagePart = {
   mimeType?: string;
@@ -136,6 +143,61 @@ export function extractPlainText(payload: GmailMessagePart | null | undefined): 
   if (plainParts.length > 0) return normalizeText(plainParts.join("\n\n"));
   if (htmlParts.length > 0) return stripHtml(htmlParts.join("\n\n"));
   return "";
+}
+
+function dispositionFilename(headers: GmailHeader[] | undefined): string {
+  const disp = headerValue(headers, "Content-Disposition");
+  if (!disp) return "";
+  const quoted = disp.match(/filename\s*=\s*"([^"]+)"/i);
+  if (quoted?.[1]) return quoted[1];
+  const bare = disp.match(/filename\s*=\s*([^;\s]+)/i);
+  return bare?.[1] ?? "";
+}
+
+const FILENAME_PASSPORT_RE =
+  /(?<![A-Za-z0-9])passport(?:[\s_]*(?:no\.?|number|#))?[\s_]*[:#_ -]?\s*(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{6,12}(?![A-Za-z0-9])/gi;
+
+function scrubPdfFilename(raw: string): string {
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+  const scrubbed = scrubSensitiveText(cleaned).replace(FILENAME_PASSPORT_RE, "passport: [redacted]");
+  return scrubbed.slice(0, MAX_PDF_FILENAME_CHARS).trim();
+}
+
+/**
+ * GMAIL-6: walks MIME part metadata ONLY (never reads or decodes attachment bytes) to extract
+ * up to 10 scrubbed PDF attachment filenames and optional byte sizes.
+ */
+export function extractPdfAttachments(payload: GmailMessagePart | null | undefined): GmailPdfAttachment[] {
+  if (!payload) return [];
+  const results: GmailPdfAttachment[] = [];
+  const seen = new Set<string>();
+
+  const visit = (part: GmailMessagePart) => {
+    if (results.length >= MAX_PDF_ATTACHMENTS) return;
+    const mime = (part.mimeType ?? "").toLowerCase().split(";")[0]?.trim() ?? "";
+    const rawName = (part.filename ?? "").trim() || dispositionFilename(part.headers).trim();
+    const isPdf = mime === "application/pdf" || /\.pdf$/i.test(rawName);
+    if (isPdf) {
+      const filename = scrubPdfFilename(rawName) || "attachment.pdf";
+      const key = filename.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        const rawSize = part.body?.size;
+        const size = typeof rawSize === "number" && Number.isFinite(rawSize) && rawSize >= 0 ? rawSize : undefined;
+        results.push(size !== undefined ? { filename, size } : { filename });
+      }
+    }
+    if (Array.isArray(part.parts)) {
+      for (const child of part.parts) visit(child);
+    }
+  };
+
+  visit(payload);
+  return results;
 }
 
 /** Returns true when a digit-only string satisfies the Luhn checksum. */
