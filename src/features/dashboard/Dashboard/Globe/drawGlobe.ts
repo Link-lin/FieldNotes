@@ -51,6 +51,10 @@ export type GlobeCache = {
   dotPattern: CanvasPattern | null;
   baseKey: string;
   baseCanvas: HTMLCanvasElement | null;
+  baseX: number;
+  baseY: number;
+  baseW: number;
+  baseH: number;
 };
 
 export function createGlobeCache(): GlobeCache {
@@ -63,6 +67,10 @@ export function createGlobeCache(): GlobeCache {
     dotPattern: null,
     baseKey: "",
     baseCanvas: null,
+    baseX: 0,
+    baseY: 0,
+    baseW: 0,
+    baseH: 0,
   };
 }
 
@@ -82,13 +90,13 @@ function getDotPattern(ctx: CanvasRenderingContext2D, ink: string, cache: GlobeC
   if (cache.dotPattern && cache.dotColor === ink) return cache.dotPattern;
   if (typeof document === "undefined") return null;
   const tile = document.createElement("canvas");
-  tile.width = 9;
-  tile.height = 9;
+  tile.width = 8;
+  tile.height = 8;
   const tctx = tile.getContext("2d");
   if (!tctx) return null;
   tctx.fillStyle = ink;
   tctx.beginPath();
-  tctx.arc(4.5, 4.5, 1.85, 0, Math.PI * 2);
+  tctx.arc(4, 4, 1.65, 0, Math.PI * 2);
   tctx.fill();
   const pat = ctx.createPattern(tile, "repeat");
   cache.dotColor = ink;
@@ -164,19 +172,52 @@ function drawBaseLayer(
   paths: { graticule: Path2D; land: Path2D; borders: Path2D },
   keepOut: Box[],
   cache: GlobeCache,
+  offsetX = 0,
+  offsetY = 0,
+  clearW = s.w,
+  clearH = s.h,
+  baseDpr = s.dpr,
 ) {
-  ctx.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
-  ctx.clearRect(0, 0, s.w, s.h);
+  ctx.setTransform(baseDpr, 0, 0, baseDpr, 0, 0);
+  ctx.clearRect(0, 0, clearW, clearH);
+  if (offsetX || offsetY) ctx.translate(-offsetX, -offsetY);
 
   const isDots = colors.landStyle === "dots";
   const isIslands = colors.landStyle === "islands";
 
-  // Halo / sphere shadow per theme style.
   if (isIslands) {
+    // Archipelago: draw green land + inner sand shore via `source-atop` first on the clean canvas,
+    // then composite graticule, ocean sphere, and drop shadow behind it with `destination-over`.
+    // Zero intermediate canvases, zero `clip(paths.land)`, and zero extra `drawImage` flushes.
+    const green = colors.landAccent && colors.landAccent !== "transparent" ? colors.landAccent : colors.land;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = green;
+    ctx.fill(paths.land);
+
+    ctx.globalCompositeOperation = "source-atop";
+    ctx.strokeStyle = colors.land;
+    ctx.lineWidth = Math.max(8, Math.min(16, R * 0.055));
+    ctx.lineJoin = "bevel";
+    ctx.stroke(paths.land);
+
+    ctx.globalCompositeOperation = "source-over";
+    ctx.strokeStyle = colors.landLine;
+    ctx.lineWidth = 1.6;
+    ctx.lineJoin = "bevel";
+    ctx.stroke(paths.land);
     ctx.save();
-    ctx.shadowColor = colorWithAlpha(colors.ink, 0.28);
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetY = 12;
+    ctx.strokeStyle = colors.landLine;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 0.7;
+    ctx.stroke(paths.borders);
+    ctx.restore();
+
+    // Composite graticule, ocean sphere, and soft drop shadow behind the land.
+    ctx.globalCompositeOperation = "destination-over";
+    ctx.strokeStyle = colors.grid;
+    ctx.lineWidth = 1;
+    ctx.stroke(paths.graticule);
+
     const ocean = ctx.createRadialGradient(cx - R * 0.28, cy - R * 0.34, R * 0.05, cx, cy, R);
     ocean.addColorStop(0, colors.oceanA);
     ocean.addColorStop(1, colors.oceanB);
@@ -184,39 +225,57 @@ function drawBaseLayer(
     ctx.beginPath();
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
-  } else {
-    const halo = ctx.createRadialGradient(cx, cy, R * 0.97, cx, cy, R * 1.09);
-    halo.addColorStop(0, colorWithAlpha(colors.surfaceRaised, 0.9));
-    halo.addColorStop(1, colorWithAlpha(colors.surfaceRaised, 0));
-    ctx.fillStyle = halo;
+
+    const drop = ctx.createRadialGradient(cx, cy + 12, R * 0.86, cx, cy + 12, R * 1.1);
+    drop.addColorStop(0, colorWithAlpha(colors.ink, 0.24));
+    drop.addColorStop(1, colorWithAlpha(colors.ink, 0));
+    ctx.fillStyle = drop;
     ctx.beginPath();
-    ctx.arc(cx, cy, R * 1.09, 0, Math.PI * 2);
+    ctx.arc(cx, cy + 12, R * 1.1, 0, Math.PI * 2);
     ctx.fill();
 
-    const ocean = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.05, cx, cy, R);
-    ocean.addColorStop(0, colors.oceanA);
-    ocean.addColorStop(1, colors.oceanB);
-    ctx.fillStyle = ocean;
+    // Bold ink outer rim on top of the sphere.
+    ctx.globalCompositeOperation = "source-over";
+    ctx.strokeStyle = colors.landLine;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.stroke();
+
+    drawCountryNames(ctx, projection, center, R, s, colors, keepOut);
+    return;
   }
+
+  // Halo + ocean sphere (Paper & Instrument).
+  const halo = ctx.createRadialGradient(cx, cy, R * 0.97, cx, cy, R * 1.09);
+  halo.addColorStop(0, colorWithAlpha(colors.surfaceRaised, 0.9));
+  halo.addColorStop(1, colorWithAlpha(colors.surfaceRaised, 0));
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R * 1.09, 0, Math.PI * 2);
+  ctx.fill();
+
+  const ocean = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.05, cx, cy, R);
+  ocean.addColorStop(0, colors.oceanA);
+  ocean.addColorStop(1, colors.oceanB);
+  ctx.fillStyle = ocean;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.fill();
 
   // Graticule.
   ctx.strokeStyle = colors.grid;
   ctx.lineWidth = 1;
   ctx.stroke(paths.graticule);
 
-  // Land art per theme role token (`solid`, `dots`, `islands`).
+  // Land art per theme role token (`solid`, `dots`).
   if (isDots) {
     const pat = getDotPattern(ctx, colors.ink, cache);
     ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    ctx.clip();
+    ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = pat ?? colors.land;
     ctx.fill(paths.land);
+    ctx.imageSmoothingEnabled = true;
     ctx.strokeStyle = colors.landLine;
     ctx.lineWidth = 0.7;
     ctx.globalAlpha = 0.65;
@@ -225,39 +284,6 @@ function drawBaseLayer(
     // Crisp sphere rim on Instrument's white globe.
     ctx.strokeStyle = colors.landLine;
     ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    ctx.stroke();
-  } else if (isIslands) {
-    // Sand beaches around green island interiors, outlined in chunky ink.
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.save();
-    ctx.clip(paths.land);
-    ctx.fillStyle = colors.landAccent && colors.landAccent !== "transparent" ? colors.landAccent : colors.land;
-    ctx.fillRect(cx - R - 2, cy - R - 2, R * 2 + 4, R * 2 + 4);
-    ctx.strokeStyle = colors.land;
-    ctx.lineWidth = Math.max(8, Math.min(20, R * 0.065));
-    ctx.lineJoin = "round";
-    ctx.stroke(paths.land);
-    ctx.restore();
-    // Coastlines and subtle country borders in ink.
-    ctx.strokeStyle = colors.landLine;
-    ctx.lineWidth = 1.6;
-    ctx.lineJoin = "round";
-    ctx.stroke(paths.land);
-    ctx.save();
-    ctx.strokeStyle = colors.landLine;
-    ctx.globalAlpha = 0.45;
-    ctx.lineWidth = 0.7;
-    ctx.stroke(paths.borders);
-    ctx.restore();
-    ctx.restore();
-    // Bold ink outer rim on Archipelago's ocean sphere.
-    ctx.strokeStyle = colors.landLine;
-    ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
     ctx.stroke();
@@ -310,12 +336,13 @@ export function drawGlobe(
   ctx.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
   ctx.font = markerFont;
 
-  // Stage bounds for clamping marker labels inside the visible globe edge (never cut off).
+  // Clamp marker labels strictly inside both the globe sphere's edge and the visible stage
+  // so edge markers never hang past the globe rim or get cut off.
   const stageBounds: Bounds = {
-    minX: Math.max(6, s.sx + 6),
-    maxX: Math.min(s.w - 6, s.sx + s.sw - 6),
-    minY: Math.max(6, s.sy + 6),
-    maxY: Math.min(s.h - 6, s.sy + s.sh - 6),
+    minX: Math.max(6, s.sx + 6, cx - R + 6),
+    maxX: Math.min(s.w - 6, s.sx + s.sw - 6, cx + R - 6),
+    minY: Math.max(6, s.sy + 6, cy - R + 6),
+    maxY: Math.min(s.h - 6, s.sy + s.sh - 6, cy + R - 6),
   };
 
   // Pre-project visible markers and their footprints so labels and country names never cover any marker.
@@ -365,12 +392,18 @@ export function drawGlobe(
   const keepOut: Box[] = [...markerBoxes, ...placedLabels];
   const keepOutKey = keepOut.map((b) => `${Math.round(b[0])},${Math.round(b[1])}`).join(";");
   const styleKey = `${colors.oceanA}|${colors.oceanB}|${colors.land}|${colors.landStyle}|${colors.landAccent}|${colors.landLine}|${colors.grid}|${colors.ink}|${colors.ink3}|${colors.surfaceRaised}|${colors.fontData}`;
-  const baseKey = `${geomKey}|${s.w}x${s.h}@${s.dpr}|${styleKey}|${keepOutKey}`;
+  const pad = Math.ceil(R * 1.14);
+  const bx = Math.max(0, Math.floor(cx - pad));
+  const by = Math.max(0, Math.floor(cy - pad));
+  const bw = Math.max(1, Math.min(Math.ceil(s.w), Math.ceil(cx + pad)) - bx);
+  const bh = Math.max(1, Math.min(Math.ceil(s.h), Math.ceil(cy + pad + 14)) - by);
+  const baseDpr = colors.landStyle === "solid" ? s.dpr : 1;
+  const baseKey = `${geomKey}|${bx},${by},${bw}x${bh}@${baseDpr}|${styleKey}|${keepOutKey}`;
 
   if (typeof document !== "undefined") {
     if (!cache.baseCanvas) cache.baseCanvas = document.createElement("canvas");
-    const targetW = Math.round(s.w * s.dpr);
-    const targetH = Math.round(s.h * s.dpr);
+    const targetW = Math.round(bw * baseDpr);
+    const targetH = Math.round(bh * baseDpr);
     if (cache.baseCanvas.width !== targetW || cache.baseCanvas.height !== targetH) {
       cache.baseCanvas.width = targetW;
       cache.baseCanvas.height = targetH;
@@ -379,14 +412,17 @@ export function drawGlobe(
     if (cache.baseKey !== baseKey) {
       const bctx = cache.baseCanvas.getContext("2d");
       if (bctx) {
-        drawBaseLayer(bctx, projection, s, R, cx, cy, center, colors, paths, keepOut, cache);
+        drawBaseLayer(bctx, projection, s, R, cx, cy, center, colors, paths, keepOut, cache, bx, by, bw, bh, baseDpr);
         cache.baseKey = baseKey;
+        cache.baseX = bx;
+        cache.baseY = by;
+        cache.baseW = bw;
+        cache.baseH = bh;
       }
     }
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, targetW, targetH);
-    ctx.drawImage(cache.baseCanvas, 0, 0);
     ctx.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
+    ctx.clearRect(0, 0, s.w, s.h);
+    ctx.drawImage(cache.baseCanvas, 0, 0, targetW, targetH, cache.baseX, cache.baseY, cache.baseW, cache.baseH);
   } else {
     drawBaseLayer(ctx, projection, s, R, cx, cy, center, colors, paths, keepOut, cache);
   }

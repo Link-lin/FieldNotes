@@ -1,4 +1,4 @@
-.callout { position: absolute; z-index: 3; width: 260px; background: var(--frost-surface); backdrop-filter: var(--frost-filter); -webkit-backdrop-filter: var(--frost-filter); border: var(--stroke) solid var(--float-border); border-radius: var(--radius-lg); box-shadow: var(--float-shadow); padding: 14px; display: grid; gap: var(--space-2); animation: var(--kf-pop-in) 0.25s var(--ease-spring) both; }
+.callout { position: absolute; z-index: 3; width: 260px; background: var(--frost-surface); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); border: var(--stroke) solid var(--float-border); border-radius: var(--radius-lg); box-shadow: var(--float-shadow); padding: 14px; display: grid; gap: var(--space-2); animation: var(--kf-pop-in) 0.25s var(--ease-spring) both; }
 .title { margin: 0; font: var(--display-weight) 20px/1.15 var(--font-display); font-stretch: var(--display-stretch); }
 .list { display: grid; gap: 6px; }
 .list button { text-align: left; border: var(--stroke) solid var(--card-outline); background: var(--surface-inset); border-radius: var(--radius-sm); padding: 7px 10px; display: grid; }

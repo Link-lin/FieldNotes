@@ -1,4 +1,4 @@
-.header { display: flex; flex: none; justify-content: space-between; align-items: center; gap: var(--space-4); padding: var(--space-5) var(--gutter); position: relative; z-index: var(--z-header); background: var(--header-bg); backdrop-filter: var(--frost-filter); -webkit-backdrop-filter: var(--frost-filter); box-shadow: var(--header-shadow); }
+.header { display: flex; flex: none; justify-content: space-between; align-items: center; gap: var(--space-4); padding: var(--space-5) var(--gutter); position: relative; z-index: var(--z-header); background: var(--header-bg); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--header-shadow); }
 .right { display: flex; align-items: center; gap: 18px; }
 .nav { display: flex; gap: var(--space-5); }
 .nav a { text-decoration: none; color: var(--ink-2); border-bottom: 1px solid transparent; padding: var(--space-1) 0; white-space: nowrap; }

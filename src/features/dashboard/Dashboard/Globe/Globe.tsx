@@ -341,27 +341,34 @@ export function Globe({
     };
   }, [reduce]);
 
-  // Keep the latest props for the canvas handlers, then redraw.
+  // Keep the latest props for the canvas handlers, then redraw only when globe data changes.
   useEffect(() => {
     onSelectRef.current = onSelect;
+  }, [onSelect]);
+  useEffect(() => {
     homeRef.current = initialGlobeRotation(trips, initialTripId);
     data.current = { trips, selectedId, groups: groupsOf(trips) };
     drawRef.current();
-  }, [trips, selectedId, onSelect, initialTripId]);
-  // Re-read role tokens and redraw whenever the active theme changes (THEME-3), without reloading or resetting the view.
+  }, [trips, selectedId, initialTripId]);
+  // Re-read role tokens and redraw on the next animation frame whenever the active theme changes
+  // (THEME-3) so the View Transition snapshot frame stays fast (< 50 ms) while still crossfading cleanly.
   useEffect(() => {
     let cancelled = false;
-    colorsRef.current = readGlobeColors();
-    drawRef.current();
-    if (document.fonts && document.fonts.status !== "loaded") {
-      void document.fonts.ready.then(() => {
-        if (cancelled) return;
-        colorsRef.current = readGlobeColors();
-        drawRef.current();
-      });
-    }
+    const raf = requestAnimationFrame(() => {
+      if (cancelled) return;
+      colorsRef.current = readGlobeColors();
+      drawRef.current();
+      if (document.fonts && document.fonts.status !== "loaded") {
+        void document.fonts.ready.then(() => {
+          if (cancelled) return;
+          colorsRef.current = readGlobeColors();
+          drawRef.current();
+        });
+      }
+    });
     return () => {
       cancelled = true;
+      cancelAnimationFrame(raf);
     };
   }, [theme]);
   useEffect(() => {
