@@ -11,6 +11,8 @@ import { priceText } from "@/lib/format";
 import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
 import { eventTimeText, hasTime } from "@/features/trips/trip-days";
 import { FlightCard } from "@/features/trips/FlightCard/FlightCard";
+import type { ProposedDelete, ProposedEdit } from "../../proposal-view";
+import { ProposedDeleteOverlay, ProposedEditOverlay } from "../../ProposedCard/ProposedCard";
 import styles from "./EventRow.module.css";
 
 type Props = {
@@ -27,6 +29,13 @@ type Props = {
   onReview: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  /** Pending AI edit proposal targeting this row (CHAT-4). */
+  pendingEdit?: ProposedEdit | null;
+  /** Pending AI deletion proposal targeting this row (CHAT-4). */
+  pendingDelete?: ProposedDelete | null;
+  proposalBusy?: boolean;
+  onApplyProposalOp?: (proposalId: string, opId: string) => void;
+  onDismissProposalOp?: (proposalId: string, opId: string) => void;
 };
 
 /**
@@ -47,9 +56,16 @@ export function EventRow({
   onReview,
   onDuplicate,
   onDelete,
+  pendingEdit = null,
+  pendingDelete = null,
+  proposalBusy = false,
+  onApplyProposalOp,
+  onDismissProposalOp,
 }: Props) {
   const f = item.flightDetails;
   const draft = isAiDraft(item);
+  const showOverlays =
+    canEdit && Boolean(onApplyProposalOp && onDismissProposalOp) && Boolean(pendingEdit || pendingDelete);
   return (
     <li
       className={styles.event}
@@ -57,6 +73,8 @@ export function EventRow({
       data-numbered={!!num}
       data-editable={canEdit}
       data-menu-open={menuOpen}
+      data-proposed-edit={pendingEdit ? "true" : undefined}
+      data-proposed-delete={pendingDelete ? "true" : undefined}
     >
       {num ? <StopNumber n={num.n} need={num.need} className={styles.num} /> : null}
       <button
@@ -133,6 +151,28 @@ export function EventRow({
           {item.bookingStatus === "booked" ? <Tag tone="booked">Booked</Tag> : null}
           {draft ? <Tag tone="soft">AI draft, unverified</Tag> : null}
         </span>
+      ) : null}
+      {showOverlays ? (
+        <div className={styles.proposalSlot}>
+          {pendingEdit && onApplyProposalOp && onDismissProposalOp ? (
+            <ProposedEditOverlay
+              proposalId={pendingEdit.proposalId}
+              op={pendingEdit.op}
+              busy={proposalBusy}
+              onApply={onApplyProposalOp}
+              onDismiss={onDismissProposalOp}
+            />
+          ) : null}
+          {pendingDelete && onApplyProposalOp && onDismissProposalOp ? (
+            <ProposedDeleteOverlay
+              proposalId={pendingDelete.proposalId}
+              op={pendingDelete.op}
+              busy={proposalBusy}
+              onConfirmDelete={onApplyProposalOp}
+              onKeep={onDismissProposalOp}
+            />
+          ) : null}
+        </div>
       ) : null}
     </li>
   );

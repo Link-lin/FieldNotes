@@ -16,6 +16,8 @@ type Props = {
   addKey?: string;
   /** The date this section is for; hovering or focusing its heading points the map at that day. */
   highlightDay?: string;
+  /** Number of pending AI proposals on this day (CHAT-4). */
+  proposedCount?: number;
   className?: string;
   children?: React.ReactNode;
 };
@@ -31,6 +33,7 @@ export function DaySection({
   onAdd,
   addKey,
   highlightDay,
+  proposedCount = 0,
   className,
   children,
 }: Props) {
@@ -39,12 +42,16 @@ export function DaySection({
       className={cx(styles.day, className)}
       data-empty={empty}
       data-outside={outside}
+      data-has-proposals={proposedCount > 0 ? "true" : undefined}
       aria-label={titleId ? undefined : title}
       aria-labelledby={titleId}
     >
       <div className={styles.head} data-hl-day={highlightDay}>
         <h2 id={titleId}>{title}</h2>
-        <span className={cx("mono", styles.meta)}>{meta}</span>
+        <span className={cx("mono", styles.meta)}>
+          {meta}
+          {proposedCount > 0 ? <span className={styles.proposedPill}>+{proposedCount} proposed</span> : null}
+        </span>
       </div>
       {note ? <p className="note">{note}</p> : null}
       {children}

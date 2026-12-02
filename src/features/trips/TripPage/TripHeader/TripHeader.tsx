@@ -30,7 +30,26 @@ type Props = {
   onAdd: () => void;
   onEdit: () => void;
   onShare: () => void;
+  /** Whether the right-hand AI Planner chat dock is open (CHAT-2). */
+  chatOpen?: boolean;
+  /** Number of pending AI proposal ops to badge on the AI Planner toggle (CHAT-4). */
+  pendingProposalCount?: number;
+  onToggleChat?: () => void;
 };
+
+const SparkleIcon = () => (
+  <svg
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.5}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M8 1.75 9.65 6.35 14.25 8 9.65 9.65 8 14.25 6.35 9.65 1.75 8 6.35 6.35Z" />
+  </svg>
+);
 
 /**
  * One-band trip header (trip-page-v1 item 1): All trips, title (owner in-place rename), one facts
@@ -46,6 +65,9 @@ export function TripHeader({
   onAdd,
   onEdit,
   onShare,
+  chatOpen = false,
+  pendingProposalCount = 0,
+  onToggleChat,
 }: Props) {
   const router = useRouter();
   // The cover open at full size, by version: one replaced or removed elsewhere closes it.
@@ -112,6 +134,26 @@ export function TripHeader({
                 <PlusIcon />
               </span>
               <span className={styles.actionLabel}>Add to itinerary</span>
+            </Button>
+          ) : null}
+          {canEdit && onToggleChat ? (
+            <Button
+              className={cx(styles.action, styles.chatAction)}
+              variant="outline"
+              data-ai-planner
+              data-active={chatOpen || undefined}
+              aria-expanded={chatOpen}
+              onClick={onToggleChat}
+            >
+              <span className={styles.keyCap} aria-hidden="true">
+                <SparkleIcon />
+              </span>
+              <span className={styles.actionLabel}>AI Planner</span>
+              {pendingProposalCount > 0 ? (
+                <span className={styles.proposalBadge} aria-label={`${pendingProposalCount} proposed`}>
+                  {pendingProposalCount}
+                </span>
+              ) : null}
             </Button>
           ) : null}
           {canManage ? (

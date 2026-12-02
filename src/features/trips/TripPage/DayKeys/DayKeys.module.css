@@ -109,6 +109,19 @@
   font-size: max(var(--text-2xs), var(--label-min));
 }
 
+.proposedBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px dashed var(--accent-ink);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: max(var(--text-2xs), var(--label-min));
+  font-weight: var(--label-weight-strong);
+  line-height: 1.3;
+}
+
 .date {
   font-size: var(--text-sm);
   font-weight: 600;
@@ -218,6 +231,12 @@
 
 :global([data-theme="instrument"]) .key[aria-selected="true"] .today {
   color: var(--accent-soft);
+}
+
+:global([data-theme="instrument"]) .key[aria-selected="true"] .proposedBadge {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-color: var(--accent-soft);
 }
 
 /* Archipelago: illustrated sand-and-green islands on a dotted sea route; chosen lifts 4 px with coral flag + ink pill. */
@@ -334,6 +353,10 @@
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-ink);
+}
+
+:global([data-theme="archipelago"]) .proposedBadge {
+  border-width: var(--stroke);
 }
 
 @media (max-width: 600px) {

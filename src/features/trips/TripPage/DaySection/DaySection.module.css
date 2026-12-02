@@ -27,10 +27,27 @@
   border-bottom: var(--day-panel-head-border);
 }
 
-.meta { color: var(--ink-3); }
+.meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-3);
+}
 .day[data-empty="true"] h2 { font-size: calc(20px * var(--display-scale)); color: var(--ink-2); }
 .day[data-outside="true"] .meta { color: var(--danger-ink); }
 .today { color: var(--accent-ink); font-weight: 600; }
+.proposedPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border: var(--stroke) dashed var(--accent-ink);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: max(var(--text-2xs), var(--label-min));
+  font-weight: var(--label-weight-strong);
+}
 
 .sub {
   margin: var(--day-panel-sub-mt) 0 var(--day-panel-sub-mb);

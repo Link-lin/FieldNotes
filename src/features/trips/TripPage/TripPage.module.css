@@ -1,4 +1,5 @@
 .wrap { padding: var(--space-2) var(--gutter) 96px; }
+.planPane { min-width: 0; width: 100%; }
 .trip { width: 100%; display: grid; gap: var(--space-7); animation: var(--kf-rise) 0.5s both; }
 .hero { display: grid; gap: var(--space-5); min-width: 0; }
 .heading { display: grid; gap: var(--space-5); min-width: 0; }
@@ -8,6 +9,44 @@
 .grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 560px); gap: var(--space-10); align-items: start; min-width: 0; }
 .mainColumn { display: grid; gap: var(--space-10); align-content: start; min-width: 0; }
 .main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-7); align-content: start; min-width: 0; }
+
+/* CHAT-2: desktop split workspace when AI Planner chat dock is expanded (>= 1061 px). */
+@media (min-width: 1061px) {
+  .wrap[data-chat-open="true"] {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-6);
+    padding-right: clamp(16px, 2vw, 28px);
+  }
+
+  .wrap[data-chat-open="true"] > .planPane {
+    flex: 1 1 0%;
+    min-width: 0;
+    width: auto;
+    container-type: inline-size;
+  }
+
+  /* Keep the floating Add button inside the left plan column so it never overlaps the docked chat composer. */
+  .wrap[data-chat-open="true"] [data-fab] {
+    right: calc(400px + var(--space-6) + var(--space-5));
+  }
+}
+
+/* Stack MapPanel smoothly above Timeline whenever the docked chat narrows the plan column below 960 px. */
+@container (max-width: 960px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-7);
+  }
+
+  .grid > :last-child {
+    position: static;
+    order: -1;
+    max-height: none;
+    overflow: visible;
+  }
+}
+
 @media (max-width: 1060px) {
   .grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-7); }
 }
