@@ -33,11 +33,15 @@ export type AiChatPanelProps =
       hasItems: boolean;
       aiConfigured: boolean;
       initialMessages?: TripChatMessageDTO[];
+      onMessagesChange?: (messages: TripChatMessageDTO[]) => void;
+      pendingProposals?: TripProposalDTO[];
       pendingProposalCount: number;
+      loading?: boolean;
+      showJumpStrip?: boolean;
       onClose?: () => void;
       onDirectChange: (receipt: DirectChangeReceipt) => void;
       onProposal: (proposal: TripProposalDTO) => void;
-      onUndoDirectChange: (receipt: DirectChangeReceipt) => Promise<void>;
+      onUndoDirectChange: (receipt: DirectChangeReceipt) => Promise<boolean | void>;
       onCleared: () => void;
       onJumpToPlan?: () => void;
     }
@@ -149,6 +153,20 @@ export function AiChatPanel(props: AiChatPanelProps) {
   const keepClearBtnRef = useRef<HTMLButtonElement | null>(null);
   const stickToBottomRef = useRef(true);
   const streamingRef = useRef(false);
+  const tripMessagesRef = useRef(tripMessages);
+  useEffect(() => {
+    tripMessagesRef.current = tripMessages;
+  }, [tripMessages]);
+
+  const commitTripMessages = useCallback(
+    (updater: (prev: TripChatMessageDTO[]) => TripChatMessageDTO[]) => {
+      const next = updater(tripMessagesRef.current);
+      tripMessagesRef.current = next;
+      setTripMessages(next);
+      if (props.mode === "trip") props.onMessagesChange?.(next);
+    },
+    [props],
+  );
 
   // Sync parent-supplied initialMessages when idle (without an effect).
   if (isTripMode && initialTripMessages !== prevInitialMessages) {
@@ -160,7 +178,21 @@ export function AiChatPanel(props: AiChatPanelProps) {
 
   const resolvedConfigured =
     isTripMode && fetchedConfigured?.tripId === tripId ? fetchedConfigured.value : props.aiConfigured;
-  const loadingHistory = isTripMode && initialTripMessages === undefined && loadedTripId !== tripId;
+  const loadingHistory =
+    isTripMode && (props.loading === true || (initialTripMessages === undefined && loadedTripId !== tripId));
+
+  const parentPendingProposals = isTripMode ? props.pendingProposals : undefined;
+  const proposalBadges = useMemo(() => {
+    if (!parentPendingProposals || parentPendingProposals.length === 0) return proposalMetaById;
+    const merged: Record<string, ProposalBadge> = { ...proposalMetaById };
+    for (const p of parentPendingProposals) {
+      merged[p.id] = {
+        summary: p.summary,
+        count: p.ops.filter((o) => o.status === "pending").length || p.ops.length,
+      };
+    }
+    return merged;
+  }, [parentPendingProposals, proposalMetaById]);
 
   // Self-load persisted chat state when `mode="trip"` and `initialMessages` is omitted.
   useEffect(() => {
@@ -236,8 +268,8 @@ export function AiChatPanel(props: AiChatPanelProps) {
     const key = receiptKey(receipt);
     setUndoStates((prev) => ({ ...prev, [key]: "undoing" }));
     try {
-      await props.onUndoDirectChange(receipt);
-      setUndoStates((prev) => ({ ...prev, [key]: "undone" }));
+      const ok = await props.onUndoDirectChange(receipt);
+      setUndoStates((prev) => ({ ...prev, [key]: ok === false ? "error" : "undone" }));
     } catch {
       setUndoStates((prev) => ({ ...prev, [key]: "error" }));
     }
@@ -254,7 +286,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
       setErrorState({ message: res.message });
       return;
     }
-    setTripMessages([]);
+    commitTripMessages(() => []);
     setProposalMetaById({});
     setUndoStates({});
     props.onCleared();
@@ -289,7 +321,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
         metadata: null,
         createdAt: nowIso(),
       };
-      setTripMessages((prev) => [...prev, optimisticUser]);
+      commitTripMessages((prev) => [...prev, optimisticUser]);
 
       const turn = {
         text: "",
@@ -346,7 +378,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
                       metadata: fallbackMeta,
                       createdAt: nowIso(),
                     };
-              setTripMessages((prev) => [...prev, finalMsg]);
+              commitTripMessages((prev) => [...prev, finalMsg]);
               setStreamingText("");
               setToolStatus(null);
               setLiveReceipts([]);
@@ -367,7 +399,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
       const hasPartial = Boolean(turn.text.trim() || turn.receipts.length > 0 || turn.proposal);
       if (!res.ok && !res.aborted) {
         if (!hasPartial) {
-          setTripMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+          commitTripMessages((prev) => prev.filter((m) => m.id !== optimisticId));
         }
         setErrorState({ message: res.message, retryPrompt: bounded });
       } else if (!turn.gotDone && hasPartial) {
@@ -378,7 +410,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
                 ...(turn.proposal ? { proposalId: turn.proposal.id } : {}),
               }
             : null;
-        setTripMessages((prev) => [
+        commitTripMessages((prev) => [
           ...prev,
           {
             id: nextLocalId("local-assistant"),
@@ -389,7 +421,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
           },
         ]);
       } else if (turn.gotError && !hasPartial) {
-        setTripMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+        commitTripMessages((prev) => prev.filter((m) => m.id !== optimisticId));
       }
 
       setStreamingText("");
@@ -522,7 +554,13 @@ export function AiChatPanel(props: AiChatPanelProps) {
             </Button>
           ) : null}
           {isTripMode && props.onClose ? (
-            <button type="button" className={styles.close} aria-label="Close AI Planner" onClick={props.onClose}>
+            <button
+              type="button"
+              className={styles.close}
+              data-chat-close
+              aria-label="Close AI Planner"
+              onClick={props.onClose}
+            >
               ×
             </button>
           ) : null}
@@ -530,7 +568,17 @@ export function AiChatPanel(props: AiChatPanelProps) {
       </header>
 
       {isTripMode && confirmClear ? (
-        <div className={styles.confirmBar} role="region" aria-label="Confirm clearing chat">
+        <div
+          className={styles.confirmBar}
+          role="region"
+          aria-label="Confirm clearing chat"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              setConfirmClear(false);
+            }
+          }}
+        >
           <p className={styles.confirmText}>Clear this chat and discard any pending proposals?</p>
           <div className="cluster">
             <Button ref={keepClearBtnRef} variant="quiet" onClick={() => setConfirmClear(false)} disabled={clearing}>
@@ -543,9 +591,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
         </div>
       ) : null}
 
-      {isTripMode && pendingCount > 0 && props.onJumpToPlan ? (
+      {isTripMode && props.showJumpStrip !== false && pendingCount > 0 && props.onJumpToPlan ? (
         <div className={styles.jumpStrip}>
-          <Button variant="outline" block onClick={props.onJumpToPlan}>
+          <Button variant="outline" block onClick={props.onJumpToPlan} data-chat-jump-plan>
             View plan ({pendingCount} proposed)
           </Button>
         </div>
@@ -593,7 +641,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
           ? tripMessages.map((msg) => {
               const directChanges = msg.metadata?.directChanges ?? [];
               const proposalId = msg.metadata?.proposalId;
-              const proposalBadge = proposalId ? proposalMetaById[proposalId] : undefined;
+              const proposalBadge = proposalId ? proposalBadges[proposalId] : undefined;
               return (
                 <article
                   key={msg.id}
@@ -793,9 +841,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
             placeholder={
               resolvedConfigured
                 ? isTripMode
-                  ? "Ask to add stops, adjust times, or plan a day…"
-                  : "Describe your trip idea, dates, budget, or vibe…"
-                : "AI Planner is not configured on this server"
+                  ? "Ask to add, move, or refine…"
+                  : "Describe your trip idea…"
+                : "AI Planner not configured"
             }
             onChange={(e) => {
               setInput(e.target.value);

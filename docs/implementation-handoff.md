@@ -8,10 +8,8 @@ Read this first, then [AGENTS.md](../AGENTS.md). Keep this file to about one pag
 - **Built:**
   - **Core app:** Google sign-in (plus optional Apple and WeChat) with an owner allowlist; sharing by email or single-use link with roles (`viewer`, `editor`, `owner`); dashboard globe and list (`DASH-1`–`DASH-8`, `ATLAS-1`–`ATLAS-7`); trip page with Itinerary, Bookings, day keys, in-place event and trip-detail editing, costs and budget, trip covers, outline day map with optional Google road route, live updates (`TRIP-11`), automatic pins (`MAP-2`), AI-draft review (**Mark as reviewed** / **Mark all reviewed** with Undo), and privacy-safe daily usage counts.
   - **Themes & `/settings`:** Three per-account themes (**Paper**, **Instrument** default, **Archipelago**; `THEME-1`–`THEME-3`). Theme switching, Sign-in methods (when Apple or WeChat is configured), and Account deletion (`DeleteAccountDialog`) live on `/settings`. `AppHeader` holds only the logo, `Atlas` link, and simplified `AccountMenu` (identity summary → **Settings** → **Sign out**).
-  - **AI Planner Phase 1 foundation:** Legacy `/import` JSON-paste flow and external MCP/OAuth connector have been removed cleanly (reusable `items.ai.ts`, `updateItemByAi`, `deleteItemByAi`, `reviewItems`, `drafts.ts`, `DraftsNote`, `autoPin`, `rate-limit.ts`, and `usage` retained). Migration `0015_ai_chat` adds `trip_chat_messages` and `trip_proposals`, drops legacy `oauth_*` tables, and `aiConfig()` validates `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` (`gpt-5.4` default), and `AI_API_MODE` (`responses` default, or `chat`).
+  - **In-app AI Planner (`CHAT-1`–`CHAT-7`):** Full server engine in `src/server/modules/ai/` (dual-mode SSE adapter for `/v1/responses` and `/v1/chat/completions`, bounded tool loop, context snapshots, per-user rate limit, `trip_chat_messages` + `trip_proposals` repositories/services, and atomic `POST /api/trips` with `initialItems` + `initialMessages`), unified `/trips/new` split workspace (`NewTripWorkspace` + `AiChatPanel`), and expandable trip-page AI chat dock (`TripChatDock` + `AiChatPanel`) with direct-apply Undo and in-place on-trip Proposals (`ProposalBar`, `ProposedCard`, `TripProposalBanner`, inline diff & delete overlays).
 - **Not built yet:**
-  - **Phase 2:** `src/server/modules/ai/` (`CLIProxyAPI` `/v1/responses` + `/v1/chat/completions` streaming adapter, tool loop, chat/proposal repositories and services) and API routes (`/api/trips/[tripId]/chat`, `/api/trips/[tripId]/proposals/[proposalId]/{apply,dismiss}`, `/api/ai/chat/draft`, extended `POST /api/trips`).
-  - **Phase 3:** `/trips/new` split workspace, expandable right-hand `AiChatPanel` dock on `/trips/[tripId]?chat=1`, and in-place on-trip Proposal overlays + `ProposalBar`.
   - **ATLAS-4 click-the-globe point picker** (catalog search works).
 - **Still open for hand checks:**
   - **Editing in place, Back/Forward & Bookings/map:** each value and section on Hawaii, flight Booked & type change, two-tab conflict handling, browser Back/Forward and reload with panel URLs, Bookings **Mark booked** / due-date focus, Road route starting at airport by name, and outline map trackpad/mouse feel at `1100`/`1400`/`2000` px.
@@ -29,9 +27,8 @@ Read this first, then [AGENTS.md](../AGENTS.md). Keep this file to about one pag
 
 ## Next steps
 
-1. **Phase 2:** Implement `src/server/modules/ai/` and chat/proposal API routes with unit and PostgreSQL integration tests (against a local mock `/v1/responses` + `/v1/chat/completions` SSE server).
-2. **Phase 3:** Implement `/trips/new` split workspace, expandable `AiChatPanel`, and in-place on-trip Proposals across Paper, Instrument, and Archipelago at `390`, `768`, and `1440` px.
-3. **Hand checks before launch:** Run through the still-open hand checks above (Docker HTTPS, real Apple/WeChat/SMTP, roles, covers, editing in place, Back/Forward, Bookings/map) and backup/restore drills.
+1. **Live provider smoke test:** Point `AI_BASE_URL` at your `CLIProxyAPI` endpoint and exercise `/trips/new` brainstorming, direct-apply tweaks + Undo, and multi-item proposals with a real model.
+2. **Hand checks before launch:** Run through the still-open hand checks above (Docker HTTPS, real Apple/WeChat/SMTP, roles, covers, editing in place, Back/Forward, Bookings/map) and backup/restore drills.
 
 ## Open decisions for the owner
 

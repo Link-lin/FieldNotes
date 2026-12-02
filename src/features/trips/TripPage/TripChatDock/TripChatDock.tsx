@@ -3,14 +3,17 @@
 import { useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { DirectChangeReceipt, TripChatMessageDTO, TripProposalDTO } from "@/shared/ai-chat";
-import { Button } from "@/components/ui/Button/Button";
+import { AiChatPanel } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { useDialog } from "@/lib/use-dialog";
 import styles from "./TripChatDock.module.css";
 
 export type TripChatDockProps = {
   open: boolean;
   tripId: string;
+  tripTitle: string;
   messages: TripChatMessageDTO[];
+  onMessagesChange: (messages: TripChatMessageDTO[]) => void;
+  pendingProposals: TripProposalDTO[];
   aiConfigured: boolean;
   hasItems: boolean;
   pendingProposalCount: number;
@@ -20,7 +23,7 @@ export type TripChatDockProps = {
   onUndoDirectChange: (receipt: DirectChangeReceipt) => Promise<boolean>;
   onCleared: () => void;
   onClose: () => void;
-  onJumpToPlan: () => void;
+  onJumpToPlan: (closeChat?: boolean) => void;
 };
 
 const SHEET_QUERY = "(max-width: 1060px)";
@@ -50,7 +53,10 @@ function getSheetServerSnapshot(): boolean {
 export function TripChatDock({
   open,
   tripId,
+  tripTitle,
   messages,
+  onMessagesChange,
+  pendingProposals,
   aiConfigured,
   hasItems,
   pendingProposalCount,
@@ -74,72 +80,27 @@ export function TripChatDock({
 
   if (!open) return null;
 
-  // Props wired to <AiChatPanel mode="trip" ... /> once Worktree B merges.
-  const mergeWireProps = {
-    mode: "trip" as const,
-    tripId,
-    messages,
-    aiConfigured,
-    hasItems,
-    pendingProposalCount,
-    onDirectChange,
-    onProposal,
-    onUndoDirectChange,
-    onCleared,
-    onClose: isSheet ? close : onClose,
-    onJumpToPlan,
-  };
-  void mergeWireProps;
-
-  const slotContent = (
+  const panel = (
     <div className={styles.slot} data-chat-panel-slot>
-      {/* MERGE-WIRE: replace with <AiChatPanel mode="trip" ... /> */}
-      <div className={styles.header}>
-        <div className={styles.titleGroup}>
-          <h2 className={styles.title}>AI Planner</h2>
-          {pendingProposalCount > 0 ? (
-            <span className={styles.badge} aria-label={`${pendingProposalCount} proposed changes`}>
-              {pendingProposalCount} proposed
-            </span>
-          ) : null}
-        </div>
-        <button
-          type="button"
-          className={styles.close}
-          data-chat-close
-          aria-label="Close AI Planner"
-          onClick={isSheet ? close : onClose}
-        >
-          ×
-        </button>
-      </div>
-
-      {isSheet && pendingProposalCount > 0 ? (
-        <div className={styles.jumpBar}>
-          <Button variant="fill" block onClick={onJumpToPlan} data-chat-jump-plan>
-            View plan ({pendingProposalCount} proposed)
-          </Button>
-        </div>
-      ) : null}
-
-      <div className={styles.body}>
-        {loading ? (
-          <p className={styles.note}>Loading conversation…</p>
-        ) : !aiConfigured ? (
-          <p className={styles.note}>
-            The AI planner is not configured on this server. You can keep adding and editing events manually on the
-            left.
-          </p>
-        ) : (
-          <p className={styles.note}>
-            {messages.length > 0
-              ? `${messages.length} saved messages in this trip conversation.`
-              : hasItems
-                ? "Ask the AI planner to refine times, add stops, or rebalance a day."
-                : "Tell the AI planner your pace, interests, and budget to draft an itinerary."}
-          </p>
-        )}
-      </div>
+      <AiChatPanel
+        mode="trip"
+        tripId={tripId}
+        tripTitle={tripTitle}
+        hasItems={hasItems}
+        aiConfigured={aiConfigured}
+        initialMessages={messages}
+        onMessagesChange={onMessagesChange}
+        pendingProposals={pendingProposals}
+        pendingProposalCount={pendingProposalCount}
+        loading={loading}
+        showJumpStrip={isSheet}
+        onDirectChange={onDirectChange}
+        onProposal={onProposal}
+        onUndoDirectChange={onUndoDirectChange}
+        onCleared={onCleared}
+        onClose={isSheet ? close : onClose}
+        onJumpToPlan={() => onJumpToPlan(isSheet)}
+      />
     </div>
   );
 
@@ -161,7 +122,7 @@ export function TripChatDock({
           data-chat-sheet
           onKeyDown={onKeyDown}
         >
-          {slotContent}
+          {panel}
         </section>
       </div>,
       document.body,
@@ -170,7 +131,7 @@ export function TripChatDock({
 
   return (
     <aside className={styles.dock} aria-label="AI Planner" data-chat-dock>
-      {slotContent}
+      {panel}
     </aside>
   );
 }

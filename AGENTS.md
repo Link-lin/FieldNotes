@@ -2,7 +2,7 @@
 
 ## Repository status
 
-The core app, three per-account themes (`Paper`, `Instrument`, `Archipelago`), `/settings` page, sharing with roles (`viewer`, `editor`, `owner`), trip covers, live updates, and migration `0015_ai_chat` (`trip_chat_messages`, `trip_proposals`) are implemented (see [README.md](README.md) for setup and what is built). The in-app AI planner server engine, `/trips/new` split workspace, and expandable trip-page AI chat dock (`CHAT-1`–`CHAT-7`) are designed and being implemented in phases (Phases 2–3).
+The core app, three per-account themes (`Paper`, `Instrument`, `Archipelago`), `/settings` page, sharing with roles (`viewer`, `editor`, `owner`), trip covers, live updates, migration `0015_ai_chat`, and the full in-app AI planner (`CHAT-1`–`CHAT-7`: `src/server/modules/ai/`, `/trips/new` split workspace, expandable trip-page AI chat dock, and on-trip proposals) are implemented (see [README.md](README.md) for setup and what is built).
 
 - [`PRD.md`](PRD.md): product scope, flows, requirements (`ACCESS-*`, `DASH-*`, `ATLAS-*`, `CHAT-1`–`CHAT-7`, `PLAN-*`, `FLIGHT-*`, `BOOK-*`, `TRIP-*`, `THEME-*`, `MAP-*`, `BUDGET-*`), assumptions, and open decisions.
 - [`docs/design/technical-design.md`](docs/design/technical-design.md): architecture, data model, API contracts, domain rules, in-app AI provider adapter, security, testing. Design-phase history is in `docs/design/archive/`.

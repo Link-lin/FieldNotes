@@ -98,7 +98,7 @@ export function TripPage({
     itemsRef.current = items;
   }, [items]);
 
-  // TRIP-11: the page follows changes made elsewhere (a connected chat, another tab, people it is shared with) on its own.
+  // TRIP-11: the page follows changes made elsewhere (the AI planner, another tab, people it is shared with) on its own.
   useLiveRevision(`/api/trips/${trip.id}/revision`, tripRevision(trip));
 
   // CHAT-2 & CHAT-4: AI chat dock state and pending on-trip proposals.
@@ -600,13 +600,28 @@ export function TripPage({
     setProposalConflicts([]);
   }
 
-  function handleJumpToPlan() {
-    setChatState(false);
-    if (view !== "itinerary") selectView("itinerary");
+  function handleJumpToPlan(closeChat = false) {
+    const url = new URL(window.location.href);
+    let urlChanged = false;
+    if (closeChat) {
+      setChatOpen(false);
+      url.searchParams.delete("chat");
+      urlChanged = true;
+    }
+    if (view !== "itinerary") {
+      setView("itinerary");
+      url.searchParams.delete("view");
+      urlChanged = true;
+    }
+    if (urlChanged) {
+      router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+    }
     requestAnimationFrame(() => {
       const target = root.current?.querySelector<HTMLElement>("[data-proposal-bar]");
-      target?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      target?.focus();
+      if (!target) return;
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
+      target.focus();
     });
   }
 
@@ -807,7 +822,10 @@ export function TripPage({
         <TripChatDock
           open={effectiveChatOpen}
           tripId={trip.id}
+          tripTitle={trip.title}
           messages={chatMessages}
+          onMessagesChange={setChatMessages}
+          pendingProposals={pendingProposals}
           aiConfigured={chatConfigured}
           hasItems={items.length > 0}
           pendingProposalCount={proposalView.pendingCount}
