@@ -2,7 +2,7 @@ import "server-only";
 import type { TripRow } from "@/server/core/db/schema";
 import { ITEM_CAP } from "@/server/modules/items/items.service";
 import type { AiProposedItem, DraftTripState, TripProposalDTO } from "@/shared/ai-chat";
-import type { GmailConnectionState, PlanItemDTO } from "@/shared/dto";
+import type { GmailConnectionState, PlanItemDTO, TripDayNoteDTO } from "@/shared/dto";
 import { trimAmount } from "@/shared/money";
 
 /*
@@ -127,16 +127,38 @@ export type TripContextInput = {
   trip: TripRow;
   role: "owner" | "editor";
   items: PlanItemDTO[];
+  dayNotes?: Record<string, TripDayNoteDTO>;
   pendingProposals: TripProposalDTO[];
   today: string;
   gmailStatus?: GmailConnectionState;
 };
+
+function serializeDayNotes(
+  dayNotes: Record<string, TripDayNoteDTO> | undefined,
+): Record<string, { title?: string; note?: string }> {
+  const out: Record<string, { title?: string; note?: string }> = {};
+  if (!dayNotes) return out;
+  for (const date of Object.keys(dayNotes).sort()) {
+    const entry = dayNotes[date];
+    if (!entry) continue;
+    const title = entry.title?.trim() || null;
+    const note = truncateNotes(entry.note);
+    if (title || note) {
+      out[date] = {
+        ...(title ? { title } : {}),
+        ...(note ? { note } : {}),
+      };
+    }
+  }
+  return out;
+}
 
 /** Builds system instructions + a fresh live snapshot for an existing trip chat turn. */
 export function buildTripContext({
   trip,
   role,
   items,
+  dayNotes,
   pendingProposals,
   today,
   gmailStatus = "disconnected",
@@ -145,6 +167,8 @@ export function buildTripContext({
     trip.budget_amount !== null && trip.budget_currency
       ? { amount: trimAmount(trip.budget_amount), currency: trip.budget_currency }
       : null;
+
+  const serializedDayNotes = serializeDayNotes(dayNotes);
 
   const snapshot = {
     trip: {
@@ -159,6 +183,7 @@ export function buildTripContext({
       itemCount: items.length,
       itemCap: ITEM_CAP,
     },
+    ...(Object.keys(serializedDayNotes).length > 0 ? { dayNotes: serializedDayNotes } : {}),
     items: items.map(serializeLiveItem),
     pendingProposals: pendingProposals.map(serializePendingProposal),
   };

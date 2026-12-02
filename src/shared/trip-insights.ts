@@ -1,0 +1,254 @@
+import type { BookingStatus, PlanItemDTO, TripSummaryDTO } from "./dto";
+import { haversineKm } from "./map-links";
+import { addDays, dateRange, isDate, resolveLocal } from "./time";
+
+/**
+ * Pure shared itinerary insights engine (PLAN-6 nightly lodging spans, PLAN-8 sanity checks).
+ * Runs identically in browser and server with zero locale/ICU divergence.
+ */
+
+export const MAX_LODGING_NIGHTS = 60;
+const TIGHT_TRANSFER_MAX_GAP_MS = 45 * 60_000;
+const TIGHT_TRANSFER_MIN_KM = 25;
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+
+function formatShortDay(date: string): string {
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return `${WEEKDAYS[wd]} ${d} ${MONTHS[m - 1]}`;
+}
+
+export type LodgingNight = {
+  itemId: string;
+  title: string;
+  location: string | null;
+  bookingStatus: BookingStatus;
+  nightIndex: number; // 1-based
+  totalNights: number;
+  isCheckInDay: boolean;
+};
+
+/** Derives covered nights for a lodging item from its duration (default 1 night, capped at MAX_LODGING_NIGHTS). */
+export function lodgingNightsCount(durationMinutes: number | null): number {
+  if (durationMinutes === null || durationMinutes <= 0) return 1;
+  return Math.min(MAX_LODGING_NIGHTS, Math.max(1, Math.round(durationMinutes / 1440)));
+}
+
+/**
+ * PLAN-6: maps each covered night date (`YYYY-MM-DD`) to the lodging stay(s) covering that night.
+ * Night 1 is the check-in day (`timelineDate`); Nights 2..N are continuing nights.
+ */
+export function computeLodgingByNight(items: readonly PlanItemDTO[]): Map<string, LodgingNight[]> {
+  const byNight = new Map<string, LodgingNight[]>();
+  for (const item of items) {
+    if (item.type !== "lodging" || !item.timelineDate || !isDate(item.timelineDate)) continue;
+    const totalNights = lodgingNightsCount(item.durationMinutes);
+    for (let i = 0; i < totalNights; i++) {
+      const date = i === 0 ? item.timelineDate : addDays(item.timelineDate, i);
+      const entry: LodgingNight = {
+        itemId: item.id,
+        title: item.title,
+        location: item.location,
+        bookingStatus: item.bookingStatus,
+        nightIndex: i + 1,
+        totalNights,
+        isCheckInDay: i === 0,
+      };
+      const existing = byNight.get(date);
+      if (existing) existing.push(entry);
+      else byNight.set(date, [entry]);
+    }
+  }
+  return byNight;
+}
+
+/**
+ * PLAN-6: returns continuing lodging stays (`nightIndex > 1`) for a date so Days 2..N show a quiet
+ * "Staying at: …" indicator without duplicating the check-in card on Day 1.
+ */
+export function continuingLodgingForDate(
+  lodgingByNight: ReadonlyMap<string, readonly LodgingNight[]>,
+  date: string,
+): LodgingNight[] {
+  return (lodgingByNight.get(date) ?? []).filter((stay) => stay.nightIndex > 1);
+}
+
+export type TripSanityWarningKind = "overlap" | "missing_lodging" | "tight_transfer";
+
+export type TripSanityWarning = {
+  id: string;
+  kind: TripSanityWarningKind;
+  date: string;
+  title: string;
+  detail: string;
+  itemIds: string[];
+};
+
+/** Resolves a flight's arrival instant in epoch milliseconds, or null when incomplete/invalid. */
+export function resolveFlightArrivalMs(item: PlanItemDTO): number | null {
+  if (item.type !== "flight" || !item.flightDetails) return null;
+  const arr = item.flightDetails.arrival;
+  if (!arr.localDateTime || !arr.timeZone) return null;
+  const resolved = resolveLocal(
+    arr.localDateTime.slice(0, 10),
+    arr.localDateTime.slice(11, 16),
+    arr.timeZone,
+    arr.timeDisambiguation,
+  );
+  return resolved.ok ? resolved.epochMs : null;
+}
+
+type TimedSlot = {
+  item: PlanItemDTO;
+  startMs: number;
+  endMs: number | null;
+};
+
+function compareSlots(a: TimedSlot, b: TimedSlot): number {
+  if (a.startMs !== b.startMs) return a.startMs - b.startMs;
+  if (a.item.createdAt !== b.item.createdAt) return a.item.createdAt < b.item.createdAt ? -1 : 1;
+  return a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0;
+}
+
+const KIND_ORDER: Record<TripSanityWarningKind, number> = {
+  overlap: 0,
+  tight_transfer: 1,
+  missing_lodging: 2,
+};
+
+/**
+ * PLAN-8: detects non-blocking schedule warnings across a trip:
+ * 1. `overlap`: timed non-lodging items on the same day with overlapping intervals or identical start instants.
+ * 2. `missing_lodging`: uncovered nights (`startDate .. endDate - 1`) on multi-day trips.
+ * 3. `tight_transfer`: consecutive timed non-flight items on the same day separated by `< 45 min` and `>= 25 km`.
+ */
+export function computeTripSanityChecks(
+  trip: Pick<TripSummaryDTO, "startDate" | "endDate">,
+  items: readonly PlanItemDTO[],
+): TripSanityWarning[] {
+  const warnings: TripSanityWarning[] = [];
+
+  // Group timed items by timelineDate for overlap and tight-transfer checks.
+  const overlapSlotsByDate = new Map<string, TimedSlot[]>();
+  const nonFlightSlotsByDate = new Map<string, TimedSlot[]>();
+
+  for (const item of items) {
+    if (!item.timelineDate || !isDate(item.timelineDate) || !item.sortInstant) continue;
+    const startMs = Date.parse(item.sortInstant);
+    if (!Number.isFinite(startMs)) continue;
+
+    if (item.type === "flight") {
+      const arrMs = resolveFlightArrivalMs(item);
+      if (arrMs === null || arrMs <= startMs) continue;
+      const list = overlapSlotsByDate.get(item.timelineDate);
+      const slot: TimedSlot = { item, startMs, endMs: arrMs };
+      if (list) list.push(slot);
+      else overlapSlotsByDate.set(item.timelineDate, [slot]);
+      continue;
+    }
+
+    const endMs =
+      item.durationMinutes !== null && item.durationMinutes > 0 ? startMs + item.durationMinutes * 60_000 : null;
+    const slot: TimedSlot = { item, startMs, endMs };
+
+    const nfList = nonFlightSlotsByDate.get(item.timelineDate);
+    if (nfList) nfList.push(slot);
+    else nonFlightSlotsByDate.set(item.timelineDate, [slot]);
+
+    if (item.type !== "lodging") {
+      const ovList = overlapSlotsByDate.get(item.timelineDate);
+      if (ovList) ovList.push(slot);
+      else overlapSlotsByDate.set(item.timelineDate, [slot]);
+    }
+  }
+
+  // 1. Overlaps
+  for (const [date, slots] of overlapSlotsByDate) {
+    slots.sort(compareSlots);
+    for (let i = 0; i < slots.length; i++) {
+      const a = slots[i]!;
+      for (let j = i + 1; j < slots.length; j++) {
+        const b = slots[j]!;
+        const exactSameStart = a.startMs === b.startMs;
+        const intervalOverlap = a.endMs !== null && b.startMs < a.endMs;
+        if (!exactSameStart && !intervalOverlap) continue;
+
+        let detail: string;
+        if (exactSameStart) {
+          detail = `"${a.item.title}" and "${b.item.title}" start at the same time.`;
+        } else {
+          const overlapEnd = b.endMs !== null ? Math.min(a.endMs!, b.endMs) : a.endMs!;
+          const overlapMin = Math.max(1, Math.round((overlapEnd - b.startMs) / 60_000));
+          detail = `"${a.item.title}" overlaps with "${b.item.title}" by ${overlapMin} min.`;
+        }
+        warnings.push({
+          id: `overlap:${date}:${a.item.id}:${b.item.id}`,
+          kind: "overlap",
+          date,
+          title: `Overlap: ${a.item.title} & ${b.item.title}`,
+          detail,
+          itemIds: [a.item.id, b.item.id],
+        });
+      }
+    }
+  }
+
+  // 2. Missing lodging nights (multi-day trips only)
+  if (isDate(trip.startDate) && isDate(trip.endDate) && trip.startDate < trip.endDate) {
+    const lodgingByNight = computeLodgingByNight(items);
+    const nights = dateRange(trip.startDate, addDays(trip.endDate, -1));
+    for (let i = 0; i < nights.length; i++) {
+      const date = nights[i]!;
+      const stays = lodgingByNight.get(date);
+      if (!stays || stays.length === 0) {
+        const label = formatShortDay(date);
+        warnings.push({
+          id: `missing_lodging:${date}`,
+          kind: "missing_lodging",
+          date,
+          title: `No lodging planned for Night ${i + 1} (${label})`,
+          detail: `No stay covers the night of ${label}.`,
+          itemIds: [],
+        });
+      }
+    }
+  }
+
+  // 3. Tight transfers between consecutive timed non-flight items
+  for (const [date, slots] of nonFlightSlotsByDate) {
+    slots.sort(compareSlots);
+    for (let i = 0; i < slots.length - 1; i++) {
+      const a = slots[i]!;
+      const b = slots[i + 1]!;
+      if (!a.item.coordinates || !b.item.coordinates) continue;
+      if (a.endMs === null) continue;
+      const gapMs = b.startMs - a.endMs;
+      if (gapMs < 0 || gapMs >= TIGHT_TRANSFER_MAX_GAP_MS) continue;
+      const km = haversineKm(
+        [a.item.coordinates.latitude, a.item.coordinates.longitude],
+        [b.item.coordinates.latitude, b.item.coordinates.longitude],
+      );
+      if (km < TIGHT_TRANSFER_MIN_KM) continue;
+      const roundedKm = Math.round(km);
+      const gapMin = Math.round(gapMs / 60_000);
+      warnings.push({
+        id: `tight_transfer:${date}:${a.item.id}:${b.item.id}`,
+        kind: "tight_transfer",
+        date,
+        title: `Tight transfer: ~${roundedKm} km in ${gapMin} min between ${a.item.title} and ${b.item.title}`,
+        detail: `Straight-line distance is ~${roundedKm} km with ${gapMin === 0 ? "no buffer" : `${gapMin} min`} between "${a.item.title}" and "${b.item.title}".`,
+        itemIds: [a.item.id, b.item.id],
+      });
+    }
+  }
+
+  warnings.sort((a, b) => {
+    if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+    if (KIND_ORDER[a.kind] !== KIND_ORDER[b.kind]) return KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+
+  return warnings;
+}

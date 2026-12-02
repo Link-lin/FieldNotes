@@ -1,7 +1,18 @@
 import "server-only";
-import type { TripRow } from "@/server/core/db/schema";
-import type { Role, TripCoverDTO, TripSummaryDTO } from "@/shared/dto";
+import type { TripDayNoteRow, TripRow } from "@/server/core/db/schema";
+import type { Role, TripCoverDTO, TripDayNoteDTO, TripSummaryDTO } from "@/shared/dto";
 import { dateInZone, daysBetween, tripStatus } from "@/shared/time";
+
+/** PLAN-7: maps day note rows to a date-keyed DTO record. */
+export function dayNotesDto(rows: readonly TripDayNoteRow[]): Record<string, TripDayNoteDTO> {
+  const out: Record<string, TripDayNoteDTO> = {};
+  for (const row of rows) {
+    if (row.title !== null || row.note !== null) {
+      out[row.local_date] = { title: row.title, note: row.note };
+    }
+  }
+  return out;
+}
 
 /** DASH-8: a cover's version, the first 16 hex characters of its stored image's hash ("" for no cover). */
 export const coverVersion = (hash: string | null): string => (hash ? hash.slice(0, 16) : "");

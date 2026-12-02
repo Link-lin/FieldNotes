@@ -362,3 +362,21 @@ export const invitationStageSchema = z.object({ token: z.string().max(200) }).st
 export const accountThemeSchema = z
   .object({ theme: z.enum(THEMES, { message: "Choose Paper, Instrument or Archipelago." }) })
   .strict();
+
+const optionalDayNoteText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, { message: `Keep it to ${max} characters or fewer.` })
+    .nullable()
+    .optional()
+    .transform((v) => (v == null || v === "" ? null : v));
+
+/** PLAN-7: PUT /api/trips/{tripId}/days/{date} saves or clears a day's optional headline and note. */
+export const dayNoteInputSchema = z
+  .object({
+    title: optionalDayNoteText(120),
+    note: optionalDayNoteText(2000),
+  })
+  .strict();
+export type DayNoteInput = z.infer<typeof dayNoteInputSchema>;

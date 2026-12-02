@@ -77,6 +77,15 @@ export interface TripCoversTable {
   created_at: Generated<Date>;
 }
 
+/** PLAN-7: per-day optional headline and reminder note on a trip. */
+export interface TripDayNotesTable {
+  trip_id: string;
+  local_date: DateText;
+  title: string | null;
+  note: string | null;
+  updated_at: Stamp;
+}
+
 export interface TripViewersTable {
   id: Generated<string>;
   trip_id: string;
@@ -210,6 +219,7 @@ export interface DB {
   VerificationToken: VerificationTokenTable;
   trips: TripsTable;
   trip_covers: TripCoversTable;
+  trip_day_notes: TripDayNotesTable;
   trip_viewers: TripViewersTable;
   import_receipts: ImportReceiptsTable;
   plan_items: PlanItemsTable;
@@ -220,6 +230,7 @@ export interface DB {
 }
 
 export type TripRow = Selectable<TripsTable>;
+export type TripDayNoteRow = Selectable<TripDayNotesTable>;
 export type PlanItemRow = Selectable<PlanItemsTable>;
 export type TripChatMessageRow = Selectable<TripChatMessagesTable>;
 export type TripProposalRow = Selectable<TripProposalsTable>;

@@ -1,0 +1,315 @@
+import { describe, expect, it } from "vitest";
+import type { PlanItemDTO } from "@/shared/dto";
+import {
+  computeLodgingByNight,
+  computeTripSanityChecks,
+  continuingLodgingForDate,
+  lodgingNightsCount,
+  MAX_LODGING_NIGHTS,
+} from "@/shared/trip-insights";
+
+function makeItem(over: Partial<PlanItemDTO> = {}): PlanItemDTO {
+  return {
+    id: "item-1",
+    version: 1,
+    type: "activity",
+    title: "Fushimi Inari",
+    source: "manual",
+    reviewedAt: null,
+    location: null,
+    notes: null,
+    links: [],
+    mapUrl: null,
+    mapProvider: null,
+    coordinates: null,
+    bookingStatus: "not_required",
+    bookingDueDate: null,
+    bookingDueState: null,
+    plannedPrice: null,
+    localDate: "2026-12-15",
+    localTime: "09:00",
+    timeZone: null,
+    timeDisambiguation: null,
+    durationMinutes: null,
+    timelineDate: "2026-12-15",
+    sortInstant: "2026-12-15T00:00:00.000Z", // 09:00 Asia/Tokyo
+    flightDetails: null,
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+    ...over,
+  };
+}
+
+describe("computeLodgingByNight & continuingLodgingForDate (PLAN-6)", () => {
+  it("computes multi-night spans and excludes Day 1 from continuing stays", () => {
+    const hotel = makeItem({
+      id: "hotel-1",
+      type: "lodging",
+      title: "Park Hyatt Kyoto",
+      location: "Higashiyama, Kyoto",
+      bookingStatus: "booked",
+      localDate: "2026-12-15",
+      localTime: "15:00",
+      timelineDate: "2026-12-15",
+      sortInstant: "2026-12-15T06:00:00.000Z",
+      durationMinutes: 4320, // 3 nights
+    });
+
+    const byNight = computeLodgingByNight([hotel]);
+    expect(Array.from(byNight.keys())).toEqual(["2026-12-15", "2026-12-16", "2026-12-17"]);
+    expect(byNight.get("2026-12-15")).toEqual([
+      {
+        itemId: "hotel-1",
+        title: "Park Hyatt Kyoto",
+        location: "Higashiyama, Kyoto",
+        bookingStatus: "booked",
+        nightIndex: 1,
+        totalNights: 3,
+        isCheckInDay: true,
+      },
+    ]);
+    expect(byNight.get("2026-12-16")?.[0]).toMatchObject({ nightIndex: 2, totalNights: 3, isCheckInDay: false });
+    expect(byNight.get("2026-12-17")?.[0]).toMatchObject({ nightIndex: 3, totalNights: 3, isCheckInDay: false });
+
+    expect(continuingLodgingForDate(byNight, "2026-12-15")).toEqual([]);
+    expect(continuingLodgingForDate(byNight, "2026-12-16")).toHaveLength(1);
+    expect(continuingLodgingForDate(byNight, "2026-12-17")).toHaveLength(1);
+    expect(continuingLodgingForDate(byNight, "2026-12-18")).toEqual([]);
+  });
+
+  it("defaults to 1 night when durationMinutes is null or short, and caps at MAX_LODGING_NIGHTS", () => {
+    expect(lodgingNightsCount(null)).toBe(1);
+    expect(lodgingNightsCount(60)).toBe(1);
+    expect(lodgingNightsCount(2160)).toBe(2); // 1.5 days rounds to 2 nights
+    expect(lodgingNightsCount(1440 * 100)).toBe(MAX_LODGING_NIGHTS);
+
+    const shortStay = makeItem({
+      id: "stay-1",
+      type: "lodging",
+      title: "Capsule Hotel",
+      timelineDate: "2026-12-15",
+      durationMinutes: null,
+    });
+    const nonLodging = makeItem({ id: "meal-1", type: "meal", timelineDate: "2026-12-15", durationMinutes: 2880 });
+    const undatedLodging = makeItem({ id: "stay-2", type: "lodging", timelineDate: null, durationMinutes: 2880 });
+
+    const byNight = computeLodgingByNight([shortStay, nonLodging, undatedLodging]);
+    expect(Array.from(byNight.keys())).toEqual(["2026-12-15"]);
+    expect(byNight.get("2026-12-15")?.map((n) => n.itemId)).toEqual(["stay-1"]);
+  });
+});
+
+describe("computeTripSanityChecks (PLAN-8)", () => {
+  it("flags overlapping intervals and exact-start collisions, while ignoring back-to-back items and lodging", () => {
+    const items: PlanItemDTO[] = [
+      // Lodging with multi-day duration should NOT cause overlap warnings with activities
+      makeItem({
+        id: "hotel",
+        type: "lodging",
+        title: "Hotel Check-in",
+        timelineDate: "2026-12-15",
+        sortInstant: "2026-12-15T00:00:00.000Z",
+        durationMinutes: 2880,
+      }),
+      // A: 09:00 - 11:00
+      makeItem({
+        id: "a",
+        title: "Morning Tour",
+        sortInstant: "2026-12-15T00:00:00.000Z",
+        durationMinutes: 120,
+      }),
+      // B: 10:30 - 11:30 (overlaps A by 30 min)
+      makeItem({
+        id: "b",
+        title: "Tea Ceremony",
+        sortInstant: "2026-12-15T01:30:00.000Z",
+        durationMinutes: 60,
+      }),
+      // C: 11:30 - 12:30 (back-to-back with B: no overlap!)
+      makeItem({
+        id: "c",
+        title: "Ramen Lunch",
+        type: "meal",
+        sortInstant: "2026-12-15T02:30:00.000Z",
+        durationMinutes: 60,
+      }),
+      // D & E: exact identical start at 14:00, neither has durationMinutes
+      makeItem({
+        id: "d",
+        title: "Museum Entry",
+        sortInstant: "2026-12-15T05:00:00.000Z",
+        durationMinutes: null,
+        createdAt: "2026-10-01T00:00:00.000Z",
+      }),
+      makeItem({
+        id: "e",
+        title: "Coffee Meetup",
+        type: "meal",
+        sortInstant: "2026-12-15T05:00:00.000Z",
+        durationMinutes: null,
+        createdAt: "2026-10-01T00:01:00.000Z",
+      }),
+    ];
+
+    const warnings = computeTripSanityChecks({ startDate: "2026-12-15", endDate: "2026-12-15" }, items);
+    const overlaps = warnings.filter((w) => w.kind === "overlap");
+    expect(overlaps).toHaveLength(2);
+    expect(overlaps[0]).toMatchObject({
+      kind: "overlap",
+      date: "2026-12-15",
+      itemIds: ["a", "b"],
+    });
+    expect(overlaps[0]!.detail).toContain("30 min");
+    expect(overlaps[1]).toMatchObject({
+      kind: "overlap",
+      date: "2026-12-15",
+      itemIds: ["d", "e"],
+    });
+    expect(overlaps[1]!.detail).toContain("same time");
+  });
+
+  it("uses [depMs, arrMs] for complete flights and skips incomplete flights in overlap checks", () => {
+    const completeFlight = makeItem({
+      id: "flt-1",
+      type: "flight",
+      title: "NRT to CTS",
+      timelineDate: "2026-12-15",
+      sortInstant: "2026-12-15T01:00:00.000Z", // 10:00 Tokyo
+      flightDetails: {
+        plannedDepartureDate: null,
+        airline: "ANA",
+        flightNumber: "NH2153",
+        departure: {
+          airportCode: "NRT",
+          localDateTime: "2026-12-15T10:00",
+          timeZone: "Asia/Tokyo",
+          timeDisambiguation: null,
+        },
+        arrival: {
+          airportCode: "CTS",
+          localDateTime: "2026-12-15T12:00",
+          timeZone: "Asia/Tokyo",
+          timeDisambiguation: null,
+        },
+      },
+    });
+    const incompleteFlight = makeItem({
+      id: "flt-2",
+      type: "flight",
+      title: "Placeholder Flight",
+      timelineDate: "2026-12-15",
+      sortInstant: "2026-12-15T01:00:00.000Z",
+      flightDetails: {
+        plannedDepartureDate: null,
+        airline: null,
+        flightNumber: null,
+        departure: {
+          airportCode: "NRT",
+          localDateTime: "2026-12-15T10:00",
+          timeZone: "Asia/Tokyo",
+          timeDisambiguation: null,
+        },
+        arrival: {
+          airportCode: "CTS",
+          localDateTime: null,
+          timeZone: null,
+          timeDisambiguation: null,
+        },
+      },
+    });
+    const conflictingLunch = makeItem({
+      id: "lunch",
+      type: "meal",
+      title: "Mid-flight Lunch",
+      timelineDate: "2026-12-15",
+      sortInstant: "2026-12-15T02:00:00.000Z", // 11:00 Tokyo
+      durationMinutes: 60,
+    });
+
+    const warnings = computeTripSanityChecks({ startDate: "2026-12-15", endDate: "2026-12-15" }, [
+      completeFlight,
+      incompleteFlight,
+      conflictingLunch,
+    ]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({ kind: "overlap", itemIds: ["flt-1", "lunch"] });
+  });
+
+  it("checks missing lodging nights on multi-day trips and skips single-day trips", () => {
+    const hotel = makeItem({
+      id: "hotel-1",
+      type: "lodging",
+      title: "Kyoto Ryokan",
+      timelineDate: "2026-12-15",
+      durationMinutes: 2880, // covers Dec 15 and Dec 16
+    });
+
+    // 4-day trip (Dec 15–18) has 3 nights: Dec 15, 16, 17. Only Dec 17 is missing.
+    const multiDay = computeTripSanityChecks({ startDate: "2026-12-15", endDate: "2026-12-18" }, [hotel]);
+    expect(multiDay).toEqual([
+      {
+        id: "missing_lodging:2026-12-17",
+        kind: "missing_lodging",
+        date: "2026-12-17",
+        title: "No lodging planned for Night 3 (Thu 17 Dec)",
+        detail: "No stay covers the night of Thu 17 Dec.",
+        itemIds: [],
+      },
+    ]);
+
+    // Single-day trip: no missing lodging warnings even with zero items.
+    const singleDay = computeTripSanityChecks({ startDate: "2026-12-15", endDate: "2026-12-15" }, []);
+    expect(singleDay).toEqual([]);
+  });
+
+  it("flags tight transfers (< 45 min gap and >= 25 km apart) and ignores safe gaps or short distances", () => {
+    // Kyoto Station (~34.9858, 135.7588) to Osaka Castle (~34.6873, 135.5262) is ~39 km.
+    const kyotoCoords = { latitude: 34.9858, longitude: 135.7588, source: "map_link" as const };
+    const osakaCoords = { latitude: 34.6873, longitude: 135.5262, source: "map_link" as const };
+    // Fushimi Inari (~34.9671, 135.7727) is ~2.4 km from Kyoto Station.
+    const nearKyotoCoords = { latitude: 34.9671, longitude: 135.7727, source: "map_link" as const };
+
+    const a = makeItem({
+      id: "a",
+      title: "Kyoto Station",
+      sortInstant: "2026-12-15T00:00:00.000Z", // 09:00 - 10:00
+      durationMinutes: 60,
+      coordinates: kyotoCoords,
+    });
+    const bTight = makeItem({
+      id: "b-tight",
+      title: "Osaka Castle",
+      sortInstant: "2026-12-15T01:20:00.000Z", // 10:20 (20 min gap, ~39 km)
+      durationMinutes: 90,
+      coordinates: osakaCoords,
+    });
+    const cSafeGap = makeItem({
+      id: "c-safe",
+      title: "Kyoto Dinner",
+      type: "meal",
+      sortInstant: "2026-12-15T03:35:00.000Z", // 12:35 (45 min gap from 11:50 -> safe!)
+      durationMinutes: 60,
+      coordinates: kyotoCoords,
+    });
+    const dNearby = makeItem({
+      id: "d-near",
+      title: "Fushimi Inari",
+      sortInstant: "2026-12-15T04:45:00.000Z", // 13:45 (10 min gap, ~2.4 km -> safe!)
+      durationMinutes: 60,
+      coordinates: nearKyotoCoords,
+    });
+
+    const warnings = computeTripSanityChecks(
+      { startDate: "2026-12-15", endDate: "2026-12-15" },
+      [dNearby, bTight, a, cSafeGap], // intentionally unsorted
+    );
+    const transfers = warnings.filter((w) => w.kind === "tight_transfer");
+    expect(transfers).toHaveLength(1);
+    expect(transfers[0]).toMatchObject({
+      kind: "tight_transfer",
+      date: "2026-12-15",
+      itemIds: ["a", "b-tight"],
+    });
+    expect(transfers[0]!.title).toMatch(/Tight transfer: ~39 km in 20 min between Kyoto Station and Osaka Castle/);
+  });
+});
