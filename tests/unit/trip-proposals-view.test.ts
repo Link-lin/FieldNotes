@@ -227,6 +227,23 @@ describe("proposal-view helpers (CHAT-4)", () => {
     expect(view.pendingCountByDate.get("2026-10-21")).toBe(1); // 1 delete on ITEM_B
 
     expect(view.summaries).toEqual(["Build day 1 and add flight"]);
+    expect(view.counts).toEqual({ add: 6, update: 1, delete: 1, tripDetails: 1 });
+    expect(view.orderedTargets.map((t) => t.opId)).toEqual([
+      "td-1",
+      "add-extra-day",
+      "add-early",
+      "add-late",
+      "add-unscheduled",
+      "upd-1",
+      "del-1",
+      "add-undated-flight",
+      "add-undated-act",
+    ]);
+
+    // When includeTripDetails is false (editor role), orderedTargets omits the owner-only banner.
+    const editorView = buildProposalView([p1], ["2026-10-20", "2026-10-21"], itemDates, false);
+    expect(editorView.orderedTargets.some((t) => t.opId === "td-1")).toBe(false);
+    expect(editorView.orderedTargets).toHaveLength(8);
   });
 
   it("prefers the latest pending proposal by createdAt for trip details, edits, and deletes", () => {

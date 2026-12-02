@@ -45,9 +45,12 @@
 }
 
 @media (max-width: 1060px) {
-  :global(body:has([data-chat-sheet])) .toast,
-  :global(body:has([data-new-trip-workspace])) .toast {
+  :global(body:has([data-chat-sheet])) .toast {
     top: calc(var(--space-10) + var(--space-6));
     bottom: auto;
+  }
+
+  :global(body:has([data-new-trip-workspace])) .toast {
+    bottom: calc(112px + env(safe-area-inset-bottom, 0px));
   }
 }

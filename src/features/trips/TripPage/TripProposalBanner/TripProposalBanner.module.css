@@ -9,6 +9,11 @@
   box-shadow: var(--shadow-sm);
   color: var(--ink);
   animation: var(--kf-rise) var(--dur-base) var(--ease-out) both;
+  transition: box-shadow var(--dur-base) var(--ease-out);
+}
+
+.banner[data-proposal-focus="true"] {
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent-ink);
 }
 
 .head {

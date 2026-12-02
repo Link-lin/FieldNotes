@@ -5,31 +5,51 @@ import { Button } from "@/components/ui/Button/Button";
 import { CheckIcon, WarnIcon } from "@/components/ui/Icon/icons";
 import { cx } from "@/lib/cx";
 import { plural } from "@/lib/format";
+import type { ProposalCounts } from "../proposal-view";
 import styles from "./ProposalBar.module.css";
 
 type Props = {
   pendingCount: number;
+  counts?: ProposalCounts;
   summaries: string[];
   busy: boolean;
   conflicts: ApplyProposalConflict[];
   /** Shown when an editor views a proposal that also contains owner-only trip detail edits. */
   ownerOnlyCount?: number;
+  stepIndex?: number;
+  stepTotal?: number;
+  onStepPrev?: () => void;
+  onStepNext?: () => void;
   onApplyAll: () => void;
   onDiscardAll: () => void;
   onDismissConflicts?: () => void;
 };
 
+function formatBreakdown(counts?: ProposalCounts): string | null {
+  if (!counts) return null;
+  const parts: string[] = [];
+  if (counts.add > 0) parts.push(`+${counts.add} new`);
+  if (counts.update > 0) parts.push(plural(counts.update, "edit"));
+  if (counts.delete > 0) parts.push(plural(counts.delete, "delete"));
+  if (counts.tripDetails > 0) parts.push(plural(counts.tripDetails, "trip detail"));
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 /**
- * CHAT-4: Pinned review bar above the itinerary whenever pending AI proposals exist.
- * Lets owners and editors apply or discard all pending ops at once and surfaces version conflicts
- * when an item was edited manually meanwhile.
+ * CHAT-4: Unified pinned proposal command bar above the itinerary whenever pending AI proposals exist.
+ * Displays an op breakdown, a ‹ 1 / N › change stepper, Apply all / Discard all, and conflict notices.
  */
 export function ProposalBar({
   pendingCount,
+  counts,
   summaries,
   busy,
   conflicts,
   ownerOnlyCount = 0,
+  stepIndex = 0,
+  stepTotal = 0,
+  onStepPrev,
+  onStepNext,
   onApplyAll,
   onDiscardAll,
   onDismissConflicts,
@@ -37,7 +57,10 @@ export function ProposalBar({
   if (pendingCount === 0 && conflicts.length === 0) return null;
 
   const summaryText = summaries.join(" · ");
+  const breakdown = formatBreakdown(counts);
   const applicableCount = Math.max(0, pendingCount - ownerOnlyCount);
+  const showStepper = stepTotal > 0 && Boolean(onStepPrev && onStepNext);
+  const shownStep = Math.min(Math.max(stepIndex, 0), Math.max(0, stepTotal - 1)) + 1;
 
   return (
     <section className={styles.bar} role="region" aria-label="Proposed AI changes" data-proposal-bar tabIndex={-1}>
@@ -47,6 +70,11 @@ export function ProposalBar({
             <div className={styles.titleLine}>
               <span className={cx("mono", styles.pill)}>Proposed</span>
               <strong className={styles.heading}>AI proposed {plural(pendingCount, "change")}</strong>
+              {breakdown ? (
+                <span className={cx("mono", styles.breakdown)} data-proposal-breakdown>
+                  {breakdown}
+                </span>
+              ) : null}
             </div>
             {summaryText ? <p className={styles.summary}>{summaryText}</p> : null}
             {ownerOnlyCount > 0 ? (
@@ -58,13 +86,49 @@ export function ProposalBar({
             ) : null}
           </div>
           <div className={styles.actions}>
+            {showStepper ? (
+              <div
+                className={styles.stepper}
+                role="group"
+                aria-label="Step through proposed changes"
+                data-proposal-stepper
+              >
+                <button
+                  type="button"
+                  className={styles.stepBtn}
+                  onClick={onStepPrev}
+                  aria-label="Previous proposed change"
+                  data-proposal-step-prev
+                >
+                  ‹
+                </button>
+                <span className={cx("mono", styles.stepCount)} aria-live="polite" data-proposal-step-count>
+                  {shownStep} / {stepTotal}
+                </span>
+                <button
+                  type="button"
+                  className={styles.stepBtn}
+                  onClick={onStepNext}
+                  aria-label="Next proposed change"
+                  data-proposal-step-next
+                >
+                  ›
+                </button>
+              </div>
+            ) : null}
             {applicableCount > 0 ? (
               <Button variant="fill" disabled={busy} onClick={onApplyAll} data-proposal-apply-all>
                 <CheckIcon />
                 {busy ? "Applying…" : ownerOnlyCount > 0 ? `Apply ${applicableCount}` : "Apply all"}
               </Button>
             ) : null}
-            <Button variant="quiet" disabled={busy} onClick={onDiscardAll} data-proposal-discard-all>
+            <Button
+              variant="quiet"
+              className={styles.quietRaised}
+              disabled={busy}
+              onClick={onDiscardAll}
+              data-proposal-discard-all
+            >
               Discard all
             </Button>
           </div>

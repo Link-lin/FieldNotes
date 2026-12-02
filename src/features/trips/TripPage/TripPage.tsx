@@ -16,7 +16,7 @@ import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { ITEM_FIELDS, itemInputOf } from "@/shared/fields";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { TripDetails } from "@/features/trips/TripDetails/TripDetails";
-import { api, lastWriteAt } from "@/lib/api";
+import { api, lastWriteAt, markOwnWrite } from "@/lib/api";
 import { clearEventReturn } from "@/lib/event-return";
 import { fmtDay } from "@/lib/format";
 import { useLiveRevision } from "@/lib/use-live-revision";
@@ -131,7 +131,10 @@ export function TripPage({
   const [autoPrompt, setAutoPrompt] = useState<AiAutoPrompt | null>(null);
   const [chatFocusRequest, setChatFocusRequest] = useState(0);
   const [dockWidth, setDockWidth] = useState<number | null>(null);
+  const [proposalStepIndex, setProposalStepIndex] = useState(0);
   const autoPromptSeq = useRef(0);
+  const pulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pulsedElRef = useRef<HTMLElement | null>(null);
 
   const effectiveChatOpen = canEdit && chatOpen;
   const effectiveChatOpenRef = useRef(effectiveChatOpen);
@@ -180,8 +183,11 @@ export function TripPage({
   );
 
   const proposalView = useMemo(
-    () => (canEdit ? buildProposalView(pendingProposals, liveDays, itemDateById) : buildProposalView([], liveDays)),
-    [canEdit, pendingProposals, liveDays, itemDateById],
+    () =>
+      canEdit
+        ? buildProposalView(pendingProposals, liveDays, itemDateById, canManage)
+        : buildProposalView([], liveDays),
+    [canEdit, canManage, pendingProposals, liveDays, itemDateById],
   );
 
   const days = useMemo(
@@ -678,6 +684,7 @@ export function TripPage({
   }
 
   function handleDirectChange(receipt: DirectChangeReceipt) {
+    markOwnWrite();
     router.refresh();
     // When the AI chat dock/sheet is open, the green Applied receipt card with inline Undo is already visible in-thread.
     if (effectiveChatOpenRef.current) return;
@@ -735,7 +742,62 @@ export function TripPage({
     setProposalConflicts([]);
   }
 
+  function stepToProposal(nextIndex: number) {
+    const targets = proposalView.orderedTargets;
+    if (targets.length === 0) return;
+    const normalized = ((nextIndex % targets.length) + targets.length) % targets.length;
+    setProposalStepIndex(normalized);
+    const target = targets[normalized]!;
+
+    let switchedTab = false;
+    if (view !== "itinerary") {
+      selectView("itinerary");
+      switchedTab = true;
+    }
+    if (target.kind !== "set_trip_details") {
+      if (day !== "all" && target.date !== day) {
+        selectDay(target.date ?? "all", false);
+        switchedTab = true;
+      }
+    }
+
+    const highlightTarget = (attempts = 0) => {
+      const el = root.current?.querySelector<HTMLElement>(target.selector);
+      if (!el) {
+        if (attempts < 4) requestAnimationFrame(() => highlightTarget(attempts + 1));
+        return;
+      }
+      if (pulsedElRef.current && pulsedElRef.current !== el) {
+        pulsedElRef.current.removeAttribute("data-proposal-focus");
+      }
+      if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+      el.setAttribute("data-proposal-focus", "true");
+      pulsedElRef.current = el;
+      pulseTimerRef.current = setTimeout(() => {
+        el.removeAttribute("data-proposal-focus");
+        if (pulsedElRef.current === el) pulsedElRef.current = null;
+      }, 1500);
+    };
+    if (switchedTab) {
+      requestAnimationFrame(() => requestAnimationFrame(() => highlightTarget()));
+    } else {
+      requestAnimationFrame(() => highlightTarget());
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+    };
+  }, []);
+
   function handleJumpToPlan(closeChat = false) {
+    if (!closeChat && proposalView.orderedTargets.length > 0) {
+      stepToProposal(0);
+      return;
+    }
     const url = new URL(window.location.href);
     let urlChanged = false;
     if (closeChat) {
@@ -868,17 +930,27 @@ export function TripPage({
               {canEdit && (proposalView.pendingCount > 0 || proposalConflicts.length > 0) ? (
                 <ProposalBar
                   pendingCount={proposalView.pendingCount}
+                  counts={proposalView.counts}
                   summaries={proposalView.summaries}
                   busy={proposalBusy}
                   conflicts={proposalConflicts}
                   ownerOnlyCount={ownerOnlyPendingCount}
+                  stepIndex={proposalStepIndex}
+                  stepTotal={proposalView.orderedTargets.length}
+                  onStepPrev={() => stepToProposal(proposalStepIndex - 1)}
+                  onStepNext={() => stepToProposal(proposalStepIndex + 1)}
                   onApplyAll={() => void applyAllProposals()}
                   onDiscardAll={() => void discardAllProposals()}
                   onDismissConflicts={() => setProposalConflicts([])}
                 />
               ) : null}
               {canEdit && drafts.length ? (
-                <DraftsNote count={drafts.length} busy={reviewing} onReviewAll={() => void reviewEvents(drafts)} />
+                <DraftsNote
+                  count={drafts.length}
+                  busy={reviewing}
+                  compact={proposalView.pendingCount > 0}
+                  onReviewAll={() => void reviewEvents(drafts)}
+                />
               ) : null}
               <DayKeys
                 trip={trip}

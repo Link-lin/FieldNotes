@@ -8,6 +8,13 @@
   background: color-mix(in srgb, var(--accent-soft) 36%, var(--surface-raised));
   color: var(--ink);
   animation: var(--kf-rise) var(--dur-base) var(--ease-out) both;
+  transition: box-shadow var(--dur-base) var(--ease-out);
+}
+
+.card[data-proposal-focus="true"],
+.editOverlay[data-proposal-focus="true"],
+.deleteOverlay[data-proposal-focus="true"] {
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent-ink);
 }
 
 .topRow {

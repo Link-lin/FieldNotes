@@ -27,6 +27,21 @@ export type ProposedDelete = {
   op: DeleteItemOp;
 };
 
+export type ProposalTarget = {
+  opId: string;
+  kind: "set_trip_details" | "add_item" | "update_item" | "delete_item";
+  date: string | null;
+  selector: string;
+  label: string;
+};
+
+export type ProposalCounts = {
+  add: number;
+  update: number;
+  delete: number;
+  tripDetails: number;
+};
+
 export type ProposalView = {
   /** Latest pending `set_trip_details` op across pending proposals, if any. */
   tripDetailOp: ProposedTripDetails | null;
@@ -44,6 +59,10 @@ export type ProposalView = {
   deletesByItemId: Map<string, ProposedDelete>;
   /** Total number of `pending` ops across all `pending` proposals. */
   pendingCount: number;
+  /** Breakdown of pending ops by kind for ProposalBar summary. */
+  counts: ProposalCounts;
+  /** Ordered list of visible pending op targets on the page for the ProposalBar stepper. */
+  orderedTargets: ProposalTarget[];
   /** Sorted unique dates introduced by pending `add_item` ops that are not in `existingDays`. */
   extraDates: string[];
   /** Pending op count per YYYY-MM-DD date (additions on that date plus edits/deletes of items on that date). */
@@ -92,6 +111,7 @@ export function buildProposalView(
   pendingProposals: readonly TripProposalDTO[],
   existingDays: readonly string[] = [],
   itemDateById?: ReadonlyMap<string, string | null>,
+  includeTripDetails = true,
 ): ProposalView {
   const ordered = pendingProposals
     .filter((p) => p.status === "pending")
@@ -166,6 +186,101 @@ export function buildProposalView(
   const existingSet = new Set(existingDays);
   const extraDates = [...additionsByDate.keys()].filter((d) => !existingSet.has(d)).sort();
 
+  const counts: ProposalCounts = {
+    add: [...additionsByDate.values()].reduce((acc, list) => acc + list.length, 0) + undatedAdditions.length,
+    update: editsByItemId.size,
+    delete: deletesByItemId.size,
+    tripDetails: tripDetailOp ? 1 : 0,
+  };
+
+  // Build visual-order stepper targets: trip details banner -> dated ops by day -> undated ops.
+  const orderedTargets: ProposalTarget[] = [];
+  if (tripDetailOp && includeTripDetails) {
+    orderedTargets.push({
+      opId: tripDetailOp.op.opId,
+      kind: "set_trip_details",
+      date: null,
+      selector: `[data-trip-proposal-banner="${tripDetailOp.op.opId}"]`,
+      label: "Trip detail updates",
+    });
+  }
+
+  const allDates = new Set<string>([...additionsByDate.keys()]);
+  for (const edit of editsByItemId.values()) {
+    const d = itemDateById?.get(edit.op.itemId);
+    if (d) allDates.add(d);
+  }
+  for (const del of deletesByItemId.values()) {
+    const d = itemDateById?.get(del.op.itemId);
+    if (d) allDates.add(d);
+  }
+
+  for (const date of [...allDates].sort()) {
+    for (const add of additionsByDate.get(date) ?? []) {
+      orderedTargets.push({
+        opId: add.op.opId,
+        kind: "add_item",
+        date,
+        selector: `[data-proposed-card="${add.op.opId}"]`,
+        label: add.op.item.title,
+      });
+    }
+    for (const edit of editsByItemId.values()) {
+      if (itemDateById?.get(edit.op.itemId) === date) {
+        orderedTargets.push({
+          opId: edit.op.opId,
+          kind: "update_item",
+          date,
+          selector: `[data-proposed-edit-overlay="${edit.op.opId}"]`,
+          label: edit.op.itemTitle,
+        });
+      }
+    }
+    for (const del of deletesByItemId.values()) {
+      if (itemDateById?.get(del.op.itemId) === date) {
+        orderedTargets.push({
+          opId: del.op.opId,
+          kind: "delete_item",
+          date,
+          selector: `[data-proposed-delete-overlay="${del.op.opId}"]`,
+          label: del.op.itemTitle,
+        });
+      }
+    }
+  }
+
+  for (const edit of editsByItemId.values()) {
+    if (!itemDateById?.get(edit.op.itemId)) {
+      orderedTargets.push({
+        opId: edit.op.opId,
+        kind: "update_item",
+        date: null,
+        selector: `[data-proposed-edit-overlay="${edit.op.opId}"]`,
+        label: edit.op.itemTitle,
+      });
+    }
+  }
+  for (const del of deletesByItemId.values()) {
+    if (!itemDateById?.get(del.op.itemId)) {
+      orderedTargets.push({
+        opId: del.op.opId,
+        kind: "delete_item",
+        date: null,
+        selector: `[data-proposed-delete-overlay="${del.op.opId}"]`,
+        label: del.op.itemTitle,
+      });
+    }
+  }
+  for (const add of [...undatedFlightAdditions, ...undatedOtherAdditions]) {
+    orderedTargets.push({
+      opId: add.op.opId,
+      kind: "add_item",
+      date: null,
+      selector: `[data-proposed-card="${add.op.opId}"]`,
+      label: add.op.item.title,
+    });
+  }
+
   return {
     tripDetailOp,
     additionsByDate,
@@ -175,6 +290,8 @@ export function buildProposalView(
     editsByItemId,
     deletesByItemId,
     pendingCount,
+    counts,
+    orderedTargets,
     extraDates,
     pendingCountByDate,
     summaries: [...summarySet],
