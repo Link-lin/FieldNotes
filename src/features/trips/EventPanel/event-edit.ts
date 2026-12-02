@@ -154,7 +154,7 @@ export function saveFailure(r: Extract<EventSaveResult, { ok: false }>): Extract
       ok: false,
       conflict: true,
       message:
-        "This was changed elsewhere (in another tab or window, by someone you share the trip with, or by a connected chat) while you were editing, so yours wasn't saved. Cancel to see it as it is now, then make your change again.",
+        "This was changed elsewhere (in another tab or window, by someone you share the trip with, or by the AI planner) while you were editing, so yours wasn't saved. Cancel to see it as it is now, then make your change again.",
       fields: r.fields,
     };
   }

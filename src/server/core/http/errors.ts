@@ -25,6 +25,6 @@ export const fieldConflict = (paths: string[]) =>
   new HttpError(
     409,
     "field_conflict",
-    "This was changed elsewhere (in another tab or window, by someone you share the trip with, or by a connected chat), so your change wasn't saved.",
+    "This was changed elsewhere (in another tab or window, by someone you share the trip with, or by the AI planner), so your change wasn't saved.",
     paths.map((path) => ({ path, code: "changed_elsewhere", message: "Changed elsewhere since you started editing." })),
   );

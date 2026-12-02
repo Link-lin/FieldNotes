@@ -53,6 +53,7 @@ export function SettingsPage({ name, email, ownedCount, sharedCount, methods }: 
             Choose how Field Notes looks. Your choice applies immediately and follows your account across devices.
           </p>
           <ThemePicker />
+          <div id="theme-toast-slot" className={styles.toastSlot} />
         </Card>
       </Section>
 
@@ -101,7 +102,12 @@ export function SettingsPage({ name, email, ownedCount, sharedCount, methods }: 
             <p className={styles.dangerNote}>
               Sign out, remove your sign-in identity, and choose what happens to any trips you own.
             </p>
-            <Button ref={deleteButtonRef} variant="danger" onClick={() => setConfirming(true)}>
+            <Button
+              ref={deleteButtonRef}
+              className={styles.dangerAction}
+              variant="danger"
+              onClick={() => setConfirming(true)}
+            >
               <TrashIcon /> Delete my account
             </Button>
           </div>

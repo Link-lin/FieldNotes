@@ -328,8 +328,8 @@ export function EventPanel(props: Props) {
       {gone ? (
         <div className={styles.gone}>
           <Banner tone="info" role="status">
-            This event was deleted elsewhere: in another tab or window, by someone you share the trip with, or by a
-            connected chat.
+            This event was deleted elsewhere: in another tab or window, by someone you share the trip with, or by the AI
+            planner.
           </Banner>
         </div>
       ) : null}

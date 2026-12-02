@@ -76,7 +76,7 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
           actionLabel: "Try again",
           onAction: retry,
           quiet: true,
-          placement: "after-header",
+          placement: "after-theme",
           afterFocus: () => findSwitchFocus(),
         });
       },

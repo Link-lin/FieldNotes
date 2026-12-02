@@ -57,7 +57,7 @@ One right-hand panel for viewing, editing and creating; small centred dialogs on
 | An event, Add to itinerary | Panel, in one layout | Viewing, editing and adding are the same thing |
 | Trip details (name, destination, dates, time zone, budget, globe point, cover) | Panel, in one layout | The same, for the trip |
 | Share | Panel | A list of people to manage, not a question |
-| New trip (`/trips/new`) | Split workspace page | Manual form & live itinerary preview beside AI chat |
+| New trip (`/trips/new`, Phase 3 — currently still the New trip panel) | Split workspace page | Manual form & live itinerary preview beside AI chat |
 | AI Planner (`/trips/[tripId]?chat=1`) | Docked right pane (sheet on narrow screens) | Live co-editing beside the trip page |
 | Settings (`/settings`) | Dedicated page | Appearance theme picker, Sign-in methods, and Account summary |
 | Delete trip, Delete my account, a change to or from a flight, Make … an owner? | Centred dialog | A short confirmation decision |

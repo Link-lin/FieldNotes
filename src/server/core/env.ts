@@ -57,10 +57,22 @@ export type AiConfig = {
 export function aiConfig(): AiConfig | null {
   const rawBase = process.env.AI_BASE_URL?.trim();
   if (!rawBase) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawBase);
+  } catch {
+    throw new Error("AI_BASE_URL must be a valid http:// or https:// URL.");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("AI_BASE_URL must be a valid http:// or https:// URL.");
+  }
   const baseUrl = rawBase.replace(/\/+$/, "");
   const apiKey = process.env.AI_API_KEY?.trim() || null;
   const model = process.env.AI_MODEL?.trim() || "gpt-5.4";
   const rawMode = process.env.AI_API_MODE?.trim().toLowerCase();
+  if (rawMode && rawMode !== "responses" && rawMode !== "chat") {
+    throw new Error('AI_API_MODE must be "responses" or "chat".');
+  }
   const mode: AiApiMode = rawMode === "chat" ? "chat" : "responses";
   return { baseUrl, apiKey, model, mode };
 }

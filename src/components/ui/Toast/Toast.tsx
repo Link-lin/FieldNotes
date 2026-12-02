@@ -104,9 +104,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     </div>
   ) : null;
 
-  const headerSlot =
-    toast?.placement === "after-header" && typeof document !== "undefined"
-      ? document.getElementById("header-toast-slot")
+  const portalSlot =
+    typeof document !== "undefined"
+      ? toast?.placement === "after-theme"
+        ? (document.getElementById("theme-toast-slot") ?? document.getElementById("header-toast-slot"))
+        : toast?.placement === "after-header"
+          ? document.getElementById("header-toast-slot")
+          : null
       : null;
 
   return (
@@ -115,7 +119,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       <div aria-live="polite" role="status" className="visually-hidden">
         {toast?.message}
       </div>
-      {toastNode ? (headerSlot ? createPortal(toastNode, headerSlot) : toastNode) : null}
+      {toastNode ? (portalSlot ? createPortal(toastNode, portalSlot) : toastNode) : null}
     </ToastContext.Provider>
   );
 }

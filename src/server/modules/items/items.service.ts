@@ -353,7 +353,7 @@ export async function duplicateItem(
 }
 
 /**
- * IMPORT-7: an owner or editor marks AI drafts reviewed (or, to undo, unreviewed), all in one go or not at all. Each event
+ * CHAT-5: an owner or editor marks AI drafts reviewed (or, to undo, unreviewed), all in one go or not at all. Each event
  * must be an AI draft of the trip at the version the person saw, so nothing they haven't seen is swept in. An event
  * already in the asked-for state is left as it is.
  */
@@ -396,7 +396,7 @@ export async function reviewItems(
   });
 }
 
-/** CONNECT-3: read one item in full (a connected chat's `get_item`). Any role that can read the trip. */
+/** CHAT-5: read one item in full. Any role that can read the trip. */
 export async function getItem(
   db: Kysely<DB>,
   actor: Actor,
@@ -410,7 +410,7 @@ export async function getItem(
 }
 
 /**
- * CONNECT-3, CONNECT-4: a connected AI chat changes some fields of an item. The change merges onto the item as it
+ * CHAT-5: the in-app AI planner changes some fields of an item. The change merges onto the item as it
  * stands under the trip lock and goes through the same schema and schedule checks as an edit in the app, so a field it
  * does not name is never overwritten. `source` is kept; a new or changed price becomes an AI estimate; a place change
  * clears the map pin; and an AI draft the person had reviewed becomes a draft again once its content changes. The edit
@@ -461,7 +461,7 @@ export async function updateItemByAi(
   return { item: result.item, clearedPin: result.clearedPin };
 }
 
-/** CONNECT-3: a connected AI chat deletes an item; it can be restored for 10 minutes (TRIP-8). Not counted in the pilot. */
+/** CHAT-5: the in-app AI planner deletes an item; it can be restored for 10 minutes (TRIP-8). Not counted in the pilot. */
 export async function deleteItemByAi(
   db: Kysely<DB>,
   actor: Actor,

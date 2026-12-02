@@ -39,9 +39,17 @@ describe("aiConfig (CHAT-7)", () => {
     });
   });
 
-  it("falls back to responses mode for unrecognized AI_API_MODE values", () => {
+  it("rejects malformed or non-http(s) AI_BASE_URL values", () => {
+    vi.stubEnv("AI_BASE_URL", "not-a-url");
+    expect(() => aiConfig()).toThrow("AI_BASE_URL must be a valid http:// or https:// URL.");
+
+    vi.stubEnv("AI_BASE_URL", "ftp://proxy.example.com/v1");
+    expect(() => aiConfig()).toThrow("AI_BASE_URL must be a valid http:// or https:// URL.");
+  });
+
+  it("rejects invalid AI_API_MODE values instead of silently falling back", () => {
     vi.stubEnv("AI_BASE_URL", "http://127.0.0.1:8317/v1");
     vi.stubEnv("AI_API_MODE", "other");
-    expect(aiConfig()?.mode).toBe("responses");
+    expect(() => aiConfig()).toThrow('AI_API_MODE must be "responses" or "chat".');
   });
 });

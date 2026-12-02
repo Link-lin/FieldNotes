@@ -10,10 +10,12 @@ export type ToastSpec = {
    */
   quiet?: boolean;
   /**
-   * Optional DOM slot for keyboard reachability without stealing focus: `"after-header"` portals
-   * the toast right after AppHeader so Tab from the theme switch moves through Account menu onto Try again.
+   * Optional DOM slot for keyboard reachability without stealing focus:
+   * - `"after-theme"` portals into `#theme-toast-slot` (directly after the Settings ThemePicker, 1 Tab forward),
+   *   falling back to `#header-toast-slot` when the user navigated away from `/settings`.
+   * - `"after-header"` portals into `#header-toast-slot` right after AppHeader.
    */
-  placement?: "after-header";
+  placement?: "after-header" | "after-theme";
 };
 
 export type ActiveToast = ToastSpec & { key: number };

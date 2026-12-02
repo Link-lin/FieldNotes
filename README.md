@@ -10,7 +10,7 @@ Owners share a trip from its **Share** dialog: invite one email with a role (**v
 
 ## Demo
 
-![A tour of Field Notes: the globe of trips, a day with its outline map, bookings, an AI plan preview and the AI connector](docs/images/tour.gif)
+![A tour of Field Notes: the globe of trips, a day with its outline map, and bookings](docs/images/tour.gif)
 
 These are the demo trips (made-up data) on a desktop and a phone, shown in the Paper theme.
 

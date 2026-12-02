@@ -8,7 +8,7 @@ import { itemInputOf } from "@/shared/fields";
 export { itemInputOf };
 
 /*
- * What a connected AI chat may change on an existing item (CONNECT-3, CONNECT-4), as pure rules: the shape of its
+ * What the in-app AI planner may change on an existing item (CHAT-5), as pure rules: the shape of its
  * patch, and how the patch merges onto the stored item. The merged item then goes through the same schema and schedule
  * checks as an edit in the app, so this file only adds what is specific to an AI: no `Booked`, no quote, no book-by
  * date, no map link, and a place change drops the map pin.

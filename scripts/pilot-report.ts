@@ -32,9 +32,6 @@ try {
   console.log("Totals");
   for (const [name, n] of Object.entries(s.totals)) console.log(`  ${name.padEnd(28)} ${n}`);
   console.log("\nRates");
-  console.log(`  Previews needing no fixes      ${pct(s.rates.cleanPreview)}`);
-  console.log(`  Previews rejected (bad JSON)   ${pct(s.rates.rejectedPreview)}`);
-  console.log(`  Items skipped in preview       ${pct(s.rates.skippedItems)}`);
   console.log(`  AI items people changed        ${pct(s.rates.editedAiItems)}`);
   console.log(`  Saves per changed AI item      ${s.rates.savesPerEditedItem ?? "n/a"}`);
   if (s.weeks.length) {

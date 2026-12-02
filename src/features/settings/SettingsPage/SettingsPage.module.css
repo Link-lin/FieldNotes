@@ -98,9 +98,12 @@
   margin-top: var(--space-1);
 }
 
+.toastSlot {
+  display: contents;
+}
+
 .dangerRow {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
@@ -109,9 +112,16 @@
 }
 
 .dangerNote {
+  flex: 1 1 0;
+  min-width: 0;
   color: var(--ink-2);
   font-size: var(--text-md);
   max-width: 42ch;
+}
+
+.dangerAction {
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 @media (max-width: 600px) {
@@ -122,5 +132,14 @@
 
   .card {
     padding: var(--space-4);
+  }
+
+  .dangerRow {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .dangerAction {
+    margin-left: 0;
   }
 }
