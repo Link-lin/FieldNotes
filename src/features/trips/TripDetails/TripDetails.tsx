@@ -110,6 +110,18 @@ export function TripDetails({
     else onClose();
   }
 
+  const restoreEditorFocus = () => {
+    requestAnimationFrame(() => {
+      const root = ref.current;
+      if (!root) return;
+      const target =
+        root.querySelector<HTMLElement>(
+          'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])',
+        ) ?? root.querySelector<HTMLElement>("[data-panel-close]");
+      target?.focus();
+    });
+  };
+
   const notice = waiting ? (
     <p className={styles.waiting} role="status">
       Saving…
@@ -118,7 +130,14 @@ export function TripDetails({
     <PanelNotice
       actions={
         <>
-          <Button data-discard-keep variant="quiet" onClick={() => setDiscard(null)}>
+          <Button
+            data-discard-keep
+            variant="quiet"
+            onClick={() => {
+              setDiscard(null);
+              restoreEditorFocus();
+            }}
+          >
             Keep editing
           </Button>
           <Button

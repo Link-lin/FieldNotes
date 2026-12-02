@@ -260,13 +260,32 @@ export function EventPanel(props: Props) {
     onSaved(r.item);
   }
 
+  const restoreEditorFocus = () => {
+    requestAnimationFrame(() => {
+      const root = ref.current;
+      if (!root) return;
+      const target =
+        root.querySelector<HTMLElement>(
+          'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])',
+        ) ?? root.querySelector<HTMLElement>("[data-panel-close]");
+      target?.focus();
+    });
+  };
+
   const notices = (
     <>
       {discard ? (
         <PanelNotice
           actions={
             <>
-              <Button data-discard-keep variant="quiet" onClick={() => setDiscard(null)}>
+              <Button
+                data-discard-keep
+                variant="quiet"
+                onClick={() => {
+                  setDiscard(null);
+                  restoreEditorFocus();
+                }}
+              >
                 Keep editing
               </Button>
               <Button variant="danger" onClick={confirmDiscard}>
@@ -282,7 +301,14 @@ export function EventPanel(props: Props) {
         <PanelNotice
           actions={
             <>
-              <Button data-discard-keep variant="quiet" onClick={() => setUnsavedExit(null)}>
+              <Button
+                data-discard-keep
+                variant="quiet"
+                onClick={() => {
+                  setUnsavedExit(null);
+                  restoreEditorFocus();
+                }}
+              >
                 Stay
               </Button>
               <Button variant="danger" onClick={leaveWithoutNotes}>
