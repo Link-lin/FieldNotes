@@ -35,7 +35,7 @@
 
   /* Keep the floating Add button inside the left plan column so it never overlaps docked panes. */
   .wrap[data-chat-open="true"]:not([data-event-dock="true"]) [data-fab] {
-    right: calc(400px + var(--space-6) + var(--space-5));
+    right: calc(var(--ai-dock-w, 400px) + var(--space-6) + var(--space-5));
   }
 
   .wrap[data-event-dock="true"]:not([data-chat-open="true"]) [data-fab] {
@@ -69,12 +69,12 @@
   }
 
   .wrap[data-event-dock="true"][data-chat-open="true"] [data-chat-dock] {
-    flex: 0 0 clamp(360px, 25.5vw, 380px);
-    width: clamp(360px, 25.5vw, 380px);
+    flex: 0 0 var(--ai-dock-w, clamp(360px, 25.5vw, 380px));
+    width: var(--ai-dock-w, clamp(360px, 25.5vw, 380px));
   }
 
   .wrap[data-event-dock="true"][data-chat-open="true"] [data-fab] {
-    right: calc(clamp(440px, 31vw, 480px) + clamp(360px, 25.5vw, 380px) + 2 * var(--space-4) + clamp(16px, 2vw, 28px) + var(--space-4));
+    right: calc(clamp(440px, 31vw, 480px) + var(--ai-dock-w, clamp(360px, 25.5vw, 380px)) + 2 * var(--space-4) + clamp(16px, 2vw, 28px) + var(--space-4));
   }
 }
 

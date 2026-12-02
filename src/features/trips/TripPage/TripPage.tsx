@@ -23,6 +23,7 @@ import { useLiveRevision } from "@/lib/use-live-revision";
 import { isAiDraft } from "@/shared/drafts";
 import { tripRevision } from "@/shared/revision";
 import { canEdit as mayEdit, canManage as mayManage } from "@/shared/roles";
+import type { AiAutoPrompt, AiChatContext } from "../AiChatPanel/AiChatPanel";
 import { AddFab } from "./AddFab/AddFab";
 import { BookingList } from "./BookingList/BookingList";
 import { CostsSection } from "./CostsSection/CostsSection";
@@ -126,8 +127,17 @@ export function TripPage({
   const [chatLoaded, setChatLoaded] = useState(false);
   const [proposalBusy, setProposalBusy] = useState(false);
   const [proposalConflicts, setProposalConflicts] = useState<ApplyProposalConflict[]>([]);
+  const [chatContext, setChatContext] = useState<AiChatContext | null>(null);
+  const [autoPrompt, setAutoPrompt] = useState<AiAutoPrompt | null>(null);
+  const [chatFocusRequest, setChatFocusRequest] = useState(0);
+  const [dockWidth, setDockWidth] = useState<number | null>(null);
+  const autoPromptSeq = useRef(0);
 
   const effectiveChatOpen = canEdit && chatOpen;
+  const effectiveChatOpenRef = useRef(effectiveChatOpen);
+  useEffect(() => {
+    effectiveChatOpenRef.current = effectiveChatOpen;
+  }, [effectiveChatOpen]);
   const chatLoading = effectiveChatOpen && !chatLoaded;
 
   // Load persisted chat history and pending proposals on mount (and whenever chat opens) for owners/editors.
@@ -669,10 +679,48 @@ export function TripPage({
 
   function handleDirectChange(receipt: DirectChangeReceipt) {
     router.refresh();
+    // When the AI chat dock/sheet is open, the green Applied receipt card with inline Undo is already visible in-thread.
+    if (effectiveChatOpenRef.current) return;
     toast({
       message: receipt.summary,
       actionLabel: receipt.undoPayload ? "Undo" : undefined,
       onAction: receipt.undoPayload ? () => void undoDirectChange(receipt) : undefined,
+    });
+  }
+
+  function askAiAboutEvent(item: PlanItemDTO) {
+    if (!canEdit || !chatConfigured) return;
+    const dayLabel = item.timelineDate
+      ? isOutside(trip, item.timelineDate)
+        ? fmtDay(item.timelineDate)
+        : `Day ${dayNumber(trip, item.timelineDate)}`
+      : null;
+    setChatContext({ kind: "event", itemId: item.id, title: item.title, date: item.timelineDate, dayLabel });
+    if (!effectiveChatOpen) setChatState(true);
+    setChatFocusRequest((n) => n + 1);
+  }
+
+  function askAiAboutDay(date: string) {
+    if (!canEdit || !chatConfigured) return;
+    const label = isOutside(trip, date) ? fmtDay(date) : `Day ${dayNumber(trip, date)} · ${fmtDay(date)}`;
+    setChatContext({ kind: "day", date, label });
+    if (!effectiveChatOpen) setChatState(true);
+    setChatFocusRequest((n) => n + 1);
+  }
+
+  function fillDayWithAi(date: string) {
+    if (!canEdit || !chatConfigured) return;
+    const outsideDay = isOutside(trip, date);
+    const num = dayNumber(trip, date);
+    const label = outsideDay ? fmtDay(date) : `Day ${num} · ${fmtDay(date)}`;
+    const dayPromptTitle = outsideDay ? fmtDay(date) : `Day ${num} (${date})`;
+    autoPromptSeq.current += 1;
+    setChatContext(null);
+    if (!effectiveChatOpen) setChatState(true);
+    setAutoPrompt({
+      id: autoPromptSeq.current,
+      text: `Plan ${dayPromptTitle} around my trip destination, budget, and existing stops.`,
+      context: { kind: "day", date, label },
     });
   }
 
@@ -752,6 +800,7 @@ export function TripPage({
       onReview={(i) => void reviewEvents([i], `[data-menu="${i.id}"]`)}
       onDuplicate={duplicateEvent}
       onDelete={deleteEvent}
+      onAskAi={canEdit && chatConfigured ? askAiAboutEvent : undefined}
       activeEventId={activeEventId}
       proposedAdditions={proposedAdditions}
       editsByItemId={canEdit ? proposalView.editsByItemId : undefined}
@@ -768,6 +817,7 @@ export function TripPage({
     <div
       className={styles.wrap}
       ref={root}
+      style={dockWidth ? ({ "--ai-dock-w": `${dockWidth}px` } as React.CSSProperties) : undefined}
       data-chat-open={effectiveChatOpen ? "true" : undefined}
       data-event-dock={eventDocked ? "true" : undefined}
     >
@@ -872,6 +922,16 @@ export function TripPage({
                           empty={!hasTimed && !hasUnscheduled}
                           proposedCount={dayProposedCount}
                           onAdd={canEdit ? () => panels.openAdd(d, `[data-add-day="${d}"]`) : undefined}
+                          onFillWithAi={
+                            canEdit && chatConfigured && !hasTimed && !hasUnscheduled
+                              ? () => fillDayWithAi(d)
+                              : undefined
+                          }
+                          onAskDayAi={
+                            canEdit && chatConfigured && (hasTimed || hasUnscheduled)
+                              ? () => askAiAboutDay(d)
+                              : undefined
+                          }
                           addKey={d}
                           highlightDay={d}
                         >
@@ -970,6 +1030,7 @@ export function TripPage({
           }}
           onDuplicate={(i) => void duplicateEvent(i, true)}
           onDelete={(i) => void panels.close().then(() => deleteEvent(i))}
+          onAskAi={canEdit && chatConfigured ? askAiAboutEvent : undefined}
           onReview={canEdit ? async (i, reviewed) => (await review([i], reviewed))?.[0] ?? null : undefined}
         />
       ) : null}
@@ -987,6 +1048,12 @@ export function TripPage({
           hasItems={items.length > 0}
           pendingProposalCount={proposalView.pendingCount}
           loading={chatLoading}
+          hasEventDock={eventDocked}
+          chatContext={chatContext}
+          onClearContext={() => setChatContext(null)}
+          autoPrompt={autoPrompt}
+          focusRequest={chatFocusRequest}
+          onDockWidthChange={setDockWidth}
           onDirectChange={handleDirectChange}
           onProposal={handleProposalReceived}
           onUndoDirectChange={undoDirectChange}

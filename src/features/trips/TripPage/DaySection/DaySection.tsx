@@ -1,4 +1,4 @@
-import { PlusIcon } from "@/components/ui/Icon/icons";
+import { PlusIcon, SparkleIcon } from "@/components/ui/Icon/icons";
 import { cx } from "@/lib/cx";
 import styles from "./DaySection.module.css";
 
@@ -13,6 +13,10 @@ type Props = {
   note?: React.ReactNode;
   /** Shows the dashed "Add an event to this day" row (people who can edit). */
   onAdd?: () => void;
+  /** Empty-day AI fill trigger beside "Add an event to this day" (owners/editors when AI is configured). */
+  onFillWithAi?: () => void;
+  /** Populated-day header trigger to attach this day as AI chat context (owners/editors when AI is configured). */
+  onAskDayAi?: () => void;
   addKey?: string;
   /** The date this section is for; hovering or focusing its heading points the map at that day. */
   highlightDay?: string;
@@ -31,6 +35,8 @@ export function DaySection({
   empty,
   note,
   onAdd,
+  onFillWithAi,
+  onAskDayAi,
   addKey,
   highlightDay,
   proposedCount = 0,
@@ -51,14 +57,35 @@ export function DaySection({
         <span className={cx("mono", styles.meta)}>
           {meta}
           {proposedCount > 0 ? <span className={styles.proposedPill}>+{proposedCount} proposed</span> : null}
+          {onAskDayAi ? (
+            <button
+              type="button"
+              className={styles.askDayBtn}
+              data-ask-day-ai={addKey}
+              aria-label={`Ask AI about ${title}`}
+              onClick={onAskDayAi}
+            >
+              <SparkleIcon />
+              <span>Ask AI</span>
+            </button>
+          ) : null}
         </span>
       </div>
       {note ? <p className="note">{note}</p> : null}
       {children}
-      {onAdd ? (
-        <button className={styles.add} type="button" data-add-day={addKey} onClick={onAdd}>
-          <PlusIcon /> Add an event to this day
-        </button>
+      {onAdd || onFillWithAi ? (
+        <div className={styles.dayActions} data-has-ai={onFillWithAi ? "true" : undefined}>
+          {onAdd ? (
+            <button className={styles.add} type="button" data-add-day={addKey} onClick={onAdd}>
+              <PlusIcon /> Add an event to this day
+            </button>
+          ) : null}
+          {onFillWithAi ? (
+            <button className={styles.fillAi} type="button" data-fill-day-ai={addKey} onClick={onFillWithAi}>
+              <SparkleIcon /> Fill this day with AI
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </section>
   );

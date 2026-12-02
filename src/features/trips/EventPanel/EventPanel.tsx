@@ -6,7 +6,7 @@ import { isAiDraft } from "@/shared/drafts";
 import { providerLabel } from "@/shared/map-links";
 import { Banner } from "@/components/ui/Banner/Banner";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
-import { CheckIcon, CopyIcon, DotsIcon, TrashIcon } from "@/components/ui/Icon/icons";
+import { CheckIcon, CopyIcon, DotsIcon, SparkleIcon, TrashIcon } from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { FormError } from "@/components/ui/Field/Field";
 import { Modal, ModalActions } from "@/components/ui/Modal/Modal";
@@ -56,6 +56,8 @@ type Props = {
   onNotesSaved: (item: PlanItemDTO) => void;
   onDuplicate?: (item: PlanItemDTO) => void;
   onDelete?: (item: PlanItemDTO) => void;
+  /** Opens AI Planner with this event attached as composer context (owners/editors when AI is configured). */
+  onAskAi?: (item: PlanItemDTO) => void;
   /** Whether place lookup is set up (MAP-2). */
   placeLookup?: boolean;
   /** Marks this AI draft reviewed, or back to a draft (IMPORT-7); resolves with the saved event, or null if it failed. */
@@ -451,6 +453,17 @@ export function EventPanel(props: Props) {
         }
         actions={
           <>
+            {canEdit && props.onAskAi ? (
+              <Button
+                variant="quiet"
+                data-event-ask-ai
+                disabled={waiting}
+                aria-label={`Ask AI about ${item.title}`}
+                onClick={() => props.onAskAi!(item)}
+              >
+                <SparkleIcon /> Ask AI
+              </Button>
+            ) : null}
             {/* IMPORT-7: in the bar (under the tags on a phone, where the bar has no room). */}
             {reviewControl ? <span className={styles.reviewInBar}>{reviewControl}</span> : null}
             {canChange ? (

@@ -5,7 +5,7 @@ import type { PlanItemDTO } from "@/shared/dto";
 import { isAiDraft } from "@/shared/drafts";
 import { googleSearchUrl } from "@/shared/map-links";
 import { ButtonLink } from "@/components/ui/Button/Button";
-import { CheckIcon, CopyIcon, DotsIcon, EditIcon, PinIcon, TrashIcon } from "@/components/ui/Icon/icons";
+import { CheckIcon, CopyIcon, DotsIcon, EditIcon, PinIcon, SparkleIcon, TrashIcon } from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { priceText } from "@/lib/format";
@@ -30,6 +30,8 @@ type Props = {
   onReview: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  /** Opens AI Planner with this event attached as composer context (owners/editors when AI is configured). */
+  onAskAi?: () => void;
   /** Currently open in the docked EventPanel (highlights the row cleanly). */
   selected?: boolean;
   /** Pending AI edit proposal targeting this row (CHAT-4). */
@@ -65,6 +67,7 @@ export function EventRow({
   onReview,
   onDuplicate,
   onDelete,
+  onAskAi,
   selected = false,
   pendingEdit = null,
   pendingDelete = null,
@@ -120,6 +123,11 @@ export function EventRow({
           <MenuItem icon={<EditIcon />} onClick={onEdit}>
             Edit event
           </MenuItem>
+          {onAskAi ? (
+            <MenuItem icon={<SparkleIcon />} onClick={onAskAi}>
+              Ask AI
+            </MenuItem>
+          ) : null}
           {draft ? (
             <MenuItem icon={<CheckIcon />} onClick={onReview}>
               Mark as reviewed

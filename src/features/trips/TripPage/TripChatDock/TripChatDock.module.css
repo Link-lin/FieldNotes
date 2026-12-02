@@ -1,7 +1,7 @@
-/* Trip-page expandable AI chat dock (CHAT-2): desktop 400 px sticky pane + mobile full-height sheet. Role tokens only. */
+/* Trip-page expandable AI chat dock (CHAT-2): desktop resizable sticky pane + mobile full-height sheet. Role tokens only. */
 .dock {
-  flex: 0 0 400px;
-  width: 400px;
+  flex: 0 0 var(--ai-dock-w, 400px);
+  width: var(--ai-dock-w, 400px);
   position: sticky;
   top: var(--space-4);
   height: calc(100vh - var(--header-h) - var(--space-4));
@@ -17,6 +17,43 @@
   background: var(--surface-raised);
   box-shadow: var(--shadow);
   animation: var(--kf-rise) var(--dur-base) var(--ease-out) both;
+}
+
+.resizeHandle {
+  position: absolute;
+  top: var(--space-4);
+  bottom: var(--space-4);
+  left: 0;
+  width: 10px;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+
+.resizeHandle::after {
+  content: "";
+  width: 3px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  background: var(--rule);
+  opacity: 0;
+  transition: opacity var(--dur-fast), background var(--dur-fast), height var(--dur-fast);
+}
+
+.resizeHandle:hover::after,
+.resizeHandle:focus-visible::after,
+.dock[data-resizing="true"] .resizeHandle::after {
+  opacity: 1;
+  background: var(--accent-ink);
+  height: 52px;
+}
+
+.resizeHandle:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+  border-radius: var(--radius-xs);
 }
 
 .slot {

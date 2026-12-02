@@ -16,7 +16,7 @@ import {
 } from "@/shared/ai-chat";
 import { Banner } from "@/components/ui/Banner/Banner";
 import { Button } from "@/components/ui/Button/Button";
-import { CheckIcon, ResetIcon } from "@/components/ui/Icon/icons";
+import { CheckIcon, ResetIcon, SparkleIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { api } from "@/lib/api";
 import { streamAiChat } from "@/lib/ai-stream";
@@ -24,6 +24,16 @@ import { cx } from "@/lib/cx";
 import { plural } from "@/lib/format";
 import { MessageBody } from "./MessageBody/MessageBody";
 import styles from "./AiChatPanel.module.css";
+
+export type AiChatContext =
+  | { kind: "event"; itemId: string; title: string; date: string | null; dayLabel?: string | null }
+  | { kind: "day"; date: string; label: string };
+
+export type AiAutoPrompt = {
+  id: number;
+  text: string;
+  context?: AiChatContext | null;
+};
 
 export type AiChatPanelProps =
   | {
@@ -39,6 +49,10 @@ export type AiChatPanelProps =
       pendingProposalCount: number;
       loading?: boolean;
       showJumpStrip?: boolean;
+      chatContext?: AiChatContext | null;
+      onClearContext?: () => void;
+      autoPrompt?: AiAutoPrompt | null;
+      focusRequest?: number;
       onClose?: () => void;
       onDirectChange: (receipt: DirectChangeReceipt) => void;
       onProposal: (proposal: TripProposalDTO) => void;
@@ -72,6 +86,24 @@ const EXISTING_PLAN_STARTERS = [
   "Suggest dinner spots for Day 1",
   "Estimate a realistic budget",
 ] as const;
+
+const EVENT_QUICK_ACTIONS = ["Suggest alternatives nearby", "Shift time", "Add a stop before this"] as const;
+const DAY_QUICK_ACTIONS = ["Fill open gaps", "Rebalance pace"] as const;
+
+function formatContextChipLabel(ctx: AiChatContext): string {
+  if (ctx.kind === "event") {
+    return ctx.dayLabel ? `${ctx.title} · ${ctx.dayLabel}` : ctx.title;
+  }
+  return ctx.label;
+}
+
+function buildContextPrefix(ctx: AiChatContext): string {
+  if (ctx.kind === "event") {
+    const where = ctx.dayLabel ? ` on ${ctx.dayLabel}` : ctx.date ? ` on ${ctx.date}` : "";
+    return `[About event "${ctx.title}" (id: ${ctx.itemId})${where}]\n`;
+  }
+  return `[About ${ctx.label} (${ctx.date})]\n`;
+}
 
 let localIdSeq = 0;
 function nextLocalId(prefix: string): string {
@@ -107,18 +139,6 @@ function sanitizeDraftTrip(raw: Partial<DraftTripState>): Partial<DraftTripState
     if (parsed.success) out.budget = parsed.data;
   }
   return out;
-}
-
-function SparkleIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
-      <path
-        d="M8 1.5l1.6 4.4L14 7.5l-4.4 1.6L8 13.5l-1.6-4.4L2 7.5l4.4-1.6L8 1.5z"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
 }
 
 /**
@@ -161,6 +181,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const stickToBottomRef = useRef(true);
   const streamingRef = useRef(false);
+  const lastAutoPromptIdRef = useRef<number | null>(null);
   const tripMessagesRef = useRef(tripMessages);
   useEffect(() => {
     tripMessagesRef.current = tripMessages;
@@ -312,10 +333,16 @@ export function AiChatPanel(props: AiChatPanelProps) {
     focusComposerOrClose();
   }
 
-  async function sendPrompt(rawText: string) {
+  async function sendPrompt(rawText: string, explicitContext?: AiChatContext | null) {
     const text = rawText.trim();
     if (!text || !resolvedConfigured || streamingRef.current) return;
-    const bounded = text.slice(0, MAX_CHAT_MESSAGE_CHARS);
+    const activeCtx =
+      explicitContext !== undefined ? explicitContext : props.mode === "trip" ? (props.chatContext ?? null) : null;
+    const withContext = activeCtx ? `${buildContextPrefix(activeCtx)}${text}` : text;
+    const bounded = withContext.slice(0, MAX_CHAT_MESSAGE_CHARS);
+    if (props.mode === "trip" && activeCtx) {
+      props.onClearContext?.();
+    }
 
     setInput("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
@@ -539,6 +566,30 @@ export function AiChatPanel(props: AiChatPanelProps) {
     if (!res.ok && res.aborted) focusComposerOrClose();
   }
 
+  const sendPromptRef = useRef(sendPrompt);
+  useEffect(() => {
+    sendPromptRef.current = sendPrompt;
+  });
+
+  const tripFocusRequest = isTripMode ? props.focusRequest : undefined;
+  useEffect(() => {
+    if (!tripFocusRequest) return;
+    const frame = requestAnimationFrame(() => {
+      if (textareaRef.current && !textareaRef.current.disabled) {
+        textareaRef.current.focus();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [tripFocusRequest]);
+
+  const tripAutoPrompt = isTripMode ? props.autoPrompt : undefined;
+  useEffect(() => {
+    if (!tripAutoPrompt || !resolvedConfigured) return;
+    if (lastAutoPromptIdRef.current === tripAutoPrompt.id) return;
+    lastAutoPromptIdRef.current = tripAutoPrompt.id;
+    void sendPromptRef.current(tripAutoPrompt.text, tripAutoPrompt.context ?? null);
+  }, [tripAutoPrompt, resolvedConfigured]);
+
   function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
     void sendPrompt(input);
@@ -732,7 +783,21 @@ export function AiChatPanel(props: AiChatPanelProps) {
                   })}
 
                   {proposalId ? (
-                    <div className={styles.proposalCard} data-proposal-card>
+                    <div
+                      className={cx(
+                        styles.proposalCard,
+                        props.showJumpStrip === false && props.onJumpToPlan && styles.proposalCardInteractive,
+                      )}
+                      data-proposal-card
+                      onClick={
+                        props.showJumpStrip === false && props.onJumpToPlan
+                          ? (e) => {
+                              if ((e.target as HTMLElement).closest("button")) return;
+                              props.onJumpToPlan!();
+                            }
+                          : undefined
+                      }
+                    >
                       <div className={styles.proposalHead}>
                         <Tag tone="need">Proposed</Tag>
                         {proposalBadge ? (
@@ -746,9 +811,15 @@ export function AiChatPanel(props: AiChatPanelProps) {
                       </p>
                       {props.onJumpToPlan ? (
                         <div>
-                          <Button variant="outline" onClick={props.onJumpToPlan}>
-                            Review on plan
-                          </Button>
+                          {props.showJumpStrip === false ? (
+                            <Button variant="link" className={styles.proposalJumpLink} onClick={props.onJumpToPlan}>
+                              Jump to changes →
+                            </Button>
+                          ) : (
+                            <Button variant="outline" onClick={props.onJumpToPlan}>
+                              Review on plan
+                            </Button>
+                          )}
                         </div>
                       ) : null}
                     </div>
@@ -834,9 +905,15 @@ export function AiChatPanel(props: AiChatPanelProps) {
                 <p className={styles.proposalSummary}>{liveProposal.summary}</p>
                 {props.onJumpToPlan ? (
                   <div>
-                    <Button variant="outline" onClick={props.onJumpToPlan}>
-                      Review on plan
-                    </Button>
+                    {isTripMode && props.showJumpStrip === false ? (
+                      <Button variant="link" className={styles.proposalJumpLink} onClick={props.onJumpToPlan}>
+                        Jump to changes →
+                      </Button>
+                    ) : (
+                      <Button variant="outline" onClick={props.onJumpToPlan}>
+                        Review on plan
+                      </Button>
+                    )}
                   </div>
                 ) : null}
               </div>
@@ -866,6 +943,44 @@ export function AiChatPanel(props: AiChatPanelProps) {
               </Button>
             </div>
           </Banner>
+        ) : null}
+
+        {isTripMode && props.chatContext && resolvedConfigured ? (
+          <div className={styles.contextStrip} data-chat-context>
+            <div className={styles.contextChipRow}>
+              <span className={styles.contextChip}>
+                <span aria-hidden="true">↳</span>
+                <span className={styles.contextChipText}>{formatContextChipLabel(props.chatContext)}</span>
+                {props.onClearContext ? (
+                  <button
+                    type="button"
+                    className={styles.contextRemove}
+                    data-chat-context-clear
+                    aria-label={`Remove ${formatContextChipLabel(props.chatContext)} context`}
+                    onClick={() => {
+                      props.onClearContext?.();
+                      requestAnimationFrame(() => textareaRef.current?.focus());
+                    }}
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </span>
+            </div>
+            <div className={styles.quickActions} role="group" aria-label="Contextual quick actions">
+              {(props.chatContext.kind === "event" ? EVENT_QUICK_ACTIONS : DAY_QUICK_ACTIONS).map((action) => (
+                <button
+                  key={action}
+                  type="button"
+                  className={styles.quickPill}
+                  disabled={streaming}
+                  onClick={() => void sendPrompt(action)}
+                >
+                  {action}
+                </button>
+              ))}
+            </div>
+          </div>
         ) : null}
 
         <form className={styles.composer} onSubmit={handleFormSubmit}>
