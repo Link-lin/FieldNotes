@@ -5,7 +5,16 @@ import { geoOrthographic } from "d3-geo";
 import { useTheme } from "@/components/layout/ThemeProvider/ThemeProvider";
 import type { TripSummaryDTO } from "@/shared/dto";
 import { cx } from "@/lib/cx";
-import { createGlobeCache, drawGlobe, groupsOf, type GlobeColors, type GlobeView, type Pin } from "./drawGlobe";
+import {
+  createGlobeCache,
+  drawGlobe,
+  groupsOf,
+  invalidateGlobeBaseCache,
+  type GlobeCache,
+  type GlobeColors,
+  type GlobeView,
+  type Pin,
+} from "./drawGlobe";
 import { initialGlobeRotation, rotationForPoint } from "./globe-layout";
 import { clampLat, clampZoom, glide, type Motion } from "./globe-motion";
 import { GlobeCallout } from "./GlobeCallout/GlobeCallout";
@@ -93,11 +102,13 @@ export function Globe({
   });
   const data = useRef({ trips, selectedId, groups: groupsOf(trips) });
   const pins = useRef<Pin[]>([]);
-  const cacheRef = useRef(createGlobeCache());
+  const cacheRef = useRef<GlobeCache | null>(null);
+  const getCache = () => (cacheRef.current ??= createGlobeCache());
   const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const { theme } = useTheme();
   const colorsRef = useRef<GlobeColors | null>(null);
   const drawRef = useRef<() => void>(() => {});
+  const wakeRef = useRef<() => void>(() => {});
   const onSelectRef = useRef(onSelect);
 
   useEffect(() => {
@@ -124,6 +135,14 @@ export function Globe({
       s.sy = st ? st.top - r.top : 0;
       s.sw = st?.width || r.width;
       s.sh = st?.height || r.height;
+      // Reserve the floating StatusCard's area on desktop (>= 1061 px) so labels & country names stay clear of it.
+      const statusEl = wrap.current?.parentElement?.querySelector<HTMLElement>("[data-status-card]");
+      if (statusEl && getComputedStyle(statusEl).position === "absolute") {
+        const cr = statusEl.getBoundingClientRect();
+        s.cardKeepOut = [cr.left - r.left - 8, cr.top - r.top - 8, cr.width + 16, cr.height + 16];
+      } else {
+        s.cardKeepOut = null;
+      }
     }
 
     function draw() {
@@ -136,7 +155,7 @@ export function Globe({
         data.current.selectedId,
         colors,
         reduce,
-        cacheRef.current,
+        getCache(),
       );
       pins.current = out;
       // Keep the callout next to the selected marker, inside the stage.
@@ -157,13 +176,26 @@ export function Globe({
     }
     drawRef.current = draw;
 
+    let frame = 0;
+    let idleDrawn = false;
+    const ensureLoop = () => {
+      if (reduce || frame) return;
+      idleDrawn = false;
+      s.lastFrame = 0;
+      frame = requestAnimationFrame(loop);
+    };
+    wakeRef.current = ensureLoop;
+
     const touch = () => {
       s.lastAct = performance.now();
       s.intro = false;
       setHintGone(true);
+      ensureLoop();
     };
-    // During a drag we also track the recent angular speed, so a release can coast.
+    // Track active pointers so single-finger drags turn the globe and two-finger pinches zoom it.
+    const activePointers = new Map<number, { x: number; y: number }>();
     let drag: {
+      pointerId: number;
       x: number;
       y: number;
       rot: [number, number];
@@ -173,6 +205,14 @@ export function Globe({
       lt: number;
       v: [number, number];
     } | null = null;
+    let pinch: { dist0: number; zoom0: number } | null = null;
+
+    const pointerDistance = () => {
+      const pts = [...activePointers.values()];
+      if (pts.length < 2) return 0;
+      return Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
+    };
+
     const onDown = (e: PointerEvent) => {
       touch();
       try {
@@ -181,8 +221,18 @@ export function Globe({
         // Synthetic pointerdown forwarded during a theme crossfade has no native pointer capture;
         // window pointermove/pointerup listeners still track the drag cleanly.
       }
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       s.vel = [0, 0];
+      cancelAnimationFrame(s.anim);
+      if (activePointers.size >= 2) {
+        drag = null;
+        const dist0 = pointerDistance();
+        if (dist0 > 0) pinch = { dist0, zoom0: s.zoom };
+        return;
+      }
+      pinch = null;
       drag = {
+        pointerId: e.pointerId,
         x: e.clientX,
         y: e.clientY,
         rot: [...s.rot] as [number, number],
@@ -192,11 +242,24 @@ export function Globe({
         lt: performance.now(),
         v: [0, 0],
       };
-      cancelAnimationFrame(s.anim);
     };
     const onMove = (e: PointerEvent) => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      if (pinch && activePointers.size >= 2) {
+        s.lastAct = performance.now();
+        const dist = pointerDistance();
+        if (dist > 0) {
+          const next = clampZoom(pinch.zoom0 * (dist / pinch.dist0));
+          s.zoom = s.target = next;
+          s.vel = [0, 0];
+          draw();
+        }
+        return;
+      }
+      if (!drag || drag.pointerId !== e.pointerId) return;
       s.lastAct = performance.now();
-      if (!drag) return;
       const dx = e.clientX - drag.x;
       const dy = e.clientY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
@@ -210,7 +273,29 @@ export function Globe({
       draw();
     };
     const onUp = (e: PointerEvent) => {
-      if (!drag) return;
+      activePointers.delete(e.pointerId);
+      if (pinch) {
+        if (activePointers.size < 2) {
+          pinch = null;
+          // If one finger remains on the globe, resume dragging smoothly without firing a click.
+          const rem = activePointers.entries().next().value as [number, { x: number; y: number }] | undefined;
+          if (rem) {
+            drag = {
+              pointerId: rem[0],
+              x: rem[1].x,
+              y: rem[1].y,
+              rot: [...s.rot] as [number, number],
+              moved: true,
+              lx: rem[1].x,
+              ly: rem[1].y,
+              lt: performance.now(),
+              v: [0, 0],
+            };
+          }
+        }
+        return;
+      }
+      if (!drag || drag.pointerId !== e.pointerId) return;
       const click = !drag.moved;
       // A release while still moving keeps the globe turning; a pause before release doesn't.
       if (drag.moved && !reduce && performance.now() - drag.lt < 80) s.vel = drag.v;
@@ -229,6 +314,11 @@ export function Globe({
         }
       }
       onSelectRef.current(best ? best.g.trips[0]!.id : null, true);
+    };
+    const onCancel = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) pinch = null;
+      if (drag && drag.pointerId === e.pointerId) drag = null;
     };
     const onWheel = (e: WheelEvent) => {
       touch();
@@ -264,7 +354,7 @@ export function Globe({
     el.addEventListener("pointerdown", onDown);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointercancel", onCancel);
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("keydown", onKey);
     const ro = new ResizeObserver(() => {
@@ -273,10 +363,23 @@ export function Globe({
     });
     ro.observe(wrap.current!);
     if (stage.current) ro.observe(stage.current);
+    const statusCardEl = wrap.current?.parentElement?.querySelector<HTMLElement>("[data-status-card]");
+    if (statusCardEl) ro.observe(statusCardEl);
     layout();
 
+    // Repaint country names once web fonts finish loading (important under reduced motion or after intro).
+    let unmounted = false;
+    if (document.fonts && document.fonts.status !== "loaded") {
+      void document.fonts.ready.then(() => {
+        if (unmounted) return;
+        invalidateGlobeBaseCache(getCache());
+        colorsRef.current = readGlobeColors();
+        draw();
+      });
+    }
+
     // One short intro turn ending on the status card's trip (or default home), then a decorative
-    // pulse that stops 10 s after the last interaction.
+    // pulse that stops 10 s after the last interaction and stops its rAF loop until the next interaction.
     const start = performance.now();
     const home = homeRef.current;
     const introStart: [number, number] = [home[0] + 90, clampLat(home[1] + 14)];
@@ -287,12 +390,15 @@ export function Globe({
       s.intro = false;
       draw();
     }
-    let frame = 0;
-    let idleDrawn = false;
-    const loop = (now: number) => {
-      frame = requestAnimationFrame(loop);
-      if (reduce || document.hidden) {
+    function loop(now: number) {
+      frame = 0;
+      if (reduce) {
         s.lastFrame = 0;
+        return;
+      }
+      if (document.hidden) {
+        s.lastFrame = 0;
+        frame = requestAnimationFrame(loop);
         return;
       }
       const dt = s.lastFrame ? Math.min(64, now - s.lastFrame) : 16;
@@ -305,13 +411,15 @@ export function Globe({
         s.zoom = s.target = 0.8 + 0.2 * e;
         if (k >= 1) s.intro = false;
         draw();
+        frame = requestAnimationFrame(loop);
         return;
       }
       // Zoom glide and drag coast: draw every frame until they settle.
-      if (glide(s, dt, !!drag)) {
+      if (glide(s, dt, !!(drag || pinch))) {
         s.lastAct = now;
         s.pulse = now;
         draw();
+        frame = requestAnimationFrame(loop);
         return;
       }
       if (now - s.lastAct > 10000) {
@@ -320,22 +428,26 @@ export function Globe({
           s.pulse = 0;
           draw();
         }
+        // Stop scheduling animation frames while idle; ensureLoop() restarts on the next globe interaction.
         return;
       }
       idleDrawn = false;
-      if (now - s.pulse < 33) return;
-      s.pulse = now;
-      draw();
-    };
-    frame = requestAnimationFrame(loop);
+      if (now - s.pulse >= 33) {
+        s.pulse = now;
+        draw();
+      }
+      frame = requestAnimationFrame(loop);
+    }
+    if (!reduce) frame = requestAnimationFrame(loop);
     return () => {
-      cancelAnimationFrame(frame);
+      unmounted = true;
+      if (frame) cancelAnimationFrame(frame);
       cancelAnimationFrame(s.anim);
       ro.disconnect();
       el.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointercancel", onCancel);
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("keydown", onKey);
     };
@@ -356,11 +468,13 @@ export function Globe({
     let cancelled = false;
     const raf = requestAnimationFrame(() => {
       if (cancelled) return;
+      invalidateGlobeBaseCache(getCache());
       colorsRef.current = readGlobeColors();
       drawRef.current();
       if (document.fonts && document.fonts.status !== "loaded") {
         void document.fonts.ready.then(() => {
           if (cancelled) return;
+          invalidateGlobeBaseCache(getCache());
           colorsRef.current = readGlobeColors();
           drawRef.current();
         });
@@ -379,6 +493,7 @@ export function Globe({
     s.intro = false;
     s.vel = [0, 0];
     s.lastAct = performance.now();
+    wakeRef.current();
     const target = rotationForPoint(t.atlasLocation.latitude, t.atlasLocation.longitude);
     if (reduce) {
       s.rot = target;
@@ -407,6 +522,7 @@ export function Globe({
     s.lastAct = performance.now();
     s.target = clampZoom(s.target * f); // the frame loop glides toward it
     if (reduce) s.zoom = s.target;
+    wakeRef.current();
     drawRef.current();
   };
 

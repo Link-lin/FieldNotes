@@ -12,6 +12,12 @@ export type Bounds = {
   maxY: number;
 };
 
+export type Circle = {
+  cx: number;
+  cy: number;
+  r: number;
+};
+
 export type MarkerShape = "circle" | "diamond" | "ring";
 
 export type MarkerStyleTokens = {
@@ -35,6 +41,29 @@ export type MarkerAppearance = {
 
 export function boxesOverlap(a: Box, b: Box): boolean {
   return a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1];
+}
+
+/** True when all four corners of `box` lie inside (or on) `circle`. */
+export function boxInsideCircle(box: Box, c: Circle): boolean {
+  const [x, y, w, h] = box;
+  const r2 = c.r * c.r;
+  const dx1 = x - c.cx;
+  const dx2 = x + w - c.cx;
+  const dy1 = y - c.cy;
+  const dy2 = y + h - c.cy;
+  return (
+    dx1 * dx1 + dy1 * dy1 <= r2 &&
+    dx2 * dx2 + dy1 * dy1 <= r2 &&
+    dx1 * dx1 + dy2 * dy2 <= r2 &&
+    dx2 * dx2 + dy2 * dy2 <= r2
+  );
+}
+
+/** Priority order for label placement: ongoing (0) > upcoming (1) > past (2). */
+export function statusPriority(status: TripStatus): number {
+  if (status === "ongoing") return 0;
+  if (status === "upcoming") return 1;
+  return 2;
 }
 
 export function rotationForPoint(lat: number, lon: number): [number, number] {
@@ -102,8 +131,8 @@ export function markerAppearance(status: TripStatus, tokens: MarkerStyleTokens):
 }
 
 /**
- * Clamp a marker's label pill strictly inside the visible globe bounds while avoiding every marker
- * footprint (and already-placed labels unless `force` is set for the selected marker).
+ * Clamp a marker's label pill strictly inside the visible globe bounds (and sphere circle when
+ * supplied) while avoiding every marker footprint, floating status card, and already-placed label.
  */
 export function placeMarkerLabel(
   pinX: number,
@@ -113,42 +142,82 @@ export function placeMarkerLabel(
   bounds: Bounds,
   markerBoxes: ReadonlyArray<Box>,
   placedLabels: ReadonlyArray<Box>,
-  options: { flag?: boolean; force?: boolean } = {},
+  options: { flag?: boolean; force?: boolean; circle?: Circle; avoidBoxes?: ReadonlyArray<Box> } = {},
 ): Box | null {
   const maxW = Math.max(0, bounds.maxX - bounds.minX);
   if (maxW <= 0) return null;
   const w = Math.min(labelW, maxW);
   const h = labelH;
-  const clampX = (x: number) => Math.max(bounds.minX, Math.min(bounds.maxX - w, x));
-  const clampY = (y: number) => Math.max(bounds.minY, Math.min(bounds.maxY - h, y));
+  const circle = options.circle;
+  const blocked = options.avoidBoxes?.length ? [...markerBoxes, ...options.avoidBoxes] : markerBoxes;
 
-  const rightX = options.flag ? pinX + 26 : pinX + 14;
+  const minY = circle ? Math.max(bounds.minY, circle.cy - circle.r) : bounds.minY;
+  const maxY = circle ? Math.min(bounds.maxY - h, circle.cy + circle.r - h) : bounds.maxY - h;
+  if (maxY < minY) return null;
+
+  const clampCandidate = (rawX: number, rawY: number): Box | null => {
+    const y = Math.max(minY, Math.min(maxY, rawY));
+    let loX = bounds.minX;
+    let hiX = bounds.maxX - w;
+    if (circle) {
+      const farDy = Math.max(Math.abs(y - circle.cy), Math.abs(y + h - circle.cy));
+      if (farDy > circle.r) return null;
+      const halfChord = Math.sqrt(Math.max(0, circle.r * circle.r - farDy * farDy));
+      loX = Math.max(loX, circle.cx - halfChord);
+      hiX = Math.min(hiX, circle.cx + halfChord - w);
+      if (hiX < loX) return null;
+    }
+    const x = Math.max(loX, Math.min(hiX, rawX));
+    const cand: Box = [x, y, w, h];
+    if (circle && !boxInsideCircle(cand, circle)) return null;
+    return cand;
+  };
+
+  const rightX = options.flag ? pinX + 30 : pinX + 14;
   const leftX = pinX - 14 - w;
-  const aboveY = options.flag ? pinY - 46 : pinY - 30;
+  const aboveY = options.flag ? pinY - 52 : pinY - 30;
   const belowY = pinY + 14;
   const midY = pinY - h / 2;
 
-  const candidates: Box[] = [
-    [clampX(rightX), clampY(aboveY), w, h],
-    [clampX(leftX), clampY(aboveY), w, h],
-    [clampX(rightX), clampY(belowY), w, h],
-    [clampX(leftX), clampY(belowY), w, h],
-    [clampX(pinX - w / 2), clampY(belowY + 4), w, h],
-    [clampX(pinX - w / 2), clampY(aboveY - 6), w, h],
-    [clampX(rightX + 4), clampY(midY), w, h],
-    [clampX(leftX - 4), clampY(midY), w, h],
+  const rawCandidates: Array<[number, number]> = [
+    [rightX, aboveY],
+    [leftX, aboveY],
+    [rightX, belowY],
+    [leftX, belowY],
+    [pinX - w / 2, belowY + 4],
+    [pinX - w / 2, aboveY - 6],
+    [rightX + 4, midY],
+    [leftX - 4, midY],
   ];
+  // For markers near a diagonal rim, also try slots nudged inward toward the sphere centre.
+  if (circle) {
+    const inX = pinX > circle.cx ? leftX - 10 : rightX + 10;
+    const inY = pinY > circle.cy ? aboveY - 12 : belowY + 12;
+    rawCandidates.push([inX, midY], [inX, inY], [pinX - w / 2, inY]);
+  }
 
-  // First pass: clear of both markers and already-placed labels.
+  const candidates: Box[] = [];
+  for (const [rx, ry] of rawCandidates) {
+    const cand = clampCandidate(rx, ry);
+    if (cand) candidates.push(cand);
+  }
+  // Prefer candidates closest to the marker so a label never drifts beside a neighbour unnecessarily.
+  candidates.sort((a, b) => {
+    const da = Math.hypot(a[0] + a[2] / 2 - pinX, a[1] + a[3] / 2 - pinY);
+    const db = Math.hypot(b[0] + b[2] / 2 - pinX, b[1] + b[3] / 2 - pinY);
+    return da - db;
+  });
+
+  // First pass: clear of markers, floating status card, and already-placed labels.
   for (const cand of candidates) {
-    if (!markerBoxes.some((m) => boxesOverlap(cand, m)) && !placedLabels.some((l) => boxesOverlap(cand, l))) {
+    if (!blocked.some((m) => boxesOverlap(cand, m)) && !placedLabels.some((l) => boxesOverlap(cand, l))) {
       return cand;
     }
   }
-  // Second pass (selected marker only): still never cover a marker even if it overlaps another label.
+  // Second pass (selected marker only): still never cover a marker or status card.
   if (options.force) {
     for (const cand of candidates) {
-      if (!markerBoxes.some((m) => boxesOverlap(cand, m))) {
+      if (!blocked.some((m) => boxesOverlap(cand, m))) {
         return cand;
       }
     }

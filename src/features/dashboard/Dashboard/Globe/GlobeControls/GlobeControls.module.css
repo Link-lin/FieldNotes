@@ -77,13 +77,60 @@
   border-color: transparent;
 }
 
-/* Archipelago: cream legend pill over sea. */
+/* Archipelago: cream legend pill over sea, with cream bases carrying mini coral/yellow flags matching the globe markers. */
 :global([data-theme="archipelago"]) .legend {
   padding: 6px var(--space-3);
   border: var(--stroke) solid var(--ink);
   border-radius: var(--radius-lg);
   background: var(--surface-raised);
   color: var(--ink);
+}
+
+:global([data-theme="archipelago"]) .upcoming,
+:global([data-theme="archipelago"]) .ongoing {
+  position: relative;
+  width: 15px;
+  height: 16px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  transform: none;
+}
+
+:global([data-theme="archipelago"]) .upcoming::before,
+:global([data-theme="archipelago"]) .ongoing::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 9px;
+  height: 9px;
+  background: var(--surface-raised);
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+}
+
+:global([data-theme="archipelago"]) .ongoing::before {
+  bottom: 1px;
+  border-radius: 0;
+  transform: rotate(45deg) scale(0.82);
+}
+
+:global([data-theme="archipelago"]) .upcoming::after,
+:global([data-theme="archipelago"]) .ongoing::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0;
+  width: 10px;
+  height: 7px;
+  border: 1.5px solid var(--ink);
+  background: var(--globe-marker-upcoming);
+  box-shadow: -1.5px 4px 0 -1.5px var(--ink);
+}
+
+:global([data-theme="archipelago"]) .ongoing::after {
+  background: var(--globe-marker-ongoing);
 }
 
 @media (max-width: 1060px) {

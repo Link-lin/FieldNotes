@@ -78,7 +78,23 @@ export function Dashboard({
 
   function select(id: string | null, fromGlobe: boolean) {
     setSelected(id);
-    if (!fromGlobe && id) setFocusKey((k) => k + 1);
+    if (!fromGlobe && id) {
+      setFocusKey((k) => k + 1);
+      // On phones and tablets (<= 1060 px) the trip list sits above the globe: bring the globe
+      // into view and focus its callout (or canvas) without interrupting smooth scroll.
+      if (typeof window !== "undefined" && window.matchMedia("(max-width: 1060px)").matches) {
+        const globe = document.querySelector<HTMLElement>('section[aria-label="Globe"]');
+        if (globe) {
+          const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          globe.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+          requestAnimationFrame(() => {
+            const target =
+              globe.querySelector<HTMLElement>("[data-trip-link]") ?? globe.querySelector<HTMLElement>("canvas");
+            target?.focus({ preventScroll: true });
+          });
+        }
+      }
+    }
     if (fromGlobe && id) document.querySelector(`[data-trip="${id}"]`)?.scrollIntoView({ block: "nearest" });
   }
 
