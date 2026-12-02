@@ -15,6 +15,10 @@ import {
   type TripAccess,
 } from "@/server/auth/access";
 import { insertInitialMessages } from "@/server/modules/ai/chat.repository";
+import { checklistItemDto } from "@/server/modules/checklist/checklist.mapper";
+import { listChecklistItems } from "@/server/modules/checklist/checklist.repository";
+import { ideaDto } from "@/server/modules/ideas/ideas.mapper";
+import { listIdeas } from "@/server/modules/ideas/ideas.repository";
 import { compareItems, itemDto } from "@/server/modules/items/items.mapper";
 import { insertItem, liveItems } from "@/server/modules/items/items.repository";
 import { scheduleErrors, toValues, type Values } from "@/server/modules/items/items.rules";
@@ -41,10 +45,10 @@ import { budgetComparison, plannedTotals, recentCurrencies } from "./budget.repo
 import { deleteDayNoteRow, listDayNotes, upsertDayNoteRow } from "./day-notes.repository";
 import { applyTimeZoneChange } from "./time-zone.service";
 import { countUsage } from "@/server/modules/usage/usage.service";
-import { dayNotesDto, tripSummary } from "./trips.mapper";
+import { dayNotesDto, paidTotalsOf, tripSummary } from "./trips.mapper";
 import { bumpTripVersion, deleteTripRow, insertTrip, updateTripRow } from "./trips.repository";
 
-/** A trip page: the trip, its live items in timeline order, money totals and budget comparison. */
+/** A trip page: the trip, its live items in timeline order, day notes, checklist, ideas, and money totals. */
 export async function getTripDetail(
   db: Kysely<DB>,
   actor: Actor,
@@ -54,7 +58,12 @@ export async function getTripDetail(
   const access = await requireTripRead(db, actor, tripId);
   const { trip, role } = access;
   const today = dateInZone(trip.time_zone, now.getTime());
-  const [itemRows, dayNoteRows] = await Promise.all([liveItems(db, trip.id), listDayNotes(db, trip.id)]);
+  const [itemRows, dayNoteRows, checklistRows, ideaRows] = await Promise.all([
+    liveItems(db, trip.id),
+    listDayNotes(db, trip.id),
+    listChecklistItems(db, trip.id),
+    listIdeas(db, trip.id),
+  ]);
   const items = itemRows.map((r) => itemDto(r, trip.time_zone, today)).sort(compareItems);
   return {
     trip: {
@@ -68,7 +77,10 @@ export async function getTripDetail(
     },
     items,
     dayNotes: dayNotesDto(dayNoteRows),
+    checklist: checklistRows.map(checklistItemDto),
+    ideas: ideaRows.map(ideaDto),
     plannedTotals: await plannedTotals(db, trip.id),
+    paidTotals: paidTotalsOf(items),
     budgetComparison: await budgetComparison(db, trip.id),
     recentCurrencies: role === "owner" ? await recentCurrencies(db, actor.userId) : [],
   };

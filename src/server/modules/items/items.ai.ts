@@ -36,7 +36,10 @@ export function applyAiPatch(
   const input = structuredClone(itemInputOf(current)) as Record<string, unknown> & ItemInput;
   const flight = current.type === "flight";
   const hasVerifiedChange = Boolean(
-    emailVerified && (emailVerified.bookingStatus !== undefined || emailVerified.priceLabel !== undefined),
+    emailVerified &&
+    (emailVerified.bookingStatus !== undefined ||
+      emailVerified.priceLabel !== undefined ||
+      emailVerified.confirmationRef !== undefined),
   );
 
   if (Object.keys(patch).length === 0 && !hasVerifiedChange) {
@@ -154,6 +157,10 @@ export function applyAiPatch(
         label: emailVerified.priceLabel,
       };
     }
+  }
+
+  if (emailVerified?.confirmationRef !== undefined) {
+    input.confirmationRef = emailVerified.confirmationRef;
   }
 
   return errors.length ? { errors } : { input: input as ItemInput, clearedPin };

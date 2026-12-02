@@ -1,7 +1,7 @@
 import "server-only";
 import { sql } from "kysely";
 import type { Conn } from "@/server/core/db/client";
-import type { BudgetComparisonDTO, PlannedTotalDTO } from "@/shared/dto";
+import type { BudgetComparisonDTO, PlannedTotalDTO, YearlySpendingDTO } from "@/shared/dto";
 import { trimAmount } from "@/shared/money";
 
 /** Money queries. Sums run in PostgreSQL NUMERIC and come back as decimal strings; nothing is converted. */
@@ -80,4 +80,40 @@ export async function recentCurrencies(db: Conn, userId: string, limit = 5): Pro
     order by max(at) desc, count(*) desc, currency
     limit ${limit}`.execute(db);
   return r.rows.map((x) => x.currency);
+}
+
+/**
+ * BUDGET-9: recorded paid totals grouped by payment year (descending) and paid currency (ascending)
+ * across the given owned trip IDs. Excludes soft-deleted and unpaid items; never converts currencies.
+ */
+export async function recordedSpendingByYear(db: Conn, ownedTripIds: readonly string[]): Promise<YearlySpendingDTO[]> {
+  if (ownedTripIds.length === 0) return [];
+  const res = await sql<{ year: string; currency: string; total: string; paid_count: number }>`
+    select to_char(paid_date, 'YYYY') as year,
+           paid_currency as currency,
+           sum(paid_amount)::text as total,
+           count(*)::int as paid_count
+    from plan_items
+    where trip_id = any(${ownedTripIds}::uuid[])
+      and deleted_at is null
+      and paid_amount is not null
+      and paid_currency is not null
+      and paid_date is not null
+    group by to_char(paid_date, 'YYYY'), paid_currency
+    order by year desc, paid_currency asc`.execute(db);
+
+  const byYear = new Map<string, YearlySpendingDTO>();
+  for (const row of res.rows) {
+    let entry = byYear.get(row.year);
+    if (!entry) {
+      entry = { year: row.year, totals: [] };
+      byYear.set(row.year, entry);
+    }
+    entry.totals.push({
+      currency: row.currency,
+      total: trimAmount(row.total),
+      paidCount: row.paid_count,
+    });
+  }
+  return [...byYear.values()];
 }

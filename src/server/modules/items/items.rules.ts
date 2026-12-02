@@ -200,6 +200,10 @@ export function toValues(input: ItemInput, current: PlanItemRow | null, confirmP
     booking_status: status,
     booking_due_date: status === "needs_booking" ? input.bookingDueDate : null,
     ...priceFields(input, current, confirmPrice),
+    paid_amount: input.paidPrice ? input.paidPrice.amount : null,
+    paid_currency: input.paidPrice ? input.paidPrice.currency : null,
+    paid_date: input.paidPrice ? input.paidPrice.paidDate : null,
+    confirmation_ref: input.confirmationRef ?? null,
   };
   if (input.type === "flight") {
     return {
