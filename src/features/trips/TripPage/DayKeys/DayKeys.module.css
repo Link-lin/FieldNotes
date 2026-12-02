@@ -8,8 +8,6 @@
 }
 
 .strip {
-  display: flex;
-  gap: var(--space-3);
   overflow-x: auto;
   scroll-snap-type: x proximity;
   scroll-padding-inline: var(--space-4);
@@ -18,6 +16,15 @@
   padding: 2px 2px 0;
   margin: 0 -2px;
   border-bottom: var(--hairline);
+}
+
+/* Equal-width columns sized by layout to the widest key in the row (minimum 116 px, or 120 px in Instrument). */
+.track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(116px, 1fr);
+  gap: var(--space-3);
+  width: max-content;
 }
 
 .strip::-webkit-scrollbar {
@@ -38,11 +45,9 @@
   background: var(--ink-3);
 }
 
-/* Paper (default): text tabs on the page, equal date-key width, chosen tab underlined in ink. */
+/* Paper (default): text tabs on the page, equal key width, chosen tab underlined in ink. */
 .key {
   position: relative;
-  flex: 0 0 116px;
-  min-width: 116px;
   scroll-snap-align: start;
   display: grid;
   align-content: start;
@@ -61,12 +66,6 @@
 
 .key:last-child {
   scroll-snap-align: end;
-}
-
-/* Whole trip key uses a fixed wider width so multi-digit event/pin counts never shift neighboring keys on font load. */
-.key[data-all] {
-  flex: 0 0 132px;
-  min-width: 132px;
 }
 
 .key:hover {
@@ -131,13 +130,15 @@
 /* Instrument: uniform white physical keys (--shadow-key), display day number, chosen key ink with 160 ms orange LED. */
 :global([data-theme="instrument"]) .strip {
   border-bottom: 0;
-  gap: 10px;
   padding: 4px 2px 10px;
 }
 
+:global([data-theme="instrument"]) .track {
+  grid-auto-columns: minmax(120px, 1fr);
+  gap: 10px;
+}
+
 :global([data-theme="instrument"]) .key {
-  flex: 0 0 120px;
-  min-width: 120px;
   min-height: 80px;
   padding: 10px 12px 12px;
   border: var(--stroke) solid var(--control-border);
@@ -151,11 +152,6 @@
     color 0.22s var(--ease-out),
     transform var(--button-press-dur) var(--ease-spring),
     box-shadow var(--button-press-dur) var(--ease-spring);
-}
-
-:global([data-theme="instrument"]) .key[data-all] {
-  flex: 0 0 132px;
-  min-width: 132px;
 }
 
 :global([data-theme="instrument"]) .key:hover {
@@ -227,13 +223,15 @@
 /* Archipelago: illustrated sand-and-green islands on a dotted sea route; chosen lifts 4 px with coral flag + ink pill. */
 :global([data-theme="archipelago"]) .strip {
   border-bottom: 0;
-  gap: var(--space-2);
   padding: 10px 4px 10px;
 }
 
+:global([data-theme="archipelago"]) .track {
+  grid-auto-columns: minmax(116px, 1fr);
+  gap: var(--space-2);
+}
+
 :global([data-theme="archipelago"]) .key {
-  flex: 0 0 116px;
-  min-width: 116px;
   min-height: 112px;
   padding: 4px 8px 6px;
   border: 0;
@@ -243,11 +241,6 @@
   text-align: center;
   gap: 4px;
   color: var(--ink);
-}
-
-:global([data-theme="archipelago"]) .key[data-all] {
-  flex: 0 0 132px;
-  min-width: 132px;
 }
 
 :global([data-theme="archipelago"]) .key:hover {

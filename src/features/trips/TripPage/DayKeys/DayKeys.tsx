@@ -52,7 +52,9 @@ export function DayKeys({ trip, days, byDate, eventCount, pinCount, selected, on
       if (!tab || !el.clientWidth) return;
       const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
       if (maxScroll === 0) return;
-      const left = tab.offsetLeft - el.offsetLeft;
+      const stripLeft = el.getBoundingClientRect().left;
+      const offsetOf = (node: HTMLElement) => node.getBoundingClientRect().left - stripLeft + el.scrollLeft;
+      const left = offsetOf(tab);
       const right = left + tab.offsetWidth;
       if (left >= el.scrollLeft + STRIP_PAD && right <= el.scrollLeft + el.clientWidth - STRIP_PAD) return;
 
@@ -69,7 +71,7 @@ export function DayKeys({ trip, days, byDate, eventCount, pinCount, selected, on
         const candidates = [
           0,
           maxScroll,
-          ...tabs.map((t) => Math.max(0, Math.min(maxScroll, t.offsetLeft - el.offsetLeft - STRIP_PAD))),
+          ...tabs.map((t) => Math.max(0, Math.min(maxScroll, offsetOf(t) - STRIP_PAD))),
         ];
         const valid = candidates.filter((pos) => pos >= minTo && pos <= maxTo);
         to = valid.length
@@ -143,42 +145,46 @@ export function DayKeys({ trip, days, byDate, eventCount, pinCount, selected, on
         </div>
       </Field>
 
-      <div className={styles.strip} role="tablist" aria-label="Whole trip or one day" onKeyDown={onKeyDown} ref={strip}>
-        <DayKey
-          id="all"
-          selected={selected === "all"}
-          all
-          variant={0}
-          onSelect={() => onSelect("all", false)}
-          num="All"
-          hideVisualNum
-          srPrefix=""
-          date="Whole trip"
-          counts={`${plural(eventCount, "event")}, ${plural(pinCount, "pin")}`}
-        />
-        {days.map((d, i) => {
-          const dayList = byDate.get(d) ?? [];
-          const pins = dayList.filter((item) => item.coordinates).length;
-          const outside = isOutside(trip, d);
-          const n = dayNumber(trip, d);
-          return (
-            <DayKey
-              key={d}
-              id={d}
-              selected={selected === d}
-              outside={outside}
-              empty={dayList.length === 0}
-              today={d === trip.today}
-              variant={i % 3}
-              onSelect={() => onSelect(d, false)}
-              num={outside ? "Out" : String(n)}
-              hideVisualNum={outside}
-              srPrefix={outside ? "Outside trip dates" : "Day "}
-              date={fmtDay(d)}
-              counts={dayList.length ? `${plural(dayList.length, "event")}, ${plural(pins, "pin")}` : "Nothing planned"}
-            />
-          );
-        })}
+      <div className={styles.strip} ref={strip}>
+        <div className={styles.track} role="tablist" aria-label="Whole trip or one day" onKeyDown={onKeyDown}>
+          <DayKey
+            id="all"
+            selected={selected === "all"}
+            all
+            variant={0}
+            onSelect={() => onSelect("all", false)}
+            num="All"
+            hideVisualNum
+            srPrefix=""
+            date="Whole trip"
+            counts={`${plural(eventCount, "event")}, ${plural(pinCount, "pin")}`}
+          />
+          {days.map((d, i) => {
+            const dayList = byDate.get(d) ?? [];
+            const pins = dayList.filter((item) => item.coordinates).length;
+            const outside = isOutside(trip, d);
+            const n = dayNumber(trip, d);
+            return (
+              <DayKey
+                key={d}
+                id={d}
+                selected={selected === d}
+                outside={outside}
+                empty={dayList.length === 0}
+                today={d === trip.today}
+                variant={i % 3}
+                onSelect={() => onSelect(d, false)}
+                num={outside ? "Out" : String(n)}
+                hideVisualNum={outside}
+                srPrefix={outside ? "Outside trip dates" : "Day "}
+                date={fmtDay(d)}
+                counts={
+                  dayList.length ? `${plural(dayList.length, "event")}, ${plural(pins, "pin")}` : "Nothing planned"
+                }
+              />
+            );
+          })}
+        </div>
       </div>
     </div>
   );
