@@ -122,6 +122,10 @@ export function buildProposalView(
     let hasPending = false;
     for (const op of proposal.ops) {
       if (op.status !== "pending") continue;
+      // Skip orphaned edits/deletes targeting an item that was manually deleted.
+      if ((op.kind === "update_item" || op.kind === "delete_item") && itemDateById && !itemDateById.has(op.itemId)) {
+        continue;
+      }
       hasPending = true;
       pendingCount += 1;
 

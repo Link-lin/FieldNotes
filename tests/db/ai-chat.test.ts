@@ -747,9 +747,7 @@ describe("/api/ai/chat/draft, extended POST /api/trips, cascade delete, and rate
     }
     // Second tool call received the direct_apply_limit error in the continuation request.
     const secondReqInput = seenRequests[seenRequests.length - 1]!.body.input as Array<Record<string, unknown>>;
-    const secondToolOut = secondReqInput.find(
-      (m) => m.type === "function_call_output" && m.call_id === "call_small_2",
-    );
+    const secondToolOut = secondReqInput.find((m) => m.type === "function_call_output" && m.call_id === "call_small_2");
     expect(String(secondToolOut?.output ?? "")).toContain("direct_apply_limit");
 
     // Stage an update_item proposal, delete the target item manually, then apply -> op is auto-dismissed.

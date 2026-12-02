@@ -247,7 +247,7 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
     const res = await api<TripSummaryDTO>("POST", "/api/trips", payload);
     if (res.ok) {
       submittedRef.current = true;
-      router.replace(`/trips/${res.data.id}?chat=1`);
+      router.replace(aiConfigured ? `/trips/${res.data.id}?chat=1` : `/trips/${res.data.id}`);
       return;
     }
 
@@ -396,7 +396,7 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
                   <Button variant="fill" onClick={applyProposedDetails}>
                     Apply details
                   </Button>
-                  <Button variant="quiet" onClick={() => setProposedDetails(null)}>
+                  <Button variant="quiet" className={styles.proposedDismiss} onClick={() => setProposedDetails(null)}>
                     Dismiss
                   </Button>
                 </div>
@@ -541,9 +541,13 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
 
         <footer className={styles.planFooter}>
           <p className={styles.footerSummary}>
-            {draftItems.length > 0
-              ? `Creates trip with ${plural(draftItems.length, "proposed event")} as AI drafts.`
-              : "Creates an empty trip you can build manually or with AI Planner."}
+            {draftItems.length > 0 && proposedDetails
+              ? `Creates trip with ${plural(draftItems.length, "proposed event")} as AI drafts (apply proposed details above to use them).`
+              : draftItems.length > 0
+                ? `Creates trip with ${plural(draftItems.length, "proposed event")} as AI drafts.`
+                : proposedDetails
+                  ? "Apply the AI proposed trip details above or fill in the form to create your trip."
+                  : "Creates an empty trip you can build manually or with AI Planner."}
           </p>
           <Button variant="fill" type="submit" form={formId} disabled={submitting}>
             {submitting ? "Creating…" : "Create trip"}

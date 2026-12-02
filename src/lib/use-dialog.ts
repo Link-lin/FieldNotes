@@ -15,6 +15,8 @@ type Options = {
   triggerSelector?: string | null;
   /** The element to focus on open; defaults to the first field, else the first button. */
   initialFocus?: () => HTMLElement | null;
+  /** When set to true right before closing, skips restoring focus to the trigger so a caller can move focus itself. */
+  skipRestoreFocusRef?: React.RefObject<boolean>;
 };
 
 /**
@@ -25,13 +27,13 @@ type Options = {
  */
 export function useDialog(
   ref: React.RefObject<HTMLElement | null>,
-  { active, onClose, fallbackFocus, triggerSelector, initialFocus }: Options,
+  { active, onClose, fallbackFocus, triggerSelector, initialFocus, skipRestoreFocusRef }: Options,
 ) {
   const close = useRef(onClose);
-  const opts = useRef({ fallbackFocus, triggerSelector, initialFocus });
+  const opts = useRef({ fallbackFocus, triggerSelector, initialFocus, skipRestoreFocusRef });
   useEffect(() => {
     close.current = onClose;
-    opts.current = { fallbackFocus, triggerSelector, initialFocus };
+    opts.current = { fallbackFocus, triggerSelector, initialFocus, skipRestoreFocusRef };
   });
 
   useEffect(() => {
@@ -64,6 +66,10 @@ export function useDialog(
       const stillOpen = below.some((d) => d.isConnected);
       if (root && !stillOpen) root.inert = false;
       if (!stillOpen) document.body.style.overflow = "";
+      if (opts.current.skipRestoreFocusRef?.current) {
+        opts.current.skipRestoreFocusRef.current = false;
+        return;
+      }
       const visible = (el: HTMLElement | null) => !!el && el.isConnected && el.getClientRects().length > 0;
       let target: HTMLElement | null = visible(trigger) ? trigger : null;
       if (!target && opts.current.triggerSelector)

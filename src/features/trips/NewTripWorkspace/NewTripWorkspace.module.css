@@ -113,10 +113,14 @@
   gap: var(--space-3);
   padding: var(--space-4);
   border-radius: var(--radius-xl);
-  border: var(--stroke) dashed var(--accent-ink);
-  background: var(--accent-soft);
+  border: max(1.5px, var(--stroke)) dashed var(--accent-ink);
+  background: color-mix(in srgb, var(--accent-soft) 36%, var(--surface-raised));
   color: var(--ink);
   animation: var(--kf-settle) var(--dur-base) var(--ease-out) both;
+}
+
+.proposedDismiss {
+  background: var(--surface-raised);
 }
 
 .proposedDetailsHead {

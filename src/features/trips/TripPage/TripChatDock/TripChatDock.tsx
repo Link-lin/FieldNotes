@@ -14,6 +14,7 @@ export type TripChatDockProps = {
   messages: TripChatMessageDTO[];
   onMessagesChange: (messages: TripChatMessageDTO[]) => void;
   pendingProposals: TripProposalDTO[];
+  liveItemVersions?: ReadonlyMap<string, number>;
   aiConfigured: boolean;
   hasItems: boolean;
   pendingProposalCount: number;
@@ -57,6 +58,7 @@ export function TripChatDock({
   messages,
   onMessagesChange,
   pendingProposals,
+  liveItemVersions,
   aiConfigured,
   hasItems,
   pendingProposalCount,
@@ -70,12 +72,14 @@ export function TripChatDock({
 }: TripChatDockProps) {
   const isSheet = useSyncExternalStore(subscribeSheetQuery, getSheetSnapshot, getSheetServerSnapshot);
   const sheetRef = useRef<HTMLElement>(null);
+  const skipRestoreFocusRef = useRef(false);
 
   const { onKeyDown, close } = useDialog(sheetRef, {
     active: open && isSheet,
     onClose,
     triggerSelector: "[data-ai-planner]",
     initialFocus: () => sheetRef.current?.querySelector<HTMLElement>("[data-chat-close]") ?? null,
+    skipRestoreFocusRef,
   });
 
   if (!open) return null;
@@ -91,6 +95,7 @@ export function TripChatDock({
         initialMessages={messages}
         onMessagesChange={onMessagesChange}
         pendingProposals={pendingProposals}
+        liveItemVersions={liveItemVersions}
         pendingProposalCount={pendingProposalCount}
         loading={loading}
         showJumpStrip={isSheet}
@@ -99,7 +104,10 @@ export function TripChatDock({
         onUndoDirectChange={onUndoDirectChange}
         onCleared={onCleared}
         onClose={isSheet ? close : onClose}
-        onJumpToPlan={() => onJumpToPlan(isSheet)}
+        onJumpToPlan={() => {
+          if (isSheet) skipRestoreFocusRef.current = true;
+          onJumpToPlan(isSheet);
+        }}
       />
     </div>
   );

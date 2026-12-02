@@ -147,6 +147,11 @@ export function TripPage({
     [items],
   );
 
+  const liveItemVersions = useMemo(
+    () => new Map<string, number>(items.map((item) => [item.id, item.version])),
+    [items],
+  );
+
   const proposalView = useMemo(
     () => (canEdit ? buildProposalView(pendingProposals, liveDays, itemDateById) : buildProposalView([], liveDays)),
     [canEdit, pendingProposals, liveDays, itemDateById],
@@ -391,8 +396,49 @@ export function TripPage({
     closeMenu: () => setMenuFor(null),
   });
 
+  // Move focus cleanly after a proposal card/overlay/bar disappears so keyboard focus never drops to body.
+  function focusAfterProposalAction(affectedItemId?: string, fallbackSelector?: string) {
+    requestAnimationFrame(() => {
+      const scope = root.current;
+      if (!scope) return;
+      const nextAction = scope.querySelector<HTMLElement>(
+        "[data-proposed-apply]:not([disabled]), [data-proposed-dismiss]:not([disabled]), [data-trip-proposal-banner] button:not([disabled])",
+      );
+      if (nextAction) {
+        nextAction.focus();
+        return;
+      }
+      const bar = scope.querySelector<HTMLElement>("[data-proposal-bar]");
+      if (bar) {
+        bar.focus();
+        return;
+      }
+      if (affectedItemId) {
+        const rowBtn = scope.querySelector<HTMLElement>(
+          `[data-timeline] [data-hl="${CSS.escape(affectedItemId)}"] [data-details], [data-timeline] [data-hl="${CSS.escape(affectedItemId)}"] button`,
+        );
+        if (rowBtn) {
+          rowBtn.focus();
+          return;
+        }
+      }
+      if (fallbackSelector) {
+        const fallback = scope.querySelector<HTMLElement>(fallbackSelector);
+        if (fallback) {
+          fallback.focus();
+          return;
+        }
+      }
+      scope.querySelector<HTMLElement>("#trip-title")?.focus();
+    });
+  }
+
   // CHAT-4: Apply a single proposed op or an entire proposal.
   async function applyProposal(proposalId: string, opId?: string) {
+    const targetOp = opId ? pendingProposals.find((p) => p.id === proposalId)?.ops.find((o) => o.opId === opId) : null;
+    const isDelete = targetOp?.kind === "delete_item";
+    const targetItemId = targetOp?.kind === "update_item" ? targetOp.itemId : undefined;
+    const afterDeleteSelector = isDelete ? nextFocusAfter(targetOp.itemId) : undefined;
     setProposalBusy(true);
     const res = await api<ApplyProposalResponse>(
       "POST",
@@ -425,10 +471,14 @@ export function TripPage({
         quiet: true,
       });
     }
+    focusAfterProposalAction(isDelete ? undefined : (targetItemId ?? res.data.appliedItemIds[0]), afterDeleteSelector);
   }
 
   // CHAT-4: Dismiss a single proposed op or discard an entire proposal.
   async function dismissProposal(proposalId: string, opId?: string) {
+    const targetOp = opId ? pendingProposals.find((p) => p.id === proposalId)?.ops.find((o) => o.opId === opId) : null;
+    const targetItemId =
+      targetOp && (targetOp.kind === "update_item" || targetOp.kind === "delete_item") ? targetOp.itemId : undefined;
     setProposalBusy(true);
     const res = await api<DismissProposalResponse>(
       "POST",
@@ -448,6 +498,7 @@ export function TripPage({
       setProposalConflicts((prev) => prev.filter((c) => !opIds.has(c.opId)));
     }
     toast({ message: opId ? "Proposal dismissed." : "Proposal discarded.", quiet: true });
+    focusAfterProposalAction(targetItemId);
   }
 
   async function applyAllProposals() {
@@ -500,6 +551,7 @@ export function TripPage({
     } else if (appliedAny) {
       toast({ message: "All proposed changes applied.", quiet: true });
     }
+    focusAfterProposalAction();
   }
 
   async function discardAllProposals() {
@@ -518,6 +570,7 @@ export function TripPage({
     setProposalBusy(false);
     setProposalConflicts([]);
     toast({ message: errorMessage ?? "All proposed changes discarded.", quiet: !errorMessage });
+    focusAfterProposalAction();
   }
 
   // CHAT-4: Undo a direct-applied AI change (either deleting a newly created item or restoring previous fields).
@@ -527,8 +580,13 @@ export function TripPage({
 
     if (payload.kind === "delete_created") {
       const live = itemsRef.current.find((candidate) => candidate.id === receipt.itemId);
-      const expectedVersion = live?.version ?? receipt.itemVersion;
-      const res = await api<void>("DELETE", `/api/trips/${trip.id}/items/${receipt.itemId}`, { expectedVersion });
+      if (live && live.version !== receipt.itemVersion) {
+        toast({ message: `"${receipt.title}" was changed manually since the AI added it, so Undo was skipped.` });
+        return false;
+      }
+      const res = await api<void>("DELETE", `/api/trips/${trip.id}/items/${receipt.itemId}`, {
+        expectedVersion: receipt.itemVersion,
+      });
       if (!res.ok) {
         toast({
           message: res.status === 409 ? "That event was changed since the AI added it." : res.message,
@@ -557,6 +615,10 @@ export function TripPage({
     }
     if (!live) {
       toast({ message: `"${receipt.title}" is no longer on this trip.` });
+      return false;
+    }
+    if (live.version !== receipt.itemVersion) {
+      toast({ message: `"${receipt.title}" was changed manually since the AI edit, so Undo was skipped.` });
       return false;
     }
 
@@ -616,13 +678,19 @@ export function TripPage({
     if (urlChanged) {
       router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
     }
-    requestAnimationFrame(() => {
+    const focusTarget = (attempts = 0) => {
+      const appRoot = document.getElementById("app-root");
+      if (appRoot?.inert && attempts < 4) {
+        requestAnimationFrame(() => focusTarget(attempts + 1));
+        return;
+      }
       const target = root.current?.querySelector<HTMLElement>("[data-proposal-bar]");
       if (!target) return;
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
       target.focus();
-    });
+    };
+    requestAnimationFrame(() => focusTarget());
   }
 
   const ownerOnlyPendingCount = canManage
@@ -826,6 +894,7 @@ export function TripPage({
           messages={chatMessages}
           onMessagesChange={setChatMessages}
           pendingProposals={pendingProposals}
+          liveItemVersions={liveItemVersions}
           aiConfigured={chatConfigured}
           hasItems={items.length > 0}
           pendingProposalCount={proposalView.pendingCount}
@@ -839,7 +908,9 @@ export function TripPage({
         />
       ) : null}
 
-      {canEdit && view === "itinerary" ? <AddFab onClick={() => panels.openAdd(all ? "" : day, "[data-fab]")} /> : null}
+      {canEdit && view === "itinerary" && proposalView.pendingCount === 0 ? (
+        <AddFab onClick={() => panels.openAdd(all ? "" : day, "[data-fab]")} />
+      ) : null}
 
       {(panels.panel?.kind === "event" && panels.item) || panels.panel?.kind === "add" ? (
         <EventPanel

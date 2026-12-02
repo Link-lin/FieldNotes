@@ -324,4 +324,37 @@ describe("proposal-view helpers (CHAT-4)", () => {
     expect(split.timed.map((x) => x.op.opId)).toEqual(["t1", "t2"]);
     expect(split.unscheduled.map((x) => x.op.opId)).toEqual(["u1", "u2"]);
   });
+
+  it("ignores orphaned update_item and delete_item ops whose targets are no longer in itemDateById", () => {
+    const p1 = proposal(
+      PROP_1,
+      [
+        {
+          opId: "upd-orphan",
+          kind: "update_item",
+          status: "pending",
+          itemId: ITEM_A,
+          itemTitle: "Manually deleted dinner",
+          baseVersion: 1,
+          patch: { localTime: "20:00" },
+          changes: [{ field: "localTime", before: "19:00", after: "20:00" }],
+        },
+        {
+          opId: "del-orphan",
+          kind: "delete_item",
+          status: "pending",
+          itemId: ITEM_B,
+          itemTitle: "Already removed tour",
+          baseVersion: 1,
+        },
+      ],
+      { summary: "Clean up old items" },
+    );
+
+    const view = buildProposalView([p1], ["2026-10-20"], new Map());
+    expect(view.pendingCount).toBe(0);
+    expect(view.editsByItemId.size).toBe(0);
+    expect(view.deletesByItemId.size).toBe(0);
+    expect(view.summaries).toEqual([]);
+  });
 });

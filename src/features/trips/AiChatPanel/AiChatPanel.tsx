@@ -35,6 +35,7 @@ export type AiChatPanelProps =
       initialMessages?: TripChatMessageDTO[];
       onMessagesChange?: (messages: TripChatMessageDTO[]) => void;
       pendingProposals?: TripProposalDTO[];
+      liveItemVersions?: ReadonlyMap<string, number>;
       pendingProposalCount: number;
       loading?: boolean;
       showJumpStrip?: boolean;
@@ -84,6 +85,11 @@ function nowIso(): string {
 
 function receiptKey(r: DirectChangeReceipt): string {
   return `${r.itemId}:${r.itemVersion}:${r.kind}`;
+}
+
+function clampChatContent(text: string): string {
+  if (text.length <= MAX_CHAT_MESSAGE_CHARS) return text;
+  return `${text.slice(0, MAX_CHAT_MESSAGE_CHARS - 1)}…`;
 }
 
 /** Keeps draftTrip compliant with `draftTripStatePartialSchema` even while the user is mid-typing a budget. */
@@ -150,7 +156,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
   const abortRef = useRef<AbortController | null>(null);
   const threadRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const clearBtnRef = useRef<HTMLButtonElement | null>(null);
   const keepClearBtnRef = useRef<HTMLButtonElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const stickToBottomRef = useRef(true);
   const streamingRef = useRef(false);
   const tripMessagesRef = useRef(tripMessages);
@@ -259,8 +267,19 @@ export function AiChatPanel(props: AiChatPanelProps) {
     return EXISTING_PLAN_STARTERS;
   }, [isTripMode, props]);
 
+  function focusComposerOrClose() {
+    requestAnimationFrame(() => {
+      if (textareaRef.current && !textareaRef.current.disabled) {
+        textareaRef.current.focus();
+      } else {
+        closeBtnRef.current?.focus();
+      }
+    });
+  }
+
   function stopStreaming() {
     abortRef.current?.abort();
+    focusComposerOrClose();
   }
 
   async function handleUndo(receipt: DirectChangeReceipt) {
@@ -290,6 +309,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
     setProposalMetaById({});
     setUndoStates({});
     props.onCleared();
+    focusComposerOrClose();
   }
 
   async function sendPrompt(rawText: string) {
@@ -427,6 +447,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
       setStreamingText("");
       setLiveReceipts([]);
       setLiveProposal(null);
+      if (!res.ok && res.aborted) focusComposerOrClose();
       return;
     }
 
@@ -448,7 +469,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
     const res = await streamAiChat(
       "/api/ai/chat/draft",
       {
-        messages: nextMessages.slice(-MAX_DRAFT_CHAT_MESSAGES),
+        messages: nextMessages
+          .slice(-MAX_DRAFT_CHAT_MESSAGES)
+          .map((m) => ({ role: m.role, content: clampChatContent(m.content) })),
         draftTrip: sanitizeDraftTrip(props.draftTrip),
         draftItems: props.draftItems.slice(0, MAX_DRAFT_ITEMS),
       },
@@ -468,8 +491,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
             props.onDraftProposal(event.summary, event.ops);
           } else if (event.type === "done") {
             draftTurn.gotDone = true;
-            const content =
-              event.message.content || draftTurn.text || (draftTurn.proposal ? draftTurn.proposal.summary : "");
+            const content = clampChatContent(
+              event.message.content || draftTurn.text || (draftTurn.proposal ? draftTurn.proposal.summary : ""),
+            );
             const assistantIndex = nextMessages.length;
             if (draftTurn.proposal) {
               const savedBadge = draftTurn.proposal;
@@ -504,7 +528,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
       }
       props.onMessagesChange([
         ...nextMessages,
-        { role: "assistant", content: draftTurn.text.trim() || draftTurn.proposal!.summary },
+        { role: "assistant", content: clampChatContent(draftTurn.text.trim() || draftTurn.proposal!.summary) },
       ]);
     } else if (draftTurn.gotError && !hasPartial) {
       props.onMessagesChange(previousMessages);
@@ -512,6 +536,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
 
     setStreamingText("");
     setLiveProposal(null);
+    if (!res.ok && res.aborted) focusComposerOrClose();
   }
 
   function handleFormSubmit(e: React.FormEvent) {
@@ -545,6 +570,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
         <div className={styles.barActions}>
           {isTripMode && tripMessages.length > 0 && !streaming ? (
             <Button
+              ref={clearBtnRef}
               variant="quiet"
               onClick={() => setConfirmClear((v) => !v)}
               disabled={clearing}
@@ -555,6 +581,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
           ) : null}
           {isTripMode && props.onClose ? (
             <button
+              ref={closeBtnRef}
               type="button"
               className={styles.close}
               data-chat-close
@@ -576,12 +603,21 @@ export function AiChatPanel(props: AiChatPanelProps) {
             if (e.key === "Escape") {
               e.stopPropagation();
               setConfirmClear(false);
+              requestAnimationFrame(() => clearBtnRef.current?.focus());
             }
           }}
         >
           <p className={styles.confirmText}>Clear this chat and discard any pending proposals?</p>
           <div className="cluster">
-            <Button ref={keepClearBtnRef} variant="quiet" onClick={() => setConfirmClear(false)} disabled={clearing}>
+            <Button
+              ref={keepClearBtnRef}
+              variant="quiet"
+              onClick={() => {
+                setConfirmClear(false);
+                requestAnimationFrame(() => clearBtnRef.current?.focus());
+              }}
+              disabled={clearing}
+            >
               Keep
             </Button>
             <Button variant="danger" onClick={() => void handleConfirmClear()} disabled={clearing}>
@@ -603,9 +639,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
         {!resolvedConfigured ? (
           <div className={styles.unconfigured}>
             <Banner tone="info" role="status">
-              <p className={styles.unconfiguredTitle}>AI Planner isn’t configured on this server</p>
+              <p className={styles.unconfiguredTitle}>AI Planner isn’t enabled on this server</p>
               <p className={styles.unconfiguredBody}>
-                Set <code>AI_BASE_URL</code> to enable in-app trip planning. Manual planning on the left works normally.
+                You can still plan and edit trips manually using the form and itinerary tools.
               </p>
             </Banner>
           </div>
@@ -658,6 +694,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
                   {directChanges.map((receipt) => {
                     const key = receiptKey(receipt);
                     const state = undoStates[key] ?? "idle";
+                    const liveVersion = props.liveItemVersions?.get(receipt.itemId);
+                    const isStale = liveVersion !== undefined && liveVersion !== receipt.itemVersion;
+                    const canUndo = Boolean(receipt.undoPayload) && !isStale;
                     return (
                       <div key={key} className={styles.receiptCard} data-receipt>
                         <div className={styles.receiptHead}>
@@ -667,23 +706,27 @@ export function AiChatPanel(props: AiChatPanelProps) {
                           <strong className={styles.receiptTitle}>{receipt.title}</strong>
                         </div>
                         <p className={styles.receiptSummary}>{receipt.summary}</p>
-                        <div className={styles.receiptActions}>
-                          {state === "undone" ? (
-                            <span className={cx("mono", styles.undoneLabel)}>Undone</span>
-                          ) : (
-                            <Button
-                              variant="quiet"
-                              disabled={state === "undoing"}
-                              onClick={() => void handleUndo(receipt)}
-                            >
-                              <ResetIcon />
-                              {state === "undoing" ? "Undoing…" : state === "error" ? "Retry undo" : "Undo"}
-                            </Button>
-                          )}
-                          {state === "error" ? (
-                            <span className={styles.inlineError}>Couldn’t undo that change.</span>
-                          ) : null}
-                        </div>
+                        {state === "undone" || isStale || canUndo ? (
+                          <div className={styles.receiptActions}>
+                            {state === "undone" ? (
+                              <span className={cx("mono", styles.undoneLabel)}>Undone</span>
+                            ) : isStale ? (
+                              <span className={cx("mono", styles.undoneLabel)}>Edited since</span>
+                            ) : (
+                              <Button
+                                variant="quiet"
+                                disabled={state === "undoing"}
+                                onClick={() => void handleUndo(receipt)}
+                              >
+                                <ResetIcon />
+                                {state === "undoing" ? "Undoing…" : state === "error" ? "Retry undo" : "Undo"}
+                              </Button>
+                            )}
+                            {state === "error" && !isStale ? (
+                              <span className={styles.inlineError}>Couldn’t undo that change.</span>
+                            ) : null}
+                          </div>
+                        ) : null}
                       </div>
                     );
                   })}
@@ -843,7 +886,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
                 ? isTripMode
                   ? "Ask to add, move, or refine…"
                   : "Describe your trip idea…"
-                : "AI Planner not configured"
+                : "AI Planner unavailable"
             }
             onChange={(e) => {
               setInput(e.target.value);

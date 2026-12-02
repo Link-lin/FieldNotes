@@ -57,6 +57,7 @@
     --header-bg: rgba(255, 255, 255, 0.72);
     --header-shadow: 0 0.5px 0 rgba(0, 0, 0, 0.12);
     --header-gap: var(--space-4);
+    --header-h: 96px;
     --wave-layer: none;
     --wave-drift: none;
     --day-panel-bg: var(--surface-raised);
