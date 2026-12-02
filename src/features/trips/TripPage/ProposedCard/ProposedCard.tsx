@@ -1,11 +1,19 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { AddItemOp, AiProposedItem, ApplyProposalOverride, DeleteItemOp, UpdateItemOp } from "@/shared/ai-chat";
+import type {
+  AddItemOp,
+  AiProposedItem,
+  ApplyProposalOverride,
+  DeleteItemOp,
+  EmailEvidence,
+  EmailVerifiedBooking,
+  UpdateItemOp,
+} from "@/shared/ai-chat";
 import type { PlanItemDTO } from "@/shared/dto";
 import { formatMoney } from "@/shared/money";
 import { Button } from "@/components/ui/Button/Button";
-import { CheckIcon, EditIcon, PinIcon, PlaneIcon, TrashIcon } from "@/components/ui/Icon/icons";
+import { CheckIcon, EditIcon, MailIcon, PinIcon, PlaneIcon, TrashIcon, WarnIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { cx } from "@/lib/cx";
 import { TYPE_LABEL } from "@/lib/format";
@@ -51,11 +59,44 @@ function proposedTimeLine(item: AiProposedItem, tripZone: string): string | null
   return `${item.localTime}${zoneSuffix}${durSuffix}`;
 }
 
+function shortEmailSender(sender: string): string {
+  const trimmed = sender.trim();
+  if (!trimmed) return "Gmail";
+  const match = trimmed.match(/^"?([^"<]+?)"?\s*<[^>]+>$/);
+  return match?.[1]?.trim() || trimmed;
+}
+
+function shortEmailDate(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const parsed = Date.parse(trimmed);
+  if (Number.isNaN(parsed)) return trimmed.slice(0, 24);
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(
+    new Date(parsed),
+  );
+}
+
+function EmailAttribution({ evidence }: { evidence: EmailEvidence }) {
+  const sender = shortEmailSender(evidence.sender);
+  const date = shortEmailDate(evidence.date);
+  const tooltip = [evidence.subject, evidence.sender, evidence.date].filter(Boolean).join(" · ");
+  return (
+    <div className={styles.emailSource} data-email-source title={tooltip || undefined}>
+      <MailIcon />
+      <span className={styles.emailSourceText}>
+        From email · {sender}
+        {date ? ` · ${date}` : ""}
+      </span>
+    </div>
+  );
+}
+
 type CardProps = {
   proposalId: string;
   op: AddItemOp;
   tripZone: string;
   busy?: boolean;
+  isSharedTrip?: boolean;
   recentCurrencies?: string[];
   defaultCurrency?: string;
   onApply: (proposalId: string, opId: string, override?: ApplyProposalOverride) => Promise<string | null> | void;
@@ -63,7 +104,7 @@ type CardProps = {
 };
 
 /**
- * CHAT-4: Distinct proposed ghost card for an `add_item` op rendered directly in-place on its day
+ * CHAT-4, GMAIL-4: Distinct proposed ghost card for an `add_item` op rendered directly in-place on its day
  * section (or Undated section), with per-item Apply, inline Edit before accepting, and Dismiss actions.
  */
 export function ProposedCard({
@@ -71,6 +112,7 @@ export function ProposedCard({
   op,
   tripZone,
   busy = false,
+  isSharedTrip = false,
   recentCurrencies = [],
   defaultCurrency,
   onApply,
@@ -80,7 +122,9 @@ export function ProposedCard({
   const [serverError, setServerError] = useState<string | null>(null);
   const editBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const { item } = op;
+  const { item, emailEvidence, emailVerifiedBooking } = op;
+  const isBookedFromEmail = Boolean(emailEvidence && emailVerifiedBooking?.bookingStatus === "booked");
+  const isConfirmedQuote = Boolean(emailEvidence && emailVerifiedBooking?.priceLabel === "quote");
   const timeText = proposedTimeLine(item, tripZone);
   const isFlight = item.type === "flight";
   const carrier = isFlight ? [item.airline, item.flightNumber].filter(Boolean).join(" ") : "";
@@ -94,9 +138,12 @@ export function ProposedCard({
     requestAnimationFrame(() => editBtnRef.current?.focus());
   }
 
-  async function saveAndApply(edited: AiProposedItem) {
+  async function saveAndApply(edited: AiProposedItem, nextVerified?: EmailVerifiedBooking) {
     setServerError(null);
-    const err = await onApply(proposalId, op.opId, { item: edited });
+    const err = await onApply(proposalId, op.opId, {
+      item: edited,
+      ...(emailEvidence && nextVerified !== undefined ? { emailVerifiedBooking: nextVerified } : {}),
+    });
     if (typeof err === "string" && err) {
       setServerError(err);
     }
@@ -152,9 +199,13 @@ export function ProposedCard({
         ) : null}
       </div>
 
+      {emailEvidence ? <EmailAttribution evidence={emailEvidence} /> : null}
+
       {editing ? (
         <ProposedItemEditor
           item={item}
+          emailVerified={Boolean(emailEvidence)}
+          initialEmailVerifiedBooking={emailVerifiedBooking}
           recentCurrencies={recentCurrencies}
           fallbackCurrency={defaultCurrency}
           submitLabel="Save & Apply"
@@ -194,18 +245,30 @@ export function ProposedCard({
             </span>
           ) : null}
 
-          {item.plannedPrice || item.bookingStatus === "needs_booking" ? (
+          {item.plannedPrice || isBookedFromEmail || item.bookingStatus === "needs_booking" ? (
             <div className={styles.tags}>
               {item.plannedPrice ? (
                 <Tag tone="price">
-                  {formatMoney(item.plannedPrice.amount, item.plannedPrice.currency)} · unverified estimate
+                  {formatMoney(item.plannedPrice.amount, item.plannedPrice.currency)} ·{" "}
+                  {isConfirmedQuote ? "confirmed quote" : "unverified estimate"}
                 </Tag>
               ) : null}
-              {item.bookingStatus === "needs_booking" ? <Tag tone="need">Needs booking</Tag> : null}
+              {isBookedFromEmail ? (
+                <Tag tone="booked">Booked</Tag>
+              ) : item.bookingStatus === "needs_booking" ? (
+                <Tag tone="need">Needs booking</Tag>
+              ) : null}
             </div>
           ) : null}
 
           {item.notes ? <p className={styles.notes}>{item.notes}</p> : null}
+
+          {isSharedTrip && emailEvidence ? (
+            <p className={styles.sharedNote} data-card-shared-caution>
+              <WarnIcon />
+              <span>Shared trip — confirmation codes in notes are visible to everyone invited.</span>
+            </p>
+          ) : null}
         </>
       )}
     </article>
@@ -217,6 +280,7 @@ type EditOverlayProps = {
   proposalId: string;
   op: UpdateItemOp;
   busy?: boolean;
+  isSharedTrip?: boolean;
   recentCurrencies?: string[];
   defaultCurrency?: string;
   onApply: (proposalId: string, opId: string, override?: ApplyProposalOverride) => Promise<string | null> | void;
@@ -224,7 +288,7 @@ type EditOverlayProps = {
 };
 
 /**
- * CHAT-4: Compact inline diff overlay inside an existing EventRow for a pending `update_item` op.
+ * CHAT-4, GMAIL-4: Compact inline diff overlay inside an existing EventRow for a pending `update_item` op.
  * Keeps the parent row manually editable while letting the user apply, edit before applying, or dismiss.
  */
 export function ProposedEditOverlay({
@@ -232,6 +296,7 @@ export function ProposedEditOverlay({
   proposalId,
   op,
   busy = false,
+  isSharedTrip = false,
   recentCurrencies = [],
   defaultCurrency,
   onApply,
@@ -240,6 +305,10 @@ export function ProposedEditOverlay({
   const [editing, setEditing] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const editBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const { emailEvidence, emailVerifiedBooking } = op;
+  const isBookedFromEmail = Boolean(emailEvidence && emailVerifiedBooking?.bookingStatus === "booked");
+  const isConfirmedQuote = Boolean(emailEvidence && emailVerifiedBooking?.priceLabel === "quote");
 
   const changes =
     op.changes.length > 0
@@ -252,14 +321,22 @@ export function ProposedEditOverlay({
     requestAnimationFrame(() => editBtnRef.current?.focus());
   }
 
-  async function saveAndApply(edited: AiProposedItem) {
+  async function saveAndApply(edited: AiProposedItem, nextVerified?: EmailVerifiedBooking) {
     setServerError(null);
     const patch = buildPatchFromEditedItem(item, edited);
-    if (Object.keys(patch).length === 0) {
+    const hasVerified = Boolean(
+      emailEvidence &&
+      nextVerified &&
+      (nextVerified.bookingStatus !== undefined || nextVerified.priceLabel !== undefined),
+    );
+    if (Object.keys(patch).length === 0 && !hasVerified) {
       setServerError("Change at least one field, or click Cancel.");
       return;
     }
-    const err = await onApply(proposalId, op.opId, { patch });
+    const err = await onApply(proposalId, op.opId, {
+      patch,
+      ...(emailEvidence && nextVerified !== undefined ? { emailVerifiedBooking: nextVerified } : {}),
+    });
     if (typeof err === "string" && err) {
       setServerError(err);
     }
@@ -316,11 +393,15 @@ export function ProposedEditOverlay({
         ) : null}
       </div>
 
+      {emailEvidence ? <EmailAttribution evidence={emailEvidence} /> : null}
+
       {editing ? (
         <ProposedItemEditor
           item={mergeItemWithPatch(item, op.patch)}
           isBookedLocked={item.bookingStatus === "booked"}
           lockType={item.type === "flight"}
+          emailVerified={Boolean(emailEvidence)}
+          initialEmailVerifiedBooking={emailVerifiedBooking}
           recentCurrencies={recentCurrencies}
           fallbackCurrency={defaultCurrency}
           submitLabel="Save & Apply"
@@ -330,18 +411,32 @@ export function ProposedEditOverlay({
           onCancel={cancelEdit}
         />
       ) : (
-        <ul className={styles.changeList}>
-          {changes.map((c, idx) => (
-            <li key={`${c.field}-${idx}`} className={styles.changeItem}>
-              <span className={cx("mono", styles.changeField)}>{labelForField(c.field)}:</span>
-              <span className={styles.before}>{c.before ?? "None"}</span>
-              <span className={styles.arrow} aria-hidden="true">
-                →
-              </span>
-              <span className={styles.after}>{c.after ?? "Cleared"}</span>
-            </li>
-          ))}
-        </ul>
+        <>
+          {isBookedFromEmail || isConfirmedQuote ? (
+            <div className={styles.tags}>
+              {isBookedFromEmail ? <Tag tone="booked">Booked</Tag> : null}
+              {isConfirmedQuote ? <Tag tone="price">Confirmed quote</Tag> : null}
+            </div>
+          ) : null}
+          <ul className={styles.changeList}>
+            {changes.map((c, idx) => (
+              <li key={`${c.field}-${idx}`} className={styles.changeItem}>
+                <span className={cx("mono", styles.changeField)}>{labelForField(c.field)}:</span>
+                <span className={styles.before}>{c.before ?? "None"}</span>
+                <span className={styles.arrow} aria-hidden="true">
+                  →
+                </span>
+                <span className={styles.after}>{c.after ?? "Cleared"}</span>
+              </li>
+            ))}
+          </ul>
+          {isSharedTrip && emailEvidence ? (
+            <p className={styles.sharedNote} data-card-shared-caution>
+              <WarnIcon />
+              <span>Shared trip — confirmation codes in notes are visible to everyone invited.</span>
+            </p>
+          ) : null}
+        </>
       )}
     </div>
   );

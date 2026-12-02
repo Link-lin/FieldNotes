@@ -1,7 +1,9 @@
 /* Proposed ghost cards and inline edit/delete overlays (CHAT-4). Role tokens only. */
 .card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
+  min-width: 0;
   padding: var(--space-3) var(--space-4);
   border: max(1.5px, var(--stroke)) dashed var(--accent-ink);
   border-radius: var(--radius-lg);
@@ -158,10 +160,66 @@
   overflow-wrap: anywhere;
 }
 
+.emailSource {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  min-width: 0;
+  width: fit-content;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: var(--stroke) solid var(--card-outline);
+  background: var(--surface-raised);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.emailSource svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--ink);
+}
+
+.emailSourceText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sharedNote {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--caution-soft);
+  color: var(--caution-ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.sharedNote svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  margin-top: 2px;
+}
+
 /* Inline proposed edit strip inside an existing EventRow */
 .editOverlay {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
+  min-width: 0;
   padding: var(--space-2) var(--space-3);
   border: max(1.5px, var(--stroke)) dashed var(--accent-ink);
   border-radius: var(--radius-md);
@@ -217,7 +275,9 @@
 /* Inline proposed deletion strip inside an existing EventRow */
 .deleteOverlay {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
+  min-width: 0;
   padding: var(--space-2) var(--space-3);
   border: max(1.5px, var(--stroke)) dashed var(--danger-ink);
   border-radius: var(--radius-md);

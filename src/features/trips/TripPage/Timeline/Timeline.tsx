@@ -26,6 +26,7 @@ type Props = {
   editsByItemId?: ReadonlyMap<string, ProposedEdit>;
   deletesByItemId?: ReadonlyMap<string, ProposedDelete>;
   proposalBusy?: boolean;
+  isSharedTrip?: boolean;
   recentCurrencies?: string[];
   defaultCurrency?: string;
   onApplyProposalOp?: (
@@ -96,6 +97,7 @@ export function Timeline({
   editsByItemId,
   deletesByItemId,
   proposalBusy = false,
+  isSharedTrip = false,
   recentCurrencies = [],
   defaultCurrency,
   onApplyProposalOp,
@@ -127,6 +129,7 @@ export function Timeline({
             pendingEdit={editsByItemId?.get(entry.item.id) ?? null}
             pendingDelete={deletesByItemId?.get(entry.item.id) ?? null}
             proposalBusy={proposalBusy}
+            isSharedTrip={isSharedTrip}
             recentCurrencies={recentCurrencies}
             defaultCurrency={defaultCurrency}
             onApplyProposalOp={onApplyProposalOp}
@@ -139,6 +142,7 @@ export function Timeline({
               op={entry.addition.op}
               tripZone={tripZone}
               busy={proposalBusy}
+              isSharedTrip={isSharedTrip}
               recentCurrencies={recentCurrencies}
               defaultCurrency={defaultCurrency}
               onApply={onApplyProposalOp!}

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { DirectChangeReceipt, TripChatMessageDTO, TripProposalDTO } from "@/shared/ai-chat";
+import type { GmailConnectionState } from "@/shared/dto";
 import { AiChatPanel, type AiAutoPrompt, type AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { useDialog } from "@/lib/use-dialog";
 import styles from "./TripChatDock.module.css";
@@ -75,6 +76,8 @@ export type TripChatDockProps = {
   pendingProposals: TripProposalDTO[];
   liveItemVersions?: ReadonlyMap<string, number>;
   aiConfigured: boolean;
+  gmailStatus?: GmailConnectionState;
+  onGmailExpired?: () => void;
   hasItems: boolean;
   pendingProposalCount: number;
   loading?: boolean;
@@ -126,6 +129,8 @@ export function TripChatDock({
   pendingProposals,
   liveItemVersions,
   aiConfigured,
+  gmailStatus = "disconnected",
+  onGmailExpired,
   hasItems,
   pendingProposalCount,
   loading = false,
@@ -249,6 +254,8 @@ export function TripChatDock({
         tripTitle={tripTitle}
         hasItems={hasItems}
         aiConfigured={aiConfigured}
+        gmailStatus={gmailStatus}
+        onGmailExpired={onGmailExpired}
         initialMessages={messages}
         onMessagesChange={onMessagesChange}
         pendingProposals={pendingProposals}

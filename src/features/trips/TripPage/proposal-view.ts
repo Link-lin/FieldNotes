@@ -69,6 +69,8 @@ export type ProposalView = {
   pendingCountByDate: Map<string, number>;
   /** Unique summaries of proposals that still have at least one pending op. */
   summaries: string[];
+  /** True when any pending add/update op carries verified Gmail emailEvidence (GMAIL-5). */
+  hasEmailEvidence: boolean;
 };
 
 /** The YYYY-MM-DD date a proposed item belongs on, or null if undated. */
@@ -132,6 +134,7 @@ export function buildProposalView(
   const pendingCountByDate = new Map<string, number>();
   const summarySet = new Set<string>();
   let pendingCount = 0;
+  let hasEmailEvidence = false;
 
   const bumpDate = (date: string | null | undefined) => {
     if (!date) return;
@@ -152,6 +155,7 @@ export function buildProposalView(
       if (op.kind === "set_trip_details") {
         tripDetailOp = { proposalId: proposal.id, op };
       } else if (op.kind === "add_item") {
+        if (op.emailEvidence) hasEmailEvidence = true;
         const entry: ProposedAddition = { proposalId: proposal.id, op };
         const date = proposedItemDate(op.item);
         if (date) {
@@ -165,6 +169,7 @@ export function buildProposalView(
           else undatedOtherAdditions.push(entry);
         }
       } else if (op.kind === "update_item") {
+        if (op.emailEvidence) hasEmailEvidence = true;
         editsByItemId.set(op.itemId, { proposalId: proposal.id, op });
         bumpDate(itemDateById?.get(op.itemId));
       } else if (op.kind === "delete_item") {
@@ -295,5 +300,6 @@ export function buildProposalView(
     extraDates,
     pendingCountByDate,
     summaries: [...summarySet],
+    hasEmailEvidence,
   };
 }
