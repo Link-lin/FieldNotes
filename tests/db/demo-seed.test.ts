@@ -6,6 +6,8 @@ import { listInvitations } from "@/server/modules/invitations/invitations.servic
 import { getTripDetail } from "@/server/modules/trips/trips.service";
 import { actorFor } from "@/server/auth/actor";
 import { flightReadyToBook } from "@/shared/booking";
+import { addDays } from "@/shared/time";
+import { computeLodgingByNight, computeTripSanityChecks, continuingLodgingForDate } from "@/shared/trip-insights";
 import { upNext } from "@/features/trips/trip-days";
 import {
   HAWAII_TITLE,
@@ -112,6 +114,15 @@ describe("test trips seed", () => {
     expect(detail.plannedTotals.map((t) => t.currency).sort()).toEqual(["EUR", "USD"]);
     expect(detail.budgetComparison).toMatchObject({ currency: "USD", over: false });
     expect(detail.plannedTotals.find((t) => t.currency === "USD")!.unverifiedCount).toBeGreaterThan(0);
+
+    // On-the-road essentials: day titles/notes (PLAN-7), multi-night continuing stays (PLAN-6), and sanity checks (PLAN-8).
+    expect(Object.keys(detail.dayNotes).length).toBeGreaterThanOrEqual(3);
+    expect(detail.dayNotes[detail.trip.startDate]?.title).toBe("Touchdown on Oʻahu");
+    const lodgingByNight = computeLodgingByNight(items);
+    expect(continuingLodgingForDate(lodgingByNight, addDays(detail.trip.startDate, 1)).length).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(computeTripSanityChecks(detail.trip, items).length).toBeGreaterThanOrEqual(1);
   });
 
   it("adds sharing entries in every state, a shared trip, a past trip over budget and an empty trip", async () => {
