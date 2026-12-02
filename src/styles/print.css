@@ -1,0 +1,85 @@
+/*
+ * TRIP-12: Clean monochrome print / Save PDF stylesheet for trip itineraries.
+ * Intentionally unlayered so print resets win cleanly over every theme (Paper, Instrument, Archipelago).
+ */
+@media print {
+  @page {
+    margin: 14mm 12mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #111 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body::before {
+    display: none !important;
+  }
+
+  [data-print-hide],
+  [data-chat-dock],
+  [data-fab],
+  [data-proposal-bar],
+  [data-trip-proposal-banner],
+  [data-offline-banner],
+  [data-set-budget],
+  [role="dialog"] {
+    display: none !important;
+  }
+
+  /* Hide interactive map chrome while keeping the printable itinerary full-width and readable. */
+  [data-map-panel] {
+    display: none !important;
+  }
+
+  /* Strip shadows and heavy theme decorations for crisp paper/PDF output. */
+  section,
+  article,
+  aside,
+  header,
+  div,
+  button,
+  li {
+    box-shadow: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  [data-day-section] {
+    background: #fff !important;
+    border: 0 !important;
+    border-top: 1px solid #ccc !important;
+    border-radius: 0 !important;
+    padding: 12px 0 6px !important;
+  }
+
+  [data-day-section]:first-child {
+    border-top: 0 !important;
+    padding-top: 0 !important;
+  }
+
+  [data-day-section] > div:first-child {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  [data-stay-strip] button {
+    background: #f7f7f7 !important;
+    border: 1px solid #ccc !important;
+    color: #111 !important;
+  }
+
+  [data-day-note] {
+    background: #f7f7f7 !important;
+    border-left: 3px solid #444 !important;
+    color: #222 !important;
+  }
+
+  a {
+    color: #111 !important;
+    text-decoration: none !important;
+  }
+}

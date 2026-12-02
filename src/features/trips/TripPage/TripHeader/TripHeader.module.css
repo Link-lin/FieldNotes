@@ -114,6 +114,17 @@
   padding-top: var(--space-1);
 }
 
+.exportMenu {
+  display: inline-flex;
+}
+
+.exportPopup {
+  left: 0;
+  right: auto;
+  top: calc(100% + 6px);
+  min-width: 224px;
+}
+
 .keyCap {
   display: contents;
 }
@@ -219,7 +230,8 @@
   gap: var(--space-4);
 }
 
-:global([data-theme="instrument"]) .actions > .action {
+:global([data-theme="instrument"]) .actions > .action,
+:global([data-theme="instrument"]) .actions > .exportMenu > .action {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
@@ -237,7 +249,9 @@
 }
 
 :global([data-theme="instrument"]) .actions > .action:hover,
-:global([data-theme="instrument"]) .actions > .action:active {
+:global([data-theme="instrument"]) .actions > .action:active,
+:global([data-theme="instrument"]) .actions > .exportMenu > .action:hover,
+:global([data-theme="instrument"]) .actions > .exportMenu > .action:active {
   background: transparent;
   box-shadow: none;
   color: var(--ink);
@@ -245,7 +259,8 @@
   opacity: 1;
 }
 
-:global([data-theme="instrument"]) .actions > .action:focus-visible {
+:global([data-theme="instrument"]) .actions > .action:focus-visible,
+:global([data-theme="instrument"]) .actions > .exportMenu > .action:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 4px;
 }
@@ -271,11 +286,13 @@
   height: 18px;
 }
 
-:global([data-theme="instrument"]) .actions > .action:hover .keyCap {
+:global([data-theme="instrument"]) .actions > .action:hover .keyCap,
+:global([data-theme="instrument"]) .actions > .exportMenu > .action:hover .keyCap {
   border-color: var(--ink);
 }
 
-:global([data-theme="instrument"]) .actions > .action:active .keyCap {
+:global([data-theme="instrument"]) .actions > .action:active .keyCap,
+:global([data-theme="instrument"]) .actions > .exportMenu > .action:active .keyCap {
   transform: var(--button-press);
   box-shadow: var(--shadow-key-pressed);
 }
@@ -333,7 +350,8 @@
   display: contents;
 }
 
-:global([data-theme="archipelago"]) .actions > .action {
+:global([data-theme="archipelago"]) .actions > .action,
+:global([data-theme="archipelago"]) .actions > .exportMenu > .action {
   min-height: 38px;
   padding: 9px 16px;
   font-size: var(--text-md);
@@ -345,13 +363,15 @@
   font-weight: 700;
 }
 
-:global([data-theme="archipelago"]) .actions > .action:hover {
+:global([data-theme="archipelago"]) .actions > .action:hover,
+:global([data-theme="archipelago"]) .actions > .exportMenu > .action:hover {
   background: var(--surface-raised);
   color: var(--ink);
   opacity: 1;
 }
 
-:global([data-theme="archipelago"]) .actions > .action:active {
+:global([data-theme="archipelago"]) .actions > .action:active,
+:global([data-theme="archipelago"]) .actions > .exportMenu > .action:active {
   transform: var(--button-press);
   box-shadow: var(--button-shadow-active);
 }
@@ -398,18 +418,21 @@
     gap: var(--space-2);
   }
 
-  .actions > .action {
+  .actions > .action,
+  .actions > .exportMenu > .action {
     padding-inline: 11px;
     font-size: var(--text-sm);
   }
 
-  :global([data-theme="archipelago"]) .actions > .action {
+  :global([data-theme="archipelago"]) .actions > .action,
+  :global([data-theme="archipelago"]) .actions > .exportMenu > .action {
     padding: 7px 11px;
     gap: 5px;
     font-size: var(--text-xs);
   }
 
-  :global([data-theme="archipelago"]) .actions > .action:not(.addAction) .keyCap {
+  :global([data-theme="archipelago"]) .actions > .action:not(.addAction) .keyCap,
+  :global([data-theme="archipelago"]) .actions > .exportMenu > .action .keyCap {
     display: none;
   }
 
@@ -417,7 +440,8 @@
     gap: var(--space-3);
   }
 
-  :global([data-theme="instrument"]) .actions > .action {
+  :global([data-theme="instrument"]) .actions > .action,
+  :global([data-theme="instrument"]) .actions > .exportMenu > .action {
     padding: 0;
   }
 }
@@ -512,7 +536,8 @@
     gap: var(--space-2);
   }
 
-  :global([data-theme="archipelago"]) .actions > .action {
+  :global([data-theme="archipelago"]) .actions > .action,
+  :global([data-theme="archipelago"]) .actions > .exportMenu > .action {
     padding: 8px 11px;
     gap: 5px;
     font-size: var(--text-sm);
@@ -537,6 +562,11 @@
     width: 100%;
   }
 
+  .actions > .exportMenu {
+    display: flex;
+    width: 100%;
+  }
+
   .actions:has(> :only-child) {
     grid-template-columns: auto;
     justify-content: start;
@@ -550,11 +580,13 @@
 
   .actions:has(> :nth-child(3):last-child) > .addAction,
   .actions:has(> :nth-child(4):last-child) > .addAction,
-  .actions:has(> :nth-child(5):last-child) > .addAction {
+  .actions:has(> :nth-child(5):last-child) > .addAction,
+  .actions:has(> :nth-child(6):last-child) > .addAction {
     grid-column: 1 / -1;
   }
 
-  .actions > .action {
+  .actions > .action,
+  .actions > .exportMenu > .action {
     width: 100%;
     justify-content: center;
     gap: 5px;
@@ -567,7 +599,8 @@
   }
 
   /* Multi-button secondary pills omit leading icons on narrow phones so labels fit without overflowing at 320-360 px. */
-  .actions:not(:has(> :only-child)) > .action:not(.addAction) .keyCap {
+  .actions:not(:has(> :only-child)) > .action:not(.addAction) .keyCap,
+  .actions:not(:has(> :only-child)) > .exportMenu > .action .keyCap {
     display: none;
   }
 
@@ -577,7 +610,8 @@
     white-space: nowrap;
   }
 
-  :global([data-theme="archipelago"]) .actions > .action {
+  :global([data-theme="archipelago"]) .actions > .action,
+  :global([data-theme="archipelago"]) .actions > .exportMenu > .action {
     min-height: 44px;
     padding: 8px 6px;
     font-size: var(--text-xs);
@@ -586,7 +620,8 @@
     white-space: normal;
   }
 
-  :global([data-theme="archipelago"]) .actions:not(:has(> :only-child)) > .action:not(.addAction) .keyCap {
+  :global([data-theme="archipelago"]) .actions:not(:has(> :only-child)) > .action:not(.addAction) .keyCap,
+  :global([data-theme="archipelago"]) .actions:not(:has(> :only-child)) > .exportMenu > .action .keyCap {
     display: none;
   }
 
@@ -596,10 +631,10 @@
     white-space: nowrap;
   }
 
-  /* Instrument: round keys always stay on one even row (1, 2, 3, or 4 columns matching count). */
+  /* Instrument: round keys in neat balanced rows (1-4 on one row, 5-6 in two 3-column rows so labels never crowd). */
   :global([data-theme="instrument"]) .actions {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--space-2);
+    gap: var(--space-3) var(--space-2);
   }
 
   :global([data-theme="instrument"]) .actions:has(> :only-child) {
@@ -610,28 +645,53 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  :global([data-theme="instrument"]) .actions:has(> :nth-child(3):last-child) {
+  :global([data-theme="instrument"]) .actions:has(> :nth-child(3):last-child),
+  :global([data-theme="instrument"]) .actions:has(> :nth-child(5):last-child),
+  :global([data-theme="instrument"]) .actions:has(> :nth-child(6):last-child) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  :global([data-theme="instrument"]) .actions:has(> :nth-child(5):last-child) {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 
   :global([data-theme="instrument"]) .actions:has(> :nth-child(3):last-child) > .addAction,
   :global([data-theme="instrument"]) .actions:has(> :nth-child(4):last-child) > .addAction,
-  :global([data-theme="instrument"]) .actions:has(> :nth-child(5):last-child) > .addAction {
+  :global([data-theme="instrument"]) .actions:has(> :nth-child(5):last-child) > .addAction,
+  :global([data-theme="instrument"]) .actions:has(> :nth-child(6):last-child) > .addAction {
     grid-column: auto;
   }
 
-  :global([data-theme="instrument"]) .actions > .action {
+  :global([data-theme="instrument"]) .actions > .action,
+  :global([data-theme="instrument"]) .actions > .exportMenu > .action {
     min-width: 0;
     min-height: 0;
     padding: 0;
     white-space: normal;
   }
 
-  :global([data-theme="instrument"]) .actions:not(:has(> :only-child)) > .action:not(.addAction) .keyCap {
+  :global([data-theme="instrument"]) .actions:not(:has(> :only-child)) > .action:not(.addAction) .keyCap,
+  :global([data-theme="instrument"]) .actions:not(:has(> :only-child)) > .exportMenu > .action .keyCap {
     display: grid;
+  }
+
+  :global([data-theme="instrument"]) .exportPopup {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+
+@media print {
+  .head,
+  .head[data-compact] {
+    grid-template-columns: minmax(0, 1fr) !important;
+    row-gap: 6px;
+  }
+
+  .title {
+    font-size: 28px !important;
+    max-width: none;
+  }
+
+  .upNext,
+  .stamp,
+  .cover {
+    display: none !important;
   }
 }

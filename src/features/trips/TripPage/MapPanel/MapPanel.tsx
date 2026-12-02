@@ -42,7 +42,7 @@ export function MapPanel({
   });
   const total = legs.reduce((sum, leg) => sum + leg.d, 0);
   return (
-    <aside className={styles.aside} aria-label="Map">
+    <aside className={styles.aside} aria-label="Map" data-map-panel>
       <div className={styles.card}>
         {/* Day, map kind and the day's controls in one row, so the map starts near the top. */}
         <div className={styles.top}>
@@ -51,7 +51,7 @@ export function MapPanel({
             <span className="mono">{road ? "Road map · Google" : "Outline map · no streets"}</span>
           </div>
           {!all && stops.length ? (
-            <div className={styles.controls}>
+            <div className={styles.controls} data-print-hide>
               {mapsKey ? (
                 <SegmentedControl<"outline" | "road">
                   mode="group"

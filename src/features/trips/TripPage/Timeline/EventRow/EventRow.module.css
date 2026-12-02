@@ -24,8 +24,8 @@
 .event[data-editable="true"] > :is(.time, .title, .flight) { margin-right: 40px; }
 .event[data-menu-open="true"] { z-index: 8; }
 
-.event > .menu { position: absolute; right: 0; top: calc(var(--timeline-row-py) - 6px); z-index: 2; }
-.event:first-child > .menu { top: calc(var(--timeline-row-py-first) - 6px); }
+.event .menu { position: absolute; right: 0; top: calc(var(--timeline-row-py) - 6px); z-index: 2; }
+.event:first-child .menu { top: calc(var(--timeline-row-py-first) - 6px); }
 .menu .popup { top: 38px; min-width: 190px; }
 .kebab { width: var(--tap); height: var(--tap); border-radius: 50%; border: 1px solid transparent; background: none; display: grid; place-items: center; color: var(--ink-2); }
 .kebab svg { width: 16px; height: 16px; }
@@ -47,6 +47,45 @@
 .event[data-proposed-delete="true"] .time { text-decoration: line-through; }
 .event[data-proposed-delete="true"] .flight { opacity: 0.72; }
 
+.printNotes {
+  display: none;
+}
+
 @media (pointer: coarse) {
   .event[data-editable="true"] > :is(.time, .title, .flight) { margin-right: 52px; }
+}
+
+@media print {
+  .event {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    padding-block: 8px;
+  }
+
+  .event[data-editable="true"] > :is(.time, .title, .flight) {
+    margin-right: 0;
+  }
+
+  .open {
+    display: none;
+  }
+
+  .placeName {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .nopin {
+    display: none;
+  }
+
+  .printNotes {
+    display: block;
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: #333;
+    white-space: pre-line;
+  }
 }

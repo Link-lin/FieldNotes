@@ -13,7 +13,7 @@ type Props = {
 /** Keep the two main trip jobs visible without placing every booking task above the itinerary. */
 export function TripViewNav({ selected, toBook, overdue, onSelect }: Props) {
   return (
-    <nav className={styles.nav} aria-label="Trip sections">
+    <nav className={styles.nav} aria-label="Trip sections" data-print-hide>
       <SegmentedControl<TripView>
         mode="group"
         size="md"

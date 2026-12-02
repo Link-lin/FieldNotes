@@ -127,7 +127,7 @@ export function DayKeys({
   }
 
   return (
-    <div className={styles.days}>
+    <div className={styles.days} data-print-hide>
       <Field className={styles.picker} label="Day view" htmlFor="trip-day" hint={hint} hintId="trip-day-summary">
         <div className={styles.controls} data-day-picker>
           <Button

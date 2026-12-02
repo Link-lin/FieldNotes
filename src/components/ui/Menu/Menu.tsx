@@ -113,6 +113,21 @@ export function MenuLink({
   );
 }
 
+/** One action in a Menu that uses a plain anchor (e.g. a file download like `.ics`). */
+export function MenuAnchor({
+  icon,
+  className,
+  children,
+  ...rest
+}: { icon?: React.ReactNode } & React.AnchorHTMLAttributes<HTMLAnchorElement>) {
+  return (
+    <a role="menuitem" tabIndex={-1} className={cx(styles.item, className)} {...rest}>
+      {icon}
+      {children}
+    </a>
+  );
+}
+
 /** A non-interactive heading block at the top of a Menu. */
 export function MenuHeader({ children }: { children: React.ReactNode }) {
   return <div className={styles.header}>{children}</div>;
