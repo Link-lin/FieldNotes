@@ -68,4 +68,15 @@ describe("proposed-edit helpers (edit before accepting)", () => {
     expect(patch).toEqual({ notes: "Corner booth" });
     expect("bookingStatus" in patch).toBe(false);
   });
+
+  it("emits links patch when links are added or removed before apply (GMAIL-6)", () => {
+    const gmailLink = {
+      label: "Confirmation email (Gmail)",
+      url: "https://mail.google.com/mail/u/0/#inbox/abc123",
+    };
+    const merged = mergeItemWithPatch(baseItem, { links: [gmailLink] });
+    expect(merged.links).toEqual([gmailLink]);
+    expect(buildPatchFromEditedItem(baseItem, merged)).toEqual({ links: [gmailLink] });
+    expect(buildPatchFromEditedItem(baseItem, { ...merged, links: [] })).toEqual({});
+  });
 });

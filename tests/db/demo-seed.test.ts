@@ -110,10 +110,30 @@ describe("test trips seed", () => {
     expect(flightsToBook.some((i) => flightReadyToBook(i.flightDetails!))).toBe(true);
     expect(flightsToBook.some((i) => !flightReadyToBook(i.flightDetails!))).toBe(true);
 
-    // Costs: two currencies kept apart, under budget in USD.
+    // Costs: two currencies kept apart, under budget in USD, plus recorded paid spend (BUDGET-8).
     expect(detail.plannedTotals.map((t) => t.currency).sort()).toEqual(["EUR", "USD"]);
+    expect(detail.paidTotals.map((t) => t.currency).sort()).toEqual(["EUR", "USD"]);
+    expect(detail.paidTotals.find((t) => t.currency === "USD")).toMatchObject({ total: "2385.68", paidCount: 2 });
+    expect(detail.paidTotals.find((t) => t.currency === "EUR")).toMatchObject({ total: "14.5", paidCount: 1 });
     expect(detail.budgetComparison).toMatchObject({ currency: "USD", over: false });
     expect(detail.plannedTotals.find((t) => t.currency === "USD")!.unverifiedCount).toBeGreaterThan(0);
+
+    // Confirmation references & Gmail deep link (BUDGET-8, GMAIL-6).
+    const hnlFlight = items.find((i) => i.title === "SFO → HNL");
+    expect(hnlFlight?.confirmationRef).toBe("HA8K2P");
+    expect(hnlFlight?.links.some((l) => l.url.startsWith("https://mail.google.com/mail/"))).toBe(true);
+    expect(items.filter((i) => i.confirmationRef !== null).length).toBeGreaterThanOrEqual(3);
+
+    // Packing checklist (PREP-1) and Ideas shortlist (IDEA-1).
+    expect(detail.checklist.length).toBeGreaterThanOrEqual(8);
+    expect(detail.checklist.some((c) => c.packed)).toBe(true);
+    expect(detail.checklist.some((c) => !c.packed)).toBe(true);
+    expect(detail.checklist.some((c) => c.source === "ai")).toBe(true);
+    expect(detail.checklist.some((c) => c.source === "manual")).toBe(true);
+    expect(new Set(detail.checklist.map((c) => c.category)).size).toBeGreaterThanOrEqual(5);
+    expect(detail.ideas.length).toBeGreaterThanOrEqual(4);
+    expect(detail.ideas.some((i) => i.source === "ai")).toBe(true);
+    expect(detail.ideas.some((i) => i.source === "manual")).toBe(true);
 
     // On-the-road essentials: day titles/notes (PLAN-7), multi-night continuing stays (PLAN-6), and sanity checks (PLAN-8).
     expect(Object.keys(detail.dayNotes).length).toBeGreaterThanOrEqual(3);
@@ -145,6 +165,16 @@ describe("test trips seed", () => {
     ]);
 
     const dash = await getDashboard(testDb(), owner, NOW);
+    // BUDGET-9: dashboard recorded spending aggregates paid items across owned trips by year & currency.
+    expect(dash.recordedSpending).toEqual([
+      {
+        year: "2026",
+        totals: [
+          { currency: "EUR", total: "14.5", paidCount: 1 },
+          { currency: "USD", total: "2385.68", paidCount: 2 },
+        ],
+      },
+    ]);
     const byTitle = Object.fromEntries(dash.trips.map((t) => [t.title, t]));
     expect(byTitle[KYOTO_TITLE]).toMatchObject({
       role: "viewer",
