@@ -28,6 +28,15 @@ export async function api<T>(
   options?: { headers?: Record<string, string> },
 ): Promise<ApiResult<T>> {
   if (method === "GET") return call<T>(method, url, body, options);
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return {
+      ok: false,
+      status: 0,
+      code: "offline",
+      message: "You’re offline. Editing resumes when you reconnect.",
+      fields: [],
+    };
+  }
   writing += 1;
   try {
     return await call<T>(method, url, body, options);

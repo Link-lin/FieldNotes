@@ -2,6 +2,7 @@ import { Banner } from "@/components/ui/Banner/Banner";
 import { Button } from "@/components/ui/Button/Button";
 import { AppleIcon } from "@/components/ui/Icon/icons";
 import { Logo } from "@/components/ui/Logo/Logo";
+import { ClearOfflineCacheEffect } from "./ClearOfflineCacheEffect";
 import styles from "./SignInCard.module.css";
 
 export type SignInState =
@@ -130,6 +131,7 @@ export function SignInCard({ state, action, appleAction, wechatAction, wechatFir
   const shown = (wechatFirst ? [wechat, google, apple] : [google, apple, wechat]).filter((b) => b !== null);
   return (
     <main className={styles.page}>
+      {state === "signedOut" || state === "deleted" ? <ClearOfflineCacheEffect /> : null}
       <div className={styles.card} aria-busy={state === "inviteOpening" || undefined}>
         <Logo />
         <h1 className={styles.title}>{c.title}</h1>

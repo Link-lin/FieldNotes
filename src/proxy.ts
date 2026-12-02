@@ -53,6 +53,8 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // The site's icons are public static assets and hold nothing private.
-  matcher: [{ source: "/((?!_next/static|_next/image|favicon.ico|icon.png|apple-icon.png).*)" }],
+  // Public static/PWA assets hold no private trip data.
+  matcher: [
+    { source: "/((?!_next/static|_next/image|favicon.ico|icon.png|apple-icon.png|sw.js|manifest.webmanifest).*)" },
+  ],
 };

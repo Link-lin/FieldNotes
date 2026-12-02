@@ -4,6 +4,7 @@ import { currentSession, currentTheme, pageActor } from "@/server/auth/session";
 import { getDashboard } from "@/server/modules/dashboard/dashboard.service";
 import { AppHeader } from "@/components/layout/AppHeader/AppHeader";
 import { AppShell } from "@/components/layout/AppShell/AppShell";
+import { OfflineBanner } from "@/components/layout/OfflineBanner/OfflineBanner";
 import { ThemeProvider } from "@/components/layout/ThemeProvider/ThemeProvider";
 import { ToastProvider } from "@/components/ui/Toast/Toast";
 
@@ -25,13 +26,16 @@ export default async function PrivateLayout({ children }: { children: React.Reac
       <ThemeProvider initialTheme={theme}>
         <AppShell
           header={
-            <AppHeader
-              name={user?.name ?? actor.email ?? "You"}
-              email={user?.email ?? actor.email ?? ""}
-              ownedCount={dash.trips.filter((t) => t.role === "owner").length}
-              sharedCount={dash.trips.filter((t) => t.role !== "owner").length}
-              signOut={doSignOut}
-            />
+            <>
+              <OfflineBanner />
+              <AppHeader
+                name={user?.name ?? actor.email ?? "You"}
+                email={user?.email ?? actor.email ?? ""}
+                ownedCount={dash.trips.filter((t) => t.role === "owner").length}
+                sharedCount={dash.trips.filter((t) => t.role !== "owner").length}
+                signOut={doSignOut}
+              />
+            </>
           }
         >
           {children}
