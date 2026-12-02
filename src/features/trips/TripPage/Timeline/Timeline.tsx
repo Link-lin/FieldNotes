@@ -1,3 +1,4 @@
+import type { ApplyProposalOverride } from "@/shared/ai-chat";
 import type { PlanItemDTO } from "@/shared/dto";
 import { ProposedCard } from "../ProposedCard/ProposedCard";
 import { proposedItemTime, type ProposedAddition, type ProposedDelete, type ProposedEdit } from "../proposal-view";
@@ -22,7 +23,13 @@ type Props = {
   editsByItemId?: ReadonlyMap<string, ProposedEdit>;
   deletesByItemId?: ReadonlyMap<string, ProposedDelete>;
   proposalBusy?: boolean;
-  onApplyProposalOp?: (proposalId: string, opId: string) => void;
+  recentCurrencies?: string[];
+  defaultCurrency?: string;
+  onApplyProposalOp?: (
+    proposalId: string,
+    opId: string,
+    override?: ApplyProposalOverride,
+  ) => Promise<string | null> | void;
   onDismissProposalOp?: (proposalId: string, opId: string) => void;
 };
 
@@ -84,6 +91,8 @@ export function Timeline({
   editsByItemId,
   deletesByItemId,
   proposalBusy = false,
+  recentCurrencies = [],
+  defaultCurrency,
   onApplyProposalOp,
   onDismissProposalOp,
 }: Props) {
@@ -111,6 +120,8 @@ export function Timeline({
             pendingEdit={editsByItemId?.get(entry.item.id) ?? null}
             pendingDelete={deletesByItemId?.get(entry.item.id) ?? null}
             proposalBusy={proposalBusy}
+            recentCurrencies={recentCurrencies}
+            defaultCurrency={defaultCurrency}
             onApplyProposalOp={onApplyProposalOp}
             onDismissProposalOp={onDismissProposalOp}
           />
@@ -121,6 +132,8 @@ export function Timeline({
               op={entry.addition.op}
               tripZone={tripZone}
               busy={proposalBusy}
+              recentCurrencies={recentCurrencies}
+              defaultCurrency={defaultCurrency}
               onApply={onApplyProposalOp!}
               onDismiss={onDismissProposalOp!}
             />

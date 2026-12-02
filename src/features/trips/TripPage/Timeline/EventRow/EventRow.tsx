@@ -1,5 +1,6 @@
 "use client";
 
+import type { ApplyProposalOverride } from "@/shared/ai-chat";
 import type { PlanItemDTO } from "@/shared/dto";
 import { isAiDraft } from "@/shared/drafts";
 import { googleSearchUrl } from "@/shared/map-links";
@@ -34,7 +35,13 @@ type Props = {
   /** Pending AI deletion proposal targeting this row (CHAT-4). */
   pendingDelete?: ProposedDelete | null;
   proposalBusy?: boolean;
-  onApplyProposalOp?: (proposalId: string, opId: string) => void;
+  recentCurrencies?: string[];
+  defaultCurrency?: string;
+  onApplyProposalOp?: (
+    proposalId: string,
+    opId: string,
+    override?: ApplyProposalOverride,
+  ) => Promise<string | null> | void;
   onDismissProposalOp?: (proposalId: string, opId: string) => void;
 };
 
@@ -59,6 +66,8 @@ export function EventRow({
   pendingEdit = null,
   pendingDelete = null,
   proposalBusy = false,
+  recentCurrencies = [],
+  defaultCurrency,
   onApplyProposalOp,
   onDismissProposalOp,
 }: Props) {
@@ -156,9 +165,12 @@ export function EventRow({
         <div className={styles.proposalSlot}>
           {pendingEdit && onApplyProposalOp && onDismissProposalOp ? (
             <ProposedEditOverlay
+              item={item}
               proposalId={pendingEdit.proposalId}
               op={pendingEdit.op}
               busy={proposalBusy}
+              recentCurrencies={recentCurrencies}
+              defaultCurrency={defaultCurrency}
               onApply={onApplyProposalOp}
               onDismiss={onDismissProposalOp}
             />

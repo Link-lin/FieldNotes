@@ -229,11 +229,59 @@ describe("chat, proposal action, and SSE schemas", () => {
     ).toBe(false);
   });
 
-  it("validates apply and dismiss proposal requests", () => {
+  it("validates apply and dismiss proposal requests including edit-before-apply overrides", () => {
     expect(applyProposalRequestSchema.parse({})).toEqual({});
     expect(applyProposalRequestSchema.parse({ opId: "op-1" })).toEqual({ opId: "op-1" });
     expect(applyProposalRequestSchema.safeParse({ opId: "" }).success).toBe(false);
     expect(dismissProposalRequestSchema.parse({ opId: "op-2" })).toEqual({ opId: "op-2" });
+
+    // Valid overrides paired with opId
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-1",
+        override: { item: validActivity },
+      }).success,
+    ).toBe(true);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-2",
+        override: { patch: { title: "Updated dinner", localTime: "20:00" } },
+      }).success,
+    ).toBe(true);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-3",
+        override: { tripDetails: { title: "Autumn in Kyoto", budget: { amount: "4200", currency: "USD" } } },
+      }).success,
+    ).toBe(true);
+
+    // Rejected: override without opId, empty override, multiple override keys, CHAT-5 violations
+    expect(applyProposalRequestSchema.safeParse({ override: { item: validActivity } }).success).toBe(false);
+    expect(applyProposalRequestSchema.safeParse({ opId: "op-1", override: {} }).success).toBe(false);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-1",
+        override: { item: validActivity, patch: { title: "Both" } },
+      }).success,
+    ).toBe(false);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-1",
+        override: { item: { ...validActivity, bookingStatus: "booked" } },
+      }).success,
+    ).toBe(false);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-1",
+        override: { item: { ...validActivity, mapUrl: "https://maps.google.com/?q=kyoto" } },
+      }).success,
+    ).toBe(false);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-2",
+        override: { patch: { bookingStatus: "Booked" } },
+      }).success,
+    ).toBe(false);
   });
 
   it("validates every AiStreamEvent variant", () => {

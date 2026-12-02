@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   ApplyProposalConflict,
+  ApplyProposalOverride,
   ApplyProposalResponse,
   DirectChangeReceipt,
   DismissProposalResponse,
@@ -433,8 +434,12 @@ export function TripPage({
     });
   }
 
-  // CHAT-4: Apply a single proposed op or an entire proposal.
-  async function applyProposal(proposalId: string, opId?: string) {
+  // CHAT-4: Apply a single proposed op (optionally with an inline user override) or an entire proposal.
+  async function applyProposal(
+    proposalId: string,
+    opId?: string,
+    override?: ApplyProposalOverride,
+  ): Promise<string | null> {
     const targetOp = opId ? pendingProposals.find((p) => p.id === proposalId)?.ops.find((o) => o.opId === opId) : null;
     const isDelete = targetOp?.kind === "delete_item";
     const targetItemId = targetOp?.kind === "update_item" ? targetOp.itemId : undefined;
@@ -443,12 +448,12 @@ export function TripPage({
     const res = await api<ApplyProposalResponse>(
       "POST",
       `/api/trips/${trip.id}/proposals/${proposalId}/apply`,
-      opId ? { opId } : {},
+      opId ? { opId, ...(override ? { override } : {}) } : {},
     );
     setProposalBusy(false);
     if (!res.ok) {
-      toast({ message: res.message });
-      return;
+      if (!override) toast({ message: res.message });
+      return res.message;
     }
     setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
     if (res.data.conflicts.length > 0) {
@@ -456,6 +461,9 @@ export function TripPage({
         const nextIds = new Set(res.data.conflicts.map((c) => c.opId));
         return [...prev.filter((c) => !nextIds.has(c.opId)), ...res.data.conflicts];
       });
+      if (override) {
+        return res.data.conflicts[0]!.message;
+      }
     } else if (opId) {
       setProposalConflicts((prev) => prev.filter((c) => c.opId !== opId));
     }
@@ -472,6 +480,7 @@ export function TripPage({
       });
     }
     focusAfterProposalAction(isDelete ? undefined : (targetItemId ?? res.data.appliedItemIds[0]), afterDeleteSelector);
+    return null;
   }
 
   // CHAT-4: Dismiss a single proposed op or discard an entire proposal.
@@ -722,7 +731,9 @@ export function TripPage({
       editsByItemId={canEdit ? proposalView.editsByItemId : undefined}
       deletesByItemId={canEdit ? proposalView.deletesByItemId : undefined}
       proposalBusy={proposalBusy}
-      onApplyProposalOp={canEdit ? (pid, oid) => void applyProposal(pid, oid) : undefined}
+      recentCurrencies={data.recentCurrencies}
+      defaultCurrency={defaultCurrency}
+      onApplyProposalOp={canEdit ? (pid, oid, ov) => applyProposal(pid, oid, ov) : undefined}
       onDismissProposalOp={canEdit ? (pid, oid) => void dismissProposal(pid, oid) : undefined}
     />
   );
@@ -753,7 +764,8 @@ export function TripPage({
                   proposalId={proposalView.tripDetailOp.proposalId}
                   op={proposalView.tripDetailOp.op}
                   busy={proposalBusy}
-                  onApply={(pid, oid) => void applyProposal(pid, oid)}
+                  recentCurrencies={data.recentCurrencies}
+                  onApply={(pid, oid, ov) => applyProposal(pid, oid, ov)}
                   onDismiss={(pid, oid) => void dismissProposal(pid, oid)}
                 />
               ) : null}

@@ -812,6 +812,210 @@ describe("/api/ai/chat/draft, extended POST /api/trips, cascade delete, and rate
     expect(turn2.some((e) => e.type === "done")).toBe(true);
   });
 
+  it("supports edit-before-apply overrides for add_item, update_item, and set_trip_details with CHAT-5 & role guards", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    await grant(trip.id, editor, "accepted", "editor");
+
+    const bookedItem = await createItem(
+      testDb(),
+      owner,
+      trip.id,
+      {
+        type: "lodging",
+        title: "Hoshinoya Kyoto",
+        location: "Arashiyama",
+        notes: null,
+        links: [],
+        mapUrl: null,
+        bookingStatus: "booked",
+        bookingDueDate: null,
+        plannedPrice: { amount: "900", currency: "USD", label: "quote" },
+        localDate: "2026-11-15",
+        localTime: "15:00",
+        timeZone: null,
+        timeDisambiguation: null,
+        durationMinutes: null,
+      },
+      NOW,
+    );
+
+    const editableItem = await createItem(
+      testDb(),
+      owner,
+      trip.id,
+      {
+        type: "meal",
+        title: "Ramen dinner",
+        location: "Pontocho",
+        notes: null,
+        links: [],
+        mapUrl: null,
+        bookingStatus: "not_required",
+        bookingDueDate: null,
+        plannedPrice: null,
+        localDate: "2026-11-16",
+        localTime: "18:30",
+        timeZone: null,
+        timeDisambiguation: null,
+        durationMinutes: 60,
+      },
+      NOW,
+    );
+
+    session.actor = owner;
+    queue.push(
+      responsesToolCall("call_override_prop", "propose_changes", {
+        summary: "Adjust trip details and stops",
+        ops: [
+          { kind: "set_trip_details", title: "AI Title", budget: { amount: "3000", currency: "USD" } },
+          {
+            kind: "add_item",
+            item: {
+              type: "activity",
+              title: "AI Temple Walk",
+              localDate: "2026-11-16",
+              localTime: "09:00",
+              durationMinutes: 90,
+              location: "Higashiyama",
+              bookingStatus: "not_required",
+              plannedPrice: { amount: "20", currency: "USD" },
+            },
+          },
+          { kind: "update_item", itemId: editableItem.id, patch: { localTime: "19:00" } },
+          { kind: "update_item", itemId: bookedItem.id, patch: { notes: "Ask for river view" } },
+          { kind: "delete_item", itemId: editableItem.id, reason: "Skip if full" },
+        ],
+      }),
+      responsesText("Staged changes for review."),
+    );
+
+    const evts = await readSseEvents(
+      await chatRoute.POST(req("POST", { message: "Stage editable proposals" }), ctx({ tripId: trip.id })),
+    );
+    const propEvt = evts.find((e) => e.type === "proposal");
+    if (propEvt?.type !== "proposal") throw new Error("Expected proposal event");
+    const proposal = propEvt.proposal;
+    const tripOp = proposal.ops.find((o) => o.kind === "set_trip_details")!;
+    const addOp = proposal.ops.find((o) => o.kind === "add_item")!;
+    const updEditableOp = proposal.ops.find((o) => o.kind === "update_item" && o.itemId === editableItem.id)!;
+    const updBookedOp = proposal.ops.find((o) => o.kind === "update_item" && o.itemId === bookedItem.id)!;
+    const delOp = proposal.ops.find((o) => o.kind === "delete_item")!;
+
+    // 1. Override without opId -> 422
+    const noOpId = await applyRoute.POST(
+      req("POST", { override: { tripDetails: { title: "No opId" } } }),
+      ctx({ tripId: trip.id, proposalId: proposal.id }),
+    );
+    expect(noOpId.status).toBe(422);
+
+    // 2. Mismatched override kind & delete_item override -> 422
+    const mismatch = await applyRoute.POST(
+      req("POST", { opId: addOp.opId, override: { patch: { title: "Wrong kind" } } }),
+      ctx({ tripId: trip.id, proposalId: proposal.id }),
+    );
+    expect(mismatch.status).toBe(422);
+    const onDelete = await applyRoute.POST(
+      req("POST", { opId: delOp.opId, override: { patch: { title: "No" } } }),
+      ctx({ tripId: trip.id, proposalId: proposal.id }),
+    );
+    expect(onDelete.status).toBe(422);
+
+    // 3. Editor gets 403 on set_trip_details override
+    session.actor = editor;
+    const editorDenied = await applyRoute.POST(
+      req("POST", { opId: tripOp.opId, override: { tripDetails: { title: "Editor hijack" } } }),
+      ctx({ tripId: trip.id, proposalId: proposal.id }),
+    );
+    expect(editorDenied.status).toBe(403);
+
+    // 4. Owner applies set_trip_details with edited override
+    session.actor = owner;
+    const tripRes = await applyRoute.POST(
+      req("POST", {
+        opId: tripOp.opId,
+        override: { tripDetails: { title: "Kyoto Custom Title", budget: { amount: "4100", currency: "USD" } } },
+      }),
+      ctx({ tripId: trip.id, proposalId: proposal.id }),
+    );
+    expect(tripRes.status).toBe(200);
+    const afterTrip = await getTripDetail(testDb(), owner, trip.id, NOW);
+    expect(afterTrip.trip.title).toBe("Kyoto Custom Title");
+    expect(afterTrip.trip.budget?.amount).toBe("4100");
+
+    // 5. Apply add_item with edited override -> persists edited values as AI draft + estimate price
+    const addRes = await applyRoute.POST(
+      req("POST", {
+        opId: addOp.opId,
+        override: {
+          item: {
+            type: "activity",
+            title: "Edited Sunrise Temple Walk",
+            localDate: "2026-11-16",
+            localTime: "07:15",
+            durationMinutes: 120,
+            location: "Kiyomizu-dera, Kyoto",
+            bookingStatus: "needs_booking",
+            notes: "Bring cash for entrance fee.",
+            plannedPrice: { amount: "35", currency: "USD" },
+          },
+        },
+      }),
+      ctx({ tripId: trip.id, proposalId: proposal.id }),
+    );
+    expect(addRes.status).toBe(200);
+    const addBody = (await addRes.json()) as ApplyProposalResponse;
+    expect(addBody.appliedItemIds).toHaveLength(1);
+    const afterAdd = await getTripDetail(testDb(), owner, trip.id, NOW);
+    const created = afterAdd.items.find((i) => i.id === addBody.appliedItemIds[0])!;
+    expect(created.title).toBe("Edited Sunrise Temple Walk");
+    expect(created.localTime).toBe("07:15");
+    expect(created.source).toBe("ai");
+    expect(created.plannedPrice).toEqual({ amount: "35", currency: "USD", label: "estimate", source: "ai" });
+
+    // 6. CHAT-5 Booked guard on update_item override -> 422 and op stays pending
+    const bookedGuard = await applyRoute.POST(
+      req("POST", {
+        opId: updBookedOp.opId,
+        override: { patch: { bookingStatus: "Not required", notes: "Try clearing booked" } },
+      }),
+      ctx({ tripId: trip.id, proposalId: proposal.id }),
+    );
+    expect(bookedGuard.status).toBe(422);
+    const stillPending = await testDb()
+      .selectFrom("trip_proposals")
+      .selectAll()
+      .where("id", "=", proposal.id)
+      .executeTakeFirstOrThrow();
+    const stillBookedOp = (stillPending.ops_json as Array<{ opId: string; status: string }>).find(
+      (o) => o.opId === updBookedOp.opId,
+    );
+    expect(stillBookedOp?.status).toBe("pending");
+
+    // 7. Apply update_item with edited override -> persists edited fields
+    const updRes = await applyRoute.POST(
+      req("POST", {
+        opId: updEditableOp.opId,
+        override: { patch: { title: "Late Ramen in Gion", localTime: "20:15", notes: "Counter seats" } },
+      }),
+      ctx({ tripId: trip.id, proposalId: proposal.id }),
+    );
+    expect(updRes.status).toBe(200);
+    const afterUpd = await getTripDetail(testDb(), owner, trip.id, NOW);
+    const updatedEditable = afterUpd.items.find((i) => i.id === editableItem.id)!;
+    expect(updatedEditable.title).toBe("Late Ramen in Gion");
+    expect(updatedEditable.localTime).toBe("20:15");
+    expect(updatedEditable.notes).toBe("Counter seats");
+
+    // 8. baseVersion conflict check still runs when item was mutated meanwhile (editableItem is now version 2)
+    const staleDel = await applyRoute.POST(
+      req("POST", { opId: delOp.opId }),
+      ctx({ tripId: trip.id, proposalId: proposal.id }),
+    );
+    expect(staleDel.status).toBe(200);
+    const staleDelBody = (await staleDel.json()) as ApplyProposalResponse;
+    expect(staleDelBody.conflicts).toHaveLength(1);
+  });
+
   it("rate-limits excessive chat turns with 429", async () => {
     const trip = await createTrip(testDb(), owner, tripInput, NOW);
     session.actor = owner;

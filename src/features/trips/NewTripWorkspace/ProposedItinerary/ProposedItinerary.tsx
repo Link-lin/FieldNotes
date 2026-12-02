@@ -1,9 +1,13 @@
+"use client";
+
+import { useState } from "react";
 import type { AiProposedItem } from "@/shared/ai-chat";
 import { formatMoney } from "@/shared/money";
 import { daysBetween, isDate } from "@/shared/time";
 import { Button } from "@/components/ui/Button/Button";
-import { PinIcon, TrashIcon } from "@/components/ui/Icon/icons";
+import { EditIcon, PinIcon, TrashIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
+import { ProposedItemEditor } from "@/features/trips/ProposedItemEditor/ProposedItemEditor";
 import { cx } from "@/lib/cx";
 import { fmtDay, plural, TYPE_LABEL } from "@/lib/format";
 import styles from "./ProposedItinerary.module.css";
@@ -17,6 +21,9 @@ type Props = {
   items: DraftItemEntry[];
   startDate: string;
   endDate: string;
+  recentCurrencies: string[];
+  fallbackCurrency: string;
+  onUpdate: (opId: string, item: AiProposedItem) => void;
   onRemove: (opId: string) => void;
   onClearAll: () => void;
 };
@@ -62,8 +69,25 @@ function itemTimingLabel(item: AiProposedItem): string | null {
  * Day-grouped preview of AI-proposed items on `/trips/new` (CHAT-1, CHAT-4).
  * Uses the same dashed accent-tinted Proposed visual style as pending trip-page proposals.
  */
-export function ProposedItinerary({ items, startDate, endDate, onRemove, onClearAll }: Props) {
+export function ProposedItinerary({
+  items,
+  startDate,
+  endDate,
+  recentCurrencies,
+  fallbackCurrency,
+  onUpdate,
+  onRemove,
+  onClearAll,
+}: Props) {
+  const [editingOpId, setEditingOpId] = useState<string | null>(null);
+
   if (items.length === 0) return null;
+
+  function focusEditButton(opId: string) {
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(`[data-draft-edit="${CSS.escape(opId)}"]`)?.focus();
+    });
+  }
 
   const grouped = new Map<string, DraftItemEntry[]>();
   const undated: DraftItemEntry[] = [];
@@ -127,6 +151,7 @@ export function ProposedItinerary({ items, startDate, endDate, onRemove, onClear
             <ul className={styles.list}>
               {section.entries.map(({ opId, item }) => {
                 const timing = itemTimingLabel(item);
+                const isEditing = editingOpId === opId;
                 return (
                   <li key={opId} className={styles.card} data-proposed-item={opId}>
                     <div className={styles.cardTop}>
@@ -135,34 +160,65 @@ export function ProposedItinerary({ items, startDate, endDate, onRemove, onClear
                         <Tag tone="soft">{TYPE_LABEL[item.type]}</Tag>
                         {item.bookingStatus === "needs_booking" ? <Tag tone="soft">Needs booking</Tag> : null}
                       </div>
-                      <Button
-                        variant="quiet"
-                        className={styles.removeBtn}
-                        aria-label={`Remove ${item.title}`}
-                        onClick={() => onRemove(opId)}
-                      >
-                        <TrashIcon /> Remove
-                      </Button>
-                    </div>
-
-                    <div className={styles.cardBody}>
-                      {timing ? <p className={cx("mono", styles.timing)}>{timing}</p> : null}
-                      <p className={styles.itemTitle}>{item.title}</p>
-                      {item.location ? (
-                        <p className={styles.location}>
-                          <PinIcon />
-                          <span>{item.location}</span>
-                        </p>
-                      ) : null}
-                      {item.plannedPrice ? (
-                        <div className={styles.priceRow}>
-                          <Tag tone="price">
-                            {formatMoney(item.plannedPrice.amount, item.plannedPrice.currency)} · unverified estimate
-                          </Tag>
+                      {!isEditing ? (
+                        <div className={styles.cardActions}>
+                          <Button
+                            variant="quiet"
+                            className={styles.actionBtn}
+                            aria-label={`Edit ${item.title}`}
+                            data-draft-edit={opId}
+                            onClick={() => setEditingOpId(opId)}
+                          >
+                            <EditIcon /> Edit
+                          </Button>
+                          <Button
+                            variant="quiet"
+                            className={styles.actionBtn}
+                            aria-label={`Remove ${item.title}`}
+                            onClick={() => onRemove(opId)}
+                          >
+                            <TrashIcon /> Remove
+                          </Button>
                         </div>
                       ) : null}
-                      {item.notes ? <p className={styles.notes}>{item.notes}</p> : null}
                     </div>
+
+                    {isEditing ? (
+                      <ProposedItemEditor
+                        item={item}
+                        recentCurrencies={recentCurrencies}
+                        fallbackCurrency={fallbackCurrency}
+                        submitLabel="Save"
+                        onSubmit={(edited) => {
+                          onUpdate(opId, edited);
+                          setEditingOpId(null);
+                          focusEditButton(opId);
+                        }}
+                        onCancel={() => {
+                          setEditingOpId(null);
+                          focusEditButton(opId);
+                        }}
+                      />
+                    ) : (
+                      <div className={styles.cardBody}>
+                        {timing ? <p className={cx("mono", styles.timing)}>{timing}</p> : null}
+                        <p className={styles.itemTitle}>{item.title}</p>
+                        {item.location ? (
+                          <p className={styles.location}>
+                            <PinIcon />
+                            <span>{item.location}</span>
+                          </p>
+                        ) : null}
+                        {item.plannedPrice ? (
+                          <div className={styles.priceRow}>
+                            <Tag tone="price">
+                              {formatMoney(item.plannedPrice.amount, item.plannedPrice.currency)} · unverified estimate
+                            </Tag>
+                          </div>
+                        ) : null}
+                        {item.notes ? <p className={styles.notes}>{item.notes}</p> : null}
+                      </div>
+                    )}
                   </li>
                 );
               })}

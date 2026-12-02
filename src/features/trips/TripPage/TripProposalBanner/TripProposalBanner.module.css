@@ -98,3 +98,33 @@
   color: var(--ink);
   font-weight: 600;
 }
+
+.quietRaised {
+  background: var(--surface-raised);
+}
+
+.editForm {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: var(--hairline);
+}
+
+.editGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.editActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+@media (max-width: 600px) {
+  .editGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

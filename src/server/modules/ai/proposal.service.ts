@@ -84,6 +84,9 @@ export async function applyProposal(
       }
       targets = [found];
     } else {
+      if (body.override !== undefined) {
+        throw invalid([{ path: "opId", code: "invalid", message: "An override requires a single opId." }]);
+      }
       targets = ops.filter((op) => op.status === "pending");
       if (targets.length === 0) {
         return { proposal: proposalDto(proposalRow), appliedItemIds: [], conflicts: [] };
@@ -93,6 +96,26 @@ export async function applyProposal(
     // Only trip owners can apply set_trip_details (CHAT-5).
     if (targets.some((op) => op.kind === "set_trip_details") && !canManage(access.role)) {
       throw forbidden();
+    }
+
+    // Validate override kind matches the targeted single op before mutating anything.
+    const override = body.override;
+    if (override !== undefined) {
+      const target = targets[0]!;
+      if (target.kind === "add_item" && override.item === undefined) {
+        throw invalid([{ path: "override", code: "invalid", message: "Override must provide item for add_item." }]);
+      }
+      if (target.kind === "update_item" && override.patch === undefined) {
+        throw invalid([{ path: "override", code: "invalid", message: "Override must provide patch for update_item." }]);
+      }
+      if (target.kind === "set_trip_details" && override.tripDetails === undefined) {
+        throw invalid([
+          { path: "override", code: "invalid", message: "Override must provide tripDetails for set_trip_details." },
+        ]);
+      }
+      if (target.kind === "delete_item") {
+        throw invalid([{ path: "override", code: "invalid", message: "Overrides are not supported for delete_item." }]);
+      }
     }
 
     await itemsRepo.purgeExpired(tx, currentTrip.id);
@@ -122,13 +145,14 @@ export async function applyProposal(
             ? { latitude: Number(currentTrip.atlas_latitude), longitude: Number(currentTrip.atlas_longitude) }
             : null;
 
+        const detailSource = override?.tripDetails ?? op;
         const merged = {
-          title: op.title ?? currentTrip.title,
-          destination: op.destination ?? currentTrip.destination,
-          startDate: op.startDate ?? currentTrip.start_date,
-          endDate: op.endDate ?? currentTrip.end_date,
-          timeZone: op.timeZone ?? currentTrip.time_zone,
-          budget: op.budget !== undefined ? op.budget : currentBudget,
+          title: detailSource.title ?? currentTrip.title,
+          destination: detailSource.destination ?? currentTrip.destination,
+          startDate: detailSource.startDate ?? currentTrip.start_date,
+          endDate: detailSource.endDate ?? currentTrip.end_date,
+          timeZone: detailSource.timeZone ?? currentTrip.time_zone,
+          budget: detailSource.budget !== undefined ? detailSource.budget : currentBudget,
           atlasLocation: currentAtlas,
         };
         const parsed = tripFieldsSchema.safeParse(merged);
@@ -165,6 +189,20 @@ export async function applyProposal(
           continue;
         }
         currentTrip = { ...updatedTrip, owner_name: currentTrip.owner_name };
+        if (override?.tripDetails) {
+          if (override.tripDetails.title !== undefined) op.title = override.tripDetails.title;
+          else delete op.title;
+          if (override.tripDetails.destination !== undefined) op.destination = override.tripDetails.destination;
+          else delete op.destination;
+          if (override.tripDetails.startDate !== undefined) op.startDate = override.tripDetails.startDate;
+          else delete op.startDate;
+          if (override.tripDetails.endDate !== undefined) op.endDate = override.tripDetails.endDate;
+          else delete op.endDate;
+          if (override.tripDetails.timeZone !== undefined) op.timeZone = override.tripDetails.timeZone;
+          else delete op.timeZone;
+          if (override.tripDetails.budget !== undefined) op.budget = override.tripDetails.budget;
+          else delete op.budget;
+        }
         op.status = "applied";
         tripUpdated = true;
         continue;
@@ -214,8 +252,10 @@ export async function applyProposal(
         }
         const today = dateInZone(currentTrip.time_zone, now.getTime());
         const beforeDto = itemDto(row, currentTrip.time_zone, today);
-        const applied = applyAiPatch(beforeDto, op.patch);
+        const effectivePatch = override?.patch ?? op.patch;
+        const applied = applyAiPatch(beforeDto, effectivePatch);
         if ("errors" in applied) {
+          if (override?.patch) throw invalid(applied.errors);
           conflicts.push({
             opId: op.opId,
             message: applied.errors[0]?.message ?? `"${op.itemTitle}" can no longer be updated with this proposal.`,
@@ -224,19 +264,23 @@ export async function applyProposal(
         }
         const parsed = itemInputSchema.safeParse(applied.input);
         if (!parsed.success) {
+          const errs = toFieldErrors(parsed.error);
+          if (override?.patch) throw invalid(errs);
           conflicts.push({
             opId: op.opId,
-            message: toFieldErrors(parsed.error)[0]?.message ?? `"${op.itemTitle}" has invalid fields.`,
+            message: errs[0]?.message ?? `"${op.itemTitle}" has invalid fields.`,
           });
           continue;
         }
         const schedErrs = scheduleErrors(parsed.data, currentTrip.time_zone);
         if (schedErrs.length) {
+          if (override?.patch) throw invalid(schedErrs);
           conflicts.push({ opId: op.opId, message: schedErrs[0]!.message });
           continue;
         }
         const values = toValues(parsed.data, row);
         if ("path" in values) {
+          if (override?.patch) throw invalid([values]);
           conflicts.push({ opId: op.opId, message: values.message });
           continue;
         }
@@ -263,6 +307,7 @@ export async function applyProposal(
           autoPinCandidates.push(updated.id);
         }
         appliedItemIds.push(updated.id);
+        if (override?.patch) op.patch = override.patch;
         op.status = "applied";
         itemsMutated = true;
         continue;
@@ -272,7 +317,8 @@ export async function applyProposal(
         if (liveCount >= ITEM_CAP) {
           throw new HttpError(409, "item_cap", `A trip can have at most ${ITEM_CAP} events.`);
         }
-        const input = proposedItemToItemInput(op.item);
+        const effectiveItem = override?.item ?? op.item;
+        const input = proposedItemToItemInput(effectiveItem);
         const parsed = itemInputSchema.safeParse(input);
         if (!parsed.success) throw invalid(toFieldErrors(parsed.error));
         const schedErrs = scheduleErrors(parsed.data, currentTrip.time_zone);
@@ -289,6 +335,7 @@ export async function applyProposal(
         if (wantsAutoPin(itemDto(inserted, currentTrip.time_zone, today))) {
           autoPinCandidates.push(inserted.id);
         }
+        if (override?.item) op.item = override.item;
         op.status = "applied";
         itemsMutated = true;
       }

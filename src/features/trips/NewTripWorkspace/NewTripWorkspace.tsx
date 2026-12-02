@@ -533,6 +533,11 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
               items={draftItems}
               startDate={startDate}
               endDate={endDate}
+              recentCurrencies={recentCurrencies}
+              fallbackCurrency={budgetCurrency}
+              onUpdate={(opId, edited) =>
+                setDraftItems((prev) => prev.map((d) => (d.opId === opId ? { ...d, item: edited } : d)))
+              }
               onRemove={(opId) => setDraftItems((prev) => prev.filter((d) => d.opId !== opId))}
               onClearAll={() => setDraftItems([])}
             />

@@ -253,42 +253,64 @@ export type ProposalOpStatus = z.infer<typeof proposalOpStatusSchema>;
 
 const opIdSchema = z.string().trim().min(1).max(64);
 
+const setTripDetailsFieldShape = {
+  title: z.string().trim().min(1).max(120).optional(),
+  destination: z.string().trim().min(1).max(160).optional(),
+  startDate: dateStr.optional(),
+  endDate: dateStr.optional(),
+  timeZone: zone.optional(),
+  budget: aiMoneySchema.nullable().optional(),
+};
+
+function validateSetTripDetailsFields(
+  op: {
+    title?: string;
+    destination?: string;
+    startDate?: string;
+    endDate?: string;
+    timeZone?: string;
+    budget?: AiMoney | null;
+  },
+  ctx: z.RefinementCtx,
+) {
+  const hasChange =
+    op.title !== undefined ||
+    op.destination !== undefined ||
+    op.startDate !== undefined ||
+    op.endDate !== undefined ||
+    op.timeZone !== undefined ||
+    op.budget !== undefined;
+  if (!hasChange) {
+    ctx.addIssue({ code: "custom", path: [], message: "Specify at least one trip detail to update." });
+  }
+  if (op.startDate && op.endDate) {
+    if (op.startDate > op.endDate) {
+      ctx.addIssue({ code: "custom", path: ["endDate"], message: "The trip can't end before it starts." });
+    } else if (!withinTripLength(op.startDate, op.endDate)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endDate"],
+        message: `A trip can be at most ${MAX_TRIP_DAYS} days long.`,
+      });
+    }
+  }
+}
+
+export const setTripDetailsOverrideSchema = z
+  .object(setTripDetailsFieldShape)
+  .strict()
+  .superRefine(validateSetTripDetailsFields);
+export type SetTripDetailsOverride = z.infer<typeof setTripDetailsOverrideSchema>;
+
 export const setTripDetailsOpSchema = z
   .object({
     opId: opIdSchema,
     kind: z.literal("set_trip_details"),
     status: proposalOpStatusSchema,
-    title: z.string().trim().min(1).max(120).optional(),
-    destination: z.string().trim().min(1).max(160).optional(),
-    startDate: dateStr.optional(),
-    endDate: dateStr.optional(),
-    timeZone: zone.optional(),
-    budget: aiMoneySchema.nullable().optional(),
+    ...setTripDetailsFieldShape,
   })
   .strict()
-  .superRefine((op, ctx) => {
-    const hasChange =
-      op.title !== undefined ||
-      op.destination !== undefined ||
-      op.startDate !== undefined ||
-      op.endDate !== undefined ||
-      op.timeZone !== undefined ||
-      op.budget !== undefined;
-    if (!hasChange) {
-      ctx.addIssue({ code: "custom", path: [], message: "Specify at least one trip detail to update." });
-    }
-    if (op.startDate && op.endDate) {
-      if (op.startDate > op.endDate) {
-        ctx.addIssue({ code: "custom", path: ["endDate"], message: "The trip can't end before it starts." });
-      } else if (!withinTripLength(op.startDate, op.endDate)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["endDate"],
-          message: `A trip can be at most ${MAX_TRIP_DAYS} days long.`,
-        });
-      }
-    }
-  });
+  .superRefine(validateSetTripDetailsFields);
 export type SetTripDetailsOp = z.infer<typeof setTripDetailsOpSchema>;
 
 export const addItemOpSchema = z
@@ -464,11 +486,46 @@ export const tripChatPostSchema = z
   .strict();
 export type TripChatPostRequest = z.infer<typeof tripChatPostSchema>;
 
+export const applyProposalOverrideSchema = z
+  .object({
+    item: aiProposedItemSchema.optional(),
+    patch: aiItemPatchSchema
+      .refine((p) => Object.keys(p).length > 0, {
+        message: "Nothing to change: send at least one field.",
+      })
+      .optional(),
+    tripDetails: setTripDetailsOverrideSchema.optional(),
+  })
+  .strict()
+  .superRefine((val, ctx) => {
+    const count = [val.item !== undefined, val.patch !== undefined, val.tripDetails !== undefined].filter(
+      Boolean,
+    ).length;
+    if (count !== 1) {
+      ctx.addIssue({
+        code: "custom",
+        path: [],
+        message: "Specify exactly one of item, patch, or tripDetails in override.",
+      });
+    }
+  });
+export type ApplyProposalOverride = z.infer<typeof applyProposalOverrideSchema>;
+
 export const applyProposalRequestSchema = z
   .object({
     opId: opIdSchema.optional(),
+    override: applyProposalOverrideSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((val, ctx) => {
+    if (val.override !== undefined && val.opId === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["opId"],
+        message: "An override requires a single opId.",
+      });
+    }
+  });
 export type ApplyProposalRequest = z.infer<typeof applyProposalRequestSchema>;
 
 export type ApplyProposalConflict = {

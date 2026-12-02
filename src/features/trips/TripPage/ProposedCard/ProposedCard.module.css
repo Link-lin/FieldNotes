@@ -61,6 +61,10 @@
   font-size: var(--text-sm);
 }
 
+.quietRaised {
+  background: var(--surface-raised);
+}
+
 .title {
   margin: 0;
   font-weight: 600;
