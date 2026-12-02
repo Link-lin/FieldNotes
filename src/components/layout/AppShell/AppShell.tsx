@@ -11,6 +11,7 @@ export function AppShell({ header, children }: { header: React.ReactNode; childr
         Skip to content
       </a>
       {header}
+      <div id="header-toast-slot" />
       <div id="main" className={styles.main}>
         {children}
       </div>

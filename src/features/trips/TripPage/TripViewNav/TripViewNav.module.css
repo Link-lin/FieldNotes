@@ -1,7 +1,8 @@
 .nav { display: flex; align-items: center; }
 .count { display: inline-grid; place-items: center; min-width: var(--space-6); height: var(--space-6); padding: 0 6px; border-radius: var(--radius-pill); background: var(--surface-raised); box-shadow: inset 0 0 0 var(--stroke) var(--ticket-edge); color: var(--ink); font: 600 var(--label-size) var(--font-data); font-variant-numeric: tabular-nums; }
-.overdue { color: var(--danger-ink); font: 600 var(--label-size) var(--label-font); font-variant-numeric: tabular-nums; white-space: nowrap; transition: color calc(var(--seg-duration) * 0.45) var(--ease-out); }
-.overdue[data-selected="true"] { color: var(--seg-danger-on-thumb); transition-delay: calc(var(--seg-duration) * 0.35); }
+.overdue { color: var(--danger-ink); font: 600 var(--label-size) var(--label-font); font-variant-numeric: tabular-nums; white-space: nowrap; }
+:global([role="group"]:not([data-thumb-ready="true"])) .overdue[data-selected="true"],
+:global([data-seg-overlay="true"]) .overdue { color: var(--seg-danger-on-thumb); }
 @media (max-width: 600px) {
   .nav { margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter); }
 }

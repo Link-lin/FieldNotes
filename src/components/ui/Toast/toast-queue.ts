@@ -9,6 +9,11 @@ export type ToastSpec = {
    * A quiet toast with an action waits behind an active Undo toast and shows once Undo closes.
    */
   quiet?: boolean;
+  /**
+   * Optional DOM slot for keyboard reachability without stealing focus: `"after-header"` portals
+   * the toast right after AppHeader so Tab from the theme switch lands directly on Try again.
+   */
+  placement?: "after-header";
 };
 
 export type ActiveToast = ToastSpec & { key: number };

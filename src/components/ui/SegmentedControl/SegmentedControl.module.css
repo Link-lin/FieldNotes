@@ -31,6 +31,28 @@
   transition: transform var(--seg-duration) var(--ease-out);
 }
 
+/* Synchronized active-label layer clipped to the sliding thumb so contrast never dips mid-slide. */
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: inline-flex;
+  align-items: stretch;
+  gap: var(--seg-gap);
+  padding: var(--seg-pad);
+  background: var(--seg-thumb);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.track[data-thumb-ready="true"] .overlay {
+  opacity: 1;
+}
+
+.overlay[data-animate="true"] {
+  transition: clip-path var(--seg-duration) var(--ease-out);
+}
+
 .item {
   position: relative;
   z-index: 1;
@@ -49,7 +71,6 @@
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
-  transition: color calc(var(--seg-duration) * 0.45) var(--ease-out);
 }
 
 .item:hover {
@@ -57,18 +78,21 @@
 }
 
 .item[data-selected="true"] {
-  color: var(--seg-on-thumb);
   font-weight: var(--seg-selected-weight);
-  transition-delay: calc(var(--seg-duration) * 0.35);
 }
 
-.item[data-selected="true"]:hover {
+.overlayItem {
+  color: var(--seg-on-thumb);
+}
+
+.overlayItem:hover {
   color: var(--seg-on-thumb);
 }
 
 /* Before JS measures the thumb (SSR / initial paint), paint the selected segment directly. */
 .track:not([data-thumb-ready="true"]) .item[data-selected="true"] {
   background: var(--seg-thumb);
+  color: var(--seg-on-thumb);
   box-shadow: var(--seg-thumb-shadow);
 }
 
@@ -81,6 +105,13 @@
 .item[data-selected="true"]:focus-visible {
   outline-color: var(--seg-focus-color);
   outline-offset: var(--seg-focus-offset);
+}
+
+/* Mirror inset focus rings (Archipelago --seg-focus-offset: -4px) above the clipped overlay layer. */
+.track[data-thumb-ready="true"]:has(> .item[data-selected="true"]:focus-visible) .overlayItem[data-selected="true"] {
+  outline: 2px solid var(--seg-focus-color);
+  outline-offset: var(--seg-focus-offset);
+  border-radius: var(--seg-thumb-radius);
 }
 
 .md .item {
@@ -96,7 +127,8 @@
   font-weight: var(--seg-selected-weight);
 }
 
-.stretchAlways {
+.stretchAlways,
+.stretchAlways .overlay {
   display: flex;
   width: 100%;
 }
@@ -106,7 +138,8 @@
 }
 
 @media (max-width: 600px) {
-  .stretchMobile {
+  .stretchMobile,
+  .stretchMobile .overlay {
     display: flex;
     width: 100%;
   }

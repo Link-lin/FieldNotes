@@ -26,9 +26,19 @@ type Props<T extends string> = {
   className?: string;
 } & Omit<React.HTMLAttributes<HTMLDivElement>, "onChange" | "children">;
 
+type SegmentRect = { x: number; y: number; w: number; h: number; tw: number; th: number };
+
+function clipFor(r: SegmentRect): string {
+  const right = Math.max(0, r.tw - (r.x + r.w));
+  const bottom = Math.max(0, r.th - (r.y + r.h));
+  return `inset(${r.y}px ${right}px ${bottom}px ${r.x}px round var(--seg-thumb-radius))`;
+}
+
 /**
  * Shared segmented control (Theme switch, TripViewNav, MapPanel view switch).
- * Styled purely through `--seg-*` tokens; the thumb slides via transform and width measured from the active segment.
+ * Styled purely through `--seg-*` tokens; the thumb slides via transform while a synchronized
+ * clip-path overlay paints the active label colours in lockstep so there is zero mid-slide
+ * contrast dip even on high-contrast dark thumbs (Archipelago).
  */
 export function SegmentedControl<T extends string>({
   options,
@@ -45,44 +55,58 @@ export function SegmentedControl<T extends string>({
 }: Props<T>) {
   const trackRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLSpanElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
   const buttonsRef = useRef<Array<HTMLButtonElement | null>>([]);
   const activeIndex = Math.max(
     0,
     options.findIndex((o) => o.value === value),
   );
   const activeRef = useRef(activeIndex);
-  const prevRectRef = useRef<{ x: number; w: number } | null>(null);
+  const prevRectRef = useRef<SegmentRect | null>(null);
 
   useEffect(() => {
     activeRef.current = activeIndex;
     const track = trackRef.current;
     const thumb = thumbRef.current;
+    const overlay = overlayRef.current;
     const btn = buttonsRef.current[activeIndex];
-    if (!track || !thumb || !btn || btn.offsetWidth === 0) return;
-    const nextX = btn.offsetLeft;
-    const nextW = btn.offsetWidth;
+    if (!track || !thumb || !overlay || !btn || btn.offsetWidth === 0) return;
+    const next: SegmentRect = {
+      x: btn.offsetLeft,
+      y: btn.offsetTop,
+      w: btn.offsetWidth,
+      h: btn.offsetHeight,
+      tw: track.clientWidth,
+      th: track.clientHeight,
+    };
     const prev = prevRectRef.current;
-    prevRectRef.current = { x: nextX, w: nextW };
+    prevRectRef.current = next;
 
     const ready = track.dataset.thumbReady === "true";
     const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const segDuration =
       typeof window !== "undefined" ? parseFloat(getComputedStyle(track).getPropertyValue("--seg-duration")) : 0;
     const shouldAnimate =
-      ready && !reduced && prev !== null && prev.w > 0 && segDuration > 0 && (prev.x !== nextX || prev.w !== nextW);
+      ready && !reduced && prev !== null && prev.w > 0 && segDuration > 0 && (prev.x !== next.x || prev.w !== next.w);
 
     if (shouldAnimate) {
-      // FLIP: set final width, invert with translateX + scaleX to match the previous box, then animate transform only.
+      // FLIP: invert thumb with translateX + scaleX and overlay with previous clip-path, then animate together.
       thumb.dataset.animate = "false";
-      thumb.style.width = `${nextW}px`;
-      thumb.style.transform = `translateX(${prev.x}px) scaleX(${prev.w / nextW})`;
+      overlay.dataset.animate = "false";
+      thumb.style.width = `${next.w}px`;
+      thumb.style.transform = `translateX(${prev.x}px) scaleX(${prev.w / next.w})`;
+      overlay.style.clipPath = clipFor({ ...prev, tw: next.tw, th: next.th });
       void thumb.offsetWidth;
       thumb.dataset.animate = "true";
-      thumb.style.transform = `translateX(${nextX}px) scaleX(1)`;
+      overlay.dataset.animate = "true";
+      thumb.style.transform = `translateX(${next.x}px) scaleX(1)`;
+      overlay.style.clipPath = clipFor(next);
     } else {
       thumb.dataset.animate = "false";
-      thumb.style.width = `${nextW}px`;
-      thumb.style.transform = `translateX(${nextX}px) scaleX(1)`;
+      overlay.dataset.animate = "false";
+      thumb.style.width = `${next.w}px`;
+      thumb.style.transform = `translateX(${next.x}px) scaleX(1)`;
+      overlay.style.clipPath = clipFor(next);
     }
     if (!ready) track.dataset.thumbReady = "true";
   }, [activeIndex, options.length]);
@@ -90,7 +114,8 @@ export function SegmentedControl<T extends string>({
   useEffect(() => {
     const track = trackRef.current;
     const thumb = thumbRef.current;
-    if (!track || !thumb || typeof ResizeObserver === "undefined") return;
+    const overlay = overlayRef.current;
+    if (!track || !thumb || !overlay || typeof ResizeObserver === "undefined") return;
     let first = true;
     const ro = new ResizeObserver(() => {
       if (first) {
@@ -99,14 +124,22 @@ export function SegmentedControl<T extends string>({
       }
       const btn = buttonsRef.current[activeRef.current];
       if (!btn || btn.offsetWidth === 0) return;
-      const nextX = btn.offsetLeft;
-      const nextW = btn.offsetWidth;
+      const next: SegmentRect = {
+        x: btn.offsetLeft,
+        y: btn.offsetTop,
+        w: btn.offsetWidth,
+        h: btn.offsetHeight,
+        tw: track.clientWidth,
+        th: track.clientHeight,
+      };
       const prev = prevRectRef.current;
-      if (prev && prev.x === nextX && prev.w === nextW) return;
-      prevRectRef.current = { x: nextX, w: nextW };
+      if (prev && prev.x === next.x && prev.w === next.w && prev.tw === next.tw && prev.th === next.th) return;
+      prevRectRef.current = next;
       thumb.dataset.animate = "false";
-      thumb.style.width = `${nextW}px`;
-      thumb.style.transform = `translateX(${nextX}px) scaleX(1)`;
+      overlay.dataset.animate = "false";
+      thumb.style.width = `${next.w}px`;
+      thumb.style.transform = `translateX(${next.x}px) scaleX(1)`;
+      overlay.style.clipPath = clipFor(next);
       track.dataset.thumbReady = "true";
     });
     ro.observe(track);
@@ -183,6 +216,20 @@ export function SegmentedControl<T extends string>({
           </button>
         );
       })}
+      <div ref={overlayRef} className={styles.overlay} data-seg-overlay="true" aria-hidden="true">
+        {options.map((opt) => {
+          const selected = opt.value === value;
+          return (
+            <span
+              key={opt.value}
+              data-selected={selected ? "true" : "false"}
+              className={cx(styles.item, styles.overlayItem)}
+            >
+              {opt.label}
+            </span>
+          );
+        })}
+      </div>
     </div>
   );
 }

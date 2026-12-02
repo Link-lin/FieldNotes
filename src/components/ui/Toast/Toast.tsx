@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { dismissToast, EMPTY_TOAST_STATE, enqueueToast, type ToastSpec, type ToastState } from "./toast-queue";
 import styles from "./Toast.module.css";
 
@@ -72,42 +73,49 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     };
   }, [toast, arm]);
 
+  const toastNode = toast ? (
+    <div
+      className={styles.toast}
+      data-toast
+      ref={box}
+      key={toast.key}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          close(true);
+        }
+      }}
+    >
+      <span>{toast.message}</span>
+      {toast.actionLabel ? (
+        <button
+          type="button"
+          ref={action}
+          onClick={() => {
+            const fn = toast.onAction;
+            const returnToSwitch = Boolean(toast.quiet && toast.afterFocus);
+            close(returnToSwitch, returnToSwitch);
+            fn?.();
+          }}
+        >
+          {toast.actionLabel}
+        </button>
+      ) : null}
+    </div>
+  ) : null;
+
+  const headerSlot =
+    toast?.placement === "after-header" && typeof document !== "undefined"
+      ? document.getElementById("header-toast-slot")
+      : null;
+
   return (
     <ToastContext.Provider value={show}>
       {children}
       <div aria-live="polite" role="status" className="visually-hidden">
         {toast?.message}
       </div>
-      {toast ? (
-        <div
-          className={styles.toast}
-          data-toast
-          ref={box}
-          key={toast.key}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              close(true);
-            }
-          }}
-        >
-          <span>{toast.message}</span>
-          {toast.actionLabel ? (
-            <button
-              type="button"
-              ref={action}
-              onClick={() => {
-                const fn = toast.onAction;
-                const returnToSwitch = Boolean(toast.quiet && toast.afterFocus);
-                close(returnToSwitch, returnToSwitch);
-                fn?.();
-              }}
-            >
-              {toast.actionLabel}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {toastNode ? (headerSlot ? createPortal(toastNode, headerSlot) : toastNode) : null}
     </ToastContext.Provider>
   );
 }

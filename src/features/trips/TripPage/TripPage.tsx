@@ -179,6 +179,18 @@ export function TripPage({
     return add ? `[data-add-day="${add.dataset.addDay}"]` : "#trip-title";
   }
 
+  // Focus a restored event's menu button on the exact render that brings it back (avoiding a blind timeout race).
+  const pendingRestoreFocusRef = useRef<string | null>(null);
+  useEffect(() => {
+    const id = pendingRestoreFocusRef.current;
+    if (!id || !items.some((item) => item.id === id)) return;
+    pendingRestoreFocusRef.current = null;
+    const frame = requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(`[data-menu="${CSS.escape(id)}"]`)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [items]);
+
   async function restoreEvent(item: PlanItemDTO) {
     const back = await api<PlanItemDTO>("POST", `/api/trips/${trip.id}/items/${item.id}/restore`);
     setRecentlyDeleted((l) => l.filter((x) => x.id !== item.id));
@@ -186,9 +198,18 @@ export function TripPage({
       toast({ message: back.status === 410 ? `"${item.title}" can no longer be restored.` : back.message });
       return;
     }
+    pendingRestoreFocusRef.current = item.id;
+    // Drop the pending focus if the person clicks or tabs away, or if refresh never returns the item.
+    const cancel = () => {
+      if (pendingRestoreFocusRef.current === item.id) pendingRestoreFocusRef.current = null;
+      window.removeEventListener("pointerdown", cancel, true);
+      window.removeEventListener("keydown", cancel, true);
+    };
+    window.addEventListener("pointerdown", cancel, { capture: true, once: true });
+    window.addEventListener("keydown", cancel, { capture: true, once: true });
+    setTimeout(cancel, 5000);
     router.refresh();
     toast({ message: "Event restored." });
-    setTimeout(() => document.querySelector<HTMLElement>(`[data-menu="${item.id}"]`)?.focus(), 300);
   }
 
   async function deleteEvent(item: PlanItemDTO) {

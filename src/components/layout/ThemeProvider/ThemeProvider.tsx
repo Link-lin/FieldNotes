@@ -87,6 +87,7 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
           actionLabel: "Try again",
           onAction: retry,
           quiet: true,
+          placement: "after-header",
           afterFocus: () => findSwitchFocus(source),
         });
       },
@@ -179,6 +180,21 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
       const downEl = document.elementFromPoint(e.clientX, e.clientY);
       if (!downEl || downEl === document.documentElement) return;
       e.preventDefault();
+      // Forward pointerdown first so pointer-based drag surfaces (such as the globe canvas)
+      // start dragging immediately even if the user began during the 280 ms theme crossfade.
+      downEl.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          pointerId: e.pointerId,
+          pointerType: e.pointerType,
+          isPrimary: e.isPrimary,
+          button: e.button,
+          buttons: e.buttons,
+          clientX: e.clientX,
+          clientY: e.clientY,
+        }),
+      );
       downEl.dispatchEvent(
         new MouseEvent("mousedown", {
           bubbles: true,
