@@ -1,0 +1,655 @@
+import "server-only";
+import type { Kysely } from "kysely";
+import { requireOwnerAccount, requireTripEditor } from "@/server/auth/access";
+import type { Actor } from "@/server/auth/actor";
+import type { DB, PlanItemRow, TripRow } from "@/server/core/db/schema";
+import { aiConfig, type AiConfig } from "@/server/core/env";
+import { HttpError, invalid } from "@/server/core/http/errors";
+import { errorTag } from "@/server/core/http/respond";
+import type { Later } from "@/server/core/later";
+import { rateLimit } from "@/server/core/rate-limit";
+import { itemInputOf } from "@/server/modules/items/items.ai";
+import { compareItems, itemDto } from "@/server/modules/items/items.mapper";
+import * as itemsRepo from "@/server/modules/items/items.repository";
+import { scheduleErrors, toValues } from "@/server/modules/items/items.rules";
+import { getItem, ITEM_CAP, updateItemByAi } from "@/server/modules/items/items.service";
+import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
+import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
+import { countUsage } from "@/server/modules/usage/usage.service";
+import type {
+  AiProposedItem,
+  AiStreamEvent,
+  ChatMessageMetadata,
+  DirectChangeReceipt,
+  DraftChatRequest,
+  DraftTripState,
+  ProposalOp,
+  TripChatStateDTO,
+  TripProposalDTO,
+} from "@/shared/ai-chat";
+import type { PlanItemDTO } from "@/shared/dto";
+import type { ItemInput } from "@/shared/schemas";
+import { dateInZone } from "@/shared/time";
+import { chatMessageDto, proposalDto } from "./chat.mapper";
+import * as chatRepo from "./chat.repository";
+import { buildDraftContext, buildTripContext } from "./context";
+import { AiProviderError, streamProviderTurn, type ProviderToolCall, type ProviderTurnMessage } from "./provider";
+import {
+  buildUndoBeforeFields,
+  draftChatTools,
+  parseToolJson,
+  tripChatTools,
+  validateDraftProposalArgs,
+  validateSmallChangeArgs,
+  validateTripProposalArgs,
+} from "./tools";
+
+/*
+ * In-app AI Planner orchestration service (CHAT-1 to CHAT-7):
+ * - Loads and clears per-trip chat state & pending proposals
+ * - Runs bounded tool-calling SSE loops (max 6 steps) for both existing trips and /trips/new drafts
+ * - Enforces rate limits, provider config checks, role boundaries, and server-side invariants
+ */
+
+export const MAX_TOOL_STEPS = 6;
+export const AI_CHAT_RATE_LIMIT = 20;
+export const AI_CHAT_RATE_WINDOW_MS = 60_000;
+const CONTEXT_MESSAGE_LIMIT = 60;
+
+function requireAiConfigured(): AiConfig {
+  const config = aiConfig();
+  if (!config) {
+    throw new HttpError(503, "ai_not_configured", "The AI planner is not configured on this server.");
+  }
+  return config;
+}
+
+function enforceRateLimit(actor: Actor): void {
+  const result = rateLimit(`ai-chat:${actor.userId}`, AI_CHAT_RATE_LIMIT, AI_CHAT_RATE_WINDOW_MS);
+  if (!result.ok) {
+    throw new HttpError(
+      429,
+      "rate_limited",
+      `You've sent too many AI messages. Try again in ${result.retryAfterSeconds} seconds.`,
+    );
+  }
+}
+
+function toolStatusLabel(name: string): string {
+  if (name === "apply_small_change") return "Updating your plan…";
+  if (name === "propose_changes") return "Preparing suggestions…";
+  return "Working on your plan…";
+}
+
+/** GET /api/trips/[tripId]/chat: returns `aiConfigured`, latest 100 messages, and pending proposals. */
+export async function getTripChatState(db: Kysely<DB>, actor: Actor, tripId: string): Promise<TripChatStateDTO> {
+  await requireTripEditor(db, actor, tripId);
+  const configured = aiConfig() !== null;
+  const [messages, proposals] = await Promise.all([
+    chatRepo.recentMessages(db, tripId, 100),
+    chatRepo.pendingProposals(db, tripId),
+  ]);
+  return {
+    aiConfigured: configured,
+    messages: messages.map(chatMessageDto),
+    pendingProposals: proposals.map(proposalDto),
+  };
+}
+
+/** DELETE /api/trips/[tripId]/chat: deletes chat history and discards pending proposals for a fresh start. */
+export async function clearTripChat(db: Kysely<DB>, actor: Actor, tripId: string): Promise<void> {
+  await db.transaction().execute(async (tx) => {
+    await requireTripEditor(tx, actor, tripId, true);
+    await chatRepo.clearTripChatRows(tx, tripId);
+  });
+}
+
+type LiveTripSnapshot = {
+  trip: TripRow;
+  role: "owner" | "editor";
+  today: string;
+  items: PlanItemDTO[];
+  itemsById: Map<string, { dto: PlanItemDTO; row: PlanItemRow }>;
+  pendingProposals: TripProposalDTO[];
+};
+
+async function loadTripSnapshot(db: Kysely<DB>, actor: Actor, tripId: string, now: Date): Promise<LiveTripSnapshot> {
+  const access = await requireTripEditor(db, actor, tripId);
+  const role: "owner" | "editor" = access.role === "owner" ? "owner" : "editor";
+  const today = dateInZone(access.trip.time_zone, now.getTime());
+  const [rows, proposals] = await Promise.all([
+    itemsRepo.liveItems(db, access.trip.id),
+    chatRepo.pendingProposals(db, access.trip.id),
+  ]);
+  const itemsById = new Map<string, { dto: PlanItemDTO; row: PlanItemRow }>();
+  const dtos: PlanItemDTO[] = [];
+  for (const row of rows) {
+    const d = itemDto(row, access.trip.time_zone, today);
+    itemsById.set(row.id, { dto: d, row });
+    dtos.push(d);
+  }
+  dtos.sort(compareItems);
+  return {
+    trip: access.trip,
+    role,
+    today,
+    items: dtos,
+    itemsById,
+    pendingProposals: proposals.map(proposalDto),
+  };
+}
+
+/** Direct-applies a single validated AI item addition (`source = "ai"`, AI estimate price, server autoPin). */
+async function createItemByAi(
+  db: Kysely<DB>,
+  actor: Actor,
+  tripId: string,
+  input: ItemInput,
+  now: Date,
+  later?: Later,
+): Promise<PlanItemDTO> {
+  const created = await db.transaction().execute(async (tx) => {
+    const { trip } = await requireTripEditor(tx, actor, tripId, true);
+    await itemsRepo.purgeExpired(tx, trip.id);
+    if ((await itemsRepo.liveCount(tx, trip.id)) >= ITEM_CAP) {
+      throw new HttpError(409, "item_cap", `A trip can have at most ${ITEM_CAP} events.`);
+    }
+    const errs = scheduleErrors(input, trip.time_zone);
+    if (errs.length) throw invalid(errs);
+    const values = toValues(input, null);
+    if ("path" in values) throw invalid([values]);
+    if (input.plannedPrice) values.price_source = "ai";
+    const row = await itemsRepo.insertItem(tx, trip.id, "ai", values);
+    await bumpTripVersion(tx, trip.id);
+    return itemDto(row, trip.time_zone, dateInZone(trip.time_zone, now.getTime()));
+  });
+  await countUsage(db, [{ name: "ai_item_created" }]);
+  if (later && wantsAutoPin(created)) {
+    later(async () => void (await autoPin(db, tripId, [created.id])));
+  }
+  return created;
+}
+
+/**
+ * Validates auth, provider configuration, and rate limits, persists the user message, and returns
+ * the streaming `AiStreamEvent` generator for `POST /api/trips/[tripId]/chat`.
+ */
+export async function streamTripChatTurn(
+  db: Kysely<DB>,
+  actor: Actor,
+  tripId: string,
+  message: string,
+  signal?: AbortSignal,
+  later?: Later,
+  now = new Date(),
+): Promise<AsyncGenerator<AiStreamEvent>> {
+  await requireTripEditor(db, actor, tripId);
+  const config = requireAiConfigured();
+  enforceRateLimit(actor);
+
+  const userRow = await chatRepo.insertMessage(db, {
+    tripId,
+    userId: actor.userId,
+    role: "user",
+    content: message,
+    createdAt: now,
+  });
+
+  async function* run(): AsyncGenerator<AiStreamEvent> {
+    let assistantText = "";
+    const directChanges: DirectChangeReceipt[] = [];
+    const createdProposalIds: string[] = [];
+
+    try {
+      const historyRows = await chatRepo.recentMessages(db, tripId, CONTEXT_MESSAGE_LIMIT);
+      const turnMessages: ProviderTurnMessage[] = historyRows.map((row) => ({
+        role: row.role,
+        content: row.content,
+      }));
+
+      let snapshot = await loadTripSnapshot(db, actor, tripId, new Date());
+      const tools = tripChatTools(snapshot.role);
+
+      for (let step = 0; step < MAX_TOOL_STEPS; step++) {
+        if (signal?.aborted) return;
+
+        const instructions = buildTripContext({
+          trip: snapshot.trip,
+          role: snapshot.role,
+          items: snapshot.items,
+          pendingProposals: snapshot.pendingProposals,
+          today: snapshot.today,
+        });
+
+        let stepText = "";
+        const stepToolCalls: ProviderToolCall[] = [];
+
+        for await (const chunk of streamProviderTurn({
+          config,
+          instructions,
+          messages: turnMessages,
+          tools,
+          signal,
+        })) {
+          if (signal?.aborted) return;
+          if (chunk.type === "text_delta") {
+            stepText += chunk.text;
+            assistantText += chunk.text;
+            yield { type: "token", text: chunk.text };
+          } else if (chunk.type === "tool_call_start") {
+            yield { type: "tool_status", label: toolStatusLabel(chunk.name) };
+          } else if (chunk.type === "tool_call") {
+            stepToolCalls.push(chunk.call);
+          }
+        }
+
+        if (stepToolCalls.length === 0) break;
+
+        turnMessages.push({
+          role: "assistant",
+          content: stepText,
+          toolCalls: stepToolCalls,
+        });
+
+        let snapshotStale = false;
+
+        for (const tc of stepToolCalls) {
+          if (signal?.aborted) return;
+          if (snapshotStale) {
+            snapshot = await loadTripSnapshot(db, actor, tripId, new Date());
+            snapshotStale = false;
+          }
+
+          const parsedJson = parseToolJson(tc.argumentsJson);
+          if (!parsedJson.ok) {
+            turnMessages.push({
+              role: "tool",
+              callId: tc.id,
+              name: tc.name,
+              output: JSON.stringify({ ok: false, errors: parsedJson.errors }),
+            });
+            continue;
+          }
+
+          if (tc.name === "apply_small_change") {
+            const validated = validateSmallChangeArgs(parsedJson.value, {
+              trip: snapshot.trip,
+              itemsById: snapshot.itemsById,
+              liveItemCount: snapshot.items.length,
+            });
+            if (!validated.ok) {
+              turnMessages.push({
+                role: "tool",
+                callId: tc.id,
+                name: tc.name,
+                output: JSON.stringify({ ok: false, errors: validated.errors }),
+              });
+              continue;
+            }
+
+            try {
+              const stepNow = new Date();
+              let receipt: DirectChangeReceipt;
+              if (validated.data.action === "add_item") {
+                const created = await createItemByAi(db, actor, tripId, validated.data.input, stepNow, later);
+                receipt = {
+                  kind: "add_item",
+                  itemId: created.id,
+                  title: created.title,
+                  summary: validated.data.summary,
+                  itemVersion: created.version,
+                  undoPayload: { kind: "delete_created" },
+                };
+              } else {
+                const before = await getItem(db, actor, tripId, validated.data.itemId, stepNow);
+                const { item: after } = await updateItemByAi(
+                  db,
+                  actor,
+                  tripId,
+                  validated.data.itemId,
+                  validated.data.patch,
+                  stepNow,
+                  later,
+                );
+                const undoPayload =
+                  after.version === before.version + 1
+                    ? {
+                        kind: "restore_fields" as const,
+                        before: buildUndoBeforeFields(itemInputOf(before), itemInputOf(after)),
+                      }
+                    : undefined;
+                receipt = {
+                  kind: "update_item",
+                  itemId: after.id,
+                  title: after.title,
+                  summary: validated.data.summary,
+                  itemVersion: after.version,
+                  ...(undoPayload ? { undoPayload } : {}),
+                };
+              }
+              directChanges.push(receipt);
+              snapshotStale = true;
+              yield { type: "direct_change", receipt };
+              turnMessages.push({
+                role: "tool",
+                callId: tc.id,
+                name: tc.name,
+                output: JSON.stringify({ ok: true, receipt }),
+              });
+            } catch (err) {
+              if (err instanceof HttpError) {
+                turnMessages.push({
+                  role: "tool",
+                  callId: tc.id,
+                  name: tc.name,
+                  output: JSON.stringify({
+                    ok: false,
+                    code: err.code,
+                    message: err.message,
+                    ...(err.fields ? { errors: err.fields } : {}),
+                  }),
+                });
+              } else {
+                throw err;
+              }
+            }
+            continue;
+          }
+
+          if (tc.name === "propose_changes") {
+            const validated = validateTripProposalArgs(parsedJson.value, {
+              trip: snapshot.trip,
+              role: snapshot.role,
+              itemsById: snapshot.itemsById,
+              liveItemCount: snapshot.items.length,
+            });
+            if (!validated.ok) {
+              turnMessages.push({
+                role: "tool",
+                callId: tc.id,
+                name: tc.name,
+                output: JSON.stringify({ ok: false, errors: validated.errors }),
+              });
+              continue;
+            }
+
+            const row = await chatRepo.insertProposal(db, {
+              tripId,
+              createdByUserId: actor.userId,
+              messageId: null,
+              summary: validated.data.summary,
+              ops: validated.data.ops,
+            });
+            const dto = proposalDto(row);
+            createdProposalIds.push(dto.id);
+            snapshotStale = true;
+            yield { type: "proposal", proposal: dto };
+            turnMessages.push({
+              role: "tool",
+              callId: tc.id,
+              name: tc.name,
+              output: JSON.stringify({ ok: true, proposalId: dto.id, opCount: dto.ops.length }),
+            });
+            continue;
+          }
+
+          turnMessages.push({
+            role: "tool",
+            callId: tc.id,
+            name: tc.name,
+            output: JSON.stringify({
+              ok: false,
+              errors: [{ path: "", code: "unknown_tool", message: `Unknown tool: ${tc.name}.` }],
+            }),
+          });
+        }
+
+        if (snapshotStale) {
+          snapshot = await loadTripSnapshot(db, actor, tripId, new Date());
+        }
+      }
+
+      if (signal?.aborted) return;
+
+      if (!assistantText.trim()) {
+        const fallback = synthesizeFallbackReply(directChanges, createdProposalIds.length);
+        assistantText = fallback;
+        yield { type: "token", text: fallback };
+      }
+
+      const metadata: ChatMessageMetadata | null =
+        directChanges.length > 0 || createdProposalIds.length > 0
+          ? {
+              ...(directChanges.length > 0 ? { directChanges } : {}),
+              ...(createdProposalIds.length > 0
+                ? { proposalId: createdProposalIds[createdProposalIds.length - 1] }
+                : {}),
+            }
+          : null;
+
+      const assistantCreatedAt = new Date(Math.max(Date.now(), new Date(userRow.created_at).getTime() + 1));
+      const assistantRow = await chatRepo.insertMessage(db, {
+        tripId,
+        userId: null,
+        role: "assistant",
+        content: assistantText,
+        metadata,
+        createdAt: assistantCreatedAt,
+      });
+
+      if (createdProposalIds.length > 0) {
+        await chatRepo.linkProposalsToMessage(db, createdProposalIds, assistantRow.id);
+      }
+
+      yield { type: "done", message: chatMessageDto(assistantRow) };
+    } catch (err) {
+      if (signal?.aborted) return;
+      if (err instanceof AiProviderError) {
+        if (err.code === "aborted") return;
+        yield { type: "error", code: err.code, message: err.message };
+        return;
+      }
+      console.error(`[ai-chat] ${errorTag(err)}`);
+      yield {
+        type: "error",
+        code: "ai_error",
+        message: "Something went wrong talking to the AI planner. Try again.",
+      };
+    }
+  }
+
+  return run();
+}
+
+function synthesizeFallbackReply(directChanges: DirectChangeReceipt[], proposalCount: number): string {
+  if (directChanges.length > 0 && proposalCount > 0) {
+    return "I updated your plan and prepared suggestions for you to review on the trip page.";
+  }
+  if (directChanges.length === 1) {
+    return directChanges[0]!.summary;
+  }
+  if (directChanges.length > 1) {
+    return `Applied ${directChanges.length} updates to your trip.`;
+  }
+  if (proposalCount > 0) {
+    return "I prepared suggestions on the trip page for you to review and apply.";
+  }
+  return "Let me know what you'd like to plan or adjust next.";
+}
+
+/**
+ * Stateless SSE chat turn for `/trips/new` before any trip exists in PostgreSQL (CHAT-1).
+ * Restricted to allowlisted owners (`requireOwnerAccount`).
+ */
+export async function streamDraftChatTurn(
+  actor: Actor,
+  body: DraftChatRequest,
+  signal?: AbortSignal,
+): Promise<AsyncGenerator<AiStreamEvent>> {
+  requireOwnerAccount(actor);
+  const config = requireAiConfigured();
+  enforceRateLimit(actor);
+
+  async function* run(): AsyncGenerator<AiStreamEvent> {
+    let assistantText = "";
+    let emittedDraftProposal = false;
+
+    const currentDraftTrip: Partial<DraftTripState> = { ...body.draftTrip };
+    const currentDraftItems: Array<{ opId: string; item: AiProposedItem }> = [...body.draftItems];
+
+    try {
+      const turnMessages: ProviderTurnMessage[] = body.messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
+      const tools = draftChatTools();
+
+      for (let step = 0; step < MAX_TOOL_STEPS; step++) {
+        if (signal?.aborted) return;
+
+        const instructions = buildDraftContext({
+          draftTrip: currentDraftTrip,
+          draftItems: currentDraftItems,
+        });
+
+        let stepText = "";
+        const stepToolCalls: ProviderToolCall[] = [];
+
+        for await (const chunk of streamProviderTurn({
+          config,
+          instructions,
+          messages: turnMessages,
+          tools,
+          signal,
+        })) {
+          if (signal?.aborted) return;
+          if (chunk.type === "text_delta") {
+            stepText += chunk.text;
+            assistantText += chunk.text;
+            yield { type: "token", text: chunk.text };
+          } else if (chunk.type === "tool_call_start") {
+            yield { type: "tool_status", label: "Preparing your trip plan…" };
+          } else if (chunk.type === "tool_call") {
+            stepToolCalls.push(chunk.call);
+          }
+        }
+
+        if (stepToolCalls.length === 0) break;
+
+        turnMessages.push({
+          role: "assistant",
+          content: stepText,
+          toolCalls: stepToolCalls,
+        });
+
+        for (const tc of stepToolCalls) {
+          if (signal?.aborted) return;
+
+          const parsedJson = parseToolJson(tc.argumentsJson);
+          if (!parsedJson.ok) {
+            turnMessages.push({
+              role: "tool",
+              callId: tc.id,
+              name: tc.name,
+              output: JSON.stringify({ ok: false, errors: parsedJson.errors }),
+            });
+            continue;
+          }
+
+          if (tc.name !== "propose_changes") {
+            turnMessages.push({
+              role: "tool",
+              callId: tc.id,
+              name: tc.name,
+              output: JSON.stringify({
+                ok: false,
+                errors: [
+                  {
+                    path: "",
+                    code: "unsupported_tool",
+                    message: "Only propose_changes is available before the trip is created.",
+                  },
+                ],
+              }),
+            });
+            continue;
+          }
+
+          const validated = validateDraftProposalArgs(parsedJson.value, {
+            draftTrip: currentDraftTrip,
+            draftItemCount: currentDraftItems.length,
+          });
+          if (!validated.ok) {
+            turnMessages.push({
+              role: "tool",
+              callId: tc.id,
+              name: tc.name,
+              output: JSON.stringify({ ok: false, errors: validated.errors }),
+            });
+            continue;
+          }
+
+          applyDraftOpsInMemory(currentDraftTrip, currentDraftItems, validated.data.ops);
+          emittedDraftProposal = true;
+          yield {
+            type: "draft_proposal",
+            summary: validated.data.summary,
+            ops: validated.data.ops,
+          };
+          turnMessages.push({
+            role: "tool",
+            callId: tc.id,
+            name: tc.name,
+            output: JSON.stringify({ ok: true, opCount: validated.data.ops.length }),
+          });
+        }
+      }
+
+      if (signal?.aborted) return;
+
+      if (!assistantText.trim()) {
+        const fallback = emittedDraftProposal
+          ? "I drafted a starter plan on the left — review the details and click Create trip when you're ready."
+          : "Tell me where you'd like to go, your rough dates or length, budget, and interests.";
+        assistantText = fallback;
+        yield { type: "token", text: fallback };
+      }
+
+      yield { type: "done", message: { role: "assistant", content: assistantText } };
+    } catch (err) {
+      if (signal?.aborted) return;
+      if (err instanceof AiProviderError) {
+        if (err.code === "aborted") return;
+        yield { type: "error", code: err.code, message: err.message };
+        return;
+      }
+      console.error(`[ai-draft-chat] ${errorTag(err)}`);
+      yield {
+        type: "error",
+        code: "ai_error",
+        message: "Something went wrong talking to the AI planner. Try again.",
+      };
+    }
+  }
+
+  return run();
+}
+
+function applyDraftOpsInMemory(
+  draftTrip: Partial<DraftTripState>,
+  draftItems: Array<{ opId: string; item: AiProposedItem }>,
+  ops: ProposalOp[],
+): void {
+  for (const op of ops) {
+    if (op.kind === "set_trip_details") {
+      if (op.title !== undefined) draftTrip.title = op.title;
+      if (op.destination !== undefined) draftTrip.destination = op.destination;
+      if (op.startDate !== undefined) draftTrip.startDate = op.startDate;
+      if (op.endDate !== undefined) draftTrip.endDate = op.endDate;
+      if (op.timeZone !== undefined) draftTrip.timeZone = op.timeZone;
+      if (op.budget !== undefined) draftTrip.budget = op.budget;
+    } else if (op.kind === "add_item") {
+      draftItems.push({ opId: op.opId, item: op.item });
+    }
+  }
+}
