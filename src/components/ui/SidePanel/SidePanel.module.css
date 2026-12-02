@@ -23,8 +23,8 @@
 .panel[data-presentation="page"] { position: relative; inset: auto; min-height: calc(100vh - 160px); margin: 0 auto; overflow: visible; border: var(--stroke) solid var(--card-outline); border-radius: var(--radius-2xl); box-shadow: var(--shadow); animation: none; }
 .panel[data-presentation="dock"] {
   position: sticky;
-  top: var(--space-4);
   inset: auto;
+  top: var(--space-4);
   height: calc(100vh - var(--header-h) - var(--space-4));
   height: calc(100dvh - var(--header-h) - var(--space-4));
   max-height: calc(100dvh - var(--header-h) - var(--space-4));
