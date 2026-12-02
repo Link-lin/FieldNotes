@@ -2,7 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type {
+  ApplyProposalConflict,
+  ApplyProposalResponse,
+  DirectChangeReceipt,
+  DismissProposalResponse,
+  TripChatMessageDTO,
+  TripChatStateDTO,
+  TripProposalDTO,
+} from "@/shared/ai-chat";
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
+import { ITEM_FIELDS, itemInputOf } from "@/shared/fields";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { TripDetails } from "@/features/trips/TripDetails/TripDetails";
 import { api, lastWriteAt } from "@/lib/api";
@@ -22,14 +32,18 @@ import { DayKeys } from "./DayKeys/DayKeys";
 import { MapPanel } from "./MapPanel/MapPanel";
 import { createMapFocus } from "./MapPanel/map-focus";
 import { pointing } from "./MapPanel/pointing";
+import { ProposalBar } from "./ProposalBar/ProposalBar";
 import { RecentlyDeleted } from "./RecentlyDeleted/RecentlyDeleted";
 import { ShareDialog } from "./ShareDialog/ShareDialog";
 import { Timeline } from "./Timeline/Timeline";
+import { TripChatDock } from "./TripChatDock/TripChatDock";
 import { TripHeader } from "./TripHeader/TripHeader";
 import { TripHighlights } from "./TripHighlights/TripHighlights";
+import { TripProposalBanner } from "./TripProposalBanner/TripProposalBanner";
 import { TripViewNav, type TripView } from "./TripViewNav/TripViewNav";
 import { dayNumber, isOutside, pad2, tripDays, tripStops } from "../trip-days";
 import { changesMessage, liveChanges } from "./live-changes";
+import { buildProposalView, splitProposedAdditions, type ProposedAddition } from "./proposal-view";
 import { REVIEW_CHANGED, sendReview } from "./review-events";
 import styles from "./TripPage.module.css";
 import { animateDayEnter } from "./day-motion";
@@ -40,11 +54,18 @@ const LIT = "data-lit";
 const OWN_CHANGE_MS = 2500;
 /** How long rows changed elsewhere stay lit. */
 const FRESH_MS = 2400;
+const VALID_ITEM_FIELDS = new Set<string>(ITEM_FIELDS);
+
+function mergeProposalList(list: TripProposalDTO[], updated: TripProposalDTO): TripProposalDTO[] {
+  const stillPending = updated.status === "pending" && updated.ops.some((op) => op.status === "pending");
+  const without = list.filter((p) => p.id !== updated.id);
+  return stillPending ? [...without, updated] : without;
+}
 
 /**
- * A trip on its own page (TRIP-1 to TRIP-10): header, highlights, day tabs, timeline and map,
- * costs, bookings and globe location. This component holds the page state and actions; each part
- * renders itself.
+ * A trip on its own page (TRIP-1 to TRIP-10, CHAT-2, CHAT-4): header, highlights, day tabs,
+ * timeline and map, costs, bookings, globe location, expandable AI chat dock, and on-trip proposals.
+ * This component holds the page state and actions; each part renders itself.
  */
 export function TripPage({
   data,
@@ -53,6 +74,8 @@ export function TripPage({
   mapsKey,
   canEmail,
   placeLookup,
+  aiConfigured = false,
+  initialChatOpen = false,
 }: {
   data: TripDetailDTO;
   initialDay: string | null;
@@ -60,17 +83,80 @@ export function TripPage({
   mapsKey: string | null;
   canEmail: boolean;
   placeLookup: boolean;
+  aiConfigured?: boolean;
+  initialChatOpen?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
   const { trip, items } = data;
-  const canEdit = mayEdit(trip.role); // events, bookings and notes
+  const canEdit = mayEdit(trip.role); // events, bookings, notes and AI chat
   const canManage = mayManage(trip.role); // the trip itself, sharing and deletion
+
+  // Keep latest live items accessible inside async handlers (e.g., direct-change Undo).
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   // TRIP-11: the page follows changes made elsewhere (a connected chat, another tab, people it is shared with) on its own.
   useLiveRevision(`/api/trips/${trip.id}/revision`, tripRevision(trip));
 
-  const { byDate, inRange, days } = useMemo(() => tripDays(trip, items), [trip, items]);
+  // CHAT-2 & CHAT-4: AI chat dock state and pending on-trip proposals.
+  const [chatOpen, setChatOpen] = useState(canEdit && initialChatOpen);
+  const [chatMessages, setChatMessages] = useState<TripChatMessageDTO[]>([]);
+  const [pendingProposals, setPendingProposals] = useState<TripProposalDTO[]>([]);
+  const [chatConfigured, setChatConfigured] = useState(aiConfigured);
+  const [chatLoaded, setChatLoaded] = useState(false);
+  const [proposalBusy, setProposalBusy] = useState(false);
+  const [proposalConflicts, setProposalConflicts] = useState<ApplyProposalConflict[]>([]);
+
+  const effectiveChatOpen = canEdit && chatOpen;
+  const chatLoading = effectiveChatOpen && !chatLoaded;
+
+  // Load persisted chat history and pending proposals on mount (and whenever chat opens) for owners/editors.
+  useEffect(() => {
+    if (!canEdit) return;
+    let cancelled = false;
+    void api<TripChatStateDTO>("GET", `/api/trips/${trip.id}/chat`).then((res) => {
+      if (cancelled) return;
+      setChatLoaded(true);
+      // Gracefully tolerate 404/network before backend chat routes are mounted or when offline.
+      if (!res.ok) return;
+      setChatMessages(res.data.messages);
+      setPendingProposals(res.data.pendingProposals.filter((p) => p.status === "pending"));
+      setChatConfigured(res.data.aiConfigured);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [canEdit, trip.id, effectiveChatOpen]);
+
+  function setChatState(next: boolean) {
+    if (!canEdit) return;
+    setChatOpen(next);
+    const url = new URL(window.location.href);
+    if (next) url.searchParams.set("chat", "1");
+    else url.searchParams.delete("chat");
+    router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+  }
+
+  const { byDate, inRange, days: liveDays } = useMemo(() => tripDays(trip, items), [trip, items]);
+
+  const itemDateById = useMemo(
+    () => new Map<string, string | null>(items.map((item) => [item.id, item.timelineDate])),
+    [items],
+  );
+
+  const proposalView = useMemo(
+    () => (canEdit ? buildProposalView(pendingProposals, liveDays, itemDateById) : buildProposalView([], liveDays)),
+    [canEdit, pendingProposals, liveDays, itemDateById],
+  );
+
+  const days = useMemo(
+    () => (proposalView.extraDates.length ? [...new Set([...liveDays, ...proposalView.extraDates])].sort() : liveDays),
+    [liveDays, proposalView.extraDates],
+  );
+
   const undated = items.filter((i) => !i.timelineDate && !i.flightDetails);
   const undatedFlights = items.filter((i) => !i.timelineDate && i.flightDetails);
   const [picked, setDay] = useState<string>(initialDay ?? "all");
@@ -82,7 +168,7 @@ export function TripPage({
   const all = day === "all";
 
   // Stop numbers run across the whole trip; a day tab shows the same numbers (TRIP-2).
-  const allStops = useMemo(() => tripStops(trip, byDate, days), [trip, byDate, days]);
+  const allStops = useMemo(() => tripStops(trip, byDate, liveDays), [trip, byDate, liveDays]);
   const stops = all ? allStops : allStops.filter((s) => s.day === day);
   const numbers = new Map(allStops.map((s) => [s.id, { n: s.n, need: s.need }]));
   const toBook = items.filter((i) => i.bookingStatus === "needs_booking");
@@ -172,9 +258,10 @@ export function TripPage({
   // After a delete, focus goes to the next event's menu, else the day's add row (TRIP-8).
   function nextFocusAfter(id: string): string {
     const row = rowOf(id);
-    const sib = (row?.nextElementSibling ?? row?.previousElementSibling) as HTMLElement | null;
-    const k = sib?.querySelector<HTMLElement>("[data-menu]");
-    if (k) return `[data-menu="${k.dataset.menu}"]`;
+    const menus = Array.from(row?.parentElement?.querySelectorAll<HTMLElement>("[data-menu]") ?? []);
+    const idx = menus.findIndex((el) => el.dataset.menu === id);
+    const nextMenu = menus[idx + 1] ?? menus[idx - 1];
+    if (nextMenu) return `[data-menu="${nextMenu.dataset.menu}"]`;
     const add = row?.closest("section")?.querySelector<HTMLElement>("[data-add-day]");
     return add ? `[data-add-day="${add.dataset.addDay}"]` : "#trip-title";
   }
@@ -225,7 +312,7 @@ export function TripPage({
     toast({ message: "Event deleted.", actionLabel: "Undo", afterFocus: after, onAction: () => restoreEvent(item) });
   }
 
-  // IMPORT-7: events the person has checked lose the AI draft tag; one at a time, or every draft at once, with Undo.
+  // IMPORT-7 / CHAT-5: events the person has checked lose the AI draft tag; one at a time, or every draft at once, with Undo.
   const drafts = items.filter(isAiDraft);
   const [reviewing, setReviewing] = useState(false);
   async function review(list: PlanItemDTO[], reviewed: boolean): Promise<PlanItemDTO[] | null> {
@@ -287,7 +374,7 @@ export function TripPage({
     view === "bookings"
       ? [...toBook].sort((a, b) => (a.bookingDueDate ?? "9999").localeCompare(b.bookingDueDate ?? "9999"))
       : [
-          ...(all ? days : [day]).flatMap((d) => {
+          ...(all ? liveDays : [day]).flatMap((d) => {
             const list = byDate.get(d) ?? [];
             return [...list.filter((i) => i.sortInstant), ...list.filter((i) => !i.sortInstant)];
           }),
@@ -303,12 +390,239 @@ export function TripPage({
       want.kind === "trip" || want.kind === "share" ? canManage : want.kind === "add" ? canEdit : true,
     closeMenu: () => setMenuFor(null),
   });
+
+  // CHAT-4: Apply a single proposed op or an entire proposal.
+  async function applyProposal(proposalId: string, opId?: string) {
+    setProposalBusy(true);
+    const res = await api<ApplyProposalResponse>(
+      "POST",
+      `/api/trips/${trip.id}/proposals/${proposalId}/apply`,
+      opId ? { opId } : {},
+    );
+    setProposalBusy(false);
+    if (!res.ok) {
+      toast({ message: res.message });
+      return;
+    }
+    setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
+    if (res.data.conflicts.length > 0) {
+      setProposalConflicts((prev) => {
+        const nextIds = new Set(res.data.conflicts.map((c) => c.opId));
+        return [...prev.filter((c) => !nextIds.has(c.opId)), ...res.data.conflicts];
+      });
+    } else if (opId) {
+      setProposalConflicts((prev) => prev.filter((c) => c.opId !== opId));
+    }
+    if (res.data.appliedItemIds.length > 0 || res.data.conflicts.length === 0) {
+      router.refresh();
+      toast({
+        message:
+          res.data.conflicts.length > 0
+            ? `Applied available changes (${res.data.conflicts.length} conflicted with manual edits).`
+            : opId
+              ? "Proposed change applied."
+              : "Proposed changes applied.",
+        quiet: true,
+      });
+    }
+  }
+
+  // CHAT-4: Dismiss a single proposed op or discard an entire proposal.
+  async function dismissProposal(proposalId: string, opId?: string) {
+    setProposalBusy(true);
+    const res = await api<DismissProposalResponse>(
+      "POST",
+      `/api/trips/${trip.id}/proposals/${proposalId}/dismiss`,
+      opId ? { opId } : {},
+    );
+    setProposalBusy(false);
+    if (!res.ok) {
+      toast({ message: res.message });
+      return;
+    }
+    setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
+    if (opId) {
+      setProposalConflicts((prev) => prev.filter((c) => c.opId !== opId));
+    } else {
+      const opIds = new Set(res.data.proposal.ops.map((o) => o.opId));
+      setProposalConflicts((prev) => prev.filter((c) => !opIds.has(c.opId)));
+    }
+    toast({ message: opId ? "Proposal dismissed." : "Proposal discarded.", quiet: true });
+  }
+
+  async function applyAllProposals() {
+    const active = pendingProposals.filter((p) => p.status === "pending" && p.ops.some((o) => o.status === "pending"));
+    if (active.length === 0) return;
+    setProposalBusy(true);
+    const allConflicts: ApplyProposalConflict[] = [];
+    let appliedAny = false;
+    let errorMessage: string | null = null;
+
+    for (const prop of active) {
+      const hasOwnerOnly = !canManage && prop.ops.some((o) => o.status === "pending" && o.kind === "set_trip_details");
+      if (hasOwnerOnly) {
+        const editableOps = prop.ops.filter((o) => o.status === "pending" && o.kind !== "set_trip_details");
+        for (const op of editableOps) {
+          const res = await api<ApplyProposalResponse>("POST", `/api/trips/${trip.id}/proposals/${prop.id}/apply`, {
+            opId: op.opId,
+          });
+          if (!res.ok) {
+            errorMessage = res.message;
+            continue;
+          }
+          setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
+          if (res.data.conflicts.length > 0) allConflicts.push(...res.data.conflicts);
+          if (res.data.appliedItemIds.length > 0 || res.data.conflicts.length === 0) appliedAny = true;
+        }
+      } else {
+        const res = await api<ApplyProposalResponse>("POST", `/api/trips/${trip.id}/proposals/${prop.id}/apply`, {});
+        if (!res.ok) {
+          errorMessage = res.message;
+          continue;
+        }
+        setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
+        if (res.data.conflicts.length > 0) allConflicts.push(...res.data.conflicts);
+        if (res.data.appliedItemIds.length > 0 || res.data.conflicts.length === 0) appliedAny = true;
+      }
+    }
+
+    setProposalBusy(false);
+    setProposalConflicts(allConflicts);
+    if (appliedAny) router.refresh();
+    if (errorMessage) {
+      toast({ message: errorMessage });
+    } else if (allConflicts.length > 0) {
+      toast({
+        message: appliedAny
+          ? `Applied available changes; ${allConflicts.length} had conflicts.`
+          : "Proposed changes conflicted with manual edits.",
+      });
+    } else if (appliedAny) {
+      toast({ message: "All proposed changes applied.", quiet: true });
+    }
+  }
+
+  async function discardAllProposals() {
+    const active = pendingProposals.filter((p) => p.status === "pending" && p.ops.some((o) => o.status === "pending"));
+    if (active.length === 0) return;
+    setProposalBusy(true);
+    let errorMessage: string | null = null;
+    for (const prop of active) {
+      const res = await api<DismissProposalResponse>("POST", `/api/trips/${trip.id}/proposals/${prop.id}/dismiss`, {});
+      if (!res.ok) {
+        errorMessage = res.message;
+        continue;
+      }
+      setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
+    }
+    setProposalBusy(false);
+    setProposalConflicts([]);
+    toast({ message: errorMessage ?? "All proposed changes discarded.", quiet: !errorMessage });
+  }
+
+  // CHAT-4: Undo a direct-applied AI change (either deleting a newly created item or restoring previous fields).
+  async function undoDirectChange(receipt: DirectChangeReceipt): Promise<boolean> {
+    const payload = receipt.undoPayload;
+    if (!payload) return false;
+
+    if (payload.kind === "delete_created") {
+      const live = itemsRef.current.find((candidate) => candidate.id === receipt.itemId);
+      const expectedVersion = live?.version ?? receipt.itemVersion;
+      const res = await api<void>("DELETE", `/api/trips/${trip.id}/items/${receipt.itemId}`, { expectedVersion });
+      if (!res.ok) {
+        toast({
+          message: res.status === 409 ? "That event was changed since the AI added it." : res.message,
+        });
+        return false;
+      }
+      router.refresh();
+      toast({ message: `Undid "${receipt.title}".`, quiet: true });
+      return true;
+    }
+
+    // Restore previous fields via PATCH /api/trips/${tripId}/items/${itemId}/fields.
+    const changes: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(payload.before)) {
+      if (VALID_ITEM_FIELDS.has(key)) changes[key] = value;
+    }
+    const changeKeys = Object.keys(changes);
+    if (changeKeys.length === 0) return false;
+
+    let live = itemsRef.current.find((candidate) => candidate.id === receipt.itemId) ?? null;
+    if (!live) {
+      const detail = await api<TripDetailDTO>("GET", `/api/trips/${trip.id}`);
+      if (detail.ok) {
+        live = detail.data.items.find((candidate) => candidate.id === receipt.itemId) ?? null;
+      }
+    }
+    if (!live) {
+      toast({ message: `"${receipt.title}" is no longer on this trip.` });
+      return false;
+    }
+
+    const currentInput = itemInputOf(live) as Record<string, unknown>;
+    const base: Record<string, unknown> = {};
+    for (const key of changeKeys) {
+      base[key] = currentInput[key];
+    }
+
+    const res = await api<PlanItemDTO>("PATCH", `/api/trips/${trip.id}/items/${receipt.itemId}/fields`, {
+      changes,
+      base,
+    });
+    if (!res.ok) {
+      toast({ message: res.message });
+      return false;
+    }
+    panels.acceptSaved(res.data);
+    router.refresh();
+    toast({ message: `Undid change to "${receipt.title}".`, quiet: true });
+    return true;
+  }
+
+  function handleDirectChange(receipt: DirectChangeReceipt) {
+    router.refresh();
+    toast({
+      message: receipt.summary,
+      actionLabel: receipt.undoPayload ? "Undo" : undefined,
+      onAction: receipt.undoPayload ? () => void undoDirectChange(receipt) : undefined,
+    });
+  }
+
+  function handleProposalReceived(proposal: TripProposalDTO) {
+    setPendingProposals((prev) => mergeProposalList(prev, proposal));
+    setProposalConflicts([]);
+  }
+
+  function handleChatCleared() {
+    setChatMessages([]);
+    setPendingProposals([]);
+    setProposalConflicts([]);
+  }
+
+  function handleJumpToPlan() {
+    setChatState(false);
+    if (view !== "itinerary") selectView("itinerary");
+    requestAnimationFrame(() => {
+      const target = root.current?.querySelector<HTMLElement>("[data-proposal-bar]");
+      target?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      target?.focus();
+    });
+  }
+
+  const ownerOnlyPendingCount = canManage
+    ? 0
+    : pendingProposals
+        .filter((p) => p.status === "pending")
+        .flatMap((p) => p.ops)
+        .filter((op) => op.status === "pending" && op.kind === "set_trip_details").length;
+
   const openPin = (id: string) => {
     const event = items.find((candidate) => candidate.id === id);
     if (event) panels.openEvent(event);
   };
 
-  const timeline = (list: PlanItemDTO[], numbered: boolean) => (
+  const timeline = (list: PlanItemDTO[], numbered: boolean, proposedAdditions: ProposedAddition[] = []) => (
     <Timeline
       items={list}
       numbers={numbered ? numbers : null}
@@ -321,128 +635,191 @@ export function TripPage({
       onReview={(i) => void reviewEvents([i], `[data-menu="${i.id}"]`)}
       onDuplicate={duplicateEvent}
       onDelete={deleteEvent}
+      proposedAdditions={proposedAdditions}
+      editsByItemId={canEdit ? proposalView.editsByItemId : undefined}
+      deletesByItemId={canEdit ? proposalView.deletesByItemId : undefined}
+      proposalBusy={proposalBusy}
+      onApplyProposalOp={canEdit ? (pid, oid) => void applyProposal(pid, oid) : undefined}
+      onDismissProposalOp={canEdit ? (pid, oid) => void dismissProposal(pid, oid) : undefined}
     />
   );
 
   return (
-    <div className={styles.wrap} ref={root}>
-      <article className={styles.trip}>
-        <div className={styles.hero} data-view={view}>
-          <div className={styles.heading}>
-            <TripHeader
-              trip={trip}
-              canEdit={canEdit}
-              canManage={canManage}
-              compact={view === "bookings"}
-              items={items}
-              onOpenEvent={(i) => panels.openEvent(i, { trigger: "[data-up-next]" })}
-              onAdd={() => panels.openAdd(all ? "" : day, "[data-add-top]")}
-              onEdit={() => panels.openTrip("details", "[data-edit-trip]")}
-              onShare={() => panels.openShare("[data-share-trip]")}
-            />
-          </div>
-          <div className={styles.sectionNav}>
-            <TripViewNav selected={view} toBook={toBook.length} overdue={overdueCount} onSelect={selectView} />
-            {view === "itinerary" ? <TripHighlights data={data} /> : null}
-          </div>
-        </div>
-        {view === "bookings" ? (
-          <BookingList
-            trip={trip}
-            items={items}
-            canEdit={canEdit}
-            onOpen={(i) => panels.openEvent(i, { trigger: `[data-task-open="${i.id}"]` })}
-          />
-        ) : (
-          <>
-            {canEdit && drafts.length ? (
-              <DraftsNote count={drafts.length} busy={reviewing} onReviewAll={() => void reviewEvents(drafts)} />
-            ) : null}
-            <DayKeys
-              trip={trip}
-              days={days}
-              byDate={byDate}
-              eventCount={items.length}
-              pinCount={allStops.length}
-              selected={day}
-              onSelect={selectDay}
-            />
-
-            <div id="trip-panel" role="tabpanel" aria-labelledby={`tab-${day}`} className={styles.grid}>
-              <div className={styles.mainColumn}>
-                <div className={styles.main} ref={mainRef}>
-                  {(all ? days : [day]).map((d) => {
-                    const list = byDate.get(d) ?? [];
-                    const timed = list.filter((i) => i.sortInstant);
-                    const unscheduled = list.filter((i) => !i.sortInstant);
-                    const outside = isOutside(trip, d);
-                    return (
-                      <DaySection
-                        key={d}
-                        title={fmtDay(d)}
-                        meta={
-                          <>
-                            {outside
-                              ? "Outside trip dates"
-                              : `Day ${pad2(dayNumber(trip, d))} of ${pad2(inRange.length)}`}
-                            {d === trip.today ? <TodayMark /> : null}
-                          </>
-                        }
-                        outside={outside}
-                        empty={!list.length}
-                        onAdd={canEdit ? () => panels.openAdd(d, `[data-add-day="${d}"]`) : undefined}
-                        addKey={d}
-                        highlightDay={d}
-                      >
-                        {list.length ? (
-                          <>
-                            {timeline(timed, true)}
-                            {unscheduled.length ? (
-                              <>
-                                <SubHeading>Unscheduled</SubHeading>
-                                {timeline(unscheduled, true)}
-                              </>
-                            ) : null}
-                          </>
-                        ) : (
-                          <p className="note">Nothing planned.</p>
-                        )}
-                      </DaySection>
-                    );
-                  })}
-                  {all && undatedFlights.length ? (
-                    <DaySection
-                      title="Undated flights"
-                      meta="No departure date yet"
-                      note="Flights still to be scheduled. Edit one to add a planned date or its times."
-                    >
-                      {timeline(undatedFlights, false)}
-                    </DaySection>
-                  ) : null}
-                  {all && undated.length ? (
-                    <DaySection
-                      title="Undated"
-                      meta="No date yet"
-                      note="These events have no date. Edit one to place it on a day."
-                    >
-                      {timeline(undated, false)}
-                    </DaySection>
-                  ) : null}
-                  {canEdit && recentlyDeleted.length ? (
-                    <RecentlyDeleted items={recentlyDeleted} onRestore={restoreEvent} />
-                  ) : null}
-                </div>
-                <CostsSection
-                  data={data}
-                  canManage={canManage}
-                  onSetBudget={() => panels.openTrip("budget", "[data-set-budget]")}
+    <div className={styles.wrap} ref={root} data-chat-open={effectiveChatOpen ? "true" : undefined}>
+      <div className={styles.planPane}>
+        <article className={styles.trip}>
+          <div className={styles.hero} data-view={view}>
+            <div className={styles.heading}>
+              <TripHeader
+                trip={trip}
+                canEdit={canEdit}
+                canManage={canManage}
+                compact={view === "bookings"}
+                items={items}
+                onOpenEvent={(i) => panels.openEvent(i, { trigger: "[data-up-next]" })}
+                onAdd={() => panels.openAdd(all ? "" : day, "[data-add-top]")}
+                onEdit={() => panels.openTrip("details", "[data-edit-trip]")}
+                onShare={() => panels.openShare("[data-share-trip]")}
+                chatOpen={effectiveChatOpen}
+                pendingProposalCount={canEdit ? proposalView.pendingCount : 0}
+                onToggleChat={canEdit ? () => setChatState(!effectiveChatOpen) : undefined}
+              />
+              {canManage && proposalView.tripDetailOp ? (
+                <TripProposalBanner
+                  trip={trip}
+                  proposalId={proposalView.tripDetailOp.proposalId}
+                  op={proposalView.tripDetailOp.op}
+                  busy={proposalBusy}
+                  onApply={(pid, oid) => void applyProposal(pid, oid)}
+                  onDismiss={(pid, oid) => void dismissProposal(pid, oid)}
                 />
-              </div>
-              <MapPanel key={day} day={day} stops={stops} focus={mapFocus} onPin={openPin} mapsKey={mapsKey} />
+              ) : null}
             </div>
-          </>
-        )}
-      </article>
+            <div className={styles.sectionNav}>
+              <TripViewNav selected={view} toBook={toBook.length} overdue={overdueCount} onSelect={selectView} />
+              {view === "itinerary" ? <TripHighlights data={data} /> : null}
+            </div>
+          </div>
+          {view === "bookings" ? (
+            <BookingList
+              trip={trip}
+              items={items}
+              canEdit={canEdit}
+              onOpen={(i) => panels.openEvent(i, { trigger: `[data-task-open="${i.id}"]` })}
+            />
+          ) : (
+            <>
+              {canEdit && (proposalView.pendingCount > 0 || proposalConflicts.length > 0) ? (
+                <ProposalBar
+                  pendingCount={proposalView.pendingCount}
+                  summaries={proposalView.summaries}
+                  busy={proposalBusy}
+                  conflicts={proposalConflicts}
+                  ownerOnlyCount={ownerOnlyPendingCount}
+                  onApplyAll={() => void applyAllProposals()}
+                  onDiscardAll={() => void discardAllProposals()}
+                  onDismissConflicts={() => setProposalConflicts([])}
+                />
+              ) : null}
+              {canEdit && drafts.length ? (
+                <DraftsNote count={drafts.length} busy={reviewing} onReviewAll={() => void reviewEvents(drafts)} />
+              ) : null}
+              <DayKeys
+                trip={trip}
+                days={days}
+                byDate={byDate}
+                eventCount={items.length}
+                pinCount={allStops.length}
+                selected={day}
+                onSelect={selectDay}
+                proposedByDate={canEdit ? proposalView.pendingCountByDate : undefined}
+                totalProposedCount={canEdit ? proposalView.pendingCount : 0}
+              />
+
+              <div id="trip-panel" role="tabpanel" aria-labelledby={`tab-${day}`} className={styles.grid}>
+                <div className={styles.mainColumn}>
+                  <div className={styles.main} ref={mainRef}>
+                    {(all ? days : [day]).map((d) => {
+                      const list = byDate.get(d) ?? [];
+                      const timed = list.filter((i) => i.sortInstant);
+                      const unscheduled = list.filter((i) => !i.sortInstant);
+                      const dayAdditions = canEdit ? (proposalView.additionsByDate.get(d) ?? []) : [];
+                      const { timed: proposedTimed, unscheduled: proposedUnscheduled } =
+                        splitProposedAdditions(dayAdditions);
+                      const hasTimed = timed.length > 0 || proposedTimed.length > 0;
+                      const hasUnscheduled = unscheduled.length > 0 || proposedUnscheduled.length > 0;
+                      const dayProposedCount = canEdit ? (proposalView.pendingCountByDate.get(d) ?? 0) : 0;
+                      const outside = isOutside(trip, d);
+                      return (
+                        <DaySection
+                          key={d}
+                          title={fmtDay(d)}
+                          meta={
+                            <>
+                              {outside
+                                ? "Outside trip dates"
+                                : `Day ${pad2(dayNumber(trip, d))} of ${pad2(inRange.length)}`}
+                              {d === trip.today ? <TodayMark /> : null}
+                            </>
+                          }
+                          outside={outside}
+                          empty={!hasTimed && !hasUnscheduled}
+                          proposedCount={dayProposedCount}
+                          onAdd={canEdit ? () => panels.openAdd(d, `[data-add-day="${d}"]`) : undefined}
+                          addKey={d}
+                          highlightDay={d}
+                        >
+                          {hasTimed || hasUnscheduled ? (
+                            <>
+                              {hasTimed ? timeline(timed, true, proposedTimed) : null}
+                              {hasUnscheduled ? (
+                                <>
+                                  <SubHeading>Unscheduled</SubHeading>
+                                  {timeline(unscheduled, true, proposedUnscheduled)}
+                                </>
+                              ) : null}
+                            </>
+                          ) : (
+                            <p className="note">Nothing planned.</p>
+                          )}
+                        </DaySection>
+                      );
+                    })}
+                    {all &&
+                    (undatedFlights.length > 0 || (canEdit && proposalView.undatedFlightAdditions.length > 0)) ? (
+                      <DaySection
+                        title="Undated flights"
+                        meta="No departure date yet"
+                        note="Flights still to be scheduled. Edit one to add a planned date or its times."
+                        proposedCount={canEdit ? proposalView.undatedFlightAdditions.length : 0}
+                      >
+                        {timeline(undatedFlights, false, canEdit ? proposalView.undatedFlightAdditions : [])}
+                      </DaySection>
+                    ) : null}
+                    {all && (undated.length > 0 || (canEdit && proposalView.undatedOtherAdditions.length > 0)) ? (
+                      <DaySection
+                        title="Undated"
+                        meta="No date yet"
+                        note="These events have no date. Edit one to place it on a day."
+                        proposedCount={canEdit ? proposalView.undatedOtherAdditions.length : 0}
+                      >
+                        {timeline(undated, false, canEdit ? proposalView.undatedOtherAdditions : [])}
+                      </DaySection>
+                    ) : null}
+                    {canEdit && recentlyDeleted.length ? (
+                      <RecentlyDeleted items={recentlyDeleted} onRestore={restoreEvent} />
+                    ) : null}
+                  </div>
+                  <CostsSection
+                    data={data}
+                    canManage={canManage}
+                    onSetBudget={() => panels.openTrip("budget", "[data-set-budget]")}
+                  />
+                </div>
+                <MapPanel key={day} day={day} stops={stops} focus={mapFocus} onPin={openPin} mapsKey={mapsKey} />
+              </div>
+            </>
+          )}
+        </article>
+      </div>
+
+      {canEdit ? (
+        <TripChatDock
+          open={effectiveChatOpen}
+          tripId={trip.id}
+          messages={chatMessages}
+          aiConfigured={chatConfigured}
+          hasItems={items.length > 0}
+          pendingProposalCount={proposalView.pendingCount}
+          loading={chatLoading}
+          onDirectChange={handleDirectChange}
+          onProposal={handleProposalReceived}
+          onUndoDirectChange={undoDirectChange}
+          onCleared={handleChatCleared}
+          onClose={() => setChatState(false)}
+          onJumpToPlan={handleJumpToPlan}
+        />
+      ) : null}
 
       {canEdit && view === "itinerary" ? <AddFab onClick={() => panels.openAdd(all ? "" : day, "[data-fab]")} /> : null}
 
