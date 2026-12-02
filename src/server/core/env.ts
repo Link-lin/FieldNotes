@@ -40,3 +40,27 @@ export function mapsEmbedKey(): string | null {
   const key = process.env.GOOGLE_MAPS_EMBED_API_KEY?.trim();
   return key ? key : null;
 }
+
+export type AiApiMode = "responses" | "chat";
+
+export type AiConfig = {
+  baseUrl: string;
+  apiKey: string | null;
+  model: string;
+  mode: AiApiMode;
+};
+
+/**
+ * In-app AI planner provider configuration (CHAT-7). Returns null when AI_BASE_URL is blank so
+ * manual trip creation and editing work without an AI provider.
+ */
+export function aiConfig(): AiConfig | null {
+  const rawBase = process.env.AI_BASE_URL?.trim();
+  if (!rawBase) return null;
+  const baseUrl = rawBase.replace(/\/+$/, "");
+  const apiKey = process.env.AI_API_KEY?.trim() || null;
+  const model = process.env.AI_MODEL?.trim() || "gpt-5.4";
+  const rawMode = process.env.AI_API_MODE?.trim().toLowerCase();
+  const mode: AiApiMode = rawMode === "chat" ? "chat" : "responses";
+  return { baseUrl, apiKey, model, mode };
+}
