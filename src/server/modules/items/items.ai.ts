@@ -1,5 +1,6 @@
 import "server-only";
-import { aiItemPatchSchema, type AiItemPatchDTO } from "@/shared/ai-chat";
+import { aiItemPatchSchema, type AiItemPatchDTO, type EmailVerifiedBooking } from "@/shared/ai-chat";
+import { flightReadyToBook } from "@/shared/booking";
 import type { FieldError, PlanItemDTO } from "@/shared/dto";
 import { itemInputOf } from "@/shared/fields";
 import { trimAmount } from "@/shared/money";
@@ -21,14 +22,26 @@ const blank = (v: string | null | undefined): string | null =>
 
 export type AiPatchResult = { input: ItemInput; clearedPin: boolean } | { errors: FieldError[] };
 
-/** Merges an AI chat's patch onto the stored item, or says why it cannot. The caller validates the merged item. */
-export function applyAiPatch(current: PlanItemDTO, patch: AiItemPatch): AiPatchResult {
+/**
+ * Merges an AI chat's patch onto the stored item, or says why it cannot. The caller validates the merged item.
+ * `emailVerified` is supplied ONLY when the server has verified `emailEvidence` on the proposal (GMAIL-4).
+ */
+export function applyAiPatch(
+  current: PlanItemDTO,
+  patch: AiItemPatch,
+  emailVerified?: EmailVerifiedBooking | null,
+): AiPatchResult {
   const errors: FieldError[] = [];
   const refuse = (path: string, message: string) => errors.push({ path, code: "invalid", message });
   const input = structuredClone(itemInputOf(current)) as Record<string, unknown> & ItemInput;
   const flight = current.type === "flight";
+  const hasVerifiedChange = Boolean(
+    emailVerified && (emailVerified.bookingStatus !== undefined || emailVerified.priceLabel !== undefined),
+  );
 
-  if (Object.keys(patch).length === 0) refuse("", "Nothing to change: send at least one field.");
+  if (Object.keys(patch).length === 0 && !hasVerifiedChange) {
+    refuse("", "Nothing to change: send at least one field.");
+  }
 
   if (patch.type !== undefined && patch.type !== current.type) {
     if (flight) refuse("type", "A flight can't become another type. Delete it and add the right one.");
@@ -91,13 +104,25 @@ export function applyAiPatch(current: PlanItemDTO, patch: AiItemPatch): AiPatchR
     clearedPin = true;
   }
 
-  // Booking: an AI can say an item needs booking or not, never that it is booked, and never undo a person's Booked.
+  // Booking: an AI can say an item needs booking or not, never undo a person's Booked.
+  // Only server-verified email evidence (GMAIL-4) may mark an item Booked (enforcing FLIGHT-2 for flights).
   if (patch.bookingStatus !== undefined) {
     if (current.bookingStatus === "booked")
       refuse("bookingStatus", "This item is marked Booked, which only a person can change in Field Notes.");
     else {
       input.bookingStatus = patch.bookingStatus === "Needs booking" ? "needs_booking" : "not_required";
       if (input.bookingStatus !== "needs_booking") input.bookingDueDate = null;
+    }
+  }
+  if (emailVerified?.bookingStatus === "booked") {
+    if (input.type === "flight" && !flightReadyToBook(input)) {
+      refuse(
+        "bookingStatus",
+        "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
+      );
+    } else {
+      input.bookingStatus = "booked";
+      input.bookingDueDate = null;
     }
   }
 
@@ -114,6 +139,19 @@ export function applyAiPatch(current: PlanItemDTO, patch: AiItemPatch): AiPatchR
         amount: patch.plannedPrice.amount,
         currency: patch.plannedPrice.currency,
         label: same ? old.label : "estimate",
+      };
+    }
+  }
+
+  if (emailVerified?.priceLabel !== undefined) {
+    if (!input.plannedPrice) {
+      if (emailVerified.priceLabel === "quote") {
+        refuse("plannedPrice", "A confirmed quote requires a planned price.");
+      }
+    } else {
+      input.plannedPrice = {
+        ...input.plannedPrice,
+        label: emailVerified.priceLabel,
       };
     }
   }

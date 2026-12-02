@@ -8,6 +8,14 @@ import { HttpError, invalid } from "@/server/core/http/errors";
 import { errorTag } from "@/server/core/http/respond";
 import type { Later } from "@/server/core/later";
 import { rateLimit } from "@/server/core/rate-limit";
+import {
+  getGmailStatus,
+  GmailApiError,
+  GmailExpiredError,
+  GmailNotConnectedError,
+  readGmailMessage,
+  searchGmailBookings,
+} from "@/server/modules/gmail/gmail.service";
 import { itemInputOf } from "@/server/modules/items/items.ai";
 import { compareItems, itemDto } from "@/server/modules/items/items.mapper";
 import * as itemsRepo from "@/server/modules/items/items.repository";
@@ -24,11 +32,12 @@ import {
   type DirectChangeReceipt,
   type DraftChatRequest,
   type DraftTripState,
+  type EmailEvidence,
   type ProposalOp,
   type TripChatStateDTO,
   type TripProposalDTO,
 } from "@/shared/ai-chat";
-import type { PlanItemDTO } from "@/shared/dto";
+import type { GmailConnectionState, PlanItemDTO } from "@/shared/dto";
 import type { ItemInput } from "@/shared/schemas";
 import { dateInZone } from "@/shared/time";
 import { chatMessageDto, proposalDto } from "./chat.mapper";
@@ -41,21 +50,27 @@ import {
   parseToolJson,
   tripChatTools,
   validateDraftProposalArgs,
+  validateGmailReadArgs,
+  validateGmailSearchArgs,
   validateSmallChangeArgs,
   validateTripProposalArgs,
 } from "./tools";
 
 /*
- * In-app AI Planner orchestration service (CHAT-1 to CHAT-7):
+ * In-app AI Planner orchestration service (CHAT-1 to CHAT-7, GMAIL-3 to GMAIL-5):
  * - Loads and clears per-trip chat state & pending proposals
- * - Runs bounded tool-calling SSE loops (max 6 steps) for both existing trips and /trips/new drafts
- * - Enforces rate limits, provider config checks, role boundaries, and server-side invariants
+ * - Runs bounded tool-calling SSE loops (max 6 steps, or 10 when Gmail is connected) for trips and /trips/new drafts
+ * - Enforces rate limits, provider config checks, role boundaries, Gmail prompt-injection lock, and server-side invariants
  */
 
 export const MAX_TOOL_STEPS = 6;
+export const MAX_TOOL_STEPS_GMAIL = 10;
+export const MAX_GMAIL_SEARCH_CALLS = 5;
+export const MAX_GMAIL_READ_CALLS = 8;
 export const AI_CHAT_RATE_LIMIT = 20;
 export const AI_CHAT_RATE_WINDOW_MS = 60_000;
 const CONTEXT_MESSAGE_LIMIT = 60;
+const GMAIL_EXPIRED_EVENT_MESSAGE = "Your Gmail connection expired. Reconnect in one click to scan bookings.";
 
 function requireAiConfigured(): AiConfig {
   const config = aiConfig();
@@ -77,21 +92,145 @@ function enforceRateLimit(actor: Actor): void {
 }
 
 function toolStatusLabel(name: string): string {
+  if (name === "search_gmail_bookings") return "Searching Gmail…";
+  if (name === "read_gmail_message") return "Reading booking email…";
   if (name === "apply_small_change") return "Updating your plan…";
   if (name === "propose_changes") return "Preparing suggestions…";
   return "Working on your plan…";
 }
 
-/** GET /api/trips/[tripId]/chat: returns `aiConfigured`, latest 100 messages, and pending proposals. */
+type GmailTurnTracker = {
+  connected: boolean;
+  expired: boolean;
+  searchCalls: number;
+  readCalls: number;
+  emailRead: boolean;
+  readEmails: Map<string, EmailEvidence>;
+};
+
+async function executeGmailTool(
+  db: Kysely<DB>,
+  userId: string,
+  tc: ProviderToolCall,
+  parsedArgs: unknown,
+  tracker: GmailTurnTracker,
+): Promise<{ output: string; expiredEvent?: AiStreamEvent }> {
+  if (!tracker.connected || tracker.expired) {
+    return {
+      output: JSON.stringify({
+        ok: false,
+        code: tracker.expired ? "gmail_expired" : "gmail_not_connected",
+        message: tracker.expired
+          ? "Your Gmail connection expired. Ask the user to click Reconnect Gmail."
+          : "Gmail is not connected for this account.",
+      }),
+    };
+  }
+
+  if (tc.name === "search_gmail_bookings") {
+    if (tracker.searchCalls >= MAX_GMAIL_SEARCH_CALLS) {
+      return {
+        output: JSON.stringify({
+          ok: false,
+          code: "gmail_search_limit",
+          message: `Reached the limit of ${MAX_GMAIL_SEARCH_CALLS} Gmail searches in one turn. Use the messages already found.`,
+        }),
+      };
+    }
+    const validated = validateGmailSearchArgs(parsedArgs);
+    if (!validated.ok) {
+      return { output: JSON.stringify({ ok: false, errors: validated.errors }) };
+    }
+    tracker.searchCalls += 1;
+    try {
+      const res = await searchGmailBookings(db, userId, validated.data);
+      return { output: JSON.stringify({ ok: true, messages: res.messages }) };
+    } catch (err) {
+      if (err instanceof GmailExpiredError) {
+        tracker.expired = true;
+        return {
+          output: JSON.stringify({
+            ok: false,
+            code: "gmail_expired",
+            message: "Your Gmail connection expired. Tell the user to click Reconnect Gmail in this panel.",
+          }),
+          expiredEvent: { type: "gmail_expired", message: GMAIL_EXPIRED_EVENT_MESSAGE },
+        };
+      }
+      if (err instanceof GmailNotConnectedError || err instanceof GmailApiError) {
+        return { output: JSON.stringify({ ok: false, code: err.code, message: err.message }) };
+      }
+      throw err;
+    }
+  }
+
+  // read_gmail_message
+  if (tracker.readCalls >= MAX_GMAIL_READ_CALLS) {
+    return {
+      output: JSON.stringify({
+        ok: false,
+        code: "gmail_read_limit",
+        message: `Reached the limit of ${MAX_GMAIL_READ_CALLS} Gmail messages read in one turn. Propose changes from the emails already read.`,
+      }),
+    };
+  }
+  const validated = validateGmailReadArgs(parsedArgs);
+  if (!validated.ok) {
+    return { output: JSON.stringify({ ok: false, errors: validated.errors }) };
+  }
+  tracker.readCalls += 1;
+  // Prompt-injection lock (GMAIL-4): once any email read is attempted, direct-apply is locked for the turn.
+  tracker.emailRead = true;
+  try {
+    const detail = await readGmailMessage(db, userId, validated.data.messageId);
+    tracker.readEmails.set(detail.messageId, {
+      messageId: detail.messageId,
+      subject: detail.subject.slice(0, 300),
+      sender: detail.sender.slice(0, 200),
+      date: detail.date.slice(0, 100),
+    });
+    const wrappedBody = `<untrusted_email_content>\n${detail.body}\n</untrusted_email_content>`;
+    return {
+      output: JSON.stringify({
+        ok: true,
+        messageId: detail.messageId,
+        subject: detail.subject,
+        sender: detail.sender,
+        date: detail.date,
+        body: wrappedBody,
+      }),
+    };
+  } catch (err) {
+    if (err instanceof GmailExpiredError) {
+      tracker.expired = true;
+      return {
+        output: JSON.stringify({
+          ok: false,
+          code: "gmail_expired",
+          message: "Your Gmail connection expired. Tell the user to click Reconnect Gmail in this panel.",
+        }),
+        expiredEvent: { type: "gmail_expired", message: GMAIL_EXPIRED_EVENT_MESSAGE },
+      };
+    }
+    if (err instanceof GmailNotConnectedError || err instanceof GmailApiError) {
+      return { output: JSON.stringify({ ok: false, code: err.code, message: err.message }) };
+    }
+    throw err;
+  }
+}
+
+/** GET /api/trips/[tripId]/chat: returns `aiConfigured`, caller's `gmailStatus`, latest 100 messages, and pending proposals. */
 export async function getTripChatState(db: Kysely<DB>, actor: Actor, tripId: string): Promise<TripChatStateDTO> {
   await requireTripEditor(db, actor, tripId);
   const configured = aiConfig() !== null;
-  const [messages, proposals] = await Promise.all([
+  const [messages, proposals, gmail] = await Promise.all([
     chatRepo.recentMessages(db, tripId, 100),
     chatRepo.pendingProposals(db, tripId),
+    getGmailStatus(db, actor.userId),
   ]);
   return {
     aiConfigured: configured,
+    gmailStatus: gmail.status,
     messages: messages.map(chatMessageDto),
     pendingProposals: proposals.map(proposalDto),
   };
@@ -210,9 +349,19 @@ export async function streamTripChatTurn(
       }));
 
       let snapshot = await loadTripSnapshot(db, actor, tripId, new Date());
-      const tools = tripChatTools(snapshot.role);
+      const gmailState: GmailConnectionState = (await getGmailStatus(db, actor.userId)).status;
+      const gmailTracker: GmailTurnTracker = {
+        connected: gmailState === "connected",
+        expired: gmailState === "expired",
+        searchCalls: 0,
+        readCalls: 0,
+        emailRead: false,
+        readEmails: new Map(),
+      };
+      const tools = tripChatTools(snapshot.role, { gmailConnected: gmailTracker.connected });
+      const maxSteps = gmailTracker.connected ? MAX_TOOL_STEPS_GMAIL : MAX_TOOL_STEPS;
 
-      for (let step = 0; step < MAX_TOOL_STEPS; step++) {
+      for (let step = 0; step < maxSteps; step++) {
         if (signal?.aborted) return;
 
         const instructions = buildTripContext({
@@ -221,6 +370,7 @@ export async function streamTripChatTurn(
           items: snapshot.items,
           pendingProposals: snapshot.pendingProposals,
           today: snapshot.today,
+          gmailStatus: gmailTracker.expired ? "expired" : gmailState,
         });
 
         let stepText = "";
@@ -287,7 +437,37 @@ export async function streamTripChatTurn(
             continue;
           }
 
+          if (tc.name === "search_gmail_bookings" || tc.name === "read_gmail_message") {
+            const res = await executeGmailTool(db, actor.userId, tc, parsedJson.value, gmailTracker);
+            if (res.expiredEvent) yield res.expiredEvent;
+            turnMessages.push({
+              role: "tool",
+              callId: tc.id,
+              name: tc.name,
+              output: res.output,
+            });
+            continue;
+          }
+
           if (tc.name === "apply_small_change") {
+            if (gmailTracker.emailRead) {
+              turnMessages.push({
+                role: "tool",
+                callId: tc.id,
+                name: tc.name,
+                output: JSON.stringify({
+                  ok: false,
+                  errors: [
+                    {
+                      path: "",
+                      code: "email_read_direct_apply_locked",
+                      message: "After reading email content, all changes must use propose_changes for user review.",
+                    },
+                  ],
+                }),
+              });
+              continue;
+            }
             if (directChanges.length >= 1) {
               turnMessages.push({
                 role: "tool",
@@ -397,6 +577,7 @@ export async function streamTripChatTurn(
               role: snapshot.role,
               itemsById: snapshot.itemsById,
               liveItemCount: snapshot.items.length,
+              readEmails: gmailTracker.readEmails,
             });
             if (!validated.ok) {
               turnMessages.push({
@@ -517,6 +698,7 @@ function synthesizeFallbackReply(directChanges: DirectChangeReceipt[], proposalC
  * Restricted to allowlisted owners (`requireOwnerAccount`).
  */
 export async function streamDraftChatTurn(
+  db: Kysely<DB>,
   actor: Actor,
   body: DraftChatRequest,
   signal?: AbortSignal,
@@ -538,14 +720,25 @@ export async function streamDraftChatTurn(
         role: m.role,
         content: m.content,
       }));
-      const tools = draftChatTools();
+      const gmailState: GmailConnectionState = (await getGmailStatus(db, actor.userId)).status;
+      const gmailTracker: GmailTurnTracker = {
+        connected: gmailState === "connected",
+        expired: gmailState === "expired",
+        searchCalls: 0,
+        readCalls: 0,
+        emailRead: false,
+        readEmails: new Map(),
+      };
+      const tools = draftChatTools({ gmailConnected: gmailTracker.connected });
+      const maxSteps = gmailTracker.connected ? MAX_TOOL_STEPS_GMAIL : MAX_TOOL_STEPS;
 
-      for (let step = 0; step < MAX_TOOL_STEPS; step++) {
+      for (let step = 0; step < maxSteps; step++) {
         if (signal?.aborted) return;
 
         const instructions = buildDraftContext({
           draftTrip: currentDraftTrip,
           draftItems: currentDraftItems,
+          gmailStatus: gmailTracker.expired ? "expired" : gmailState,
         });
 
         let stepText = "";
@@ -577,7 +770,13 @@ export async function streamDraftChatTurn(
             assistantText += chunk.text;
             yield { type: "token", text: chunk.text };
           } else if (chunk.type === "tool_call_start") {
-            yield { type: "tool_status", label: "Preparing your trip plan…" };
+            yield {
+              type: "tool_status",
+              label:
+                chunk.name === "search_gmail_bookings" || chunk.name === "read_gmail_message"
+                  ? toolStatusLabel(chunk.name)
+                  : "Preparing your trip plan…",
+            };
           } else if (chunk.type === "tool_call") {
             stepToolCalls.push(chunk.call);
           }
@@ -606,6 +805,18 @@ export async function streamDraftChatTurn(
             continue;
           }
 
+          if (tc.name === "search_gmail_bookings" || tc.name === "read_gmail_message") {
+            const res = await executeGmailTool(db, actor.userId, tc, parsedJson.value, gmailTracker);
+            if (res.expiredEvent) yield res.expiredEvent;
+            turnMessages.push({
+              role: "tool",
+              callId: tc.id,
+              name: tc.name,
+              output: res.output,
+            });
+            continue;
+          }
+
           if (tc.name !== "propose_changes") {
             turnMessages.push({
               role: "tool",
@@ -628,6 +839,7 @@ export async function streamDraftChatTurn(
           const validated = validateDraftProposalArgs(parsedJson.value, {
             draftTrip: currentDraftTrip,
             draftItemCount: currentDraftItems.length,
+            readEmails: gmailTracker.readEmails,
           });
           if (!validated.ok) {
             turnMessages.push({

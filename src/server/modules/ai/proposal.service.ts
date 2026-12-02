@@ -10,7 +10,7 @@ import type { Later } from "@/server/core/later";
 import { applyAiPatch, itemInputOf, priceChanged } from "@/server/modules/items/items.ai";
 import { itemDto } from "@/server/modules/items/items.mapper";
 import * as itemsRepo from "@/server/modules/items/items.repository";
-import { placeChanged, scheduleErrors, toValues } from "@/server/modules/items/items.rules";
+import { canMarkBooked, placeChanged, scheduleErrors, toValues } from "@/server/modules/items/items.rules";
 import { ITEM_CAP } from "@/server/modules/items/items.service";
 import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
 import { matchDestination } from "@/server/modules/places/catalog";
@@ -24,8 +24,10 @@ import {
   type ApplyProposalResponse,
   type DismissProposalRequest,
   type DismissProposalResponse,
+  type EmailVerifiedBooking,
   type ProposalOp,
 } from "@/shared/ai-chat";
+import { flightReadyToBook } from "@/shared/booking";
 import { trimAmount } from "@/shared/money";
 import { canManage } from "@/shared/roles";
 import { itemInputSchema, toFieldErrors, tripFieldsSchema } from "@/shared/schemas";
@@ -115,6 +117,18 @@ export async function applyProposal(
       }
       if (target.kind === "delete_item") {
         throw invalid([{ path: "override", code: "invalid", message: "Overrides are not supported for delete_item." }]);
+      }
+      if (
+        override.emailVerifiedBooking !== undefined &&
+        ((target.kind !== "add_item" && target.kind !== "update_item") || !target.emailEvidence)
+      ) {
+        throw invalid([
+          {
+            path: "override.emailVerifiedBooking",
+            code: "invalid",
+            message: "Only email-verified proposals can set Booked or confirmed quote.",
+          },
+        ]);
       }
     }
 
@@ -253,7 +267,12 @@ export async function applyProposal(
         const today = dateInZone(currentTrip.time_zone, now.getTime());
         const beforeDto = itemDto(row, currentTrip.time_zone, today);
         const effectivePatch = override?.patch ?? op.patch;
-        const applied = applyAiPatch(beforeDto, effectivePatch);
+        const verifiedBooking: EmailVerifiedBooking | undefined = op.emailEvidence
+          ? override?.emailVerifiedBooking !== undefined
+            ? override.emailVerifiedBooking
+            : op.emailVerifiedBooking
+          : undefined;
+        const applied = applyAiPatch(beforeDto, effectivePatch, verifiedBooking);
         if ("errors" in applied) {
           if (override?.patch) throw invalid(applied.errors);
           conflicts.push({
@@ -278,16 +297,42 @@ export async function applyProposal(
           conflicts.push({ opId: op.opId, message: schedErrs[0]!.message });
           continue;
         }
-        const values = toValues(parsed.data, row);
+        const confirmQuote = Boolean(op.emailEvidence && verifiedBooking?.priceLabel === "quote");
+        const values = toValues(parsed.data, row, confirmQuote);
         if ("path" in values) {
           if (override?.patch) throw invalid([values]);
           conflicts.push({ opId: op.opId, message: values.message });
           continue;
         }
-        if (priceChanged(beforeDto.plannedPrice, parsed.data.plannedPrice)) {
+        if (
+          values.booking_status === "booked" &&
+          !canMarkBooked({
+            type: values.type,
+            departure_airport_code: values.departure_airport_code ?? null,
+            departure_local_datetime: values.departure_local_datetime ?? null,
+            departure_time_zone: values.departure_time_zone ?? null,
+            arrival_airport_code: values.arrival_airport_code ?? null,
+            arrival_local_datetime: values.arrival_local_datetime ?? null,
+            arrival_time_zone: values.arrival_time_zone ?? null,
+          })
+        ) {
+          const err = {
+            path: "bookingStatus",
+            code: "flight_incomplete",
+            message: "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
+          };
+          if (override?.patch) throw invalid([err]);
+          conflicts.push({ opId: op.opId, message: err.message });
+          continue;
+        }
+        if (confirmQuote && parsed.data.plannedPrice) {
+          values.price_source = "owner";
+        } else if (priceChanged(beforeDto.plannedPrice, parsed.data.plannedPrice)) {
           values.price_source = "ai";
         }
-        if (
+        if (op.emailEvidence && row.source === "ai") {
+          values.reviewed_at = now;
+        } else if (
           row.source === "ai" &&
           row.reviewed_at !== null &&
           JSON.stringify(parsed.data) !== JSON.stringify(itemInputSchema.parse(itemInputOf(beforeDto)))
@@ -308,6 +353,16 @@ export async function applyProposal(
         }
         appliedItemIds.push(updated.id);
         if (override?.patch) op.patch = override.patch;
+        if (override?.emailVerifiedBooking !== undefined && op.emailEvidence) {
+          if (
+            override.emailVerifiedBooking.bookingStatus !== undefined ||
+            override.emailVerifiedBooking.priceLabel !== undefined
+          ) {
+            op.emailVerifiedBooking = override.emailVerifiedBooking;
+          } else {
+            delete op.emailVerifiedBooking;
+          }
+        }
         op.status = "applied";
         itemsMutated = true;
         continue;
@@ -318,14 +373,65 @@ export async function applyProposal(
           throw new HttpError(409, "item_cap", `A trip can have at most ${ITEM_CAP} events.`);
         }
         const effectiveItem = override?.item ?? op.item;
-        const input = proposedItemToItemInput(effectiveItem);
+        const verifiedBooking: EmailVerifiedBooking | undefined = op.emailEvidence
+          ? override?.emailVerifiedBooking !== undefined
+            ? override.emailVerifiedBooking
+            : op.emailVerifiedBooking
+          : undefined;
+        if (
+          verifiedBooking?.bookingStatus === "booked" &&
+          effectiveItem.type === "flight" &&
+          !flightReadyToBook(effectiveItem)
+        ) {
+          throw invalid([
+            {
+              path: "bookingStatus",
+              code: "flight_incomplete",
+              message:
+                "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
+            },
+          ]);
+        }
+        if (verifiedBooking?.priceLabel === "quote" && !effectiveItem.plannedPrice) {
+          throw invalid([
+            { path: "plannedPrice", code: "invalid", message: "A confirmed quote requires a planned price." },
+          ]);
+        }
+        const input = proposedItemToItemInput(effectiveItem, verifiedBooking);
         const parsed = itemInputSchema.safeParse(input);
         if (!parsed.success) throw invalid(toFieldErrors(parsed.error));
         const schedErrs = scheduleErrors(parsed.data, currentTrip.time_zone);
         if (schedErrs.length) throw invalid(schedErrs);
-        const values = toValues(parsed.data, null);
+        const confirmQuote = Boolean(op.emailEvidence && verifiedBooking?.priceLabel === "quote");
+        const values = toValues(parsed.data, null, confirmQuote);
         if ("path" in values) throw invalid([values]);
-        if (parsed.data.plannedPrice) values.price_source = "ai";
+        if (
+          values.booking_status === "booked" &&
+          !canMarkBooked({
+            type: values.type,
+            departure_airport_code: values.departure_airport_code ?? null,
+            departure_local_datetime: values.departure_local_datetime ?? null,
+            departure_time_zone: values.departure_time_zone ?? null,
+            arrival_airport_code: values.arrival_airport_code ?? null,
+            arrival_local_datetime: values.arrival_local_datetime ?? null,
+            arrival_time_zone: values.arrival_time_zone ?? null,
+          })
+        ) {
+          throw invalid([
+            {
+              path: "bookingStatus",
+              code: "flight_incomplete",
+              message:
+                "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
+            },
+          ]);
+        }
+        if (parsed.data.plannedPrice) {
+          values.price_source = confirmQuote ? "owner" : "ai";
+        }
+        if (op.emailEvidence) {
+          values.reviewed_at = now;
+        }
 
         const inserted = await itemsRepo.insertItem(tx, currentTrip.id, "ai", values);
         liveCount += 1;
@@ -336,6 +442,16 @@ export async function applyProposal(
           autoPinCandidates.push(inserted.id);
         }
         if (override?.item) op.item = override.item;
+        if (override?.emailVerifiedBooking !== undefined && op.emailEvidence) {
+          if (
+            override.emailVerifiedBooking.bookingStatus !== undefined ||
+            override.emailVerifiedBooking.priceLabel !== undefined
+          ) {
+            op.emailVerifiedBooking = override.emailVerifiedBooking;
+          } else {
+            delete op.emailVerifiedBooking;
+          }
+        }
         op.status = "applied";
         itemsMutated = true;
       }

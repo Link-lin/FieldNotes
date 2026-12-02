@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { flightReadyToBook } from "./booking";
 import { isCurrencyCode } from "./currencies";
+import type { GmailConnectionState } from "./dto";
 import { MAX_URL_LENGTH, parseWebUrl } from "./map-links";
 import { AMOUNT_PATTERN } from "./money";
 import type { ItemInput } from "./schemas";
@@ -46,6 +48,32 @@ const optionalText = (max: number) =>
 
 export const aiMoneySchema = z.object({ amount, currency }).strict();
 export type AiMoney = z.infer<typeof aiMoneySchema>;
+
+/** GMAIL-1, GMAIL-3: per-user Gmail connection state exposed to AI Planner controls. */
+export const gmailConnectionStateSchema = z.enum(["disconnected", "connected", "expired"]);
+
+/** GMAIL-4: server-verified metadata for a Gmail message read during the current AI turn. */
+export const emailEvidenceSchema = z
+  .object({
+    messageId: z.string().trim().min(1).max(128),
+    subject: z.string().max(300),
+    sender: z.string().max(200),
+    date: z.string().max(100),
+  })
+  .strict();
+export type EmailEvidence = z.infer<typeof emailEvidenceSchema>;
+
+/**
+ * GMAIL-4: optional email-verified booking state and price label carried ONLY alongside server-verified
+ * `emailEvidence` on proposal ops (never permitted on plain `CHAT-5` AI proposals).
+ */
+export const emailVerifiedBookingSchema = z
+  .object({
+    bookingStatus: z.literal("booked").optional(),
+    priceLabel: z.enum(["estimate", "quote"]).optional(),
+  })
+  .strict();
+export type EmailVerifiedBooking = z.infer<typeof emailVerifiedBookingSchema>;
 
 const aiLinkSchema = z
   .object({
@@ -156,9 +184,15 @@ export const aiProposedItemSchema = z
 export type AiProposedItem = z.infer<typeof aiProposedItemSchema>;
 export type AiProposedItemInput = z.input<typeof aiProposedItemSchema>;
 
-/** Converts a validated AI-proposed item into an ItemInput (AI estimate price, no mapUrl, no bookingDueDate). */
-export function proposedItemToItemInput(item: AiProposedItem): ItemInput {
-  const plannedPrice = item.plannedPrice ? { ...item.plannedPrice, label: "estimate" as const } : null;
+/**
+ * Converts a validated AI-proposed item into an ItemInput.
+ * Only when server-verified `emailVerified` is explicitly provided (GMAIL-4) may `bookingStatus`
+ * become `booked` or `plannedPrice.label` become `quote`.
+ */
+export function proposedItemToItemInput(item: AiProposedItem, emailVerified?: EmailVerifiedBooking | null): ItemInput {
+  const priceLabel = emailVerified?.priceLabel === "quote" ? ("quote" as const) : ("estimate" as const);
+  const plannedPrice = item.plannedPrice ? { ...item.plannedPrice, label: priceLabel } : null;
+  const bookingStatus = emailVerified?.bookingStatus === "booked" ? ("booked" as const) : item.bookingStatus;
   if (item.type === "flight") {
     return {
       type: "flight",
@@ -167,7 +201,7 @@ export function proposedItemToItemInput(item: AiProposedItem): ItemInput {
       notes: item.notes,
       links: item.links,
       mapUrl: null,
-      bookingStatus: item.bookingStatus,
+      bookingStatus,
       bookingDueDate: null,
       plannedPrice,
       plannedDepartureDate: item.plannedDepartureDate,
@@ -184,7 +218,7 @@ export function proposedItemToItemInput(item: AiProposedItem): ItemInput {
     notes: item.notes,
     links: item.links,
     mapUrl: null,
-    bookingStatus: item.bookingStatus,
+    bookingStatus,
     bookingDueDate: null,
     plannedPrice,
     localDate: item.localDate,
@@ -319,8 +353,39 @@ export const addItemOpSchema = z
     kind: z.literal("add_item"),
     status: proposalOpStatusSchema,
     item: aiProposedItemSchema,
+    emailEvidence: emailEvidenceSchema.optional(),
+    emailVerifiedBooking: emailVerifiedBookingSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((op, ctx) => {
+    if (op.emailVerifiedBooking !== undefined) {
+      if (!op.emailEvidence) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["emailVerifiedBooking"],
+          message: "Email-verified booking details require verified emailEvidence.",
+        });
+      }
+      if (
+        op.emailVerifiedBooking.bookingStatus === "booked" &&
+        op.item.type === "flight" &&
+        !flightReadyToBook(op.item)
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["emailVerifiedBooking", "bookingStatus"],
+          message: "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
+        });
+      }
+      if (op.emailVerifiedBooking.priceLabel === "quote" && !op.item.plannedPrice) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["emailVerifiedBooking", "priceLabel"],
+          message: "A confirmed quote requires a planned price.",
+        });
+      }
+    }
+  });
 export type AddItemOp = z.infer<typeof addItemOpSchema>;
 
 export const proposalFieldChangeSchema = z
@@ -340,12 +405,30 @@ export const updateItemOpSchema = z
     itemId: z.string().uuid(),
     itemTitle: z.string().trim().min(1).max(200),
     baseVersion: z.number().int().min(1),
-    patch: aiItemPatchSchema.refine((p) => Object.keys(p).length > 0, {
-      message: "Nothing to change: send at least one field.",
-    }),
+    patch: aiItemPatchSchema,
     changes: z.array(proposalFieldChangeSchema).max(30),
+    emailEvidence: emailEvidenceSchema.optional(),
+    emailVerifiedBooking: emailVerifiedBookingSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((op, ctx) => {
+    const hasVerifiedChange =
+      op.emailVerifiedBooking?.bookingStatus !== undefined || op.emailVerifiedBooking?.priceLabel !== undefined;
+    if (Object.keys(op.patch).length === 0 && !hasVerifiedChange) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["patch"],
+        message: "Nothing to change: send at least one field.",
+      });
+    }
+    if (op.emailVerifiedBooking !== undefined && !op.emailEvidence) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["emailVerifiedBooking"],
+        message: "Email-verified booking details require verified emailEvidence.",
+      });
+    }
+  });
 export type UpdateItemOp = z.infer<typeof updateItemOpSchema>;
 
 export const deleteItemOpSchema = z
@@ -436,6 +519,7 @@ export type TripChatMessageDTO = z.infer<typeof tripChatMessageDtoSchema>;
 
 export type TripChatStateDTO = {
   aiConfigured: boolean;
+  gmailStatus: GmailConnectionState;
   messages: TripChatMessageDTO[];
   pendingProposals: TripProposalDTO[];
 };
@@ -489,12 +573,10 @@ export type TripChatPostRequest = z.infer<typeof tripChatPostSchema>;
 export const applyProposalOverrideSchema = z
   .object({
     item: aiProposedItemSchema.optional(),
-    patch: aiItemPatchSchema
-      .refine((p) => Object.keys(p).length > 0, {
-        message: "Nothing to change: send at least one field.",
-      })
-      .optional(),
+    patch: aiItemPatchSchema.optional(),
     tripDetails: setTripDetailsOverrideSchema.optional(),
+    /** GMAIL-4: allowed only when overriding an op that carries server-verified `emailEvidence`. */
+    emailVerifiedBooking: emailVerifiedBookingSchema.optional(),
   })
   .strict()
   .superRefine((val, ctx) => {
@@ -506,6 +588,24 @@ export const applyProposalOverrideSchema = z
         code: "custom",
         path: [],
         message: "Specify exactly one of item, patch, or tripDetails in override.",
+      });
+    }
+    if (val.patch !== undefined) {
+      const hasVerifiedChange =
+        val.emailVerifiedBooking?.bookingStatus !== undefined || val.emailVerifiedBooking?.priceLabel !== undefined;
+      if (Object.keys(val.patch).length === 0 && !hasVerifiedChange) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["patch"],
+          message: "Nothing to change: send at least one field.",
+        });
+      }
+    }
+    if (val.tripDetails !== undefined && val.emailVerifiedBooking !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["emailVerifiedBooking"],
+        message: "emailVerifiedBooking cannot be used with tripDetails overrides.",
       });
     }
   });
@@ -571,6 +671,7 @@ export const aiStreamEventSchema = z.discriminatedUnion("type", [
       ]),
     })
     .strict(),
+  z.object({ type: z.literal("gmail_expired"), message: z.string() }).strict(),
   z.object({ type: z.literal("error"), code: z.string(), message: z.string() }).strict(),
 ]);
 export type AiStreamEvent = z.infer<typeof aiStreamEventSchema>;
