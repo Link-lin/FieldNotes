@@ -1,5 +1,5 @@
 import type { DashboardDTO } from "@/shared/dto";
-import { Button } from "@/components/ui/Button/Button";
+import { ButtonLink } from "@/components/ui/Button/Button";
 import { PlusIcon } from "@/components/ui/Icon/icons";
 import { localToday, useClientValue } from "@/lib/client-value";
 import { cx } from "@/lib/cx";
@@ -7,7 +7,7 @@ import { fmtShort } from "@/lib/format";
 import styles from "./Hero.module.css";
 
 /** Empty-state introduction shown in place of the globe when the account has no trips yet (DASH-7). */
-export function Hero({ data, onCreate, className }: { data: DashboardDTO; onCreate: () => void; className?: string }) {
+export function Hero({ data, className }: { data: DashboardDTO; className?: string }) {
   // The viewer's own calendar date, read in the browser: the server's clock may be in another zone.
   const today = useClientValue<string | null>(localToday, null);
   return (
@@ -22,9 +22,9 @@ export function Hero({ data, onCreate, className }: { data: DashboardDTO; onCrea
       </p>
       {data.canCreateTrips ? (
         <div className="cluster">
-          <Button variant="fill" onClick={onCreate}>
+          <ButtonLink variant="fill" href="/trips/new">
             <PlusIcon /> New trip
-          </Button>
+          </ButtonLink>
         </div>
       ) : null}
     </section>
