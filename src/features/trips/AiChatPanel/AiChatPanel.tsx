@@ -105,6 +105,26 @@ function buildContextPrefix(ctx: AiChatContext): string {
   return `[About ${ctx.label} (${ctx.date})]\n`;
 }
 
+function parseUserMessageContext(content: string): { contextLabel: string | null; body: string } {
+  const eventMatch = content.match(/^\[About event "(.+?)" \(id: [^)]+\)(?: on ([^\]]+))?\]\n([\s\S]*)$/);
+  if (eventMatch) {
+    const title = eventMatch[1]!.trim();
+    const where = eventMatch[2]?.trim();
+    return {
+      contextLabel: where ? `${title} · ${where}` : title,
+      body: eventMatch[3]!,
+    };
+  }
+  const dayMatch = content.match(/^\[About ([^\]]+?)(?: \(\d{4}-\d{2}-\d{2}\))?\]\n([\s\S]*)$/);
+  if (dayMatch) {
+    return {
+      contextLabel: dayMatch[1]!.trim(),
+      body: dayMatch[2]!,
+    };
+  }
+  return { contextLabel: null, body: content };
+}
+
 let localIdSeq = 0;
 function nextLocalId(prefix: string): string {
   localIdSeq += 1;
@@ -738,7 +758,20 @@ export function AiChatPanel(props: AiChatPanelProps) {
                 >
                   {msg.content ? (
                     <div className={styles.bubble} data-role={msg.role}>
-                      <MessageBody content={msg.content} />
+                      {(() => {
+                        const parsed = msg.role === "user" ? parseUserMessageContext(msg.content) : null;
+                        return (
+                          <>
+                            {parsed?.contextLabel ? (
+                              <span className={styles.bubbleContextPill} data-bubble-context>
+                                <span aria-hidden="true">↳</span>
+                                <span className={styles.bubbleContextText}>{parsed.contextLabel}</span>
+                              </span>
+                            ) : null}
+                            <MessageBody content={parsed ? parsed.body : msg.content} />
+                          </>
+                        );
+                      })()}
                     </div>
                   ) : null}
 
@@ -838,7 +871,20 @@ export function AiChatPanel(props: AiChatPanelProps) {
                 >
                   {msg.content ? (
                     <div className={styles.bubble} data-role={msg.role}>
-                      <MessageBody content={msg.content} />
+                      {(() => {
+                        const parsed = msg.role === "user" ? parseUserMessageContext(msg.content) : null;
+                        return (
+                          <>
+                            {parsed?.contextLabel ? (
+                              <span className={styles.bubbleContextPill} data-bubble-context>
+                                <span aria-hidden="true">↳</span>
+                                <span className={styles.bubbleContextText}>{parsed.contextLabel}</span>
+                              </span>
+                            ) : null}
+                            <MessageBody content={parsed ? parsed.body : msg.content} />
+                          </>
+                        );
+                      })()}
                     </div>
                   ) : null}
                   {badge ? (

@@ -11,11 +11,6 @@
 .main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-7); align-content: start; min-width: 0; }
 
 /* CHAT-2 & TRIP-10: desktop split workspace when AI Planner chat dock and/or non-modal EventPanel is docked (>= 1061 px). */
-.eventDock {
-  width: 440px;
-  flex: 0 0 440px;
-}
-
 @media (min-width: 1061px) {
   .wrap[data-chat-open="true"],
   .wrap[data-event-dock="true"] {
@@ -31,6 +26,11 @@
     min-width: 0;
     width: auto;
     container-type: inline-size;
+  }
+
+  .wrap[data-event-dock="true"] > .eventDock {
+    flex: 0 0 440px;
+    width: 440px;
   }
 
   /* Keep the floating Add button inside the left plan column so it never overlaps docked panes. */

@@ -13,9 +13,12 @@ const DEFAULT_DOCK_WIDTH = 400;
 const DEFAULT_3COL_WIDTH = 360;
 const DOCK_WIDTH_KEY = "fieldnotes.aiDockWidth";
 const dockWidthListeners = new Set<() => void>();
+let memoryDockWidth: number | null = null;
+let storageBlocked = false;
 
 function readStoredDockWidth(): number | null {
   if (typeof window === "undefined") return null;
+  if (storageBlocked) return memoryDockWidth;
   try {
     const raw = window.sessionStorage.getItem(DOCK_WIDTH_KEY);
     if (!raw) return null;
@@ -24,18 +27,20 @@ function readStoredDockWidth(): number | null {
       return Math.round(parsed);
     }
   } catch {
-    // sessionStorage unavailable
+    return memoryDockWidth;
   }
   return null;
 }
 
 function writeStoredDockWidth(width: number | null) {
+  memoryDockWidth = width === null ? null : Math.round(width);
   if (typeof window === "undefined") return;
   try {
-    if (width === null) window.sessionStorage.removeItem(DOCK_WIDTH_KEY);
-    else window.sessionStorage.setItem(DOCK_WIDTH_KEY, String(Math.round(width)));
+    if (memoryDockWidth === null) window.sessionStorage.removeItem(DOCK_WIDTH_KEY);
+    else window.sessionStorage.setItem(DOCK_WIDTH_KEY, String(memoryDockWidth));
+    storageBlocked = false;
   } catch {
-    // ignore
+    storageBlocked = true;
   }
   dockWidthListeners.forEach((cb) => cb());
 }

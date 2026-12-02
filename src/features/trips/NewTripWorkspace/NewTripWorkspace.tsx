@@ -699,7 +699,6 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
                           markTouched("startDate");
                           setStartDate(start);
                           if (start && (!endDate || endDate < start)) {
-                            markTouched("endDate");
                             setEndDate(start);
                           }
                         }}
