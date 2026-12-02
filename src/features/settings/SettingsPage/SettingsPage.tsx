@@ -9,7 +9,9 @@ import { Section } from "@/components/ui/Section/Section";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { cx } from "@/lib/cx";
 import { plural } from "@/lib/format";
+import type { GmailBannerStatus, GmailStatusDTO } from "@/shared/dto";
 import { DeleteAccountDialog } from "./DeleteAccountDialog/DeleteAccountDialog";
+import { GmailSection } from "./GmailSection/GmailSection";
 import { ThemePicker } from "./ThemePicker/ThemePicker";
 import styles from "./SettingsPage.module.css";
 
@@ -26,10 +28,12 @@ type Props = {
   sharedCount: number;
   /** Non-null when Apple or WeChat is configured alongside Google (ACCESS-12). */
   methods: SignInMethods | null;
+  gmailStatus: GmailStatusDTO;
+  gmailBanner: GmailBannerStatus | null;
 };
 
-/** THEME-3, ACCESS-10, ACCESS-12: appearance theme picker, sign-in methods, and account deletion. */
-export function SettingsPage({ name, email, ownedCount, sharedCount, methods }: Props) {
+/** THEME-3, GMAIL-1, ACCESS-10, ACCESS-12: theme picker, Gmail bookings, sign-in methods, and account deletion. */
+export function SettingsPage({ name, email, ownedCount, sharedCount, methods, gmailStatus, gmailBanner }: Props) {
   const [confirming, setConfirming] = useState(false);
   const deleteButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -56,6 +60,8 @@ export function SettingsPage({ name, email, ownedCount, sharedCount, methods }: 
           <div id="theme-toast-slot" className={styles.toastSlot} />
         </Card>
       </Section>
+
+      <GmailSection initialStatus={gmailStatus} initialBanner={gmailBanner} />
 
       {methods ? (
         <Section as="h2" title="Sign-in methods" titleId="settings-signin">

@@ -14,6 +14,7 @@ import * as m0012 from "./migrations/0012_item_copies";
 import * as m0013 from "./migrations/0013_trip_covers";
 import * as m0014 from "./migrations/0014_user_theme";
 import * as m0015 from "./migrations/0015_ai_chat";
+import * as m0016 from "./migrations/0016_gmail_connections";
 
 /** Migrations are listed explicitly so every runtime (tsx, tests) sees the same set. */
 const migrations: Record<string, Migration> = {
@@ -32,6 +33,7 @@ const migrations: Record<string, Migration> = {
   "0013_trip_covers": m0013,
   "0014_user_theme": m0014,
   "0015_ai_chat": m0015,
+  "0016_gmail_connections": m0016,
 };
 
 const provider: MigrationProvider = { getMigrations: async () => migrations };

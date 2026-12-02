@@ -7,9 +7,11 @@ Read this first, then [AGENTS.md](../AGENTS.md). Keep this file to about one pag
 - **Validation:** `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (unit + embedded PostgreSQL), and `npm run build` pass.
 - **Built:**
   - **Core app:** Google sign-in (plus optional Apple and WeChat) with an owner allowlist; sharing by email or single-use link with roles (`viewer`, `editor`, `owner`); dashboard globe and list (`DASH-1`–`DASH-8`, `ATLAS-1`–`ATLAS-7`); trip page with Itinerary, Bookings, day keys, in-place event and trip-detail editing, costs and budget, trip covers, outline day map with optional Google road route, live updates (`TRIP-11`), automatic pins (`MAP-2`), AI-draft review (**Mark as reviewed** / **Mark all reviewed** with Undo), and privacy-safe daily usage counts.
-  - **Themes & `/settings`:** Three per-account themes (**Paper**, **Instrument** default, **Archipelago**; `THEME-1`–`THEME-3`). Theme switching, Sign-in methods (when Apple or WeChat is configured), and Account deletion (`DeleteAccountDialog`) live on `/settings`. `AppHeader` holds only the logo, `Atlas` link, and simplified `AccountMenu` (identity summary → **Settings** → **Sign out**).
+  - **Themes & `/settings`:** Three per-account themes (**Paper**, **Instrument** default, **Archipelago**; `THEME-1`–`THEME-3`). Theme switching, **Gmail bookings** (`GMAIL-1`–`GMAIL-2`), Sign-in methods (when Apple or WeChat is configured), and Account deletion (`DeleteAccountDialog`) live on `/settings`. `AppHeader` holds only the logo, `Atlas` link, and simplified `AccountMenu` (identity summary → **Settings** → **Sign out**).
+  - **Gmail booking sync — Phase 1 foundation (`GMAIL-1`–`GMAIL-2`, `GMAIL-5`):** Migration `0016_gmail_connections`, AES-256-GCM token encryption (`src/server/modules/gmail/crypto.ts`), HTML stripping & Luhn/SSN/passport PII scrubbing (`scrub.ts`), incremental Google OAuth with HMAC-signed state cookie + `/api/integrations/gmail/{connect,callback}` + `DELETE /api/integrations/gmail`, read-only Gmail search/read client with token refresh and `invalid_grant` expiry handling, and the `/settings` **Gmail bookings** card across all three themes.
   - **In-app AI Planner (`CHAT-1`–`CHAT-7`):** Full server engine in `src/server/modules/ai/` (dual-mode SSE adapter for `/v1/responses` and `/v1/chat/completions`, bounded tool loop, context snapshots, per-user rate limit, `trip_chat_messages` + `trip_proposals` repositories/services, and atomic `POST /api/trips` with `initialItems` + `initialMessages`), unified `/trips/new` split workspace (`NewTripWorkspace` + `AiChatPanel`), and expandable trip-page AI chat dock (`TripChatDock` + `AiChatPanel`) with direct-apply Undo and in-place on-trip Proposals (`ProposalBar`, `ProposedCard`, `TripProposalBanner`, inline diff & delete overlays).
 - **Not built yet:**
+  - **Gmail booking sync — Phase 2 (`GMAIL-3`–`GMAIL-5`):** Wiring `search_gmail_bookings` / `read_gmail_message` into `src/server/modules/ai/` (with prompt-injection lock and server-verified `emailEvidence` proposals) plus **Scan Gmail** / **Reconnect Gmail** / shared-trip caution UI on trip pages and `/trips/new`.
   - **ATLAS-4 click-the-globe point picker** (catalog search works).
 - **Still open for hand checks:**
   - **Editing in place, Back/Forward & Bookings/map:** each value and section on Hawaii, flight Booked & type change, two-tab conflict handling, browser Back/Forward and reload with panel URLs, Bookings **Mark booked** / due-date focus, Road route starting at airport by name, and outline map trackpad/mouse feel at `1100`/`1400`/`2000` px.
@@ -27,8 +29,9 @@ Read this first, then [AGENTS.md](../AGENTS.md). Keep this file to about one pag
 
 ## Next steps
 
-1. **Live provider smoke test:** Point `AI_BASE_URL` at your `CLIProxyAPI` endpoint and exercise `/trips/new` brainstorming, direct-apply tweaks + Undo, and multi-item proposals with a real model.
-2. **Hand checks before launch:** Run through the still-open hand checks above (Docker HTTPS, real Apple/WeChat/SMTP, roles, covers, editing in place, Back/Forward, Bookings/map) and backup/restore drills.
+1. **Gmail booking sync — Phase 2:** Wire `search_gmail_bookings` and `read_gmail_message` into `src/server/modules/ai/`, enforce server-verified `emailEvidence` & post-read direct-apply lock, and add **Scan Gmail** / **Reconnect Gmail** / email-source & shared-trip caution UI.
+2. **Live provider smoke test:** Point `AI_BASE_URL` at your `CLIProxyAPI` endpoint and exercise `/trips/new` brainstorming, direct-apply tweaks + Undo, Gmail booking scan, and multi-item proposals with a real model.
+3. **Hand checks before launch:** Run through the still-open hand checks above (Docker HTTPS, real Apple/WeChat/SMTP, roles, covers, editing in place, Back/Forward, Bookings/map) and backup/restore drills.
 
 ## Open decisions for the owner
 

@@ -4,23 +4,39 @@ import { currentSession, pageActor } from "@/server/auth/session";
 import { wechatEnabled } from "@/server/auth/wechat";
 import { getDb } from "@/server/core/db/client";
 import { getDashboard } from "@/server/modules/dashboard/dashboard.service";
+import { getGmailStatus } from "@/server/modules/gmail/gmail.service";
 import { SettingsPage } from "@/features/settings/SettingsPage/SettingsPage";
+import type { GmailBannerStatus } from "@/shared/dto";
 
 export const dynamic = "force-dynamic";
 
-export default async function SettingsRoute() {
+function parseGmailBanner(raw: string | string[] | undefined): GmailBannerStatus | null {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  if (val === "connected" || val === "cancelled" || val === "error") return val;
+  return null;
+}
+
+export default async function SettingsRoute({
+  searchParams,
+}: {
+  searchParams: Promise<{ gmail?: string | string[] }>;
+}) {
   const actor = await pageActor();
   const apple = appleEnabled();
   const wechat = wechatEnabled();
-  const [session, dash, linkedRows] = await Promise.all([
+  const db = getDb();
+  const [params, session, dash, gmailStatus, linkedRows] = await Promise.all([
+    searchParams,
     currentSession(),
-    getDashboard(getDb(), actor),
+    getDashboard(db, actor),
+    getGmailStatus(db, actor.userId),
     apple || wechat
-      ? getDb().selectFrom("Account").select("provider").where("userId", "=", actor.userId).execute()
+      ? db.selectFrom("Account").select("provider").where("userId", "=", actor.userId).execute()
       : Promise.resolve(null),
   ]);
   const user = session?.user;
   const linked = linkedRows ? new Set(linkedRows.map((r) => r.provider)) : null;
+  const gmailBanner = parseGmailBanner(params.gmail);
 
   async function connectGoogle() {
     "use server";
@@ -43,6 +59,8 @@ export default async function SettingsRoute() {
       email={user?.email ?? actor.email ?? ""}
       ownedCount={dash.trips.filter((t) => t.role === "owner").length}
       sharedCount={dash.trips.filter((t) => t.role !== "owner").length}
+      gmailStatus={gmailStatus}
+      gmailBanner={gmailBanner}
       methods={
         linked
           ? {
