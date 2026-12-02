@@ -130,9 +130,18 @@ export function markerAppearance(status: TripStatus, tokens: MarkerStyleTokens):
   };
 }
 
+/** Euclidean distance from point `(px, py)` to the nearest point on `box`. */
+function pointToBoxDist(px: number, py: number, box: Box): number {
+  const dx = px < box[0] ? box[0] - px : px > box[0] + box[2] ? px - (box[0] + box[2]) : 0;
+  const dy = py < box[1] ? box[1] - py : py > box[1] + box[3] ? py - (box[1] + box[3]) : 0;
+  return Math.hypot(dx, dy);
+}
+
 /**
  * Clamp a marker's label pill strictly inside the visible globe bounds (and sphere circle when
  * supplied) while avoiding every marker footprint, floating status card, and already-placed label.
+ * When `otherPins` is supplied, slots that sit closer to another visible marker than to this
+ * marker's anchor are demoted so neighbouring pins (e.g. Seoul/Kyoto) keep unambiguous labels.
  */
 export function placeMarkerLabel(
   pinX: number,
@@ -142,7 +151,13 @@ export function placeMarkerLabel(
   bounds: Bounds,
   markerBoxes: ReadonlyArray<Box>,
   placedLabels: ReadonlyArray<Box>,
-  options: { flag?: boolean; force?: boolean; circle?: Circle; avoidBoxes?: ReadonlyArray<Box> } = {},
+  options: {
+    flag?: boolean;
+    force?: boolean;
+    circle?: Circle;
+    avoidBoxes?: ReadonlyArray<Box>;
+    otherPins?: ReadonlyArray<readonly [number, number]>;
+  } = {},
 ): Box | null {
   const maxW = Math.max(0, bounds.maxX - bounds.minX);
   if (maxW <= 0) return null;
@@ -176,12 +191,21 @@ export function placeMarkerLabel(
   const rightX = options.flag ? pinX + 30 : pinX + 14;
   const leftX = pinX - 14 - w;
   const aboveY = options.flag ? pinY - 52 : pinY - 30;
+  const flagSideY = pinY - 32;
   const belowY = pinY + 14;
   const midY = pinY - h / 2;
 
   const rawCandidates: Array<[number, number]> = [
+    [rightX, midY],
+    [leftX, midY],
     [rightX, aboveY],
     [leftX, aboveY],
+    ...(options.flag
+      ? ([
+          [rightX, flagSideY],
+          [leftX, flagSideY],
+        ] as Array<[number, number]>)
+      : []),
     [rightX, belowY],
     [leftX, belowY],
     [pinX - w / 2, belowY + 4],
@@ -201,10 +225,32 @@ export function placeMarkerLabel(
     const cand = clampCandidate(rx, ry);
     if (cand) candidates.push(cand);
   }
-  // Prefer candidates closest to the marker so a label never drifts beside a neighbour unnecessarily.
+
+  const anchorY = options.flag ? pinY - 14 : pinY;
+  const otherPins = options.otherPins ?? [];
+  const closerToOther = (box: Box): boolean => {
+    if (!otherPins.length) return false;
+    const ownEdge = pointToBoxDist(pinX, anchorY, box);
+    const ownDy = Math.abs(box[1] + box[3] / 2 - anchorY);
+    for (const [ox, oy] of otherPins) {
+      const otherEdge = pointToBoxDist(ox, oy, box);
+      const otherDy = Math.abs(box[1] + box[3] / 2 - oy);
+      // Demote slots whose nearest edge AND vertical alignment clearly read as belonging to another marker.
+      if (otherEdge + 2 < ownEdge && otherDy + 4 < ownDy) return true;
+    }
+    return false;
+  };
+
+  // Prefer slots clearly associated with this marker first, then nearest to its anchor.
   candidates.sort((a, b) => {
-    const da = Math.hypot(a[0] + a[2] / 2 - pinX, a[1] + a[3] / 2 - pinY);
-    const db = Math.hypot(b[0] + b[2] / 2 - pinX, b[1] + b[3] / 2 - pinY);
+    const aBad = Number(closerToOther(a));
+    const bBad = Number(closerToOther(b));
+    if (aBad !== bBad) return aBad - bBad;
+    const aEdge = pointToBoxDist(pinX, anchorY, a);
+    const bEdge = pointToBoxDist(pinX, anchorY, b);
+    if (Math.abs(aEdge - bEdge) > 3) return aEdge - bEdge;
+    const da = Math.hypot(a[0] + a[2] / 2 - pinX, a[1] + a[3] / 2 - anchorY);
+    const db = Math.hypot(b[0] + b[2] / 2 - pinX, b[1] + b[3] / 2 - anchorY);
     return da - db;
   });
 

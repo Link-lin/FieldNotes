@@ -46,10 +46,17 @@ export type GlobeColors = Record<
   string
 >;
 
+type BaseLayerEntry = {
+  canvas: HTMLCanvasElement;
+  xDev: number;
+  yDev: number;
+};
+
 /**
  * Per-globe rendering cache: keeps projected Path2D geometry across theme switches and pulse
- * frames, caches Instrument's ink dot pattern per colour, and keeps an offscreen base canvas
- * (sphere, graticule, land, borders, country names) so idle pulse frames do not re-draw land.
+ * frames, caches Instrument's ink dot pattern per colour/DPR, and keeps up to 3 offscreen base
+ * bitmaps (one per theme at the current view) so warm theme switches and idle pulses never
+ * re-rasterize land.
  */
 export type GlobeCache = {
   geomKey: string;
@@ -58,10 +65,8 @@ export type GlobeCache = {
   bordersPath: Path2D | null;
   dotColor: string;
   dotPattern: CanvasPattern | null;
-  baseKey: string;
-  baseCanvas: HTMLCanvasElement | null;
-  baseXDev: number;
-  baseYDev: number;
+  baseGeomKey: string;
+  baseLayers: Map<string, BaseLayerEntry>;
 };
 
 export function createGlobeCache(): GlobeCache {
@@ -72,16 +77,15 @@ export function createGlobeCache(): GlobeCache {
     bordersPath: null,
     dotColor: "",
     dotPattern: null,
-    baseKey: "",
-    baseCanvas: null,
-    baseXDev: 0,
-    baseYDev: 0,
+    baseGeomKey: "",
+    baseLayers: new Map(),
   };
 }
 
-/** Drop the cached base bitmap (for example after web fonts finish loading) while keeping Path2D geometry. */
+/** Drop all cached base bitmaps (for example after web fonts finish loading) while keeping Path2D geometry. */
 export function invalidateGlobeBaseCache(cache: GlobeCache): void {
-  cache.baseKey = "";
+  cache.baseLayers.clear();
+  cache.baseGeomKey = "";
 }
 
 function colorWithAlpha(color: string, alpha: number): string {
@@ -198,9 +202,8 @@ function drawBaseLayer(
   offsetY = 0,
   clearW = s.w,
   clearH = s.h,
-  baseDpr = s.dpr,
 ) {
-  ctx.setTransform(baseDpr, 0, 0, baseDpr, 0, 0);
+  ctx.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
   ctx.clearRect(0, 0, clearW, clearH);
   if (offsetX || offsetY) ctx.translate(-offsetX, -offsetY);
 
@@ -208,37 +211,16 @@ function drawBaseLayer(
   const isIslands = colors.landStyle === "islands";
 
   if (isIslands) {
-    // Archipelago: draw green land + inner sand shore via `source-atop` first on the clean canvas,
-    // then composite graticule, ocean sphere, and drop shadow behind it with `destination-over`.
-    // Zero intermediate canvases, zero `clip(paths.land)`, and zero extra `drawImage` flushes.
-    const green = colors.landAccent && colors.landAccent !== "transparent" ? colors.landAccent : colors.land;
-    ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = green;
-    ctx.fill(paths.land);
-
-    ctx.globalCompositeOperation = "source-atop";
-    ctx.strokeStyle = colors.land;
-    ctx.lineWidth = Math.max(7, Math.min(13, R * 0.042));
-    ctx.lineJoin = "bevel";
-    ctx.stroke(paths.land);
-
-    ctx.globalCompositeOperation = "source-over";
-    ctx.strokeStyle = colors.landLine;
-    ctx.lineWidth = 1.6;
-    ctx.lineJoin = "bevel";
-    ctx.stroke(paths.land);
-    ctx.save();
-    ctx.strokeStyle = colors.landLine;
-    ctx.globalAlpha = 0.45;
-    ctx.lineWidth = 0.7;
-    ctx.stroke(paths.borders);
-    ctx.restore();
-
-    // Composite graticule, ocean sphere, and soft drop shadow behind the land.
-    ctx.globalCompositeOperation = "destination-over";
-    ctx.strokeStyle = colors.grid;
-    ctx.lineWidth = 1;
-    ctx.stroke(paths.graticule);
+    // Archipelago: pure source-over layering (zero source-atop / destination-over readbacks on GPU).
+    // Ocean + graticule first, then a sphere-clipped sand beach + ink outline around lush green
+    // interiors so even small islands stay vibrant and crisp at full 2x DPR in < 16 ms.
+    const drop = ctx.createRadialGradient(cx, cy + 12, R * 0.86, cx, cy + 12, R * 1.1);
+    drop.addColorStop(0, colorWithAlpha(colors.ink, 0.24));
+    drop.addColorStop(1, colorWithAlpha(colors.ink, 0));
+    ctx.fillStyle = drop;
+    ctx.beginPath();
+    ctx.arc(cx, cy + 12, R * 1.1, 0, Math.PI * 2);
+    ctx.fill();
 
     const ocean = ctx.createRadialGradient(cx - R * 0.28, cy - R * 0.34, R * 0.05, cx, cy, R);
     ocean.addColorStop(0, colors.oceanA);
@@ -248,16 +230,36 @@ function drawBaseLayer(
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
     ctx.fill();
 
-    const drop = ctx.createRadialGradient(cx, cy + 12, R * 0.86, cx, cy + 12, R * 1.1);
-    drop.addColorStop(0, colorWithAlpha(colors.ink, 0.24));
-    drop.addColorStop(1, colorWithAlpha(colors.ink, 0));
-    ctx.fillStyle = drop;
+    ctx.strokeStyle = colors.grid;
+    ctx.lineWidth = 1;
+    ctx.stroke(paths.graticule);
+
+    const green = colors.landAccent && colors.landAccent !== "transparent" ? colors.landAccent : colors.land;
+    ctx.save();
     ctx.beginPath();
-    ctx.arc(cx, cy + 12, R * 1.1, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Outer ink outline (1.75 px beyond the sand edge), then golden sand beach, then green interior.
+    ctx.lineJoin = "bevel";
+    ctx.strokeStyle = colors.landLine;
+    ctx.lineWidth = 9.5;
+    ctx.stroke(paths.land);
+
+    ctx.strokeStyle = colors.land;
+    ctx.lineWidth = 6.5;
+    ctx.stroke(paths.land);
+
+    ctx.fillStyle = green;
+    ctx.fill(paths.land);
+
+    ctx.strokeStyle = colors.landLine;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 0.7;
+    ctx.stroke(paths.borders);
+    ctx.restore();
 
     // Bold ink outer rim on top of the sphere.
-    ctx.globalCompositeOperation = "source-over";
     ctx.strokeStyle = colors.landLine;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
@@ -292,7 +294,7 @@ function drawBaseLayer(
 
   // Land art per theme role token (`solid`, `dots`).
   if (isDots) {
-    const pat = getDotPattern(ctx, colors.ink, baseDpr, cache);
+    const pat = getDotPattern(ctx, colors.ink, s.dpr, cache);
     ctx.save();
     ctx.fillStyle = pat ?? colors.land;
     ctx.fill(paths.land);
@@ -340,18 +342,45 @@ export function drawGlobe(
   const narrow = s.sw < 560;
   const R = (narrow ? Math.min(s.sw * 0.44, s.sh * 0.46) : Math.min(s.sh * 0.43, s.sw * 0.42)) * s.zoom;
   // When a floating StatusCard occupies the top-left corner on wide screens, nudge the sphere right
-  // within the stage's spare margin so top-left markers and flags stay clear of the card.
-  const spareRight = s.cardKeepOut && s.zoom <= 1.05 ? Math.max(0, (s.sw - R * 2.26) / 2 - 12) : 0;
-  const cardShiftX = Math.min(84, spareRight);
+  // (and slightly down if a top-left marker/flag still touches the card) within spare stage margin.
+  const spareRight = s.cardKeepOut && s.zoom <= 1.05 ? Math.max(0, (s.sw - R * 2.26) / 2 - 8) : 0;
+  const cardShiftX = Math.min(96, spareRight);
   const cx = s.sx + s.sw / 2 + cardShiftX;
-  const cy = s.sy + s.sh / 2;
+  let cy = s.sy + s.sh / 2;
+  const center: [number, number] = [-s.rot[0], -s.rot[1]];
   projection.scale(R).translate([cx, cy]).rotate([s.rot[0], s.rot[1]]);
+
+  if (s.cardKeepOut && s.zoom <= 1.05) {
+    const [cardX, cardY, cardW, cardH] = s.cardKeepOut;
+    const cardRight = cardX + cardW;
+    const cardBottom = cardY + cardH;
+    let maxOverlapY = 0;
+    for (const g of allGroups) {
+      if (geoDistance([g.lon, g.lat], center) > Math.PI / 2 - 0.05) continue;
+      const p = projection([g.lon, g.lat]);
+      if (!p) continue;
+      const [px, py] = p;
+      const pinTop = py - 40;
+      const pinRight = px + 30;
+      const pinLeft = px - 13;
+      if (pinLeft < cardRight && pinRight > cardX && pinTop < cardBottom && py + 12 > cardY) {
+        maxOverlapY = Math.max(maxOverlapY, cardBottom - pinTop);
+      }
+    }
+    if (maxOverlapY > 0) {
+      const spareBottom = Math.max(0, (s.sh - R * 2) / 2 - 14);
+      const cardShiftY = Math.min(46, maxOverlapY + 6, spareBottom);
+      if (cardShiftY > 0) {
+        cy += cardShiftY;
+        projection.translate([cx, cy]);
+      }
+    }
+  }
 
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const geomKey = `${r2(s.rot[0])}|${r2(s.rot[1])}|${r2(R)}|${r2(cx)}|${r2(cy)}`;
   const paths = getProjectedPaths(projection, geomKey, cache);
 
-  const center: [number, number] = [-s.rot[0], -s.rot[1]];
   // Draw order: past -> upcoming -> ongoing -> selected on top.
   const groups = [...allGroups].sort((a, b) => {
     const aSel = Number(a.trips.some((t) => t.id === selectedId));
@@ -421,11 +450,16 @@ export function drawGlobe(
   const labelForPin: Array<Box | null> = new Array(visiblePins.length).fill(null);
   for (const idx of placementOrder) {
     const vp = visiblePins[idx]!;
+    const otherPins: Array<readonly [number, number]> = [];
+    for (let j = 0; j < visiblePins.length; j++) {
+      if (j !== idx) otherPins.push([visiblePins[j]!.x, visiblePins[j]!.y]);
+    }
     const box = placeMarkerLabel(vp.x, vp.y, vp.labelW, 22, stageBounds, markerBoxes, placedLabels, {
       flag: vp.hasFlag,
       force: vp.sel,
       circle: sphereCircle,
       avoidBoxes,
+      otherPins,
     });
     if (box) placedLabels.push(box);
     labelForPin[idx] = box;
@@ -452,24 +486,37 @@ export function drawGlobe(
   const baseKey = `${geomKey}|${bxDev},${byDev},${targetW}x${targetH}@${s.dpr}|${styleKey}|${keepOutKey}`;
 
   if (typeof document !== "undefined") {
-    if (!cache.baseCanvas) cache.baseCanvas = document.createElement("canvas");
-    if (cache.baseCanvas.width !== targetW || cache.baseCanvas.height !== targetH) {
-      cache.baseCanvas.width = targetW;
-      cache.baseCanvas.height = targetH;
-      cache.baseKey = "";
+    // Keep up to 3 rendered theme bitmaps for the current view geometry so warm theme switches are instant blits.
+    const viewGeom = `${geomKey}|${s.w}x${s.h}@${s.dpr}`;
+    if (cache.baseGeomKey !== viewGeom) {
+      cache.baseLayers.clear();
+      cache.baseGeomKey = viewGeom;
     }
-    if (cache.baseKey !== baseKey) {
-      const bctx = cache.baseCanvas.getContext("2d");
-      if (bctx) {
-        drawBaseLayer(bctx, projection, s, R, cx, cy, center, colors, paths, keepOut, cache, bx, by, bw, bh, s.dpr);
-        cache.baseKey = baseKey;
-        cache.baseXDev = bxDev;
-        cache.baseYDev = byDev;
+    let entry = cache.baseLayers.get(baseKey);
+    if (!entry) {
+      let baseCanvas: HTMLCanvasElement;
+      if (cache.baseLayers.size >= 3) {
+        const oldestKey = cache.baseLayers.keys().next().value as string;
+        const oldest = cache.baseLayers.get(oldestKey)!;
+        cache.baseLayers.delete(oldestKey);
+        baseCanvas = oldest.canvas;
+      } else {
+        baseCanvas = document.createElement("canvas");
       }
+      if (baseCanvas.width !== targetW || baseCanvas.height !== targetH) {
+        baseCanvas.width = targetW;
+        baseCanvas.height = targetH;
+      }
+      const bctx = baseCanvas.getContext("2d");
+      if (bctx) {
+        drawBaseLayer(bctx, projection, s, R, cx, cy, center, colors, paths, keepOut, cache, bx, by, bw, bh);
+      }
+      entry = { canvas: baseCanvas, xDev: bxDev, yDev: byDev };
+      cache.baseLayers.set(baseKey, entry);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, Math.round(s.w * s.dpr), Math.round(s.h * s.dpr));
-    ctx.drawImage(cache.baseCanvas, cache.baseXDev, cache.baseYDev);
+    ctx.drawImage(entry.canvas, entry.xDev, entry.yDev);
     ctx.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
   } else {
     drawBaseLayer(ctx, projection, s, R, cx, cy, center, colors, paths, keepOut, cache);
@@ -641,12 +688,13 @@ function drawCountryNames(
     if (box[0] < s.sx + 8 || box[0] + box[2] > s.w - 8 || box[1] < 4 || box[1] + box[3] > s.h - 4) continue;
     if (keepOut.some((k) => boxesOverlap(k, box)) || placed.some((k) => boxesOverlap(k, box))) continue;
     placed.push(box);
+    const isDots = colors.landStyle === "dots";
     ctx.strokeStyle = haloColor;
-    ctx.lineWidth = colors.landStyle === "dots" ? 3.5 : 3;
-    ctx.globalAlpha = 0.9;
+    ctx.lineWidth = isDots ? 5 : 3;
+    ctx.globalAlpha = isDots ? 1 : 0.9;
     ctx.strokeText(text, p[0], p[1]);
     ctx.fillStyle = colors.ink3;
-    ctx.globalAlpha = 0.85;
+    ctx.globalAlpha = 1;
     ctx.fillText(text, p[0], p[1]);
   }
   ctx.restore();

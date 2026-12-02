@@ -361,18 +361,46 @@ export function Globe({
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("keydown", onKey);
     let pendingRedraw = 0;
-    const scheduleLayoutAndDraw = () => {
-      if (pendingRedraw) return;
+    let pendingRedraw2 = 0;
+    let deferNext = false;
+    const cancelPendingRedraw = () => {
+      deferNext = false;
+      if (pendingRedraw) {
+        cancelAnimationFrame(pendingRedraw);
+        pendingRedraw = 0;
+      }
+      if (pendingRedraw2) {
+        cancelAnimationFrame(pendingRedraw2);
+        pendingRedraw2 = 0;
+      }
+    };
+    const runLayoutAndDraw = () => {
+      layout();
+      colorsRef.current = readGlobeColors();
+      draw();
+    };
+    const scheduleLayoutAndDraw = (deferFrame = false) => {
+      if (deferFrame) deferNext = true;
+      if (pendingRedraw || pendingRedraw2) return;
       pendingRedraw = requestAnimationFrame(() => {
         pendingRedraw = 0;
-        layout();
-        colorsRef.current = readGlobeColors();
-        draw();
+        const shouldDefer = deferNext && !reduce;
+        deferNext = false;
+        if (shouldDefer) {
+          // Defer a theme-switch 2x base redraw past the View Transition's capture/upload frame
+          // so the crossfade stays <= 50 ms even on cold theme switches.
+          pendingRedraw2 = requestAnimationFrame(() => {
+            pendingRedraw2 = 0;
+            runLayoutAndDraw();
+          });
+        } else {
+          runLayoutAndDraw();
+        }
       });
     };
-    scheduleThemeRedrawRef.current = scheduleLayoutAndDraw;
+    scheduleThemeRedrawRef.current = () => scheduleLayoutAndDraw(true);
 
-    const ro = new ResizeObserver(scheduleLayoutAndDraw);
+    const ro = new ResizeObserver(() => scheduleLayoutAndDraw(false));
     ro.observe(wrap.current!);
     if (stage.current) ro.observe(stage.current);
     const statusCardEl = wrap.current?.parentElement?.querySelector<HTMLElement>("[data-status-card]");
@@ -454,7 +482,7 @@ export function Globe({
     return () => {
       unmounted = true;
       if (frame) cancelAnimationFrame(frame);
-      if (pendingRedraw) cancelAnimationFrame(pendingRedraw);
+      cancelPendingRedraw();
       cancelAnimationFrame(s.anim);
       ro.disconnect();
       el.removeEventListener("pointerdown", onDown);
