@@ -5,8 +5,10 @@
   padding: var(--space-4) var(--space-5);
   border: var(--stroke) solid var(--card-outline);
   border-radius: var(--radius-xl);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-sm);
+  background: var(--frost-surface);
+  -webkit-backdrop-filter: var(--frost-filter);
+  backdrop-filter: var(--frost-filter);
+  box-shadow: var(--status-shadow);
   animation: var(--kf-settle) var(--dur-base) var(--ease-spring) both;
 }
 
@@ -56,26 +58,13 @@
   margin-top: var(--space-2);
 }
 
-/* Instrument: frosted card (falling back to --surface-raised when backdrop-filter is unsupported), Doto timing & route. */
-:global([data-theme="instrument"]) .card {
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-float);
-}
-
-@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  :global([data-theme="instrument"]) .card {
-    background: var(--frost-bg);
-    -webkit-backdrop-filter: blur(24px) saturate(1.6);
-    backdrop-filter: blur(24px) saturate(1.6);
-  }
-}
-
+/* Instrument: Doto dot-matrix timing and flight route. */
 :global([data-theme="instrument"]) .timing {
   font-family: var(--font-panel);
   font-weight: 800;
   font-size: 26px;
   font-stretch: 100%;
-  animation: var(--kf-dot-fade) 180ms steps(3, end);
+  animation: var(--kf-dot-fade) var(--dur-dot) steps(3, end);
 }
 
 :global([data-theme="instrument"]) .route {
@@ -85,11 +74,7 @@
   color: var(--ink);
 }
 
-/* Archipelago: cream card with hard drop shadow, coral ink-outlined CTA inheriting Button's shared press dip. */
-:global([data-theme="archipelago"]) .card {
-  box-shadow: var(--shadow);
-}
-
+/* Archipelago: coral ink-outlined CTA inheriting Button's shared press dip. */
 :global([data-theme="archipelago"]) .card > .cta {
   background: var(--accent-fill);
   color: var(--on-accent);
@@ -105,5 +90,8 @@
 @media (max-width: 1060px) {
   .card {
     width: 100%;
+    background: var(--surface-raised);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }

@@ -49,13 +49,14 @@
     --globe-marker-past: var(--ink);
     --globe-marker-past-fill: var(--surface-raised);
     --globe-marker-outline: var(--ink);
-    --frost-bg: rgba(255, 255, 255, 0.72);
     --frost-surface: var(--surface-raised);
     --frost-filter: none;
     --float-border: var(--card-outline);
     --float-shadow: var(--shadow-float);
-    --header-bg: var(--surface-raised);
+    --status-shadow: var(--shadow-float);
+    --header-bg: rgba(255, 255, 255, 0.72);
     --header-shadow: 0 0.5px 0 rgba(0, 0, 0, 0.12);
+    --header-gap: var(--space-4);
     --wave-layer: none;
     --wave-drift: none;
     --day-panel-bg: var(--surface-raised);
@@ -211,6 +212,7 @@
     --dur-fast: 100ms;
     --dur-base: 220ms;
     --dur-slow: 360ms;
+    --dur-dot: 180ms;
 
     /* Control sizes; coarse pointers get 44 px touch targets. */
     --control-h: 42px;
@@ -279,13 +281,14 @@
     --globe-marker-past: var(--ink-3);
     --globe-marker-past-fill: var(--surface);
     --globe-marker-outline: transparent;
-    --frost-bg: var(--surface-raised);
     --frost-surface: var(--surface-raised);
     --frost-filter: none;
     --float-border: var(--ink);
     --float-shadow: var(--shadow);
+    --status-shadow: var(--shadow-sm);
     --header-bg: transparent;
     --header-shadow: none;
+    --header-gap: 0px;
     --wave-layer: none;
     --wave-drift: none;
     --day-panel-bg: transparent;
@@ -462,13 +465,14 @@
     --globe-marker-past: var(--ink);
     --globe-marker-past-fill: var(--surface-raised);
     --globe-marker-outline: var(--ink);
-    --frost-bg: var(--surface-raised);
     --frost-surface: var(--surface-raised);
     --frost-filter: none;
     --float-border: var(--ink);
     --float-shadow: var(--shadow);
+    --status-shadow: var(--shadow);
     --header-bg: transparent;
     --header-shadow: none;
+    --header-gap: 0px;
     --wave-layer: block;
     --wave-drift: var(--kf-wave-drift) 14s linear infinite;
     --day-panel-bg: var(--surface-raised);
@@ -602,16 +606,14 @@
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     :root,
     [data-theme="instrument"] {
-      --frost-surface: var(--frost-bg);
+      --frost-surface: rgba(255, 255, 255, 0.72);
       --frost-filter: blur(24px) saturate(1.6);
-      --header-bg: var(--frost-bg);
     }
 
     [data-theme="paper"],
     [data-theme="archipelago"] {
       --frost-surface: var(--surface-raised);
       --frost-filter: none;
-      --header-bg: transparent;
     }
   }
 
