@@ -111,6 +111,7 @@
   letter-spacing: 0.03em;
   color: var(--ink);
   text-transform: none;
+  animation: var(--kf-dot-fade) 220ms steps(3, end) both;
 }
 
 :global([data-theme="instrument"]) .title[data-flight] {

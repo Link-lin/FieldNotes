@@ -50,6 +50,14 @@
     --globe-marker-past-fill: var(--surface-raised);
     --globe-marker-outline: var(--ink);
     --frost-bg: rgba(255, 255, 255, 0.72);
+    --frost-surface: var(--surface-raised);
+    --frost-filter: none;
+    --float-border: var(--card-outline);
+    --float-shadow: var(--shadow-float);
+    --header-bg: var(--surface-raised);
+    --header-shadow: 0 0.5px 0 rgba(0, 0, 0, 0.12);
+    --wave-layer: none;
+    --wave-drift: none;
     --day-panel-bg: var(--surface-raised);
     --day-panel-outline: var(--rule);
     --day-panel-border: var(--stroke) solid var(--day-panel-outline);
@@ -272,6 +280,14 @@
     --globe-marker-past-fill: var(--surface);
     --globe-marker-outline: transparent;
     --frost-bg: var(--surface-raised);
+    --frost-surface: var(--surface-raised);
+    --frost-filter: none;
+    --float-border: var(--ink);
+    --float-shadow: var(--shadow);
+    --header-bg: transparent;
+    --header-shadow: none;
+    --wave-layer: none;
+    --wave-drift: none;
     --day-panel-bg: transparent;
     --day-panel-outline: transparent;
     --day-panel-border: 0;
@@ -447,6 +463,14 @@
     --globe-marker-past-fill: var(--surface-raised);
     --globe-marker-outline: var(--ink);
     --frost-bg: var(--surface-raised);
+    --frost-surface: var(--surface-raised);
+    --frost-filter: none;
+    --float-border: var(--ink);
+    --float-shadow: var(--shadow);
+    --header-bg: transparent;
+    --header-shadow: none;
+    --wave-layer: block;
+    --wave-drift: var(--kf-wave-drift) 14s linear infinite;
     --day-panel-bg: var(--surface-raised);
     --day-panel-outline: var(--ink);
     --day-panel-border: var(--stroke) solid var(--day-panel-outline);
@@ -573,6 +597,22 @@
     --dur-fast: 140ms;
     --dur-base: 280ms;
     --dur-slow: 420ms;
+  }
+
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    :root,
+    [data-theme="instrument"] {
+      --frost-surface: var(--frost-bg);
+      --frost-filter: blur(24px) saturate(1.6);
+      --header-bg: var(--frost-bg);
+    }
+
+    [data-theme="paper"],
+    [data-theme="archipelago"] {
+      --frost-surface: var(--surface-raised);
+      --frost-filter: none;
+      --header-bg: transparent;
+    }
   }
 
   @media (pointer: coarse) {

@@ -33,6 +33,8 @@ type DocumentWithTransition = Document & {
 };
 
 const SAVE_FAILED_MESSAGE = "Theme changed for this visit, but it couldn't be saved to your account.";
+/** TRIP-6: Archipelago's decorative wave drift stops 10 s after the last user interaction. */
+const WAVE_IDLE_MS = 10_000;
 const INTERACTIVE_SELECTOR =
   'button:not(:disabled), a[href], summary, label, input:not(:disabled), select:not(:disabled), [role="radio"], [role="menuitemradio"], [role="tab"]';
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -124,6 +126,39 @@ export function ThemeProvider({ initialTheme, children }: { initialTheme: Theme;
     mo.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
     return () => mo.disconnect();
   }, []);
+
+  // TRIP-6: Archipelago's GPU-composited sea wave pattern drifts while the user is active and
+  // pauses 10 seconds after the last interaction (or stays off under reduced motion).
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme !== "archipelago" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      delete root.dataset.waveDrift;
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let lastWake = 0;
+    const arm = () => {
+      root.dataset.waveDrift = "running";
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        root.dataset.waveDrift = "paused";
+      }, WAVE_IDLE_MS);
+    };
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastWake < 500 && root.dataset.waveDrift === "running") return;
+      lastWake = now;
+      arm();
+    };
+    arm();
+    const events: Array<keyof WindowEventMap> = ["pointerdown", "keydown", "wheel", "touchstart", "scroll"];
+    for (const ev of events) window.addEventListener(ev, onActivity, { passive: true });
+    return () => {
+      if (timer) clearTimeout(timer);
+      for (const ev of events) window.removeEventListener(ev, onActivity);
+      delete root.dataset.waveDrift;
+    };
+  }, [theme]);
 
   // While a root view transition is animating, Chromium suppresses hit-testing inside the captured
   // root even when `::view-transition` has `pointer-events: none`, causing pointerdown/mousedown to

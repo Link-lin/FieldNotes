@@ -188,7 +188,10 @@
 @layer base {
   * { box-sizing: border-box; }
   html, body { min-height: 100%; }
-  body { margin: 0; background-color: var(--surface); background-image: var(--surface-pattern); color: var(--ink); font: 400 var(--text-base)/1.6 var(--font-body); font-variant-numeric: var(--body-numeric); -webkit-font-smoothing: antialiased; accent-color: var(--ink); }
+  body { margin: 0; background-color: var(--surface); color: var(--ink); font: 400 var(--text-base)/1.6 var(--font-body); font-variant-numeric: var(--body-numeric); -webkit-font-smoothing: antialiased; accent-color: var(--ink); }
+  /* Archipelago sea wave layer: GPU-composited translate3d, hidden in other themes, paused 10 s after last interaction. */
+  body::before { content: ""; display: var(--wave-layer); position: fixed; inset: 0 -80px 0 0; background-image: var(--surface-pattern); background-repeat: repeat; pointer-events: none; z-index: -1; will-change: transform; animation: var(--wave-drift); }
+  :root[data-wave-drift="paused"] body::before { animation-play-state: paused; }
   button, input, select, textarea { font: inherit; color: inherit; }
   input:where([type="checkbox"], [type="radio"]) { appearance: var(--check-appearance); -webkit-appearance: var(--check-appearance); width: var(--check-size); height: var(--check-size); flex: none; border: var(--check-border); background: var(--check-bg); vertical-align: middle; cursor: pointer; }
   input[type="checkbox"] { border-radius: calc(var(--radius-xs) / 2); }

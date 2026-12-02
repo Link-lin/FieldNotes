@@ -75,7 +75,7 @@ export function UpNext({ trip, items, onOpen, compact = false, className }: Prop
           ) : null}
         </button>
       ) : null}
-      {route ? <FlightRoute route={route} className={styles.route} /> : null}
+      {route ? <FlightRoute key={route} route={route} className={styles.route} /> : null}
     </section>
   );
 }

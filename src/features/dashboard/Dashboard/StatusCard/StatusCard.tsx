@@ -32,7 +32,9 @@ export function StatusCard({ status, className }: { status: DashboardStatusDTO; 
       <section className={cx(styles.card, className)} aria-label="Travelling now" data-status-card="ongoing">
         <span className={cx("mono", styles.kind)}>Travelling now</span>
         <p className={styles.title}>{status.title}</p>
-        <p className={styles.timing}>{timing}</p>
+        <p className={styles.timing} key={timing}>
+          {timing}
+        </p>
         <p className={styles.detail} data-empty={!next || undefined}>
           {nextLine}
         </p>
@@ -53,10 +55,12 @@ export function StatusCard({ status, className }: { status: DashboardStatusDTO; 
     <section className={cx(styles.card, className)} aria-label="Next departure" data-status-card="upcoming">
       <span className={cx("mono", styles.kind)}>Next departure</span>
       <p className={styles.title}>{status.title}</p>
-      <p className={styles.timing}>
+      <p className={styles.timing} key={status.daysToStart}>
         {status.daysToStart} {status.daysToStart === 1 ? "day" : "days"} to go
       </p>
-      {status.flightRoute ? <FlightRoute route={status.flightRoute} className={styles.route} /> : null}
+      {status.flightRoute ? (
+        <FlightRoute key={status.flightRoute} route={status.flightRoute} className={styles.route} />
+      ) : null}
       <ButtonLink
         variant="fill"
         className={styles.cta}
