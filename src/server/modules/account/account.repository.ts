@@ -1,7 +1,7 @@
 import "server-only";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/core/db/schema";
-import type { Role } from "@/shared/dto";
+import type { ReminderLeadDays, Role } from "@/shared/dto";
 import type { Theme } from "@/shared/theme";
 import type { Person } from "./account.rules";
 
@@ -124,4 +124,40 @@ export async function writeUserTheme(db: Conn, userId: string, theme: Theme): Pr
     .returning("theme")
     .executeTakeFirst();
   return row ? row.theme : null;
+}
+
+export type UserPreferencesRow = {
+  email: string | null;
+  booking_reminders_enabled: boolean;
+  reminder_lead_days: ReminderLeadDays;
+};
+
+/** BOOK-5: reads the account's booking reminder preferences and email availability. */
+export async function readUserPreferences(db: Conn, userId: string): Promise<UserPreferencesRow | null> {
+  const row = await db
+    .selectFrom("User")
+    .select(["email", "booking_reminders_enabled", "reminder_lead_days"])
+    .where("id", "=", userId)
+    .executeTakeFirst();
+  return row ?? null;
+}
+
+/** BOOK-5: updates the account's booking reminder preferences and returns the updated row. */
+export async function writeUserPreferences(
+  db: Conn,
+  userId: string,
+  patch: { bookingRemindersEnabled?: boolean; reminderLeadDays?: ReminderLeadDays },
+): Promise<UserPreferencesRow | null> {
+  const row = await db
+    .updateTable("User")
+    .set({
+      ...(patch.bookingRemindersEnabled !== undefined
+        ? { booking_reminders_enabled: patch.bookingRemindersEnabled }
+        : {}),
+      ...(patch.reminderLeadDays !== undefined ? { reminder_lead_days: patch.reminderLeadDays } : {}),
+    })
+    .where("id", "=", userId)
+    .returning(["email", "booking_reminders_enabled", "reminder_lead_days"])
+    .executeTakeFirst();
+  return row ?? null;
 }

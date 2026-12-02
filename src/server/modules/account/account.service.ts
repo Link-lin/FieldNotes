@@ -4,11 +4,13 @@ import type { DB } from "@/server/core/db/schema";
 import type { Actor } from "@/server/auth/actor";
 import { ownerEmails } from "@/server/core/env";
 import { HttpError, invalid } from "@/server/core/http/errors";
+import { mailConfigured } from "@/server/core/mail";
 import { findGmailConnection } from "@/server/modules/gmail/gmail.repository";
 import { revokeGmailTokensBestEffort } from "@/server/modules/gmail/gmail.service";
 import { deleteTripRow } from "@/server/modules/trips/trips.repository";
-import type { FieldError, OwnedTripDTO } from "@/shared/dto";
+import type { AccountPreferencesDTO, FieldError, OwnedTripDTO } from "@/shared/dto";
 import { emailKey } from "@/shared/email";
+import type { AccountPreferencesPatch } from "@/shared/schemas";
 import { parseTheme, type Theme } from "@/shared/theme";
 import { ownedTripDto } from "./account.mapper";
 import {
@@ -16,9 +18,12 @@ import {
   lockUserForDeletion,
   ownedTripRows,
   promoteToOwner,
+  readUserPreferences,
   readUserTheme,
+  writeUserPreferences,
   writeUserTheme,
   type OwnedTripRow,
+  type UserPreferencesRow,
 } from "./account.repository";
 import { successionOrder, type Person } from "./account.rules";
 
@@ -73,6 +78,33 @@ export async function setAccountTheme(db: Kysely<DB>, actor: Actor, theme: Theme
   const saved = await writeUserTheme(db, actor.userId, theme);
   if (!saved) throw new HttpError(401, "unauthenticated", "Sign in to continue.");
   return { theme: saved };
+}
+
+function preferencesDto(row: UserPreferencesRow): AccountPreferencesDTO {
+  return {
+    bookingRemindersEnabled: row.booking_reminders_enabled,
+    reminderLeadDays: row.reminder_lead_days,
+    emailAvailable: Boolean(row.email && row.email.trim().length > 0),
+    mailConfigured: mailConfigured(),
+  };
+}
+
+/** BOOK-5: reads the signed-in user's booking reminder preferences and mail/email availability. */
+export async function getAccountPreferences(db: Kysely<DB>, actor: Actor): Promise<AccountPreferencesDTO> {
+  const row = await readUserPreferences(db, actor.userId);
+  if (!row) throw new HttpError(401, "unauthenticated", "Sign in to continue.");
+  return preferencesDto(row);
+}
+
+/** BOOK-5: updates the signed-in user's booking reminder toggle and/or lead-time days (1, 3, or 7). */
+export async function updateAccountPreferences(
+  db: Kysely<DB>,
+  actor: Actor,
+  patch: AccountPreferencesPatch,
+): Promise<AccountPreferencesDTO> {
+  const row = await writeUserPreferences(db, actor.userId, patch);
+  if (!row) throw new HttpError(401, "unauthenticated", "Sign in to continue.");
+  return preferencesDto(row);
 }
 
 /**
