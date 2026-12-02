@@ -53,8 +53,12 @@ export const currentTheme = cache(async (): Promise<Theme> => {
     if (!actor) return DEFAULT_THEME;
     return await getAccountTheme(getDb(), actor.userId);
   } catch (err) {
-    // Log error class/SQLSTATE only (never message or account data) when falling back to Instrument.
-    console.error(`[theme] ${errorTag(err)}`);
+    // Prerendering static pages (e.g. /_not-found) throws DYNAMIC_SERVER_USAGE when reading cookies.
+    const digest = typeof err === "object" && err !== null && "digest" in err ? err.digest : null;
+    if (digest !== "DYNAMIC_SERVER_USAGE") {
+      // Log error class/SQLSTATE only (never message or account data) when falling back to Instrument.
+      console.error(`[theme] ${errorTag(err)}`);
+    }
     return DEFAULT_THEME;
   }
 });
