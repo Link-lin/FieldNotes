@@ -161,6 +161,12 @@
   overflow-wrap: anywhere;
 }
 
+.emailBlock {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
 .emailSource {
   display: inline-flex;
   align-items: center;
@@ -190,6 +196,29 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.pdfHint {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.refCode {
+  font-family: var(--font-code);
+  font-size: 0.95em;
+  font-weight: 600;
+}
+
+.proposedLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.proposedLinkBtn {
+  background: var(--surface-raised);
 }
 
 .sharedNote {

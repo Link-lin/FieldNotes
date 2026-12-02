@@ -8,6 +8,7 @@ import { placeLookupConfigured } from "@/server/modules/places/geocode.service";
 import { currentActor, pageActor } from "@/server/auth/session";
 import { tripDetailForPage } from "@/server/modules/trips/trips.service";
 import { TripPage } from "@/features/trips/TripPage/TripPage";
+import type { TripView } from "@/features/trips/TripPage/TripViewNav/TripViewNav";
 import type { GmailBannerStatus } from "@/shared/dto";
 
 type Props = {
@@ -18,6 +19,11 @@ type Props = {
 function parseGmailBanner(raw: string | undefined): GmailBannerStatus | null {
   if (raw === "connected" || raw === "cancelled" || raw === "error") return raw;
   return null;
+}
+
+function parseTripView(raw: string | undefined): TripView {
+  if (raw === "bookings" || raw === "ideas" || raw === "prep") return raw;
+  return "itinerary";
 }
 
 export default async function TripRoute({ params, searchParams }: Props) {
@@ -47,7 +53,7 @@ export default async function TripRoute({ params, searchParams }: Props) {
       key={tripId}
       data={data}
       initialDay={day ?? null}
-      initialView={view === "bookings" ? "bookings" : "itinerary"}
+      initialView={parseTripView(view)}
       mapsKey={mapsEmbedKey()}
       canEmail={mailConfigured()}
       placeLookup={placeLookupConfigured()}

@@ -193,7 +193,7 @@
   body::before { content: ""; display: var(--wave-layer); position: fixed; inset: 0 -80px 0 0; background-image: var(--surface-pattern); background-repeat: repeat; pointer-events: none; z-index: -1; will-change: transform; animation: var(--wave-drift); }
   :root[data-wave-drift="paused"] body::before { animation-play-state: paused; }
   /* TRIP-13: visually dim explicit write controls while offline (read-only mode); api() also blocks writes cleanly. */
-  :root[data-offline="true"] :where([data-add-top], [data-add-day], [data-fab], [data-edit-trip], [data-share-trip], [data-ai-planner], [data-day-note-btn], [data-ask-day-ai], [data-fill-day-ai], [data-sanity-ask-ai], [data-review-all], [data-menu]) {
+  :root[data-offline="true"] :where([data-add-top], [data-add-day], [data-fab], [data-edit-trip], [data-share-trip], [data-ai-planner], [data-day-note-btn], [data-ask-day-ai], [data-fill-day-ai], [data-sanity-ask-ai], [data-review-all], [data-menu], [data-prep-write], [data-idea-write]) {
     opacity: 0.48;
     cursor: not-allowed;
   }

@@ -10,9 +10,10 @@ import { Banner } from "@/components/ui/Banner/Banner";
 import { Button } from "@/components/ui/Button/Button";
 import { defaultCurrency } from "@/components/ui/CurrencyOptions/CurrencyOptions";
 import { Field } from "@/components/ui/Field/Field";
-import { CheckIcon } from "@/components/ui/Icon/icons";
+import { CheckIcon, TrashIcon } from "@/components/ui/Icon/icons";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { TimeZoneSelect } from "@/components/ui/TimeZoneSelect/TimeZoneSelect";
+import { providerLabel } from "@/shared/map-links";
 import { cx } from "@/lib/cx";
 import { TYPE_LABEL } from "@/lib/format";
 import styles from "./ProposedItemEditor.module.css";
@@ -82,6 +83,10 @@ export function ProposedItemEditor({
   const [priceLabel, setPriceLabel] = useState<"estimate" | "quote">(
     emailVerified && initialEmailVerifiedBooking?.priceLabel === "quote" ? "quote" : "estimate",
   );
+  const [confirmationRef, setConfirmationRef] = useState(
+    emailVerified ? (initialEmailVerifiedBooking?.confirmationRef ?? "") : "",
+  );
+  const [links, setLinks] = useState(item.links);
   const [notes, setNotes] = useState(item.notes ?? "");
 
   // Flight-specific fields
@@ -137,7 +142,7 @@ export function ProposedItemEditor({
         },
         location: location.trim() || null,
         notes: notes.trim() || null,
-        links: item.links,
+        links,
         plannedPrice,
       };
     } else {
@@ -161,7 +166,7 @@ export function ProposedItemEditor({
         durationMinutes: parsedDur,
         location: location.trim() || null,
         notes: notes.trim() || null,
-        links: item.links,
+        links,
         plannedPrice,
       };
     }
@@ -194,10 +199,12 @@ export function ProposedItemEditor({
       return;
     }
 
+    const trimmedRef = confirmationRef.trim();
     const nextVerified: EmailVerifiedBooking | undefined = emailVerified
       ? {
           ...(bookingStatus === "booked" && !isBookedLocked ? { bookingStatus: "booked" as const } : {}),
           ...(parsed.data.plannedPrice ? { priceLabel } : {}),
+          ...(trimmedRef ? { confirmationRef: trimmedRef } : {}),
         }
       : undefined;
 
@@ -504,6 +511,49 @@ export function ProposedItemEditor({
           </Field>
         ) : null}
       </div>
+
+      {emailVerified ? (
+        <Field
+          label="Confirmation #"
+          htmlFor={fieldId("confirmationRef")}
+          hint="Clear to omit from this event before applying."
+        >
+          <input
+            id={fieldId("confirmationRef")}
+            className={styles.codeInput}
+            value={confirmationRef}
+            onChange={(e) => setConfirmationRef(e.target.value)}
+            maxLength={80}
+            placeholder="Optional booking code"
+          />
+        </Field>
+      ) : null}
+
+      {links.length > 0 ? (
+        <div className={styles.linksField}>
+          <span className={cx("mono", styles.linksLabel)}>Links ({links.length})</span>
+          <ul className={styles.linksList}>
+            {links.map((l, idx) => (
+              <li key={`${l.url}-${idx}`} className={styles.linkRow}>
+                <a href={l.url} target="_blank" rel="noopener noreferrer" className={styles.linkAnchor}>
+                  {l.label} · {providerLabel(l.url)} ↗
+                </a>
+                <Button
+                  type="button"
+                  variant="quiet"
+                  className={styles.removeLinkBtn}
+                  disabled={busy}
+                  aria-label={`Remove link ${l.label}`}
+                  onClick={() => setLinks((prev) => prev.filter((_, i) => i !== idx))}
+                >
+                  <TrashIcon />
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <Field label="Notes" htmlFor={fieldId("notes")} error={err("notes")}>
         <textarea

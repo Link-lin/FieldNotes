@@ -1,11 +1,15 @@
 import type {
+  AddChecklistItemsOp,
+  AddIdeasOp,
   AddItemOp,
   AiProposedItem,
   DeleteItemOp,
+  PromoteIdeaOp,
   SetTripDetailsOp,
   TripProposalDTO,
   UpdateItemOp,
 } from "@/shared/ai-chat";
+import type { TripView } from "./TripViewNav/TripViewNav";
 
 export type ProposedTripDetails = {
   proposalId: string;
@@ -27,10 +31,33 @@ export type ProposedDelete = {
   op: DeleteItemOp;
 };
 
+export type ProposedChecklistAddition = {
+  proposalId: string;
+  op: AddChecklistItemsOp;
+};
+
+export type ProposedIdeasAddition = {
+  proposalId: string;
+  op: AddIdeasOp;
+};
+
+export type ProposedIdeaPromotion = {
+  proposalId: string;
+  op: PromoteIdeaOp;
+};
+
 export type ProposalTarget = {
   opId: string;
-  kind: "set_trip_details" | "add_item" | "update_item" | "delete_item";
+  kind:
+    | "set_trip_details"
+    | "add_item"
+    | "update_item"
+    | "delete_item"
+    | "add_checklist_items"
+    | "add_ideas"
+    | "promote_idea";
   date: string | null;
+  view?: TripView;
   selector: string;
   label: string;
 };
@@ -40,6 +67,9 @@ export type ProposalCounts = {
   update: number;
   delete: number;
   tripDetails: number;
+  checklist: number;
+  ideas: number;
+  promotions: number;
 };
 
 export type ProposalView = {
@@ -57,6 +87,12 @@ export type ProposalView = {
   editsByItemId: Map<string, ProposedEdit>;
   /** Latest pending `delete_item` op per existing item id. */
   deletesByItemId: Map<string, ProposedDelete>;
+  /** Pending `add_checklist_items` ops (PREP-3). */
+  checklistOps: ProposedChecklistAddition[];
+  /** Pending `add_ideas` ops (IDEA-2). */
+  ideaOps: ProposedIdeasAddition[];
+  /** Pending `promote_idea` ops (IDEA-2). */
+  promoteIdeaOps: ProposedIdeaPromotion[];
   /** Total number of `pending` ops across all `pending` proposals. */
   pendingCount: number;
   /** Breakdown of pending ops by kind for ProposalBar summary. */
@@ -105,7 +141,7 @@ export function splitProposedAdditions(additions: readonly ProposedAddition[]): 
 }
 
 /**
- * Extracts all pending AI proposal operations grouped for in-place rendering on the trip page (CHAT-4).
+ * Extracts all pending AI proposal operations grouped for in-place rendering on the trip page (CHAT-4, PREP-3, IDEA-2).
  * Ignores non-pending proposals and non-pending ops. When multiple proposals target the same trip
  * details or item id, the latest proposal (by `createdAt`, then array order) wins.
  */
@@ -131,6 +167,9 @@ export function buildProposalView(
   const undatedOtherAdditions: ProposedAddition[] = [];
   const editsByItemId = new Map<string, ProposedEdit>();
   const deletesByItemId = new Map<string, ProposedDelete>();
+  const checklistOps: ProposedChecklistAddition[] = [];
+  const ideaOps: ProposedIdeasAddition[] = [];
+  const promoteIdeaOps: ProposedIdeaPromotion[] = [];
   const pendingCountByDate = new Map<string, number>();
   const summarySet = new Set<string>();
   let pendingCount = 0;
@@ -175,6 +214,12 @@ export function buildProposalView(
       } else if (op.kind === "delete_item") {
         deletesByItemId.set(op.itemId, { proposalId: proposal.id, op });
         bumpDate(itemDateById?.get(op.itemId));
+      } else if (op.kind === "add_checklist_items") {
+        checklistOps.push({ proposalId: proposal.id, op });
+      } else if (op.kind === "add_ideas") {
+        ideaOps.push({ proposalId: proposal.id, op });
+      } else if (op.kind === "promote_idea") {
+        promoteIdeaOps.push({ proposalId: proposal.id, op });
       }
     }
     if (hasPending && proposal.summary.trim()) {
@@ -196,15 +241,19 @@ export function buildProposalView(
     update: editsByItemId.size,
     delete: deletesByItemId.size,
     tripDetails: tripDetailOp ? 1 : 0,
+    checklist: checklistOps.reduce((acc, entry) => acc + entry.op.items.length, 0),
+    ideas: ideaOps.reduce((acc, entry) => acc + entry.op.items.length, 0),
+    promotions: promoteIdeaOps.length,
   };
 
-  // Build visual-order stepper targets: trip details banner -> dated ops by day -> undated ops.
+  // Build visual-order stepper targets: trip details -> dated ops -> undated ops -> ideas/promotions -> checklist.
   const orderedTargets: ProposalTarget[] = [];
   if (tripDetailOp && includeTripDetails) {
     orderedTargets.push({
       opId: tripDetailOp.op.opId,
       kind: "set_trip_details",
       date: null,
+      view: "itinerary",
       selector: `[data-trip-proposal-banner="${tripDetailOp.op.opId}"]`,
       label: "Trip detail updates",
     });
@@ -226,6 +275,7 @@ export function buildProposalView(
         opId: add.op.opId,
         kind: "add_item",
         date,
+        view: "itinerary",
         selector: `[data-proposed-card="${add.op.opId}"]`,
         label: add.op.item.title,
       });
@@ -236,6 +286,7 @@ export function buildProposalView(
           opId: edit.op.opId,
           kind: "update_item",
           date,
+          view: "itinerary",
           selector: `[data-proposed-edit-overlay="${edit.op.opId}"]`,
           label: edit.op.itemTitle,
         });
@@ -247,6 +298,7 @@ export function buildProposalView(
           opId: del.op.opId,
           kind: "delete_item",
           date,
+          view: "itinerary",
           selector: `[data-proposed-delete-overlay="${del.op.opId}"]`,
           label: del.op.itemTitle,
         });
@@ -260,6 +312,7 @@ export function buildProposalView(
         opId: edit.op.opId,
         kind: "update_item",
         date: null,
+        view: "itinerary",
         selector: `[data-proposed-edit-overlay="${edit.op.opId}"]`,
         label: edit.op.itemTitle,
       });
@@ -271,6 +324,7 @@ export function buildProposalView(
         opId: del.op.opId,
         kind: "delete_item",
         date: null,
+        view: "itinerary",
         selector: `[data-proposed-delete-overlay="${del.op.opId}"]`,
         label: del.op.itemTitle,
       });
@@ -281,8 +335,39 @@ export function buildProposalView(
       opId: add.op.opId,
       kind: "add_item",
       date: null,
+      view: "itinerary",
       selector: `[data-proposed-card="${add.op.opId}"]`,
       label: add.op.item.title,
+    });
+  }
+  for (const entry of ideaOps) {
+    orderedTargets.push({
+      opId: entry.op.opId,
+      kind: "add_ideas",
+      date: null,
+      view: "ideas",
+      selector: `[data-proposed-ideas="${entry.op.opId}"]`,
+      label: `Proposed ideas (${entry.op.items.length})`,
+    });
+  }
+  for (const entry of promoteIdeaOps) {
+    orderedTargets.push({
+      opId: entry.op.opId,
+      kind: "promote_idea",
+      date: entry.op.localDate,
+      view: "ideas",
+      selector: `[data-proposed-promote="${entry.op.opId}"]`,
+      label: `Promote ${entry.op.ideaTitle}`,
+    });
+  }
+  for (const entry of checklistOps) {
+    orderedTargets.push({
+      opId: entry.op.opId,
+      kind: "add_checklist_items",
+      date: null,
+      view: "prep",
+      selector: `[data-proposed-checklist="${entry.op.opId}"]`,
+      label: `Proposed packing items (${entry.op.items.length})`,
     });
   }
 
@@ -294,6 +379,9 @@ export function buildProposalView(
     undatedOtherAdditions,
     editsByItemId,
     deletesByItemId,
+    checklistOps,
+    ideaOps,
+    promoteIdeaOps,
     pendingCount,
     counts,
     orderedTargets,

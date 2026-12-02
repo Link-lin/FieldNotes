@@ -37,9 +37,12 @@ import { DaySection, SubHeading, TodayMark } from "./DaySection/DaySection";
 import { DraftsNote } from "./DraftsNote/DraftsNote";
 import { EventPanel } from "../EventPanel/EventPanel";
 import { DayKeys } from "./DayKeys/DayKeys";
+import { IdeasView } from "./IdeasView/IdeasView";
 import { MapPanel } from "./MapPanel/MapPanel";
 import { createMapFocus } from "./MapPanel/map-focus";
 import { pointing } from "./MapPanel/pointing";
+import { PrepIdeaProposals } from "./PrepIdeaProposals/PrepIdeaProposals";
+import { PrepView } from "./PrepView/PrepView";
 import { ProposalBar } from "./ProposalBar/ProposalBar";
 import { RecentlyDeleted } from "./RecentlyDeleted/RecentlyDeleted";
 import { SanityChecks } from "./SanityChecks/SanityChecks";
@@ -119,7 +122,9 @@ export function TripPage({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { trip, items, dayNotes } = data;
+  const { trip, items, dayNotes, checklist, ideas } = data;
+  const packedCount = checklist.filter((c) => c.packed).length;
+  const totalChecklist = checklist.length;
   const canEdit = mayEdit(trip.role); // events, bookings, notes and AI chat
   const canManage = mayManage(trip.role); // the trip itself, sharing and deletion
 
@@ -276,8 +281,8 @@ export function TripPage({
   function selectView(next: TripView) {
     setView(next);
     const url = new URL(window.location.href);
-    if (next === "bookings") url.searchParams.set("view", "bookings");
-    else url.searchParams.delete("view");
+    if (next === "itinerary") url.searchParams.delete("view");
+    else url.searchParams.set("view", next);
     router.replace(`${url.pathname}${url.search}`, { scroll: false });
   }
 
@@ -798,6 +803,41 @@ export function TripPage({
     else requestAnimationFrame(() => scrollToTarget());
   }
 
+  function brainstormIdeasWithAi() {
+    if (!canEdit || !chatConfigured) return;
+    autoPromptSeq.current += 1;
+    setChatContext(null);
+    if (!effectiveChatOpen) setChatState(true);
+    setAutoPrompt({
+      id: autoPromptSeq.current,
+      text: `Brainstorm 4–6 candidate restaurants, sights, or backup activities for ${trip.destination} that fit this trip and save them to my Ideas shortlist.`,
+    });
+  }
+
+  function suggestPrepWithAi() {
+    if (!canEdit || !chatConfigured) return;
+    autoPromptSeq.current += 1;
+    setChatContext(null);
+    if (!effectiveChatOpen) setChatState(true);
+    setAutoPrompt({
+      id: autoPromptSeq.current,
+      text: `Suggest a tailored packing and pre-trip checklist for ${trip.destination} (${trip.startDate} to ${trip.endDate}) based on my itinerary, avoiding items already on my checklist.`,
+    });
+  }
+
+  function handleIdeaPromoted(item: PlanItemDTO) {
+    router.refresh();
+    toast({
+      message: `Added "${item.title}" to itinerary.`,
+      actionLabel: "Open event",
+      onAction: () => {
+        selectView("itinerary");
+        panels.openEvent(item);
+      },
+      quiet: true,
+    });
+  }
+
   function askAiToFixWarning(warning: TripSanityWarning) {
     if (!canEdit || !chatConfigured) return;
     const outsideDay = isOutside(trip, warning.date);
@@ -832,11 +872,12 @@ export function TripPage({
     const target = targets[normalized]!;
 
     let switchedTab = false;
-    if (view !== "itinerary") {
-      selectView("itinerary");
+    const targetView: TripView = target.view ?? "itinerary";
+    if (view !== targetView) {
+      selectView(targetView);
       switchedTab = true;
     }
-    if (target.kind !== "set_trip_details") {
+    if (targetView === "itinerary" && target.kind !== "set_trip_details") {
       if (day !== "all" && target.date !== day) {
         selectDay(target.date ?? "all", false);
         switchedTab = true;
@@ -887,9 +928,11 @@ export function TripPage({
       url.searchParams.delete("chat");
       urlChanged = true;
     }
-    if (view !== "itinerary") {
-      setView("itinerary");
-      url.searchParams.delete("view");
+    if (view === "bookings") {
+      const nextView = proposalView.orderedTargets[0]?.view ?? "itinerary";
+      setView(nextView);
+      if (nextView === "itinerary") url.searchParams.delete("view");
+      else url.searchParams.set("view", nextView);
       urlChanged = true;
     }
     if (urlChanged) {
@@ -958,6 +1001,27 @@ export function TripPage({
     />
   );
 
+  const proposalBarNode =
+    canEdit && (proposalView.pendingCount > 0 || proposalConflicts.length > 0) ? (
+      <ProposalBar
+        pendingCount={proposalView.pendingCount}
+        counts={proposalView.counts}
+        summaries={proposalView.summaries}
+        busy={proposalBusy}
+        conflicts={proposalConflicts}
+        ownerOnlyCount={ownerOnlyPendingCount}
+        isSharedTrip={isSharedTrip}
+        hasEmailEvidence={proposalView.hasEmailEvidence}
+        stepIndex={proposalStepIndex}
+        stepTotal={proposalView.orderedTargets.length}
+        onStepPrev={() => stepToProposal(proposalStepIndex - 1)}
+        onStepNext={() => stepToProposal(proposalStepIndex + 1)}
+        onApplyAll={() => void applyAllProposals()}
+        onDiscardAll={() => void discardAllProposals()}
+        onDismissConflicts={() => setProposalConflicts([])}
+      />
+    ) : null;
+
   return (
     <div
       className={styles.wrap}
@@ -974,7 +1038,7 @@ export function TripPage({
                 trip={trip}
                 canEdit={canEdit}
                 canManage={canManage}
-                compact={view === "bookings"}
+                compact={view !== "itinerary"}
                 activeDay={day}
                 items={items}
                 onOpenEvent={(i) => panels.openEvent(i, { trigger: "[data-up-next]" })}
@@ -998,7 +1062,15 @@ export function TripPage({
               ) : null}
             </div>
             <div className={styles.sectionNav}>
-              <TripViewNav selected={view} toBook={toBook.length} overdue={overdueCount} onSelect={selectView} />
+              <TripViewNav
+                selected={view}
+                toBook={toBook.length}
+                overdue={overdueCount}
+                ideasCount={ideas.length}
+                packedCount={packedCount}
+                totalChecklist={totalChecklist}
+                onSelect={selectView}
+              />
               {view === "itinerary" ? <TripHighlights data={data} /> : null}
             </div>
             {view === "itinerary" && sanityWarnings.length > 0 ? (
@@ -1018,25 +1090,65 @@ export function TripPage({
               canEdit={canEdit}
               onOpen={(i) => panels.openEvent(i, { trigger: `[data-task-open="${i.id}"]` })}
             />
+          ) : view === "ideas" ? (
+            <>
+              {proposalBarNode}
+              {canEdit ? (
+                <PrepIdeaProposals
+                  trip={trip}
+                  checklistOps={[]}
+                  ideaOps={proposalView.ideaOps}
+                  promoteIdeaOps={proposalView.promoteIdeaOps}
+                  busy={proposalBusy}
+                  onApply={(pid, oid) => void applyProposal(pid, oid)}
+                  onDismiss={(pid, oid) => void dismissProposal(pid, oid)}
+                />
+              ) : null}
+              <IdeasView
+                trip={trip}
+                ideas={ideas}
+                canEdit={canEdit}
+                aiConfigured={chatConfigured}
+                defaultCurrency={defaultCurrency}
+                recentCurrencies={data.recentCurrencies}
+                onBrainstormWithAi={canEdit && chatConfigured ? brainstormIdeasWithAi : undefined}
+                onPromoted={handleIdeaPromoted}
+              />
+            </>
+          ) : view === "prep" ? (
+            <>
+              {proposalBarNode}
+              {canEdit ? (
+                <PrepIdeaProposals
+                  trip={trip}
+                  checklistOps={proposalView.checklistOps}
+                  ideaOps={[]}
+                  promoteIdeaOps={[]}
+                  busy={proposalBusy}
+                  onApply={(pid, oid) => void applyProposal(pid, oid)}
+                  onDismiss={(pid, oid) => void dismissProposal(pid, oid)}
+                />
+              ) : null}
+              <PrepView
+                trip={trip}
+                items={checklist}
+                canEdit={canEdit}
+                aiConfigured={chatConfigured}
+                onSuggestWithAi={canEdit && chatConfigured ? suggestPrepWithAi : undefined}
+              />
+            </>
           ) : (
             <>
-              {canEdit && (proposalView.pendingCount > 0 || proposalConflicts.length > 0) ? (
-                <ProposalBar
-                  pendingCount={proposalView.pendingCount}
-                  counts={proposalView.counts}
-                  summaries={proposalView.summaries}
+              {proposalBarNode}
+              {canEdit ? (
+                <PrepIdeaProposals
+                  trip={trip}
+                  checklistOps={proposalView.checklistOps}
+                  ideaOps={proposalView.ideaOps}
+                  promoteIdeaOps={proposalView.promoteIdeaOps}
                   busy={proposalBusy}
-                  conflicts={proposalConflicts}
-                  ownerOnlyCount={ownerOnlyPendingCount}
-                  isSharedTrip={isSharedTrip}
-                  hasEmailEvidence={proposalView.hasEmailEvidence}
-                  stepIndex={proposalStepIndex}
-                  stepTotal={proposalView.orderedTargets.length}
-                  onStepPrev={() => stepToProposal(proposalStepIndex - 1)}
-                  onStepNext={() => stepToProposal(proposalStepIndex + 1)}
-                  onApplyAll={() => void applyAllProposals()}
-                  onDiscardAll={() => void discardAllProposals()}
-                  onDismissConflicts={() => setProposalConflicts([])}
+                  onApply={(pid, oid) => void applyProposal(pid, oid)}
+                  onDismiss={(pid, oid) => void dismissProposal(pid, oid)}
                 />
               ) : null}
               {canEdit && drafts.length ? (
