@@ -7,8 +7,30 @@
 .due { font-weight: 400; color: var(--ink-2); }
 .booking[data-due="overdue"] .due { color: var(--danger-ink); font-weight: 600; }
 .aiPrice { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.paidValue { color: var(--positive-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.quickRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.refRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.refCode {
+  flex: none;
+  font-family: var(--font-code);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--ink);
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunk);
+  border: var(--stroke) solid var(--rule);
+  white-space: nowrap;
+}
+.codeInput { font-family: var(--font-code); }
+.copyBtn { min-height: 30px; padding: 4px 10px; font-size: var(--text-sm); }
 
 @media (max-width: 600px) {
   .props { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
   .props dd + dt { margin-top: var(--space-2); }
+}
+
+@media (pointer: coarse) {
+  .copyBtn { min-height: var(--tap); }
 }

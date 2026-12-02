@@ -1,30 +1,39 @@
 "use client";
 
-import { useContext } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { ItemType, PlanItemDTO } from "@/shared/dto";
 import { flightReadyToBook } from "@/shared/booking";
 import { itemInputOf } from "@/shared/fields";
+import { formatMoney, PAID_AMOUNT_PATTERN, trimAmount } from "@/shared/money";
 import { Button } from "@/components/ui/Button/Button";
 import { Field } from "@/components/ui/Field/Field";
+import { CheckIcon, CopyIcon } from "@/components/ui/Icon/icons";
 import { InlineEdit } from "@/components/ui/InlineEdit/InlineEdit";
-import { dueText, priceText, TYPE_LABEL } from "@/lib/format";
+import { dueText, fmtFullDate, priceText, TYPE_LABEL } from "@/lib/format";
 import { PanelEdits, useInlineField, type FieldSaveResult } from "@/lib/use-inline-field";
 import {
   bookingDraftOf,
   bookingFields,
+  confirmationRefFields,
+  errorId,
   fieldId,
+  paidDraftOf,
+  paidFields,
   priceDraftOf,
   priceFields,
   saveEventFields,
   saveFailure,
   type BookingDraft,
+  type PaidDraft,
 } from "../event-edit";
 import { BookingFields } from "../BookingFields/BookingFields";
+import { PaidFields } from "../PaidFields/PaidFields";
 import { PriceFields } from "../PriceFields/PriceFields";
 import styles from "./EventProperties.module.css";
 
 type Props = {
   tripId: string;
+  today: string;
   item: PlanItemDTO;
   canEdit: boolean;
   defaultCurrency: string;
@@ -36,12 +45,17 @@ type Props = {
 
 const STATUS_TEXT = { not_required: "Nothing to book", needs_booking: "Needs booking", booked: "Booked" } as const;
 
+function paidText(paid: NonNullable<PlanItemDTO["paidPrice"]>): string {
+  return `Paid ${formatMoney(paid.amount, paid.currency)} · ${fmtFullDate(paid.paidDate)}`;
+}
+
 /**
- * The event's properties under its title (TRIP-10): type, booking and planned price, each edited where it is shown and
- * saved on its own, and where an AI suggestion came from. A change that moves the event's state (booking) offers Undo.
+ * The event's properties under its title (TRIP-10, BUDGET-8): type, booking, planned price, paid spend,
+ * confirmation #, and AI origin — each edited where it is shown and saved on its own.
  */
 export function EventProperties({
   tripId,
+  today,
   item,
   canEdit,
   defaultCurrency,
@@ -51,6 +65,17 @@ export function EventProperties({
 }: Props) {
   const isFlight = item.type === "flight";
   const edits = useContext(PanelEdits);
+  const [copiedRef, setCopiedRef] = useState(false);
+  const [copyError, setCopyError] = useState(false);
+  const [quickPaying, setQuickPaying] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+    };
+  }, []);
+
   const save = async (
     next: Record<string, unknown>,
     start: Record<string, unknown>,
@@ -85,9 +110,31 @@ export function EventProperties({
     save: (next, start) => save(priceFields(next), priceFields(start)),
   });
 
+  const paid = useInlineField<PaidDraft>({
+    read: () => paidDraftOf(item, defaultCurrency, today),
+    save: async (next, start) => {
+      const r = await save(paidFields(next), paidFields(start));
+      if (!r.ok) return r;
+      const cleared = !next.amount.trim() && Boolean(start.amount.trim());
+      if (!cleared) return r;
+      return {
+        ok: true,
+        note: "Paid record cleared.",
+        undo: () => save(paidFields(start), paidFields(next)),
+      };
+    },
+  });
+
+  const confRef = useInlineField<string>({
+    read: () => item.confirmationRef ?? "",
+    save: (next, start) => save(confirmationRefFields(next), confirmationRefFields(start)),
+  });
+
   const f = item.flightDetails;
   const flightReady = !!f && flightReadyToBook({ departure: f.departure, arrival: f.arrival });
   const p = item.plannedPrice;
+  const paidPrice = item.paidPrice;
+  const refValue = item.confirmationRef;
 
   // Saved straight from the view, so the panel waits for it like any other save before it closes.
   async function confirmAiPrice() {
@@ -95,6 +142,38 @@ export function EventProperties({
     const pending = save({ plannedPrice: start }, { plannedPrice: start }, { confirmPrice: true });
     edits?.track(pending);
     await pending;
+  }
+
+  async function markPaidSameAsPlanned() {
+    if (!p || quickPaying) return;
+    const trimmed = trimAmount(p.amount);
+    if (!PAID_AMOUNT_PATTERN.test(trimmed)) {
+      // Planned amount has >2 decimals: open the paid editor prefilled rounded to 2 decimals so user confirms.
+      const rounded = Number(trimmed).toFixed(2);
+      paid.open();
+      paid.setDraft({ amount: rounded, currency: p.currency, paidDate: today });
+      return;
+    }
+    setQuickPaying(true);
+    const nextPaid = { amount: trimmed, currency: p.currency, paidDate: today };
+    const startPaid = itemInputOf(item).paidPrice;
+    const pending = save({ paidPrice: nextPaid }, { paidPrice: startPaid });
+    edits?.track(pending);
+    await pending;
+    setQuickPaying(false);
+  }
+
+  async function copyConfirmationRef() {
+    if (!refValue) return;
+    setCopyError(false);
+    try {
+      await navigator.clipboard.writeText(refValue);
+      setCopiedRef(true);
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopiedRef(false), 2000);
+    } catch {
+      setCopyError(true);
+    }
   }
 
   return (
@@ -204,6 +283,125 @@ export function EventProperties({
                 </Button>
               </p>
             ) : null}
+          </dd>
+        </>
+      ) : null}
+
+      {canEdit || paidPrice ? (
+        <>
+          <dt>Paid</dt>
+          <dd>
+            <InlineEdit
+              label="Paid"
+              valueText={paidPrice ? paidText(paidPrice) : undefined}
+              placeholder="Not recorded"
+              empty={!paidPrice}
+              canEdit={canEdit}
+              editing={paid.editing}
+              onEdit={paid.open}
+              onCommit={() => void paid.commit()}
+              onCancel={paid.cancel}
+              status={paid.status}
+              onUndo={() => void paid.undo()}
+              controls={({ describedBy }) => (
+                <PaidFields
+                  value={paid.draft}
+                  onChange={(patch) => paid.setDraft((d) => ({ ...d, ...patch }))}
+                  onClear={
+                    paid.draft.amount.trim()
+                      ? () => void paid.commit({ amount: "", currency: paid.draft.currency, paidDate: today })
+                      : undefined
+                  }
+                  error={paid.error}
+                  recentCurrencies={recentCurrencies}
+                  describedBy={describedBy}
+                />
+              )}
+            >
+              {paidPrice ? <span className={styles.paidValue}>{paidText(paidPrice)}</span> : ""}
+            </InlineEdit>
+            {canEdit && p && !paidPrice && !paid.editing ? (
+              <div className={styles.quickRow}>
+                <Button
+                  variant="quiet"
+                  disabled={quickPaying}
+                  onClick={() => void markPaidSameAsPlanned()}
+                  data-mark-paid-planned
+                >
+                  <CheckIcon />
+                  {quickPaying ? "Saving…" : "Mark paid (same as planned)"}
+                </Button>
+              </div>
+            ) : null}
+          </dd>
+        </>
+      ) : null}
+
+      {canEdit || refValue ? (
+        <>
+          <dt>Confirmation #</dt>
+          <dd>
+            <div className={styles.refRow}>
+              <InlineEdit
+                label="Confirmation #"
+                valueText={refValue ?? undefined}
+                placeholder="Add confirmation code"
+                empty={!refValue}
+                canEdit={canEdit}
+                editing={confRef.editing}
+                onEdit={confRef.open}
+                onCommit={() => void confRef.commit()}
+                onCancel={confRef.cancel}
+                status={confRef.status}
+                controls={({ describedBy }) => (
+                  <Field
+                    label="Confirmation #"
+                    htmlFor={fieldId("confirmationRef")}
+                    error={confRef.error("confirmationRef")}
+                    errorId={errorId("confirmationRef")}
+                  >
+                    <input
+                      id={fieldId("confirmationRef")}
+                      className={styles.codeInput}
+                      value={confRef.draft}
+                      onChange={(e) => confRef.setDraft(e.target.value)}
+                      maxLength={80}
+                      placeholder="PNR or reservation code"
+                      aria-invalid={!!confRef.error("confirmationRef") || undefined}
+                      aria-describedby={
+                        [confRef.error("confirmationRef") ? errorId("confirmationRef") : null, describedBy]
+                          .filter(Boolean)
+                          .join(" ") || undefined
+                      }
+                    />
+                  </Field>
+                )}
+              >
+                {refValue ? (
+                  <code className={styles.refCode} data-confirmation-ref>
+                    {refValue}
+                  </code>
+                ) : (
+                  ""
+                )}
+              </InlineEdit>
+              {refValue && !confRef.editing ? (
+                <Button
+                  type="button"
+                  variant="quiet"
+                  className={styles.copyBtn}
+                  onClick={() => void copyConfirmationRef()}
+                  aria-label={copiedRef ? "Confirmation number copied" : `Copy confirmation number ${refValue}`}
+                  data-copy-confirmation-ref
+                >
+                  {copiedRef ? <CheckIcon /> : <CopyIcon />}
+                  {copiedRef ? "Copied" : "Copy"}
+                </Button>
+              ) : null}
+            </div>
+            <span className="visually-hidden" role="status" aria-live="polite">
+              {copiedRef ? "Confirmation number copied." : copyError ? "Could not copy confirmation number." : ""}
+            </span>
           </dd>
         </>
       ) : null}

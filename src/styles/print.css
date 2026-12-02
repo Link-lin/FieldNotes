@@ -113,6 +113,14 @@
     color: #222 !important;
   }
 
+  [data-print-ref] {
+    color: #111 !important;
+  }
+
+  [data-print-ref] code {
+    color: #111 !important;
+  }
+
   [data-day-section][data-outside="true"] .mono,
   h1 em {
     color: #333 !important;

@@ -47,7 +47,8 @@
 .event[data-proposed-delete="true"] .time { text-decoration: line-through; }
 .event[data-proposed-delete="true"] .flight { opacity: 0.72; }
 
-.printNotes {
+.printNotes,
+.printRef {
   display: none;
 }
 
@@ -82,6 +83,20 @@
 
   .nopin {
     display: none;
+  }
+
+  .printRef {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #111;
+    overflow-wrap: anywhere;
+  }
+
+  .printRef code {
+    font-family: var(--font-code);
+    font-weight: 600;
   }
 
   .printNotes {

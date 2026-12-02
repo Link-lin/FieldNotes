@@ -17,6 +17,7 @@ export type FlightDraft = { airline: string; flightNumber: string; plannedDate: 
 export type PlaceDraft = { location: string; mapUrl: string };
 export type BookingDraft = { status: PlanItemDTO["bookingStatus"]; due: string };
 export type PriceDraft = { amount: string; currency: string; label: "estimate" | "quote" };
+export type PaidDraft = { amount: string; currency: string; paidDate: string };
 
 export const whenDraftOf = (item: PlanItemDTO | null, defaultDate = ""): WhenDraft => ({
   noDate: item ? !item.localDate : false,
@@ -110,6 +111,19 @@ export const priceDraftOf = (item: PlanItemDTO | null, defaultCurrency: string):
 });
 export const priceFields = (d: PriceDraft) => ({
   plannedPrice: d.amount.trim() ? { amount: d.amount.trim(), currency: d.currency, label: d.label } : null,
+});
+
+export const paidDraftOf = (item: PlanItemDTO | null, defaultCurrency: string, defaultDate: string): PaidDraft => ({
+  amount: item?.paidPrice?.amount ?? "",
+  currency: item?.paidPrice?.currency ?? item?.plannedPrice?.currency ?? defaultCurrency,
+  paidDate: item?.paidPrice?.paidDate ?? defaultDate,
+});
+export const paidFields = (d: PaidDraft) => ({
+  paidPrice: d.amount.trim() ? { amount: d.amount.trim(), currency: d.currency, paidDate: d.paidDate } : null,
+});
+
+export const confirmationRefFields = (value: string) => ({
+  confirmationRef: value.trim() || null,
 });
 
 /** The fields whose value differs from where the edit began. */
