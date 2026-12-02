@@ -74,11 +74,11 @@
     --cost-other: #b5b5ae;
 
     /* Type */
-    --font-display: "Archivo Variable", "Archivo", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-display: "Archivo Variable", "Archivo", "Archivo Fallback", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-body: -apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-data: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     --font-code: ui-monospace, "SF Mono", Menlo, monospace;
-    --font-panel: "Doto", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-panel: "Doto", "Doto Fallback", ui-monospace, SFMono-Regular, Menlo, monospace;
     --display-weight: 800;
     --display-weight-sm: 700;
     --display-stretch: 125%;
@@ -456,9 +456,9 @@
     --cost-other: #e2d6b8;
 
     /* Type */
-    --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    --font-body: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    --font-data: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Bricolage Grotesque Fallback", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-body: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Bricolage Grotesque Fallback", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-data: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Bricolage Grotesque Fallback", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-code: ui-monospace, "SF Mono", Menlo, monospace;
     --font-panel: var(--font-display);
     --display-weight: 800;
