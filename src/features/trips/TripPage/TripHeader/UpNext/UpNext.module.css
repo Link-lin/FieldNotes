@@ -18,10 +18,10 @@
 .timing {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(calc(20px * var(--display-scale)), calc(1.8vw * var(--display-scale)), calc(24px * var(--display-scale)));
+  font-size: var(--panel-timing-size);
   font-weight: var(--display-weight);
   font-stretch: var(--display-stretch);
-  line-height: 1.15;
+  line-height: 1.1;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
@@ -92,12 +92,11 @@
 
 :global([data-theme="instrument"]) .timing {
   font-family: var(--font-panel);
-  font-size: clamp(22px, 2vw, 28px);
   font-weight: 700;
   font-stretch: normal;
   letter-spacing: 0.02em;
   color: var(--accent-ink);
-  animation: var(--kf-dot-fade) 260ms steps(3, end) both;
+  animation: var(--kf-dot-fade) var(--dur-dot) steps(3, end) both;
 }
 
 :global([data-theme="instrument"]) .card[data-status="past"] .timing {
@@ -111,7 +110,11 @@
   letter-spacing: 0.03em;
   color: var(--ink);
   text-transform: none;
-  animation: var(--kf-dot-fade) 220ms steps(3, end) both;
+  animation: var(--kf-dot-fade) var(--dur-dot) steps(3, end) both;
+}
+
+:global([data-theme="instrument"]) .title {
+  animation: var(--kf-dot-fade) var(--dur-dot) steps(3, end) both;
 }
 
 :global([data-theme="instrument"]) .title[data-flight] {

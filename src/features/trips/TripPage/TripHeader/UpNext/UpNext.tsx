@@ -60,7 +60,7 @@ export function UpNext({ trip, items, onOpen, compact = false, className }: Prop
             Up next · {next.label}
             {time ? ` · ${time}` : ""}
           </span>
-          <span className={styles.title} data-flight={flightCodes ? "true" : undefined}>
+          <span key={next.item.id} className={styles.title} data-flight={flightCodes ? "true" : undefined}>
             {next.item.title || flightCodes}
           </span>
           {next.item.location || next.item.bookingStatus !== "not_required" ? (

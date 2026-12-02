@@ -11,7 +11,7 @@ export type ToastSpec = {
   quiet?: boolean;
   /**
    * Optional DOM slot for keyboard reachability without stealing focus: `"after-header"` portals
-   * the toast right after AppHeader so Tab from the theme switch lands directly on Try again.
+   * the toast right after AppHeader so Tab from the theme switch moves through Account menu onto Try again.
    */
   placement?: "after-header";
 };

@@ -213,6 +213,10 @@
     --dur-base: 220ms;
     --dur-slow: 360ms;
     --dur-dot: 180ms;
+    --card-rise-dur: var(--dur-slow);
+    --card-rise-ease: var(--ease-spring);
+    --pop-ease: var(--ease-spring);
+    --panel-timing-size: clamp(22px, 2vw, 28px);
 
     /* Control sizes; coarse pointers get 44 px touch targets. */
     --control-h: 42px;
@@ -415,6 +419,14 @@
     --dur-fast: 120ms;
     --dur-base: 240ms;
     --dur-slow: 380ms;
+    --card-rise-dur: 0.5s;
+    --card-rise-ease: ease;
+    --pop-ease: ease;
+    --panel-timing-size: clamp(
+      calc(20px * var(--display-scale)),
+      calc(1.8vw * var(--display-scale)),
+      calc(24px * var(--display-scale))
+    );
   }
 
   [data-theme="archipelago"] {
@@ -601,6 +613,10 @@
     --dur-fast: 140ms;
     --dur-base: 280ms;
     --dur-slow: 420ms;
+    --card-rise-dur: var(--dur-slow);
+    --card-rise-ease: var(--ease-spring);
+    --pop-ease: var(--ease-spring);
+    --panel-timing-size: clamp(30px, 3vw, 38px);
   }
 
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {

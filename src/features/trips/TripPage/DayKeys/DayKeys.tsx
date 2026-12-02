@@ -228,7 +228,6 @@ function DayKey({
       aria-selected={selected}
       aria-controls="trip-panel"
       tabIndex={selected ? 0 : -1}
-      data-all={all || undefined}
       data-outside={outside || undefined}
       data-empty={empty || undefined}
       data-today={today || undefined}

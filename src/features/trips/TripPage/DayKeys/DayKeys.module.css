@@ -227,7 +227,6 @@
 }
 
 :global([data-theme="archipelago"]) .track {
-  grid-auto-columns: minmax(116px, 1fr);
   gap: var(--space-2);
 }
 
@@ -291,6 +290,8 @@
 :global([data-theme="archipelago"]) .numRow {
   position: relative;
   z-index: 1;
+  min-height: 22px;
+  align-items: center;
   justify-content: center;
 }
 
