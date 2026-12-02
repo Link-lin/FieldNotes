@@ -96,11 +96,13 @@ export function TripHeader({
                 ))}
               </span>
             ) : null}
-            <Tag tone={facts.status}>
-              <StatusIcon status={facts.status} />
-              {facts.statusLabel}
-            </Tag>
-            <Tag tone="soft">{facts.roleLabel}</Tag>
+            <span className={styles.badges}>
+              <Tag tone={facts.status}>
+                <StatusIcon status={facts.status} />
+                {facts.statusLabel}
+              </Tag>
+              <Tag tone="soft">{facts.roleLabel}</Tag>
+            </span>
           </div>
         </div>
         <div className={styles.actions}>

@@ -95,6 +95,15 @@
   color: var(--ink-3);
 }
 
+/* Keep status and role badges together when facts wrap at medium widths. */
+.badges {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
 .actions {
   grid-column: 1;
   grid-row: 2;

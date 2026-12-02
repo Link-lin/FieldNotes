@@ -24,6 +24,7 @@
   line-height: 1.1;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
+  text-wrap: balance;
 }
 
 .card[data-status="upcoming"] .timing {
@@ -105,7 +106,7 @@
 
 :global([data-theme="instrument"]) .route {
   font-family: var(--font-panel);
-  font-size: 16px;
+  font-size: var(--text-base);
   font-weight: 700;
   letter-spacing: 0.03em;
   color: var(--ink);
@@ -119,7 +120,7 @@
 
 :global([data-theme="instrument"]) .title[data-flight] {
   font-family: var(--font-panel);
-  font-size: 19px;
+  font-size: var(--text-lg);
   font-weight: 700;
   font-stretch: normal;
   letter-spacing: 0.02em;

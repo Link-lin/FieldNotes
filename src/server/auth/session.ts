@@ -6,6 +6,7 @@ import { auth } from "@/server/auth/auth";
 import { actorFor, type Actor } from "@/server/auth/actor";
 import { getDb } from "@/server/core/db/client";
 import { HttpError } from "@/server/core/http/errors";
+import { errorTag } from "@/server/core/http/respond";
 import { getAccountTheme } from "@/server/modules/account/account.service";
 import { safePath } from "@/shared/safe-path";
 import { DEFAULT_THEME, type Theme } from "@/shared/theme";
@@ -51,7 +52,9 @@ export const currentTheme = cache(async (): Promise<Theme> => {
     const actor = await currentActor();
     if (!actor) return DEFAULT_THEME;
     return await getAccountTheme(getDb(), actor.userId);
-  } catch {
+  } catch (err) {
+    // Log error class/SQLSTATE only (never message or account data) when falling back to Instrument.
+    console.error(`[theme] ${errorTag(err)}`);
     return DEFAULT_THEME;
   }
 });
