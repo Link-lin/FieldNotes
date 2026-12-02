@@ -108,6 +108,115 @@
   color: var(--danger-ink);
 }
 
+.livePreview {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-xl);
+  border: var(--stroke) solid var(--card-outline);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+}
+
+.previewTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.previewIdentity {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.previewEyebrow {
+  margin: 0;
+  color: var(--ink-3);
+}
+
+.previewTitle {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(calc(22px * var(--display-scale)), calc(2.6vw * var(--display-scale)), calc(28px * var(--display-scale)));
+  font-weight: var(--display-weight-sm);
+  font-stretch: var(--display-stretch);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.previewDest {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.previewMuted {
+  color: var(--ink-3);
+}
+
+.aiFillBadgeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.aiFillTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: var(--stroke) solid var(--accent-ink);
+  background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface-raised));
+  color: var(--accent-ink);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.aiFillTag svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.previewQuietBtn {
+  background: var(--surface-raised);
+}
+
+.previewMeta {
+  margin: 0;
+  padding-top: var(--space-3);
+  border-top: var(--hairline);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-3);
+}
+
+.previewFact {
+  display: grid;
+  gap: 3px;
+  align-content: start;
+}
+
+.previewFact dt {
+  color: var(--ink-3);
+}
+
+.previewFact dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
 .proposedDetails {
   display: grid;
   gap: var(--space-3);

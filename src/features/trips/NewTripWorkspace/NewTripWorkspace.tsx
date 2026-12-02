@@ -13,14 +13,16 @@ import {
   type SetTripDetailsOp,
 } from "@/shared/ai-chat";
 import type { FieldError, PlaceDTO, TripSummaryDTO } from "@/shared/dto";
-import { formatMoney } from "@/shared/money";
+import { formatMoney, trimAmount } from "@/shared/money";
 import { createTripSchema, toFieldErrors } from "@/shared/schemas";
+import { daysBetween, isDate } from "@/shared/time";
 import { Button } from "@/components/ui/Button/Button";
 import { Card } from "@/components/ui/Card/Card";
 import { defaultCurrency } from "@/components/ui/CurrencyOptions/CurrencyOptions";
 import { DestinationInput } from "@/components/ui/DestinationInput/DestinationInput";
 import { SectionFrame } from "@/components/ui/EditSection/EditSection";
 import { Field, FieldGrid, FormError } from "@/components/ui/Field/Field";
+import { ResetIcon, SparkleIcon } from "@/components/ui/Icon/icons";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
 import { Tag } from "@/components/ui/Tag/Tag";
@@ -41,6 +43,19 @@ type Props = {
 
 type MobilePane = "plan" | "chat";
 
+type DetailField = "title" | "destination" | "startDate" | "endDate" | "timeZone" | "budget";
+
+type AiFillBackup = {
+  fields: DetailField[];
+  title?: string;
+  destination?: string;
+  startDate?: string;
+  endDate?: string;
+  chosenZone?: string | null;
+  budgetAmount?: string;
+  budgetCurrency?: string;
+};
+
 type ProposedTripDetails = {
   summary: string;
   title?: string;
@@ -53,7 +68,7 @@ type ProposedTripDetails = {
 
 function mergeProposedDetails(
   prev: ProposedTripDetails | null,
-  op: SetTripDetailsOp,
+  op: Partial<SetTripDetailsOp>,
   summary: string,
 ): ProposedTripDetails {
   return {
@@ -91,6 +106,7 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
 
   const [messages, setMessages] = useState<Array<{ role: "user" | "assistant"; content: string }>>([]);
   const [proposedDetails, setProposedDetails] = useState<ProposedTripDetails | null>(null);
+  const [aiFillBackup, setAiFillBackup] = useState<AiFillBackup | null>(null);
   const [draftItems, setDraftItems] = useState<DraftItemEntry[]>([]);
   const [mobilePane, setMobilePane] = useState<MobilePane>("plan");
 
@@ -101,8 +117,37 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
 
   const submittedRef = useRef(false);
   const keepEditingRef = useRef<HTMLButtonElement | null>(null);
+  const touchedFieldsRef = useRef<Set<DetailField>>(new Set());
 
   const timeZone = chosenZone ?? deviceZone;
+  const formStateRef = useRef({
+    title,
+    destination,
+    startDate,
+    endDate,
+    chosenZone,
+    timeZone,
+    zoneTouched,
+    budgetAmount,
+    budgetCurrency,
+  });
+  useEffect(() => {
+    formStateRef.current = {
+      title,
+      destination,
+      startDate,
+      endDate,
+      chosenZone,
+      timeZone,
+      zoneTouched,
+      budgetAmount,
+      budgetCurrency,
+    };
+  });
+
+  const markTouched = useCallback((field: DetailField) => {
+    touchedFieldsRef.current.add(field);
+  }, []);
   const hasDraft = Boolean(
     title.trim() ||
     destination.trim() ||
@@ -144,13 +189,102 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
 
   const handleDraftProposal = useCallback(
     (summary: string, ops: ProposalOp[]) => {
-      let detailOpsCount = 0;
+      let autoFilledCount = 0;
+      let conflictingDetailsCount = 0;
       let addedCount = 0;
 
       for (const op of ops) {
         if (op.kind === "set_trip_details") {
-          detailOpsCount += 1;
-          setProposedDetails((prev) => mergeProposedDetails(prev, op, summary));
+          const cur = formStateRef.current;
+          const touched = touchedFieldsRef.current;
+          const conflicts: Partial<SetTripDetailsOp> = {};
+          const backupPatch: Partial<AiFillBackup> = {};
+          const newlyFilled: DetailField[] = [];
+
+          if (op.title !== undefined) {
+            if (!touched.has("title") || !cur.title.trim()) {
+              backupPatch.title = cur.title;
+              newlyFilled.push("title");
+              setTitle(op.title);
+            } else if (cur.title.trim() !== op.title) {
+              conflicts.title = op.title;
+            }
+          }
+          if (op.destination !== undefined) {
+            if (!touched.has("destination") || !cur.destination.trim()) {
+              backupPatch.destination = cur.destination;
+              newlyFilled.push("destination");
+              setDestination(op.destination);
+              setPlace(null);
+            } else if (cur.destination.trim() !== op.destination) {
+              conflicts.destination = op.destination;
+            }
+          }
+          if (op.startDate !== undefined) {
+            if (!touched.has("startDate") || !cur.startDate) {
+              backupPatch.startDate = cur.startDate;
+              newlyFilled.push("startDate");
+              setStartDate(op.startDate);
+            } else if (cur.startDate !== op.startDate) {
+              conflicts.startDate = op.startDate;
+            }
+          }
+          if (op.endDate !== undefined) {
+            if (!touched.has("endDate") || !cur.endDate) {
+              backupPatch.endDate = cur.endDate;
+              newlyFilled.push("endDate");
+              setEndDate(op.endDate);
+            } else if (cur.endDate !== op.endDate) {
+              conflicts.endDate = op.endDate;
+            }
+          }
+          if (op.timeZone !== undefined) {
+            if (!touched.has("timeZone") && !cur.zoneTouched) {
+              backupPatch.chosenZone = cur.chosenZone;
+              newlyFilled.push("timeZone");
+              setChosenZone(op.timeZone);
+            } else if (cur.timeZone !== op.timeZone) {
+              conflicts.timeZone = op.timeZone;
+            }
+          }
+          if (op.budget !== undefined) {
+            if (!touched.has("budget") || !cur.budgetAmount.trim()) {
+              backupPatch.budgetAmount = cur.budgetAmount;
+              backupPatch.budgetCurrency = cur.budgetCurrency;
+              newlyFilled.push("budget");
+              if (op.budget === null) {
+                setBudgetAmount("");
+              } else {
+                setBudgetAmount(trimAmount(op.budget.amount));
+                setBudgetCurrency(op.budget.currency);
+              }
+            } else {
+              const curKey = cur.budgetAmount.trim() ? `${trimAmount(cur.budgetAmount)}:${cur.budgetCurrency}` : "";
+              const nextKey = op.budget ? `${trimAmount(op.budget.amount)}:${op.budget.currency}` : "";
+              if (curKey !== nextKey) conflicts.budget = op.budget;
+            }
+          }
+
+          if (newlyFilled.length > 0) {
+            autoFilledCount += 1;
+            setErrors([]);
+            setFormMessage(null);
+            setAiFillBackup((prev) => ({
+              fields: [...new Set([...(prev?.fields ?? []), ...newlyFilled])],
+              title: prev?.title !== undefined ? prev.title : backupPatch.title,
+              destination: prev?.destination !== undefined ? prev.destination : backupPatch.destination,
+              startDate: prev?.startDate !== undefined ? prev.startDate : backupPatch.startDate,
+              endDate: prev?.endDate !== undefined ? prev.endDate : backupPatch.endDate,
+              chosenZone: prev?.chosenZone !== undefined ? prev.chosenZone : backupPatch.chosenZone,
+              budgetAmount: prev?.budgetAmount !== undefined ? prev.budgetAmount : backupPatch.budgetAmount,
+              budgetCurrency: prev?.budgetCurrency !== undefined ? prev.budgetCurrency : backupPatch.budgetCurrency,
+            }));
+          }
+
+          if (Object.keys(conflicts).length > 0) {
+            conflictingDetailsCount += 1;
+            setProposedDetails((prev) => mergeProposedDetails(prev, conflicts, summary));
+          }
         } else if (op.kind === "add_item") {
           addedCount += 1;
           setDraftItems((prev) => {
@@ -166,15 +300,42 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
         }
       }
 
-      if (detailOpsCount > 0 || addedCount > 0) {
+      if (autoFilledCount > 0 || conflictingDetailsCount > 0 || addedCount > 0) {
         const parts: string[] = [];
-        if (detailOpsCount > 0) parts.push("trip details");
-        if (addedCount > 0) parts.push(plural(addedCount, "event"));
-        toast({ message: `AI proposed ${parts.join(" and ")} on the plan.`, quiet: true });
+        if (autoFilledCount > 0) parts.push("filled trip details");
+        else if (conflictingDetailsCount > 0) parts.push("proposed trip updates");
+        if (addedCount > 0) parts.push(`staged ${plural(addedCount, "event")}`);
+        toast({ message: `AI ${parts.join(" and ")} on the plan.`, quiet: true });
       }
     },
     [toast],
   );
+
+  function undoAiFill() {
+    if (!aiFillBackup) return;
+    if (aiFillBackup.fields.includes("title") && !touchedFieldsRef.current.has("title")) {
+      setTitle(aiFillBackup.title ?? "");
+    }
+    if (aiFillBackup.fields.includes("destination") && !touchedFieldsRef.current.has("destination")) {
+      setDestination(aiFillBackup.destination ?? "");
+      setPlace(null);
+    }
+    if (aiFillBackup.fields.includes("startDate") && !touchedFieldsRef.current.has("startDate")) {
+      setStartDate(aiFillBackup.startDate ?? "");
+    }
+    if (aiFillBackup.fields.includes("endDate") && !touchedFieldsRef.current.has("endDate")) {
+      setEndDate(aiFillBackup.endDate ?? "");
+    }
+    if (aiFillBackup.fields.includes("timeZone") && !touchedFieldsRef.current.has("timeZone")) {
+      setChosenZone(aiFillBackup.chosenZone ?? null);
+    }
+    if (aiFillBackup.fields.includes("budget") && !touchedFieldsRef.current.has("budget")) {
+      setBudgetAmount(aiFillBackup.budgetAmount ?? "");
+      if (aiFillBackup.budgetCurrency) setBudgetCurrency(aiFillBackup.budgetCurrency);
+    }
+    setAiFillBackup(null);
+    toast({ message: "Reverted AI-filled trip details.", quiet: true });
+  }
 
   function applyProposedDetails() {
     if (!proposedDetails) return;
@@ -268,7 +429,9 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
   const handleJumpToPlan = useCallback(() => {
     setMobilePane("plan");
     requestAnimationFrame(() => {
-      const target = document.querySelector<HTMLElement>("[data-proposed-details], [data-proposed-itinerary]");
+      const target = document.querySelector<HTMLElement>(
+        "[data-proposed-details], [data-proposed-itinerary], [data-live-trip-preview]",
+      );
       if (!target) return;
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       target.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
@@ -276,9 +439,21 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
   }, []);
 
   const proposedBadgeCount = draftItems.length + (proposedDetails ? 1 : 0);
+  const isFormReady = Boolean(title.trim() && destination.trim() && startDate && endDate && timeZone);
+  const validDatePair = isDate(startDate) && isDate(endDate) && endDate >= startDate;
+  const previewDayCount = validDatePair ? daysBetween(startDate, endDate) + 1 : null;
+  const previewBudgetText = budgetAmount.trim()
+    ? (() => {
+        try {
+          return formatMoney(budgetAmount.trim(), budgetCurrency);
+        } catch {
+          return `${budgetAmount.trim()} ${budgetCurrency}`;
+        }
+      })()
+    : null;
 
   return (
-    <div className={styles.workspace} data-one-screen data-mobile-pane={mobilePane}>
+    <div className={styles.workspace} data-one-screen data-new-trip-workspace data-mobile-pane={mobilePane}>
       <div className={styles.mobileSwitchBar}>
         <SegmentedControl
           mode="radio"
@@ -344,11 +519,64 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
               </div>
             ) : null}
 
+            <section className={styles.livePreview} aria-label="Live trip preview" data-live-trip-preview>
+              <div className={styles.previewTop}>
+                <div className={styles.previewIdentity}>
+                  <p className={cx("mono", styles.previewEyebrow)}>Live trip preview</p>
+                  <h2 className={cx(styles.previewTitle, !title.trim() && styles.previewMuted)}>
+                    {title.trim() || "Untitled trip"}
+                  </h2>
+                  <p className={cx(styles.previewDest, !destination.trim() && styles.previewMuted)}>
+                    {destination.trim() || "Destination not set yet"}
+                  </p>
+                </div>
+                {aiFillBackup ? (
+                  <div className={styles.aiFillBadgeRow}>
+                    <span className={styles.aiFillTag}>
+                      <SparkleIcon /> Filled by AI
+                    </span>
+                    <Button variant="quiet" className={styles.previewQuietBtn} onClick={undoAiFill} data-undo-ai-fill>
+                      <ResetIcon /> Undo AI fill
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+
+              <dl className={styles.previewMeta}>
+                <div className={styles.previewFact}>
+                  <dt className="mono">Dates</dt>
+                  <dd className={cx(!validDatePair && styles.previewMuted)}>
+                    {validDatePair
+                      ? `${dateRangeLabel({ startDate, endDate })} · ${plural(previewDayCount!, "day")}`
+                      : "Not set"}
+                  </dd>
+                </div>
+                <div className={styles.previewFact}>
+                  <dt className="mono">Time zone</dt>
+                  <dd>{timeZone}</dd>
+                </div>
+                <div className={styles.previewFact}>
+                  <dt className="mono">Budget</dt>
+                  <dd className={cx(!previewBudgetText && styles.previewMuted)}>{previewBudgetText ?? "Optional"}</dd>
+                </div>
+                <div className={styles.previewFact}>
+                  <dt className="mono">Itinerary</dt>
+                  <dd>
+                    {draftItems.length > 0 ? (
+                      <Tag tone="need">{plural(draftItems.length, "proposed event")}</Tag>
+                    ) : (
+                      <span className={styles.previewMuted}>Empty starter</span>
+                    )}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
             {proposedDetails ? (
-              <section className={styles.proposedDetails} aria-label="AI proposed trip details" data-proposed-details>
+              <section className={styles.proposedDetails} aria-label="AI proposed update" data-proposed-details>
                 <div className={styles.proposedDetailsHead}>
                   <div className="cluster">
-                    <Tag tone="need">AI proposed details</Tag>
+                    <Tag tone="need">AI proposed update</Tag>
                     <strong className={styles.proposedDetailsSummary}>{proposedDetails.summary}</strong>
                   </div>
                 </div>
@@ -416,7 +644,10 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
                     <input
                       id="ntw-title"
                       value={title}
-                      onChange={(e) => setTitle(e.target.value)}
+                      onChange={(e) => {
+                        markTouched("title");
+                        setTitle(e.target.value);
+                      }}
                       maxLength={120}
                       placeholder="Kyoto in spring"
                       {...aria("title")}
@@ -435,10 +666,12 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
                       id="ntw-destination"
                       value={destination}
                       onChange={(d) => {
+                        markTouched("destination");
                         setDestination(d);
                         if (place && d !== place.label) setPlace(null);
                       }}
                       onPick={(p) => {
+                        markTouched("destination");
                         setPlace(p);
                         const z = p.timeZones[0];
                         if (!zoneTouched && z) setChosenZone(z);
@@ -463,8 +696,12 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
                         value={startDate}
                         onChange={(e) => {
                           const start = e.target.value;
+                          markTouched("startDate");
                           setStartDate(start);
-                          if (start && (!endDate || endDate < start)) setEndDate(start);
+                          if (start && (!endDate || endDate < start)) {
+                            markTouched("endDate");
+                            setEndDate(start);
+                          }
                         }}
                         {...aria("startDate")}
                       />
@@ -475,7 +712,10 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
                         type="date"
                         value={endDate}
                         min={startDate || undefined}
-                        onChange={(e) => setEndDate(e.target.value)}
+                        onChange={(e) => {
+                          markTouched("endDate");
+                          setEndDate(e.target.value);
+                        }}
                         {...aria("endDate")}
                       />
                     </Field>
@@ -487,6 +727,7 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
                     id="ntw-timeZone"
                     value={timeZone}
                     onChange={(z) => {
+                      markTouched("timeZone");
                       setChosenZone(z);
                       setZoneTouched(true);
                     }}
@@ -514,8 +755,14 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
                       currencyId="ntw-budgetCurrency"
                       amount={budgetAmount}
                       currency={budgetCurrency}
-                      onAmount={setBudgetAmount}
-                      onCurrency={setBudgetCurrency}
+                      onAmount={(v) => {
+                        markTouched("budget");
+                        setBudgetAmount(v);
+                      }}
+                      onCurrency={(c) => {
+                        markTouched("budget");
+                        setBudgetCurrency(c);
+                      }}
                       recent={recentCurrencies}
                       currencyLabel="Budget currency"
                       placeholder="3500"
@@ -546,15 +793,13 @@ export function NewTripWorkspace({ aiConfigured, recentCurrencies }: Props) {
 
         <footer className={styles.planFooter}>
           <p className={styles.footerSummary}>
-            {draftItems.length > 0 && proposedDetails
-              ? `Creates trip with ${plural(draftItems.length, "proposed event")} as AI drafts (apply proposed details above to use them).`
+            {!isFormReady
+              ? "Add trip name, destination, and dates — or ask AI Planner to fill them in."
               : draftItems.length > 0
-                ? `Creates trip with ${plural(draftItems.length, "proposed event")} as AI drafts.`
-                : proposedDetails
-                  ? "Apply the AI proposed trip details above or fill in the form to create your trip."
-                  : "Creates an empty trip you can build manually or with AI Planner."}
+                ? `Ready to create with ${plural(draftItems.length, "proposed event")} as AI drafts.`
+                : "Ready to create an empty trip you can build manually or with AI Planner."}
           </p>
-          <Button variant="fill" type="submit" form={formId} disabled={submitting}>
+          <Button variant="fill" type="submit" form={formId} disabled={submitting || !isFormReady} data-create-trip>
             {submitting ? "Creating…" : "Create trip"}
           </Button>
         </footer>
