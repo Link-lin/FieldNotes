@@ -1087,7 +1087,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
           <div className={styles.gmailActionRow}>
             <button
               type="button"
-              className={styles.scanGmailBtn}
+              className={cx(styles.chip, styles.scanGmailBtn)}
               disabled={streaming}
               onClick={() => void sendPrompt(scanGmailPrompt)}
               data-scan-gmail
@@ -1141,7 +1141,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
         </form>
 
         <p id={privacyId} className={styles.privacy}>
-          Don’t share passport numbers, payment cards, or booking confirmation codes.
+          {resolvedGmailStatus === "connected"
+            ? "Don’t share passport numbers or payment cards."
+            : "Don’t share passport numbers, payment cards, or booking confirmation codes."}
         </p>
       </div>
     </section>

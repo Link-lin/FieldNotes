@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Banner } from "@/components/ui/Banner/Banner";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
@@ -27,6 +27,7 @@ export function GmailSection({ initialStatus, initialBanner }: Props) {
   const [banner, setBanner] = useState<GmailBannerStatus | null>(initialBanner);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const connectLinkRef = useRef<HTMLAnchorElement | null>(null);
 
   async function handleDisconnect() {
     if (busy) return;
@@ -54,6 +55,17 @@ export function GmailSection({ initialStatus, initialBanner }: Props) {
       }
     }
     toast({ message: "Gmail disconnected." });
+    requestAnimationFrame(() => {
+      if (connectLinkRef.current) {
+        connectLinkRef.current.focus();
+      } else {
+        const heading = document.getElementById("settings-gmail");
+        if (heading) {
+          heading.setAttribute("tabindex", "-1");
+          heading.focus();
+        }
+      }
+    });
     router.refresh();
   }
 
@@ -104,7 +116,7 @@ export function GmailSection({ initialStatus, initialBanner }: Props) {
           <div className={styles.actions}>
             {state.status === "disconnected" ? (
               state.available ? (
-                <ButtonLink native variant="fill" href={CONNECT_HREF}>
+                <ButtonLink ref={connectLinkRef} native variant="fill" href={CONNECT_HREF}>
                   Connect Gmail
                 </ButtonLink>
               ) : (

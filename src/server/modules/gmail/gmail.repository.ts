@@ -1,8 +1,10 @@
 import "server-only";
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 import type { DB, UserGmailConnectionRow } from "@/server/core/db/schema";
 
-export async function findGmailConnection(db: Kysely<DB>, userId: string): Promise<UserGmailConnectionRow | undefined> {
+type Conn = Kysely<DB> | Transaction<DB>;
+
+export async function findGmailConnection(db: Conn, userId: string): Promise<UserGmailConnectionRow | undefined> {
   return db.selectFrom("user_gmail_connections").selectAll().where("user_id", "=", userId).executeTakeFirst();
 }
 

@@ -148,6 +148,21 @@ describe("gmail MIME extraction and HTML stripping", () => {
     expect(text).not.toContain("<table");
   });
 
+  it("strips unclosed <script> and <style> tails cleanly in truncated HTML", () => {
+    const html = `
+      <div>Flight NH7 confirmed</div>
+      <style>.footer { color: red;
+    `;
+    const htmlScript = `
+      <p>Hotel Okura Kyoto #48291042</p>
+      <script>const stolen = "should-never-appear";
+    `;
+    expect(extractPlainText({ mimeType: "text/html", body: { data: b64url(html) } })).toBe("Flight NH7 confirmed");
+    expect(extractPlainText({ mimeType: "text/html", body: { data: b64url(htmlScript) } })).toBe(
+      "Hotel Okura Kyoto #48291042",
+    );
+  });
+
   it("ignores parts marked Content-Disposition: attachment even without a filename", () => {
     const payload: GmailMessagePart = {
       mimeType: "multipart/mixed",
@@ -178,7 +193,7 @@ describe("gmail PII scrubbing and length clamping (GMAIL-5)", () => {
       "Confirmation code: H8K2QP",
       "Hotel reservation #48291042",
       "Non-Luhn e-ticket reference: 0162345678902",
-      "Paid with Visa 4532-0151-1283-0366 and Amex 3782 822463 10005 (backup 4532015112830366)",
+      "Paid with Visa 4532-0151-1283-0366 and Amex 3782 822463 10005 (backup 4532015112830366, dotted 4111.1111.1111.1111)",
       "Traveler SSN: 123-45-6789",
       "Passport No: A12345678",
       "Passport #E98765432",
@@ -198,6 +213,7 @@ describe("gmail PII scrubbing and length clamping (GMAIL-5)", () => {
     expect(scrubbed).not.toContain("4532-0151-1283-0366");
     expect(scrubbed).not.toContain("3782 822463 10005");
     expect(scrubbed).not.toContain("4532015112830366");
+    expect(scrubbed).not.toContain("4111.1111.1111.1111");
     expect(scrubbed).toContain("[redacted card]");
     expect(scrubbed).not.toContain("123-45-6789");
     expect(scrubbed).toContain("[redacted id]");

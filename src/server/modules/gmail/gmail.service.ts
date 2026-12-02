@@ -68,6 +68,11 @@ export type GmailMessageDetail = {
   body: string;
 };
 
+const MAX_SUBJECT_CHARS = 300;
+const MAX_SENDER_CHARS = 200;
+const MAX_DATE_CHARS = 100;
+const MAX_SNIPPET_CHARS = 500;
+
 function readHeader(headers: GmailHeader[] | undefined, name: string): string {
   if (!headers) return "";
   const target = name.toLowerCase();
@@ -75,6 +80,11 @@ function readHeader(headers: GmailHeader[] | undefined, name: string): string {
     if (h.name?.toLowerCase() === target && typeof h.value === "string") return h.value.trim();
   }
   return "";
+}
+
+function scrubAndClamp(raw: string, maxChars: number): string {
+  if (!raw) return "";
+  return scrubSensitiveText(raw).slice(0, maxChars).trim();
 }
 
 /** GMAIL-1: returns the caller's Gmail connection status for `/settings` and AI Planner controls. */
@@ -142,27 +152,37 @@ export async function connectGmailFromCallback(
   return { email: emailAddress };
 }
 
-/** GMAIL-1, GMAIL-2: revokes stored tokens best-effort with Google and removes the DB row. */
-export async function disconnectGmail(db: Kysely<DB>, userId: string): Promise<void> {
-  const existing = await findGmailConnection(db, userId);
-  if (existing) {
-    let tokenToRevoke: string | null = null;
+/** Best-effort Google token revocation from an encrypted connection row; never throws. */
+export async function revokeGmailTokensBestEffort(
+  row: { access_token_enc: string; refresh_token_enc: string } | null | undefined,
+): Promise<void> {
+  if (!row) return;
+  let tokenToRevoke: string | null = null;
+  try {
+    if (row.refresh_token_enc) tokenToRevoke = decryptToken(row.refresh_token_enc);
+  } catch {
+    tokenToRevoke = null;
+  }
+  if (!tokenToRevoke && row.access_token_enc) {
     try {
-      if (existing.refresh_token_enc) tokenToRevoke = decryptToken(existing.refresh_token_enc);
+      tokenToRevoke = decryptToken(row.access_token_enc);
     } catch {
       tokenToRevoke = null;
     }
-    if (!tokenToRevoke && existing.access_token_enc) {
-      try {
-        tokenToRevoke = decryptToken(existing.access_token_enc);
-      } catch {
-        tokenToRevoke = null;
-      }
-    }
-    if (tokenToRevoke) {
+  }
+  if (tokenToRevoke) {
+    try {
       await revokeGmailToken(tokenToRevoke);
+    } catch {
+      // Best-effort revocation must never block disconnect or account deletion.
     }
   }
+}
+
+/** GMAIL-1, GMAIL-2: revokes stored tokens best-effort with Google and removes the DB row. */
+export async function disconnectGmail(db: Kysely<DB>, userId: string): Promise<void> {
+  const existing = await findGmailConnection(db, userId);
+  await revokeGmailTokensBestEffort(existing);
   await deleteGmailConnection(db, userId);
 }
 
@@ -193,10 +213,14 @@ async function forceRefreshAccessToken(db: Kysely<DB>, userId: string, refreshTo
   }
 }
 
-async function resolveAccessToken(
-  db: Kysely<DB>,
-  userId: string,
-): Promise<{ accessToken: string; refreshTokenEnc: string; refreshed: boolean }> {
+type GmailTokenSession = {
+  accessToken: string;
+  refreshTokenEnc: string;
+  refreshed: boolean;
+  inflightRefresh?: Promise<string>;
+};
+
+async function resolveAccessToken(db: Kysely<DB>, userId: string): Promise<GmailTokenSession> {
   const row = await findGmailConnection(db, userId);
   if (!row) throw new GmailNotConnectedError();
   if (row.status === "expired") throw new GmailExpiredError();
@@ -217,22 +241,37 @@ async function resolveAccessToken(
   return { accessToken, refreshTokenEnc: row.refresh_token_enc, refreshed: true };
 }
 
-async function gmailApiGet<T>(db: Kysely<DB>, userId: string, path: string): Promise<T> {
-  const initial = await resolveAccessToken(db, userId);
-  let { accessToken, refreshed } = initial;
-  const { refreshTokenEnc } = initial;
+async function refreshTokenOnce(db: Kysely<DB>, userId: string, tokenSession: GmailTokenSession): Promise<string> {
+  if (!tokenSession.inflightRefresh) {
+    tokenSession.inflightRefresh = forceRefreshAccessToken(db, userId, tokenSession.refreshTokenEnc).then(
+      (nextToken) => {
+        tokenSession.accessToken = nextToken;
+        tokenSession.refreshed = true;
+        return nextToken;
+      },
+    );
+  }
+  return tokenSession.inflightRefresh;
+}
+
+async function gmailApiGet<T>(
+  db: Kysely<DB>,
+  userId: string,
+  path: string,
+  sharedSession?: GmailTokenSession,
+): Promise<T> {
+  const tokenSession = sharedSession ?? (await resolveAccessToken(db, userId));
   const url = `${gmailApiBaseUrl()}${path}`;
 
   let res = await fetch(url, {
-    headers: { Authorization: `Bearer ${accessToken}` },
+    headers: { Authorization: `Bearer ${tokenSession.accessToken}` },
     signal: AbortSignal.timeout(GMAIL_API_TIMEOUT_MS),
   });
 
-  if (res.status === 401 && !refreshed) {
-    accessToken = await forceRefreshAccessToken(db, userId, refreshTokenEnc);
-    refreshed = true;
+  if (res.status === 401 && !tokenSession.refreshed) {
+    const nextToken = await refreshTokenOnce(db, userId, tokenSession);
     res = await fetch(url, {
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers: { Authorization: `Bearer ${nextToken}` },
       signal: AbortSignal.timeout(GMAIL_API_TIMEOUT_MS),
     });
   }
@@ -278,28 +317,35 @@ export async function searchGmailBookings(
     maxResults: String(maxResults),
   });
 
-  const list = await gmailApiGet<GmailListResponse>(db, userId, `/users/me/messages?${params.toString()}`);
+  // Resolve/refresh the access token once up front so concurrent metadata fetches share it cleanly.
+  const tokenSession = await resolveAccessToken(db, userId);
+  const list = await gmailApiGet<GmailListResponse>(
+    db,
+    userId,
+    `/users/me/messages?${params.toString()}`,
+    tokenSession,
+  );
   const ids = (list.messages ?? [])
     .map((m) => (typeof m.id === "string" ? m.id : ""))
     .filter((id) => MESSAGE_ID_RE.test(id))
     .slice(0, maxResults);
 
-  // Use a single valid token fetch for metadata batch; each item still retries cleanly on 401 via gmailApiGet.
   const details = await Promise.all(
     ids.map(async (id): Promise<GmailMessageSummary> => {
       const meta = await gmailApiGet<GmailMetadataResponse>(
         db,
         userId,
         `/users/me/messages/${id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date`,
+        tokenSession,
       );
       const headers = meta.payload?.headers;
-      const snippet = typeof meta.snippet === "string" ? decodeHtmlEntities(meta.snippet).trim() : "";
+      const rawSnippet = typeof meta.snippet === "string" ? decodeHtmlEntities(meta.snippet).trim() : "";
       return {
         messageId: id,
-        subject: readHeader(headers, "Subject"),
-        sender: readHeader(headers, "From"),
-        date: readHeader(headers, "Date"),
-        snippet,
+        subject: scrubAndClamp(readHeader(headers, "Subject"), MAX_SUBJECT_CHARS),
+        sender: scrubAndClamp(readHeader(headers, "From"), MAX_SENDER_CHARS),
+        date: scrubAndClamp(readHeader(headers, "Date"), MAX_DATE_CHARS),
+        snippet: scrubAndClamp(rawSnippet, MAX_SNIPPET_CHARS),
       };
     }),
   );
@@ -310,7 +356,7 @@ export async function searchGmailBookings(
 
 /**
  * GMAIL-3, GMAIL-5: fetches a single Gmail message by ID, extracts plain text (ignoring attachments),
- * scrubs sensitive payment/ID PII, caps at 8,000 chars, and returns verified headers + scrubbed body.
+ * scrubs sensitive payment/ID PII from headers and body, caps body at 8,000 chars, and returns verified headers + scrubbed body.
  */
 export async function readGmailMessage(db: Kysely<DB>, userId: string, messageId: string): Promise<GmailMessageDetail> {
   if (!MESSAGE_ID_RE.test(messageId)) {
@@ -325,9 +371,9 @@ export async function readGmailMessage(db: Kysely<DB>, userId: string, messageId
   await touchGmailLastUsed(db, userId, new Date());
   return {
     messageId,
-    subject: readHeader(headers, "Subject"),
-    sender: readHeader(headers, "From"),
-    date: readHeader(headers, "Date"),
+    subject: scrubAndClamp(readHeader(headers, "Subject"), MAX_SUBJECT_CHARS),
+    sender: scrubAndClamp(readHeader(headers, "From"), MAX_SENDER_CHARS),
+    date: scrubAndClamp(readHeader(headers, "Date"), MAX_DATE_CHARS),
     body,
   };
 }

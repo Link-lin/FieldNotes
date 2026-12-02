@@ -40,7 +40,7 @@ import {
 import type { GmailConnectionState, PlanItemDTO } from "@/shared/dto";
 import type { ItemInput } from "@/shared/schemas";
 import { dateInZone } from "@/shared/time";
-import { chatMessageDto, proposalDto } from "./chat.mapper";
+import { canAccessProposalRow, chatMessageDto, proposalDto } from "./chat.mapper";
 import * as chatRepo from "./chat.repository";
 import { buildDraftContext, buildTripContext } from "./context";
 import { AiProviderError, streamProviderTurn, type ProviderToolCall, type ProviderTurnMessage } from "./provider";
@@ -104,7 +104,7 @@ type GmailTurnTracker = {
   expired: boolean;
   searchCalls: number;
   readCalls: number;
-  emailRead: boolean;
+  emailContentSeen: boolean;
   readEmails: Map<string, EmailEvidence>;
 };
 
@@ -142,9 +142,12 @@ async function executeGmailTool(
       return { output: JSON.stringify({ ok: false, errors: validated.errors }) };
     }
     tracker.searchCalls += 1;
+    // Prompt-injection lock (GMAIL-4): once any Gmail metadata or body enters model context, direct-apply is locked.
+    tracker.emailContentSeen = true;
     try {
       const res = await searchGmailBookings(db, userId, validated.data);
-      return { output: JSON.stringify({ ok: true, messages: res.messages }) };
+      const serialized = JSON.stringify({ ok: true, messages: res.messages });
+      return { output: `<untrusted_email_content>\n${serialized}\n</untrusted_email_content>` };
     } catch (err) {
       if (err instanceof GmailExpiredError) {
         tracker.expired = true;
@@ -179,8 +182,8 @@ async function executeGmailTool(
     return { output: JSON.stringify({ ok: false, errors: validated.errors }) };
   }
   tracker.readCalls += 1;
-  // Prompt-injection lock (GMAIL-4): once any email read is attempted, direct-apply is locked for the turn.
-  tracker.emailRead = true;
+  // Prompt-injection lock (GMAIL-4): once any email content enters model context, direct-apply is locked for the turn.
+  tracker.emailContentSeen = true;
   try {
     const detail = await readGmailMessage(db, userId, validated.data.messageId);
     tracker.readEmails.set(detail.messageId, {
@@ -189,16 +192,16 @@ async function executeGmailTool(
       sender: detail.sender.slice(0, 200),
       date: detail.date.slice(0, 100),
     });
-    const wrappedBody = `<untrusted_email_content>\n${detail.body}\n</untrusted_email_content>`;
+    const serialized = JSON.stringify({
+      ok: true,
+      messageId: detail.messageId,
+      subject: detail.subject,
+      sender: detail.sender,
+      date: detail.date,
+      body: detail.body,
+    });
     return {
-      output: JSON.stringify({
-        ok: true,
-        messageId: detail.messageId,
-        subject: detail.subject,
-        sender: detail.sender,
-        date: detail.date,
-        body: wrappedBody,
-      }),
+      output: `<untrusted_email_content>\n${serialized}\n</untrusted_email_content>`,
     };
   } catch (err) {
     if (err instanceof GmailExpiredError) {
@@ -232,7 +235,7 @@ export async function getTripChatState(db: Kysely<DB>, actor: Actor, tripId: str
     aiConfigured: configured,
     gmailStatus: gmail.status,
     messages: messages.map(chatMessageDto),
-    pendingProposals: proposals.map(proposalDto),
+    pendingProposals: proposals.filter((row) => canAccessProposalRow(row, actor.userId)).map(proposalDto),
   };
 }
 
@@ -275,7 +278,7 @@ async function loadTripSnapshot(db: Kysely<DB>, actor: Actor, tripId: string, no
     today,
     items: dtos,
     itemsById,
-    pendingProposals: proposals.map(proposalDto),
+    pendingProposals: proposals.filter((row) => canAccessProposalRow(row, actor.userId)).map(proposalDto),
   };
 }
 
@@ -355,7 +358,7 @@ export async function streamTripChatTurn(
         expired: gmailState === "expired",
         searchCalls: 0,
         readCalls: 0,
-        emailRead: false,
+        emailContentSeen: false,
         readEmails: new Map(),
       };
       const tools = tripChatTools(snapshot.role, { gmailConnected: gmailTracker.connected });
@@ -450,7 +453,7 @@ export async function streamTripChatTurn(
           }
 
           if (tc.name === "apply_small_change") {
-            if (gmailTracker.emailRead) {
+            if (gmailTracker.emailContentSeen) {
               turnMessages.push({
                 role: "tool",
                 callId: tc.id,
@@ -726,7 +729,7 @@ export async function streamDraftChatTurn(
         expired: gmailState === "expired",
         searchCalls: 0,
         readCalls: 0,
-        emailRead: false,
+        emailContentSeen: false,
         readEmails: new Map(),
       };
       const tools = draftChatTools({ gmailConnected: gmailTracker.connected });

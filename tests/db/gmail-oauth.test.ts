@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { sql, type Kysely } from "kysely";
 import * as m0016 from "../../db/migrations/0016_gmail_connections";
 import type { Actor } from "@/server/auth/actor";
+import { deleteAccount } from "@/server/modules/account/account.service";
 import {
   getGmailStatus,
   GmailExpiredError,
@@ -534,5 +535,24 @@ describe("Gmail OAuth connect/callback/disconnect & Gmail API service", () => {
     );
     expect(delWhenRevokeFails.status).toBe(204);
     expect((await getGmailStatus(testDb(), userA.userId)).status).toBe("disconnected");
+  });
+
+  it("revokes the stored Gmail grant best-effort on account deletion without blocking deletion when revoke fails", async () => {
+    await connectUser(userA, "/settings");
+    expect((await getGmailStatus(testDb(), userA.userId)).status).toBe("connected");
+
+    await deleteAccount(testDb(), userA);
+    expect(mock.revokedTokens).toContain("1//mock-refresh-token-secret");
+    expect(
+      await testDb().selectFrom("user_gmail_connections").selectAll().where("user_id", "=", userA.userId).execute(),
+    ).toEqual([]);
+
+    // Also verify account deletion still succeeds even when Google's revoke endpoint errors (500)
+    mock.revokeMode = "fail";
+    await connectUser(userB, "/settings");
+    await deleteAccount(testDb(), userB);
+    expect(
+      await testDb().selectFrom("user_gmail_connections").selectAll().where("user_id", "=", userB.userId).execute(),
+    ).toEqual([]);
   });
 });

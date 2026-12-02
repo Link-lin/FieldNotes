@@ -19,6 +19,18 @@ export function parseProposalOps(raw: unknown): ProposalOp[] {
   return parsed.success ? parsed.data : [];
 }
 
+/** GMAIL-5: returns true when any op in a proposal carries Gmail email attribution/metadata. */
+export function proposalHasEmailEvidence(ops: readonly ProposalOp[]): boolean {
+  return ops.some((op) => (op.kind === "add_item" || op.kind === "update_item") && op.emailEvidence !== undefined);
+}
+
+/** GMAIL-5: pending email-backed proposals are private to the user whose Gmail was scanned. */
+export function canAccessProposalRow(row: TripProposalRow, userId: string): boolean {
+  const ops = parseProposalOps(row.ops_json);
+  if (!proposalHasEmailEvidence(ops)) return true;
+  return row.created_by_user_id === userId;
+}
+
 export function chatMessageDto(row: TripChatMessageRow): TripChatMessageDTO {
   let metadata: ChatMessageMetadata | null = null;
   if (row.metadata_json !== null && row.metadata_json !== undefined) {

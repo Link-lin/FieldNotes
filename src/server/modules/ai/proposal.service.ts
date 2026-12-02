@@ -32,7 +32,7 @@ import { trimAmount } from "@/shared/money";
 import { canManage } from "@/shared/roles";
 import { itemInputSchema, toFieldErrors, tripFieldsSchema } from "@/shared/schemas";
 import { dateInZone } from "@/shared/time";
-import { parseProposalOps, proposalDto } from "./chat.mapper";
+import { parseProposalOps, proposalDto, proposalHasEmailEvidence } from "./chat.mapper";
 import * as chatRepo from "./chat.repository";
 
 /*
@@ -76,6 +76,15 @@ export async function applyProposal(
     let currentTrip = access.trip;
     const proposalRow = await chatRepo.loadProposalForUpdate(tx, currentTrip.id, proposalId);
     const ops = parseProposalOps(proposalRow.ops_json);
+
+    // GMAIL-5: pending email-backed proposals belong strictly to the user whose Gmail was scanned.
+    if (proposalHasEmailEvidence(ops) && proposalRow.created_by_user_id !== actor.userId) {
+      throw new HttpError(
+        403,
+        "forbidden",
+        "Only the person whose Gmail was scanned can review or apply this email proposal.",
+      );
+    }
 
     let targets: ProposalOp[];
     if (body.opId !== undefined) {
@@ -497,6 +506,15 @@ export async function dismissProposal(
     const { trip } = await requireTripEditor(tx, actor, tripId, true);
     const proposalRow = await chatRepo.loadProposalForUpdate(tx, trip.id, proposalId);
     const ops = parseProposalOps(proposalRow.ops_json);
+
+    // GMAIL-5: pending email-backed proposals belong strictly to the user whose Gmail was scanned.
+    if (proposalHasEmailEvidence(ops) && proposalRow.created_by_user_id !== actor.userId) {
+      throw new HttpError(
+        403,
+        "forbidden",
+        "Only the person whose Gmail was scanned can review or apply this email proposal.",
+      );
+    }
 
     let status: ProposalStatus;
     if (body.opId !== undefined) {
