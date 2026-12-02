@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { event, flight, makeActor, NOW, reset, testDb, tripInput } from "./helpers";
+import { event, flight, makeActor, makeAiItem, NOW, reset, testDb, tripInput } from "./helpers";
 import type { Actor } from "@/server/auth/actor";
 import type { Later } from "@/server/core/later";
-import { appendAiItems, createTripByAi } from "@/server/modules/import/import.service";
 import { itemInputOf } from "@/server/modules/items/items.ai";
 import { createItem, getItem, updateItem, updateItemByAi } from "@/server/modules/items/items.service";
 import { autoPin } from "@/server/modules/places/auto-pin.service";
 import { findPlaceCandidates } from "@/server/modules/places/geocode.service";
 import { createTrip, getTripDetail } from "@/server/modules/trips/trips.service";
-import type { ImportLocationResult } from "@/shared/import";
+import type { PlaceLookupResult } from "@/shared/places";
 
 const KINKAKUJI = {
   label: "Kinkaku-ji, Kyoto, Japan",
@@ -17,8 +16,8 @@ const KINKAKUJI = {
   confidence: 1,
   kind: "amenity",
 };
-const clear = (c = KINKAKUJI): ImportLocationResult => ({ candidates: [c], suggestedIndex: 0 });
-const unsure: ImportLocationResult = {
+const clear = (c = KINKAKUJI): PlaceLookupResult => ({ candidates: [c], suggestedIndex: 0 });
+const unsure: PlaceLookupResult = {
   candidates: [KINKAKUJI, { ...KINKAKUJI, latitude: 35.1 }],
   suggestedIndex: null,
 };
@@ -255,76 +254,23 @@ describe("when an automatic pin is looked for", () => {
     expect(mine.coordinates).toMatchObject({ latitude: 35.04, longitude: 135.73, source: "map_link" });
   });
 
-  it("after a connected chat adds events, creates a trip or moves an event to a new place", async () => {
+  it("after an AI edit moves an event to a new place, and not when only notes change", async () => {
     const c = collector();
-    const added = await appendAiItems(
-      testDb(),
-      owner,
+    const a = await makeAiItem(
       tripId,
-      [
-        {
-          type: "activity",
-          title: "Golden Pavilion",
-          bookingStatus: "Not required",
-          localDate: "2026-11-17",
-          location: "Kinkaku-ji, Kyoto",
-        },
-        { type: "activity", title: "Free afternoon", bookingStatus: "Not required", localDate: "2026-11-17" },
-      ],
-      NOW,
-      c.later,
+      event({ title: "Golden Pavilion", location: "Kinkaku-ji, Kyoto", localTime: null }),
     );
-    expect(c.tasks).toHaveLength(1);
+    const b = await makeAiItem(tripId, event({ title: "Free afternoon", location: null, localTime: null }));
     const find = vi.fn(async () => clear());
-    // The scheduled task uses the real lookup; check the same ids get pinned by running it against a stub.
-    await autoPin(
-      testDb(),
-      tripId,
-      added.map((i) => i.id),
-      find,
-    );
+    await autoPin(testDb(), tripId, [a.id, b.id], find);
     expect(find).toHaveBeenCalledTimes(1);
-    expect((await getItem(testDb(), owner, tripId, added[0]!.id, NOW)).coordinates?.source).toBe("lookup");
+    expect((await getItem(testDb(), owner, tripId, a.id, NOW)).coordinates?.source).toBe("lookup");
 
-    const moved = await updateItemByAi(
-      testDb(),
-      owner,
-      tripId,
-      added[0]!.id,
-      { location: "Ryōan-ji, Kyoto" },
-      NOW,
-      c.later,
-    );
+    const moved = await updateItemByAi(testDb(), owner, tripId, a.id, { location: "Ryōan-ji, Kyoto" }, NOW, c.later);
     expect(moved).toMatchObject({ clearedPin: true, item: { mapUrl: null } });
-    expect(c.tasks).toHaveLength(2);
-    await updateItemByAi(testDb(), owner, tripId, added[0]!.id, { notes: "Quiet garden" }, NOW, c.later);
-    expect(c.tasks).toHaveLength(2);
-
-    await createTripByAi(
-      testDb(),
-      owner,
-      {
-        trip: {
-          title: "Osaka",
-          destination: "Osaka, Japan",
-          startDate: "2026-12-01",
-          endDate: "2026-12-03",
-          timeZone: "Asia/Tokyo",
-        },
-        items: [
-          {
-            type: "meal",
-            title: "Okonomiyaki",
-            bookingStatus: "Not required",
-            localDate: "2026-12-01",
-            location: "Mizuno, Dōtonbori, Osaka",
-          },
-        ],
-      },
-      NOW,
-      c.later,
-    );
-    expect(c.tasks).toHaveLength(3);
+    expect(c.tasks).toHaveLength(1);
+    await updateItemByAi(testDb(), owner, tripId, a.id, { notes: "Quiet garden" }, NOW, c.later);
+    expect(c.tasks).toHaveLength(1);
   });
 
   it("the database refuses an automatic pin without a map link", async () => {

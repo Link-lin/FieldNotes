@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { BookingTaskDTO, TripSummaryDTO } from "@/shared/dto";
-import { Button, ButtonLink } from "@/components/ui/Button/Button";
+import { Button } from "@/components/ui/Button/Button";
 import { PlusIcon } from "@/components/ui/Icon/icons";
 import { cx } from "@/lib/cx";
 import { TripCard } from "./TripCard/TripCard";
@@ -24,7 +24,7 @@ type Props = {
 
 /**
  * ATLAS-2 / DASH-7: complete trip list in the 420 px side panel (and first on narrow screens).
- * Starts with "Your trips" and New trip (owners), then filters, cards, and Create from an AI plan at the foot.
+ * Starts with "Your trips" and New trip (owners), then filters and cards.
  */
 export function TripList({
   trips,
@@ -107,13 +107,6 @@ export function TripList({
           </ul>
         )}
       </div>
-      {hasTrips && canCreate ? (
-        <div className={styles.actionsFoot}>
-          <ButtonLink className={styles.aiPlan} href="/import" block>
-            Create from an AI plan
-          </ButtonLink>
-        </div>
-      ) : null}
     </section>
   );
 }

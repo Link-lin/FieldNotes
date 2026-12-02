@@ -57,11 +57,7 @@
   justify-items: start;
 }
 
-.actionsFoot {
-  padding-top: var(--space-1);
-}
-
-/* Primary New trip CTA and foot AI-plan link inherit Button's shared press treatment via tokens. */
+/* Primary New trip CTA inherits Button's shared press treatment via tokens. */
 .titleRow > .newTrip {
   background: var(--action-primary-bg);
   border-color: var(--action-primary-border);
@@ -71,12 +67,6 @@
 
 .titleRow > .newTrip:hover {
   background: var(--action-primary-bg);
-}
-
-.actionsFoot > .aiPlan {
-  min-height: 44px;
-  border-style: var(--ai-plan-border-style);
-  font-weight: var(--action-primary-weight);
 }
 
 @media (min-width: 1061px) and (min-height: 620px) {

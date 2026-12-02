@@ -2,7 +2,12 @@ import { sql, type Kysely } from "kysely";
 import { createDb } from "@/server/core/db/client";
 import type { DB } from "@/server/core/db/schema";
 import { actorFor, type Actor } from "@/server/auth/actor";
+import { itemDto } from "@/server/modules/items/items.mapper";
+import { insertItem } from "@/server/modules/items/items.repository";
+import { toValues } from "@/server/modules/items/items.rules";
+import type { PlanItemDTO } from "@/shared/dto";
 import type { ItemInput } from "@/shared/schemas";
+import { dateInZone } from "@/shared/time";
 
 let db: Kysely<DB> | null = null;
 export function testDb(): Kysely<DB> {
@@ -108,3 +113,19 @@ export const tripInput = {
   timeZone: "Asia/Tokyo",
   budget: { amount: "3500", currency: "USD" },
 };
+
+/** Inserts a validated AI-sourced draft item directly for DB tests (source='ai', price_source='ai' when priced). */
+export async function makeAiItem(
+  tripId: string,
+  input: ItemInput,
+  zone = tripInput.timeZone,
+  now = NOW,
+): Promise<PlanItemDTO> {
+  const values = toValues(input, null);
+  if ("path" in values) throw new Error(`Invalid test AI item: ${values.message}`);
+  if (input.plannedPrice) values.price_source = "ai";
+  const row = await testDb()
+    .transaction()
+    .execute((tx) => insertItem(tx, tripId, "ai", values));
+  return itemDto(row, zone, dateInZone(zone, now.getTime()));
+}

@@ -1,6 +1,6 @@
 import "server-only";
 import { HttpError } from "@/server/core/http/errors";
-import type { ImportLocationResult } from "@/shared/import";
+import type { PlaceLookupResult } from "@/shared/places";
 import { placeMatches, placeQueries, type GeocodeRow } from "./geocode.rules";
 
 /** Whether a Geoapify key is set, so places can be looked up at all. */
@@ -14,13 +14,13 @@ export async function findPlaceCandidates(
   location: string,
   destination: string,
   options: { pace?: () => Promise<void> } = {},
-): Promise<ImportLocationResult> {
+): Promise<PlaceLookupResult> {
   const key = process.env.GEOAPIFY_API_KEY?.trim();
   if (!key)
     throw new HttpError(
       503,
       "place_lookup_unavailable",
-      "Place lookup is not configured. Add a Geoapify API key, or import without map pins.",
+      "Place lookup is not configured. Add a Geoapify API key, or paste a map link.",
     );
   const signal = AbortSignal.timeout(15000);
   for (const query of placeQueries(location, destination)) {
@@ -35,18 +35,10 @@ export async function findPlaceCandidates(
     try {
       response = await fetch(url, { signal, cache: "no-store" });
     } catch {
-      throw new HttpError(
-        502,
-        "place_lookup_failed",
-        "Place lookup did not respond. Try again or import without map pins.",
-      );
+      throw new HttpError(502, "place_lookup_failed", "Place lookup did not respond. Try again or paste a map link.");
     }
     if (!response.ok)
-      throw new HttpError(
-        502,
-        "place_lookup_failed",
-        "Place lookup is unavailable. Try again or import without map pins.",
-      );
+      throw new HttpError(502, "place_lookup_failed", "Place lookup is unavailable. Try again or paste a map link.");
     let data: unknown;
     try {
       data = await response.json();
@@ -54,7 +46,7 @@ export async function findPlaceCandidates(
       throw new HttpError(
         502,
         "place_lookup_failed",
-        "Place lookup returned an invalid response. Try again or import without map pins.",
+        "Place lookup returned an invalid response. Try again or paste a map link.",
       );
     }
     const rows =

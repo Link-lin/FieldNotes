@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ImportLocationCandidate, ImportLocationResult } from "@/shared/import";
+import type { PlaceLookupCandidate, PlaceLookupResult } from "@/shared/places";
 import { coordinatesFromMapUrl, openStreetMapPointUrl, parseCoordinateText, providerLabel } from "@/shared/map-links";
 import { Button } from "@/components/ui/Button/Button";
 import { Field, FieldGrid } from "@/components/ui/Field/Field";
@@ -37,7 +37,7 @@ export function PlaceFields({
   disabled = false,
 }: Props) {
   const [finding, setFinding] = useState(false);
-  const [matches, setMatches] = useState<ImportLocationCandidate[]>([]);
+  const [matches, setMatches] = useState<PlaceLookupCandidate[]>([]);
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -57,7 +57,7 @@ export function PlaceFields({
     setFinding(true);
     setMessage(null);
     setMatches([]);
-    const result = await api<ImportLocationResult>("POST", "/api/places/resolve", {
+    const result = await api<PlaceLookupResult>("POST", "/api/places/resolve", {
       location,
       destination: tripDestination,
     });
