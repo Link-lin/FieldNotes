@@ -108,6 +108,7 @@ export function Globe({
   const { theme } = useTheme();
   const colorsRef = useRef<GlobeColors | null>(null);
   const drawRef = useRef<() => void>(() => {});
+  const scheduleThemeRedrawRef = useRef<() => void>(() => {});
   const wakeRef = useRef<() => void>(() => {});
   const onSelectRef = useRef(onSelect);
 
@@ -127,8 +128,10 @@ export function Globe({
       s.dpr = Math.min(window.devicePixelRatio || 1, 2);
       s.w = r.width;
       s.h = r.height;
-      el!.width = Math.round(r.width * s.dpr);
-      el!.height = Math.round(r.height * s.dpr);
+      const cw = Math.round(r.width * s.dpr);
+      const ch = Math.round(r.height * s.dpr);
+      if (el!.width !== cw) el!.width = cw;
+      if (el!.height !== ch) el!.height = ch;
       // The globe is centred in the stage, which matches the globe container.
       const st = stage.current?.getBoundingClientRect();
       s.sx = st ? st.left - r.left : 0;
@@ -357,10 +360,19 @@ export function Globe({
     window.addEventListener("pointercancel", onCancel);
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("keydown", onKey);
-    const ro = new ResizeObserver(() => {
-      layout();
-      draw();
-    });
+    let pendingRedraw = 0;
+    const scheduleLayoutAndDraw = () => {
+      if (pendingRedraw) return;
+      pendingRedraw = requestAnimationFrame(() => {
+        pendingRedraw = 0;
+        layout();
+        colorsRef.current = readGlobeColors();
+        draw();
+      });
+    };
+    scheduleThemeRedrawRef.current = scheduleLayoutAndDraw;
+
+    const ro = new ResizeObserver(scheduleLayoutAndDraw);
     ro.observe(wrap.current!);
     if (stage.current) ro.observe(stage.current);
     const statusCardEl = wrap.current?.parentElement?.querySelector<HTMLElement>("[data-status-card]");
@@ -442,6 +454,7 @@ export function Globe({
     return () => {
       unmounted = true;
       if (frame) cancelAnimationFrame(frame);
+      if (pendingRedraw) cancelAnimationFrame(pendingRedraw);
       cancelAnimationFrame(s.anim);
       ro.disconnect();
       el.removeEventListener("pointerdown", onDown);
@@ -462,27 +475,20 @@ export function Globe({
     data.current = { trips, selectedId, groups: groupsOf(trips) };
     drawRef.current();
   }, [trips, selectedId, initialTripId]);
-  // Re-read role tokens and redraw on the next animation frame whenever the active theme changes
-  // (THEME-3) so the View Transition snapshot frame stays fast (< 50 ms) while still crossfading cleanly.
+  // Re-read role tokens and coalesce with any StatusCard resize into one rAF redraw whenever the
+  // active theme changes (THEME-3), keeping theme-switch frames fast at full DPR.
   useEffect(() => {
     let cancelled = false;
-    const raf = requestAnimationFrame(() => {
-      if (cancelled) return;
-      invalidateGlobeBaseCache(getCache());
-      colorsRef.current = readGlobeColors();
-      drawRef.current();
-      if (document.fonts && document.fonts.status !== "loaded") {
-        void document.fonts.ready.then(() => {
-          if (cancelled) return;
-          invalidateGlobeBaseCache(getCache());
-          colorsRef.current = readGlobeColors();
-          drawRef.current();
-        });
-      }
-    });
+    scheduleThemeRedrawRef.current();
+    if (document.fonts && document.fonts.status !== "loaded") {
+      void document.fonts.ready.then(() => {
+        if (cancelled) return;
+        invalidateGlobeBaseCache(getCache());
+        scheduleThemeRedrawRef.current();
+      });
+    }
     return () => {
       cancelled = true;
-      cancelAnimationFrame(raf);
     };
   }, [theme]);
   useEffect(() => {

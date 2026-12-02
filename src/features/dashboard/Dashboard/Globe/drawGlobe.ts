@@ -341,8 +341,8 @@ export function drawGlobe(
   const R = (narrow ? Math.min(s.sw * 0.44, s.sh * 0.46) : Math.min(s.sh * 0.43, s.sw * 0.42)) * s.zoom;
   // When a floating StatusCard occupies the top-left corner on wide screens, nudge the sphere right
   // within the stage's spare margin so top-left markers and flags stay clear of the card.
-  const spareRight = s.cardKeepOut && s.zoom <= 1.05 ? Math.max(0, (s.sw - R * 2.26) / 2 - 16) : 0;
-  const cardShiftX = Math.min(56, spareRight);
+  const spareRight = s.cardKeepOut && s.zoom <= 1.05 ? Math.max(0, (s.sw - R * 2.26) / 2 - 12) : 0;
+  const cardShiftX = Math.min(84, spareRight);
   const cx = s.sx + s.sw / 2 + cardShiftX;
   const cy = s.sy + s.sh / 2;
   projection.scale(R).translate([cx, cy]).rotate([s.rot[0], s.rot[1]]);
