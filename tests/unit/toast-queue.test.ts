@@ -97,4 +97,12 @@ describe("toast queue (quiet action vs Undo)", () => {
     expect(s2.current?.message).toBe("Still couldn't save theme.");
     expect(s2.pendingQuiet).toBeNull();
   });
+
+  it("preserves after-header placement across queueing and promotion", () => {
+    const afterHeader = { ...THEME_ERR, placement: "after-header" as const };
+    const s1 = enqueueToast(EMPTY_TOAST_STATE, UNDO, 1);
+    const s2 = enqueueToast(s1, afterHeader, 2);
+    const s3 = dismissToast(s2);
+    expect(s3.current?.placement).toBe("after-header");
+  });
 });
