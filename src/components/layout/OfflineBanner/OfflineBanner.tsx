@@ -1,7 +1,9 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
 import { WifiOffIcon } from "@/components/ui/Icon/icons";
+import { CACHEABLE_TRIP_PATH_RE, cacheTripForOffline } from "@/lib/offline-cache";
 import styles from "./OfflineBanner.module.css";
 
 function subscribeOnline(callback: () => void): () => void {
@@ -19,16 +21,23 @@ function getOfflineSnapshot(): boolean {
 }
 
 /**
- * TRIP-13: registers the privacy-safe read-only Service Worker (/sw.js) and displays a calm
- * non-blocking banner whenever the browser is offline.
+ * TRIP-13: registers the privacy-safe read-only Service Worker (/sw.js), asks it to cache
+ * viewed trip pages on both initial load and client-side App Router navigations, and displays
+ * a calm non-blocking banner whenever the browser is offline.
  */
 export function OfflineBanner() {
+  const pathname = usePathname();
   const offline = useSyncExternalStore(subscribeOnline, getOfflineSnapshot, () => false);
 
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (offline || !pathname || !CACHEABLE_TRIP_PATH_RE.test(pathname)) return;
+    void cacheTripForOffline(pathname);
+  }, [pathname, offline]);
 
   useEffect(() => {
     const root = document.documentElement;

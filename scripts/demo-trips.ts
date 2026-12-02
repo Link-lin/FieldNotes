@@ -181,7 +181,7 @@ export function demoTrips(today: string): TripSpec[] {
       },
       {
         type: "lodging",
-        title: "Check in: Outrigger Reef Waikiki (3 nights)",
+        title: "Check in: Outrigger Reef Waikiki",
         location: "2169 Kalia Rd, Honolulu, HI 96815",
         // Google place link with @lat,lon and tracking parameters that are stripped on save.
         mapUrl:
@@ -244,8 +244,10 @@ export function demoTrips(today: string): TripSpec[] {
         type: "meal",
         title: "Garlic shrimp at Giovanni's",
         location: "Giovanni's Shrimp Truck, Kahuku",
+        // ~49 km from Diamond Head, 25 min after the hike ends: triggers a realistic PLAN-8 tight_transfer check.
+        mapUrl: "21.67880, -157.94990",
         date: d(1),
-        time: "17:00",
+        time: "15:25",
         bookingStatus: "not_required",
         price: usd("32", "estimate"),
         ai: true,
@@ -710,6 +712,7 @@ export function demoTrips(today: string): TripSpec[] {
         location: "Bukchon Hanok Village, Seoul",
         date: addDays(today, 90),
         time: "15:00",
+        durationMinutes: 2880, // covers both nights of the 2-night Seoul trip (0 PLAN-8 sanity warnings)
         bookingStatus: "needs_booking",
         price: { amount: "380000", currency: "KRW", label: "quote" },
       },

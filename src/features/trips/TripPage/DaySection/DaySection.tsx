@@ -270,7 +270,7 @@ export function DaySection({
                 <span className={styles.stayPrefix}>Staying at:</span>
                 <strong className={styles.stayTitle}>{stay.title}</strong>
                 <span className={cx("mono", styles.stayNight)}>
-                  · Night {stay.nightIndex} of {stay.totalNights}
+                  Night {stay.nightIndex} of {stay.totalNights}
                 </span>
               </span>
               {stay.bookingStatus === "booked" ? (

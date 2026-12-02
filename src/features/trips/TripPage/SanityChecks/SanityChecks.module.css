@@ -1,4 +1,4 @@
-/* PLAN-8: collapsible schedule sanity checks drawer using role tokens only. */
+/* PLAN-8: collapsible schedule sanity checks drawer using role tokens only (no [data-theme] overrides). */
 .wrap {
   display: grid;
   justify-items: start;
@@ -16,9 +16,14 @@
   border: var(--stroke) solid var(--caution-ink);
   background: var(--caution-soft);
   color: var(--caution-ink);
+  box-shadow: var(--button-shadow);
   font-size: var(--text-sm);
   font-weight: 600;
-  transition: background var(--dur-fast), border-color var(--dur-fast), transform var(--button-press-dur) var(--ease-spring);
+  transition:
+    background var(--dur-fast),
+    border-color var(--dur-fast),
+    box-shadow var(--button-press-dur) var(--ease-spring),
+    transform var(--button-press-dur) var(--ease-spring);
 }
 
 .toggle:hover {
@@ -28,6 +33,7 @@
 
 .toggle:active {
   transform: var(--button-press);
+  box-shadow: var(--button-shadow-active);
 }
 
 .toggle svg {
@@ -71,8 +77,8 @@
   gap: var(--space-2) var(--space-3);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
-  border: var(--stroke) solid var(--rule);
-  background: var(--surface-inset);
+  border: var(--stroke) solid var(--card-outline);
+  background: var(--surface-raised);
 }
 
 .jumpBtn {
@@ -152,28 +158,6 @@
   width: 12px;
   height: 12px;
   flex: none;
-}
-
-:global([data-theme="paper"]) .row {
-  background: var(--surface-raised);
-}
-
-:global([data-theme="archipelago"]) .toggle {
-  border-color: var(--ink);
-  box-shadow: var(--button-shadow);
-}
-
-:global([data-theme="archipelago"]) .toggle:active {
-  box-shadow: var(--button-shadow-active);
-}
-
-:global([data-theme="archipelago"]) .panel {
-  border-color: var(--ink);
-  box-shadow: var(--shadow);
-}
-
-:global([data-theme="archipelago"]) .row {
-  border-color: var(--ink);
 }
 
 @media (max-width: 600px) {

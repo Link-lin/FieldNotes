@@ -85,8 +85,10 @@ export function TripHeader({
   const router = useRouter();
   // The cover open at full size, by version: one replaced or removed elsewhere closes it.
   const [viewing, setViewing] = useState<string | null>(null);
+  const [failedCoverVersion, setFailedCoverVersion] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const showVisual = !compact;
+  const showCover = Boolean(trip.cover && failedCoverVersion !== trip.cover.version);
   const facts = tripHeaderFacts(trip);
   const singleDay = activeDay !== "all" ? activeDay : null;
 
@@ -240,7 +242,7 @@ export function TripHeader({
           ) : null}
         </div>
         <UpNext className={styles.upNext} trip={trip} items={items} onOpen={onOpenEvent} compact={compact} />
-        {showVisual && !trip.cover ? (
+        {showVisual && !showCover ? (
           <Stamp
             className={styles.stamp}
             city={trip.destination.split(",")[0] ?? trip.destination}
@@ -249,7 +251,7 @@ export function TripHeader({
             status={trip.status}
           />
         ) : null}
-        {showVisual && trip.cover ? (
+        {showVisual && showCover && trip.cover ? (
           <button
             type="button"
             className={styles.cover}
@@ -257,7 +259,11 @@ export function TripHeader({
             onClick={() => setViewing(trip.cover?.version ?? null)}
             aria-label="Show the trip's cover"
           >
-            <TripCover cover={trip.cover} size="small" />
+            <TripCover
+              cover={trip.cover}
+              size="small"
+              onError={() => setFailedCoverVersion(trip.cover?.version ?? null)}
+            />
           </button>
         ) : null}
       </header>

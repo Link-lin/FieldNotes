@@ -133,6 +133,7 @@ export function computeTripSanityChecks(
   // Group timed items by timelineDate for overlap and tight-transfer checks.
   const overlapSlotsByDate = new Map<string, TimedSlot[]>();
   const nonFlightSlotsByDate = new Map<string, TimedSlot[]>();
+  const flightStartMsAll: number[] = [];
 
   for (const item of items) {
     if (!item.timelineDate || !isDate(item.timelineDate) || !item.sortInstant) continue;
@@ -140,10 +141,11 @@ export function computeTripSanityChecks(
     if (!Number.isFinite(startMs)) continue;
 
     if (item.type === "flight") {
+      flightStartMsAll.push(startMs);
       const arrMs = resolveFlightArrivalMs(item);
-      if (arrMs === null || arrMs <= startMs) continue;
+      const endMs = arrMs !== null && arrMs > startMs ? arrMs : null;
       const list = overlapSlotsByDate.get(item.timelineDate);
-      const slot: TimedSlot = { item, startMs, endMs: arrMs };
+      const slot: TimedSlot = { item, startMs, endMs };
       if (list) list.push(slot);
       else overlapSlotsByDate.set(item.timelineDate, [slot]);
       continue;
@@ -216,7 +218,7 @@ export function computeTripSanityChecks(
     }
   }
 
-  // 3. Tight transfers between consecutive timed non-flight items
+  // 3. Tight transfers between consecutive timed non-flight items (skipping pairs separated by a flight)
   for (const [date, slots] of nonFlightSlotsByDate) {
     slots.sort(compareSlots);
     for (let i = 0; i < slots.length - 1; i++) {
@@ -226,6 +228,7 @@ export function computeTripSanityChecks(
       if (a.endMs === null) continue;
       const gapMs = b.startMs - a.endMs;
       if (gapMs < 0 || gapMs >= TIGHT_TRANSFER_MAX_GAP_MS) continue;
+      if (flightStartMsAll.some((depMs) => depMs >= a.endMs! && depMs <= b.startMs)) continue;
       const km = haversineKm(
         [a.item.coordinates.latitude, a.item.coordinates.longitude],
         [b.item.coordinates.latitude, b.item.coordinates.longitude],

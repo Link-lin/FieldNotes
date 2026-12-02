@@ -243,6 +243,42 @@ describe("PUT /api/trips/[tripId]/days/[date] (PLAN-7)", () => {
         )
       ).status,
     ).toBe(422);
+    // Date outside trip range with no item on that date -> 422
+    expect(
+      (
+        await dayRoute.PUT(
+          jsonReq("PUT", `/api/trips/${t.id}/days/9999-12-31`, { title: "Way off" }),
+          ctx({ tripId: t.id, date: "9999-12-31" }),
+        )
+      ).status,
+    ).toBe(422);
+    // Date outside trip range WITH a live item on that date -> 200
+    await createItem(testDb(), owner, t.id, event({ localDate: "2026-11-14", localTime: "20:00" }));
+    expect(
+      (
+        await dayRoute.PUT(
+          jsonReq("PUT", `/api/trips/${t.id}/days/2026-11-14`, { title: "Night before" }),
+          ctx({ tripId: t.id, date: "2026-11-14" }),
+        )
+      ).status,
+    ).toBe(200);
+    // NUL byte in title or note -> 422 (never 500 from Postgres)
+    expect(
+      (
+        await dayRoute.PUT(
+          jsonReq("PUT", `/api/trips/${t.id}/days/2026-11-15`, { title: "Bad\u0000title" }),
+          ctx({ tripId: t.id, date: "2026-11-15" }),
+        )
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await dayRoute.PUT(
+          jsonReq("PUT", `/api/trips/${t.id}/days/2026-11-15`, { note: "Bad\u0000note" }),
+          ctx({ tripId: t.id, date: "2026-11-15" }),
+        )
+      ).status,
+    ).toBe(422);
     expect(
       (
         await dayRoute.PUT(
@@ -422,13 +458,18 @@ describe("AI Planner context includes day notes (PLAN-7 + CHAT-3)", () => {
     vi.unstubAllEnvs();
   });
 
-  it("includes persisted day titles and notes in the live trip snapshot sent to the AI provider", async () => {
+  it("includes persisted day titles and notes in the live trip snapshot and omits orphaned off-trip notes", async () => {
     const owner = await makeActor("owner@example.com", "Link");
     const t = await createTrip(testDb(), owner, tripInput, NOW);
     await upsertDayNote(testDb(), owner, t.id, "2026-11-15", {
       title: "Higashiyama & Gion",
       note: "Wear slip-on shoes for temples",
     });
+    // Simulate an orphaned note left behind after shrinking trip dates.
+    await testDb()
+      .insertInto("trip_day_notes")
+      .values({ trip_id: t.id, local_date: "2027-01-01", title: "Orphaned date", note: "Should be excluded" })
+      .execute();
 
     session.actor = owner;
     const res = await chatRoute.POST(
@@ -444,5 +485,7 @@ describe("AI Planner context includes day notes (PLAN-7 + CHAT-3)", () => {
     expect(instructions).toContain("Higashiyama & Gion");
     expect(instructions).toContain("Wear slip-on shoes for temples");
     expect(instructions).toContain('"2026-11-15"');
+    expect(instructions).not.toContain("Orphaned date");
+    expect(instructions).not.toContain("Should be excluded");
   });
 });

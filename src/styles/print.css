@@ -9,10 +9,11 @@
 
   html,
   body {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
     background: #fff !important;
     color: #111 !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
   }
 
   body::before {
@@ -35,7 +36,7 @@
     display: none !important;
   }
 
-  /* Strip shadows and heavy theme decorations for crisp paper/PDF output. */
+  /* Strip shadows, transforms, and theme decorations for crisp paper/PDF output. */
   section,
   article,
   aside,
@@ -48,12 +49,22 @@
     transition: none !important;
   }
 
+  /* Ensure timeline & day sections stay strictly inside A4/Letter page margins (zero overflow). */
+  [data-timeline] {
+    margin-left: 12px !important;
+    padding-left: 20px !important;
+    border-left: 1px solid #bbb !important;
+    max-width: calc(100% - 12px) !important;
+  }
+
   [data-day-section] {
+    max-width: 100%;
     background: #fff !important;
     border: 0 !important;
     border-top: 1px solid #ccc !important;
     border-radius: 0 !important;
     padding: 12px 0 6px !important;
+    color: #111 !important;
   }
 
   [data-day-section]:first-child {
@@ -66,9 +77,33 @@
     page-break-after: avoid;
   }
 
+  /* Neutralize theme accents into crisp print monochrome. */
+  [data-stop-num] {
+    background: #fff !important;
+    color: #111 !important;
+    border: 1.5px solid #111 !important;
+  }
+
+  [data-tag] {
+    background: #fff !important;
+    color: #222 !important;
+    border: 1px solid #777 !important;
+  }
+
+  [data-flight-card] {
+    background: #f7f7f7 !important;
+    color: #111 !important;
+    border: 1px solid #888 !important;
+  }
+
+  [data-flight-card] * {
+    color: #111 !important;
+    border-color: #bbb !important;
+  }
+
   [data-stay-strip] button {
     background: #f7f7f7 !important;
-    border: 1px solid #ccc !important;
+    border: 1px solid #999 !important;
     color: #111 !important;
   }
 
@@ -76,6 +111,11 @@
     background: #f7f7f7 !important;
     border-left: 3px solid #444 !important;
     color: #222 !important;
+  }
+
+  [data-day-section][data-outside="true"] .mono,
+  h1 em {
+    color: #333 !important;
   }
 
   a {

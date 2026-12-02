@@ -366,6 +366,7 @@ export const accountThemeSchema = z
 const optionalDayNoteText = (max: number) =>
   z
     .string()
+    .refine((v) => !v.includes("\u0000"), { message: "Remove unsupported control characters." })
     .trim()
     .max(max, { message: `Keep it to ${max} characters or fewer.` })
     .nullable()

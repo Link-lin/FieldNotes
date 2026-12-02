@@ -192,6 +192,11 @@
   /* Archipelago sea wave layer: GPU-composited translate3d, hidden in other themes, paused 10 s after last interaction. */
   body::before { content: ""; display: var(--wave-layer); position: fixed; inset: 0 -80px 0 0; background-image: var(--surface-pattern); background-repeat: repeat; pointer-events: none; z-index: -1; will-change: transform; animation: var(--wave-drift); }
   :root[data-wave-drift="paused"] body::before { animation-play-state: paused; }
+  /* TRIP-13: visually dim explicit write controls while offline (read-only mode); api() also blocks writes cleanly. */
+  :root[data-offline="true"] :where([data-add-top], [data-add-day], [data-fab], [data-edit-trip], [data-share-trip], [data-ai-planner], [data-day-note-btn], [data-ask-day-ai], [data-fill-day-ai], [data-sanity-ask-ai], [data-review-all], [data-menu]) {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
   button, input, select, textarea { font: inherit; color: inherit; }
   input:where([type="checkbox"], [type="radio"]) { appearance: var(--check-appearance); -webkit-appearance: var(--check-appearance); width: var(--check-size); height: var(--check-size); flex: none; border: var(--check-border); background: var(--check-bg); vertical-align: middle; cursor: pointer; }
   input[type="checkbox"] { border-radius: calc(var(--radius-xs) / 2); }

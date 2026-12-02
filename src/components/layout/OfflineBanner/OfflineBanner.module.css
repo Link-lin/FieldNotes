@@ -1,3 +1,4 @@
+/* TRIP-13: calm offline read-only banner using role tokens only (no [data-theme] overrides). */
 .banner {
   display: flex;
   align-items: center;
@@ -16,8 +17,4 @@
   width: 15px;
   height: 15px;
   flex: none;
-}
-
-:global([data-theme="archipelago"]) .banner {
-  border-bottom-color: var(--ink);
 }

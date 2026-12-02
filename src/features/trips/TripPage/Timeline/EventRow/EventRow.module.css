@@ -62,12 +62,16 @@
     padding-block: 8px;
   }
 
+  .event::after {
+    display: none !important;
+  }
+
   .event[data-editable="true"] > :is(.time, .title, .flight) {
     margin-right: 0;
   }
 
   .open {
-    display: none;
+    display: none !important;
   }
 
   .placeName {

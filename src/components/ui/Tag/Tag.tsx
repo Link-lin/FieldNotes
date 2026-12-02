@@ -13,5 +13,9 @@ export function Tag({
   className?: string;
   children: React.ReactNode;
 }) {
-  return <span className={cx(styles.tag, styles[tone], className)}>{children}</span>;
+  return (
+    <span className={cx(styles.tag, styles[tone], className)} data-tag={tone}>
+      {children}
+    </span>
+  );
 }

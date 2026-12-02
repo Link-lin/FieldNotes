@@ -301,6 +301,7 @@ export async function deleteTrip(db: Kysely<DB>, actor: Actor, tripId: string, e
 
 /**
  * PLAN-7: set or clear a day's optional headline and reminder note.
+ * Accepts dates within the trip's [start_date, end_date] or dates that currently hold a live item.
  * Runs under the trip lock and bumps `trips.version` so live updates (TRIP-11) propagate.
  */
 export async function upsertDayNote(
@@ -314,6 +315,15 @@ export async function upsertDayNote(
     const { trip } = await requireTripEditor(tx, actor, tripId, true);
     if (!isDate(localDate)) {
       throw invalid([{ path: "date", code: "invalid", message: "Use a real date (YYYY-MM-DD)." }]);
+    }
+    const inTripRange = localDate >= trip.start_date && localDate <= trip.end_date;
+    if (!inTripRange) {
+      const today = dateInZone(trip.time_zone, Date.now());
+      const rows = await liveItems(tx, trip.id);
+      const hasItemOnDate = rows.some((row) => itemDto(row, trip.time_zone, today).timelineDate === localDate);
+      if (!hasItemOnDate) {
+        throw invalid([{ path: "date", code: "out_of_range", message: "Choose a date on this trip." }]);
+      }
     }
     const title = input.title?.trim() || null;
     const note = input.note?.trim() || null;

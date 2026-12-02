@@ -122,7 +122,9 @@ describe("test trips seed", () => {
     expect(continuingLodgingForDate(lodgingByNight, addDays(detail.trip.startDate, 1)).length).toBeGreaterThanOrEqual(
       1,
     );
-    expect(computeTripSanityChecks(detail.trip, items).length).toBeGreaterThanOrEqual(1);
+    const warnings = computeTripSanityChecks(detail.trip, items);
+    expect(warnings.some((w) => w.kind === "overlap")).toBe(true);
+    expect(warnings.some((w) => w.kind === "tight_transfer")).toBe(true);
   });
 
   it("adds sharing entries in every state, a shared trip, a past trip over budget and an empty trip", async () => {
@@ -183,6 +185,9 @@ describe("test trips seed", () => {
     expect(kyoto.trip.role).toBe("viewer");
     expect(kyoto.budgetComparison).toMatchObject({ currency: "JPY", over: true });
     expect((await getTripDetail(testDb(), owner, ids[LISBON_TITLE]!, NOW)).items).toHaveLength(0);
+    // Seoul is a clean multi-night trip with zero sanity-check warnings.
+    const seoul = await getTripDetail(testDb(), owner, ids[SEOUL_TITLE]!, NOW);
+    expect(computeTripSanityChecks(seoul.trip, seoul.items)).toEqual([]);
 
     // Happening now: day 2 of 3, and Up next skips today's sunrise (10:00 in Hawaii) for tonight's dinner.
     expect(byTitle[KAUAI_TITLE]).toMatchObject({ role: "owner", status: "ongoing", dayIndex: 2, dayCount: 3 });

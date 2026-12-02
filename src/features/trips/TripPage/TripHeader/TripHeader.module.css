@@ -122,7 +122,9 @@
   left: 0;
   right: auto;
   top: calc(100% + 6px);
+  width: 224px;
   min-width: 224px;
+  max-width: calc(100vw - 32px);
 }
 
 .keyCap {
@@ -631,6 +633,24 @@
     white-space: nowrap;
   }
 
+  /* Position Export popup inside [16, 374] for every role & theme without colliding with Menu pop-in transform. */
+  .actions > .exportMenu:last-child .exportPopup {
+    left: auto;
+    right: 0;
+  }
+
+  .actions > .exportMenu:first-child .exportPopup {
+    left: 0;
+    right: auto;
+  }
+
+  /* Editor with globe (4 items: row 2 has AI | Export | Globe): center Export popup cleanly via margin-left. */
+  .actions:has(> :nth-child(4):last-child) > .exportMenu:nth-child(3) .exportPopup {
+    left: 50%;
+    right: auto;
+    margin-left: -112px;
+  }
+
   /* Instrument: round keys in neat balanced rows (1-4 on one row, 5-6 in two 3-column rows so labels never crowd). */
   :global([data-theme="instrument"]) .actions {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -671,9 +691,25 @@
     display: grid;
   }
 
-  :global([data-theme="instrument"]) .exportPopup {
+  /* Instrument Owner with globe (6 items, Export in col 2 of 3): center safely without transform. */
+  :global([data-theme="instrument"]) .actions:has(> :nth-child(6):last-child) > .exportMenu .exportPopup {
     left: 50%;
-    transform: translateX(-50%);
+    right: auto;
+    margin-left: -112px;
+  }
+
+  /* Instrument Editor with globe (4 items, Export in col 3 of 4): align right edge to col 3 so popup stays in [60, 284]. */
+  :global([data-theme="instrument"]) .actions:has(> :nth-child(4):last-child) > .exportMenu .exportPopup {
+    left: auto;
+    right: 0;
+    margin-left: 0;
+  }
+
+  /* Instrument Viewer (Export is first child): align left edge to col 1 so popup stays in [16, 240]. */
+  :global([data-theme="instrument"]) .actions > .exportMenu:first-child .exportPopup {
+    left: 0;
+    right: auto;
+    margin-left: 0;
   }
 }
 

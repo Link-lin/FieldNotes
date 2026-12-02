@@ -168,7 +168,7 @@ describe("computeTripSanityChecks (PLAN-8)", () => {
     expect(overlaps[1]!.detail).toContain("same time");
   });
 
-  it("uses [depMs, arrMs] for complete flights and skips incomplete flights in overlap checks", () => {
+  it("uses [depMs, arrMs] for complete flights and flags exact-start collisions even when arrival is missing", () => {
     const completeFlight = makeItem({
       id: "flt-1",
       type: "flight",
@@ -196,16 +196,16 @@ describe("computeTripSanityChecks (PLAN-8)", () => {
     const incompleteFlight = makeItem({
       id: "flt-2",
       type: "flight",
-      title: "Placeholder Flight",
+      title: "Departure-Only Flight",
       timelineDate: "2026-12-15",
-      sortInstant: "2026-12-15T01:00:00.000Z",
+      sortInstant: "2026-12-15T05:00:00.000Z", // 14:00 Tokyo
       flightDetails: {
         plannedDepartureDate: null,
         airline: null,
         flightNumber: null,
         departure: {
           airportCode: "NRT",
-          localDateTime: "2026-12-15T10:00",
+          localDateTime: "2026-12-15T14:00",
           timeZone: "Asia/Tokyo",
           timeDisambiguation: null,
         },
@@ -222,17 +222,95 @@ describe("computeTripSanityChecks (PLAN-8)", () => {
       type: "meal",
       title: "Mid-flight Lunch",
       timelineDate: "2026-12-15",
-      sortInstant: "2026-12-15T02:00:00.000Z", // 11:00 Tokyo
+      sortInstant: "2026-12-15T02:00:00.000Z", // 11:00 Tokyo (inside flt-1)
       durationMinutes: 60,
+    });
+    const sameStartAsIncompleteFlight = makeItem({
+      id: "clash-14",
+      type: "activity",
+      title: "14:00 Check-in Clash",
+      timelineDate: "2026-12-15",
+      sortInstant: "2026-12-15T05:00:00.000Z", // 14:00 Tokyo (exact start clash with flt-2)
+      durationMinutes: 30,
+    });
+    const afterIncompleteFlight = makeItem({
+      id: "after-14",
+      type: "activity",
+      title: "14:30 Activity",
+      timelineDate: "2026-12-15",
+      sortInstant: "2026-12-15T05:30:00.000Z", // 14:30 Tokyo (should NOT falsely interval-overlap flt-2)
+      durationMinutes: 30,
     });
 
     const warnings = computeTripSanityChecks({ startDate: "2026-12-15", endDate: "2026-12-15" }, [
       completeFlight,
       incompleteFlight,
       conflictingLunch,
+      sameStartAsIncompleteFlight,
+      afterIncompleteFlight,
     ]);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatchObject({ kind: "overlap", itemIds: ["flt-1", "lunch"] });
+    expect(warnings).toHaveLength(2);
+    expect(warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "overlap", itemIds: ["flt-1", "lunch"] }),
+        expect.objectContaining({ kind: "overlap", itemIds: ["clash-14", "flt-2"] }),
+      ]),
+    );
+  });
+
+  it("skips tight-transfer warnings when a timed flight sits between two ground items", () => {
+    const hnlCoords = { latitude: 21.3187, longitude: -157.9225, source: "map_link" as const };
+    const lihCoords = { latitude: 21.976, longitude: -159.339, source: "map_link" as const };
+
+    const returnCar = makeItem({
+      id: "hnl-car",
+      type: "transport",
+      title: "Return HNL rental car",
+      timelineDate: "2026-12-15",
+      sortInstant: "2026-12-15T19:00:00.000Z",
+      durationMinutes: 30,
+      coordinates: hnlCoords,
+    });
+    const interIslandFlight = makeItem({
+      id: "hnl-lih",
+      type: "flight",
+      title: "HNL → LIH",
+      timelineDate: "2026-12-15",
+      sortInstant: "2026-12-15T19:35:00.000Z",
+      flightDetails: {
+        plannedDepartureDate: null,
+        airline: "Hawaiian",
+        flightNumber: "HA 101",
+        departure: {
+          airportCode: "HNL",
+          localDateTime: "2026-12-15T09:35",
+          timeZone: "Pacific/Honolulu",
+          timeDisambiguation: null,
+        },
+        arrival: {
+          airportCode: "LIH",
+          localDateTime: "2026-12-15T10:05",
+          timeZone: "Pacific/Honolulu",
+          timeDisambiguation: null,
+        },
+      },
+    });
+    const pickupCar = makeItem({
+      id: "lih-car",
+      type: "transport",
+      title: "Pick up LIH rental car",
+      timelineDate: "2026-12-15",
+      sortInstant: "2026-12-15T20:10:00.000Z",
+      durationMinutes: 30,
+      coordinates: lihCoords,
+    });
+
+    const warnings = computeTripSanityChecks({ startDate: "2026-12-15", endDate: "2026-12-15" }, [
+      returnCar,
+      interIslandFlight,
+      pickupCar,
+    ]);
+    expect(warnings.filter((w) => w.kind === "tight_transfer")).toEqual([]);
   });
 
   it("checks missing lodging nights on multi-day trips and skips single-day trips", () => {

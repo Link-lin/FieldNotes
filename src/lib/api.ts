@@ -1,4 +1,5 @@
 import type { ApiError, FieldError } from "@/shared/dto";
+import { clearOfflineTripCache } from "@/lib/offline-cache";
 
 export type ApiResult<T> =
   { ok: true; data: T } | { ok: false; status: number; code: string; message: string; fields: FieldError[] };
@@ -81,6 +82,10 @@ async function call<T>(
     payload = null;
   }
   if (res.ok) return { ok: true, data: payload as T };
+  if (res.status === 401) {
+    // Session ended: purge any cached private trip pages immediately (TRIP-13).
+    void clearOfflineTripCache();
+  }
   const err = (payload as ApiError | null)?.error;
   // A 401 means the session ended; the caller shows the message and the next navigation goes to sign-in.
   return {
