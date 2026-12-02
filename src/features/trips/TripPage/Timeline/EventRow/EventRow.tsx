@@ -30,6 +30,8 @@ type Props = {
   onReview: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  /** Currently open in the docked EventPanel (highlights the row cleanly). */
+  selected?: boolean;
   /** Pending AI edit proposal targeting this row (CHAT-4). */
   pendingEdit?: ProposedEdit | null;
   /** Pending AI deletion proposal targeting this row (CHAT-4). */
@@ -63,6 +65,7 @@ export function EventRow({
   onReview,
   onDuplicate,
   onDelete,
+  selected = false,
   pendingEdit = null,
   pendingDelete = null,
   proposalBusy = false,
@@ -82,6 +85,7 @@ export function EventRow({
       data-numbered={!!num}
       data-editable={canEdit}
       data-menu-open={menuOpen}
+      data-selected={selected ? "true" : undefined}
       data-proposed-edit={pendingEdit ? "true" : undefined}
       data-proposed-delete={pendingDelete ? "true" : undefined}
     >
@@ -91,6 +95,7 @@ export function EventRow({
         className={styles.open}
         data-details={item.id}
         aria-haspopup="dialog"
+        aria-current={selected ? "true" : undefined}
         aria-label={`Details for ${item.title}`}
         onClick={onOpen}
       />

@@ -27,8 +27,8 @@ import { WhenSection } from "./WhenSection/WhenSection";
 import { bookingForType, saveEventFields } from "./event-edit";
 import styles from "./EventPanel.module.css";
 
-/** Asked before the panel goes away by other means (browser Back): true to let it go, false after asking about unsaved changes. */
-export type PanelGuard = () => boolean;
+/** Asked before the panel goes away or switches to another event/form: true to proceed now, false after running/asking about unsaved changes. */
+export type PanelGuard = (proceed?: () => void) => boolean;
 
 type Props = {
   trip: TripDetailDTO["trip"];
@@ -64,7 +64,8 @@ type Props = {
   recentCurrencies: string[];
   /** Opened with the row menu's Edit event: the title starts open. */
   focusTitle?: boolean;
-  presentation?: "panel" | "page";
+  presentation?: "panel" | "dock" | "page";
+  className?: string;
   triggerSelector?: string;
   guardRef?: React.RefObject<PanelGuard | null>;
 };
@@ -134,13 +135,17 @@ export function EventPanel(props: Props) {
     if (focusTitle) ref.current?.querySelector<HTMLElement>("#ev-title")?.focus();
   }, [focusTitle]);
 
-  // Browser Back while the panel is open (TRIP-1): it closes at once when nothing is saving or unsaved, notes included;
-  // otherwise it stays and goes the way the close button does (wait, ask, save the notes).
+  // Browser Back or switching events while docked (TRIP-1): proceed immediately when clean,
+  // otherwise settle saves / ask about unsaved changes / flush notes before continuing.
   useEffect(() => {
     if (!guardRef) return;
-    guardRef.current = () => {
+    guardRef.current = (proceed?: () => void) => {
       if (!edits.busy() && !isDirty() && !notesRef.current?.pending()) return true;
-      requestClose();
+      if (proceed) {
+        void leave(() => proceed());
+      } else {
+        requestClose();
+      }
       return false;
     };
     return () => {
@@ -343,6 +348,7 @@ export function EventPanel(props: Props) {
         onClose={requestClose}
         onExited={props.onExited}
         presentation={presentation}
+        className={props.className}
         size="wide"
         label="Add to itinerary"
         closeLabel="Close without adding"
@@ -408,6 +414,7 @@ export function EventPanel(props: Props) {
         onClose={requestClose}
         onExited={props.onExited}
         presentation={presentation}
+        className={props.className}
         size="wide"
         labelledBy={titleId}
         closeLabel={presentation === "page" ? "Back to trip" : "Close event"}

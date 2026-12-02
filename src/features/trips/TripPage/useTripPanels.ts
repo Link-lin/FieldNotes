@@ -117,33 +117,50 @@ export function useTripPanels({
     }
   }
 
+  function guardedSwitch(run: () => void, from?: From) {
+    if (!from && live.current.panel?.open && guard.current) {
+      if (!guard.current(run)) return;
+    }
+    run();
+  }
+
   function openEvent(
     event: PlanItemDTO,
     { focusTitle = false, trigger, from }: { focusTitle?: boolean; trigger?: string; from?: From } = {},
   ) {
     closeMenu();
     if (isPhoneWidth()) return phoneEvent(event, focusTitle, !!from);
-    show(
-      {
-        kind: "event",
-        id: event.id,
-        open: true,
-        snapshot: event,
-        focusTitle,
-        trigger: trigger ?? (focusTitle ? `[data-menu="${event.id}"]` : `[data-details="${event.id}"]`),
-      },
-      how(from),
-    );
+    const currentOpen = live.current.panel;
+    if (!from && currentOpen?.kind === "event" && currentOpen.open && currentOpen.id === event.id && !focusTitle) {
+      return;
+    }
+    const perform = () =>
+      show(
+        {
+          kind: "event",
+          id: event.id,
+          open: true,
+          snapshot: event,
+          focusTitle,
+          trigger: trigger ?? (focusTitle ? `[data-menu="${event.id}"]` : `[data-details="${event.id}"]`),
+        },
+        how(from),
+      );
+    guardedSwitch(perform, from);
   }
   function openAdd(date: string, trigger: string | null, from?: From) {
     closeMenu();
-    show({ kind: "add", open: true, date, trigger }, how(from));
+    const currentOpen = live.current.panel;
+    if (!from && currentOpen?.kind === "add" && currentOpen.open && currentOpen.date === date) {
+      return;
+    }
+    guardedSwitch(() => show({ kind: "add", open: true, date, trigger }, how(from)), from);
   }
   function openTrip(focus: TripFocus, trigger: string | null, from?: From) {
-    show({ kind: "trip", open: true, focus, trigger }, how(from));
+    guardedSwitch(() => show({ kind: "trip", open: true, focus, trigger }, how(from)), from);
   }
   function openShare(trigger: string | null, from?: From) {
-    show({ kind: "share", open: true, trigger }, how(from));
+    guardedSwitch(() => show({ kind: "share", open: true, trigger }, how(from)), from);
   }
   function openRequest(want: PanelRequest, from: From) {
     if (want.kind === "event") {

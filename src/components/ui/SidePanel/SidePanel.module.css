@@ -21,6 +21,29 @@
 .backdrop[data-state="closing"] .panel { animation: var(--kf-panel-out) 0.26s cubic-bezier(0.5, 0, 0.75, 0) both; }
 .page { min-height: 100%; padding: var(--space-5) var(--gutter) var(--space-8); }
 .panel[data-presentation="page"] { position: relative; inset: auto; min-height: calc(100vh - 160px); margin: 0 auto; overflow: visible; border: var(--stroke) solid var(--card-outline); border-radius: var(--radius-2xl); box-shadow: var(--shadow); animation: none; }
+.panel[data-presentation="dock"] {
+  position: sticky;
+  top: var(--space-4);
+  inset: auto;
+  height: calc(100vh - var(--header-h) - var(--space-4));
+  height: calc(100dvh - var(--header-h) - var(--space-4));
+  max-height: calc(100dvh - var(--header-h) - var(--space-4));
+  flex: 0 0 auto;
+  min-width: 0;
+  z-index: 4;
+  border: var(--stroke) solid var(--card-outline);
+  border-radius: var(--radius-2xl);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
+  animation: var(--kf-rise) var(--dur-base) var(--ease-out) both;
+  will-change: auto;
+}
+.panel[data-presentation="dock"] .body {
+  padding: var(--space-5) var(--space-4) var(--space-7);
+}
+.panel[data-presentation="dock"] .footer {
+  padding: var(--space-3) var(--space-4);
+}
 
 .bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--frost-surface); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); border-bottom: var(--hairline); }
 .barStart { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }

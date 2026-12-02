@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
   ApplyProposalConflict,
   ApplyProposalOverride,
@@ -56,6 +56,22 @@ const OWN_CHANGE_MS = 2500;
 /** How long rows changed elsewhere stay lit. */
 const FRESH_MS = 2400;
 const VALID_ITEM_FIELDS = new Set<string>(ITEM_FIELDS);
+
+const DESKTOP_QUERY = "(min-width: 1061px)";
+const WIDE_DESKTOP_QUERY = "(min-width: 1320px)";
+
+function useMediaQuery(query: string): boolean {
+  return useSyncExternalStore(
+    (callback) => {
+      if (typeof window === "undefined") return () => {};
+      const mql = window.matchMedia(query);
+      mql.addEventListener("change", callback);
+      return () => mql.removeEventListener("change", callback);
+    },
+    () => (typeof window === "undefined" ? false : window.matchMedia(query).matches),
+    () => false,
+  );
+}
 
 function mergeProposalList(list: TripProposalDTO[], updated: TripProposalDTO): TripProposalDTO[] {
   const stillPending = updated.status === "pending" && updated.ops.some((op) => op.status === "pending");
@@ -709,10 +725,19 @@ export function TripPage({
         .flatMap((p) => p.ops)
         .filter((op) => op.status === "pending" && op.kind === "set_trip_details").length;
 
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
+  const isWideDesktop = useMediaQuery(WIDE_DESKTOP_QUERY);
+
   const openPin = (id: string) => {
     const event = items.find((candidate) => candidate.id === id);
     if (event) panels.openEvent(event);
   };
+
+  const eventPanelMounted = Boolean((panels.panel?.kind === "event" && panels.item) || panels.panel?.kind === "add");
+  const eventPanelOpen = eventPanelMounted && Boolean(panels.panel?.open);
+  const eventPresentation: "dock" | "panel" = isWideDesktop || (isDesktop && !effectiveChatOpen) ? "dock" : "panel";
+  const eventDocked = eventPanelOpen && eventPresentation === "dock";
+  const activeEventId = panels.panel?.kind === "event" && panels.panel.open ? panels.panel.id : null;
 
   const timeline = (list: PlanItemDTO[], numbered: boolean, proposedAdditions: ProposedAddition[] = []) => (
     <Timeline
@@ -727,6 +752,7 @@ export function TripPage({
       onReview={(i) => void reviewEvents([i], `[data-menu="${i.id}"]`)}
       onDuplicate={duplicateEvent}
       onDelete={deleteEvent}
+      activeEventId={activeEventId}
       proposedAdditions={proposedAdditions}
       editsByItemId={canEdit ? proposalView.editsByItemId : undefined}
       deletesByItemId={canEdit ? proposalView.deletesByItemId : undefined}
@@ -739,7 +765,12 @@ export function TripPage({
   );
 
   return (
-    <div className={styles.wrap} ref={root} data-chat-open={effectiveChatOpen ? "true" : undefined}>
+    <div
+      className={styles.wrap}
+      ref={root}
+      data-chat-open={effectiveChatOpen ? "true" : undefined}
+      data-event-dock={eventDocked ? "true" : undefined}
+    >
       <div className={styles.planPane}>
         <article className={styles.trip}>
           <div className={styles.hero} data-view={view}>
@@ -898,33 +929,7 @@ export function TripPage({
         </article>
       </div>
 
-      {canEdit ? (
-        <TripChatDock
-          open={effectiveChatOpen}
-          tripId={trip.id}
-          tripTitle={trip.title}
-          messages={chatMessages}
-          onMessagesChange={setChatMessages}
-          pendingProposals={pendingProposals}
-          liveItemVersions={liveItemVersions}
-          aiConfigured={chatConfigured}
-          hasItems={items.length > 0}
-          pendingProposalCount={proposalView.pendingCount}
-          loading={chatLoading}
-          onDirectChange={handleDirectChange}
-          onProposal={handleProposalReceived}
-          onUndoDirectChange={undoDirectChange}
-          onCleared={handleChatCleared}
-          onClose={() => setChatState(false)}
-          onJumpToPlan={handleJumpToPlan}
-        />
-      ) : null}
-
-      {canEdit && view === "itinerary" && proposalView.pendingCount === 0 ? (
-        <AddFab onClick={() => panels.openAdd(all ? "" : day, "[data-fab]")} />
-      ) : null}
-
-      {(panels.panel?.kind === "event" && panels.item) || panels.panel?.kind === "add" ? (
+      {eventPanelMounted && panels.panel ? (
         <EventPanel
           trip={trip}
           item={panels.panel.kind === "event" ? panels.item : null}
@@ -938,6 +943,8 @@ export function TripPage({
           defaultCurrency={defaultCurrency}
           recentCurrencies={data.recentCurrencies}
           focusTitle={panels.panel.kind === "event" && panels.panel.focusTitle}
+          presentation={eventPresentation}
+          className={eventPresentation === "dock" ? styles.eventDock : undefined}
           triggerSelector={panels.panel.trigger ?? undefined}
           prev={panels.previous}
           next={panels.next}
@@ -965,6 +972,32 @@ export function TripPage({
           onDelete={(i) => void panels.close().then(() => deleteEvent(i))}
           onReview={canEdit ? async (i, reviewed) => (await review([i], reviewed))?.[0] ?? null : undefined}
         />
+      ) : null}
+
+      {canEdit ? (
+        <TripChatDock
+          open={effectiveChatOpen}
+          tripId={trip.id}
+          tripTitle={trip.title}
+          messages={chatMessages}
+          onMessagesChange={setChatMessages}
+          pendingProposals={pendingProposals}
+          liveItemVersions={liveItemVersions}
+          aiConfigured={chatConfigured}
+          hasItems={items.length > 0}
+          pendingProposalCount={proposalView.pendingCount}
+          loading={chatLoading}
+          onDirectChange={handleDirectChange}
+          onProposal={handleProposalReceived}
+          onUndoDirectChange={undoDirectChange}
+          onCleared={handleChatCleared}
+          onClose={() => setChatState(false)}
+          onJumpToPlan={handleJumpToPlan}
+        />
+      ) : null}
+
+      {canEdit && view === "itinerary" && proposalView.pendingCount === 0 && panels.panel?.kind !== "add" ? (
+        <AddFab onClick={() => panels.openAdd(all ? "" : day, "[data-fab]")} />
       ) : null}
       {panels.panel?.kind === "share" && canManage ? (
         <ShareDialog

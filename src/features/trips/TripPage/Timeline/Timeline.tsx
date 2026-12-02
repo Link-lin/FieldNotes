@@ -18,6 +18,8 @@ type Props = {
   onReview: (item: PlanItemDTO) => void;
   onDuplicate: (item: PlanItemDTO) => void;
   onDelete: (item: PlanItemDTO) => void;
+  /** Currently open event id (highlighted on the timeline while docked). */
+  activeEventId?: string | null;
   /** Pending AI additions belonging to this timeline group (rendered in chronological order when timed). */
   proposedAdditions?: ProposedAddition[];
   editsByItemId?: ReadonlyMap<string, ProposedEdit>;
@@ -87,6 +89,7 @@ export function Timeline({
   onReview,
   onDuplicate,
   onDelete,
+  activeEventId = null,
   proposedAdditions = [],
   editsByItemId,
   deletesByItemId,
@@ -117,6 +120,7 @@ export function Timeline({
             onReview={() => onReview(entry.item)}
             onDuplicate={() => onDuplicate(entry.item)}
             onDelete={() => onDelete(entry.item)}
+            selected={activeEventId === entry.item.id}
             pendingEdit={editsByItemId?.get(entry.item.id) ?? null}
             pendingDelete={deletesByItemId?.get(entry.item.id) ?? null}
             proposalBusy={proposalBusy}
