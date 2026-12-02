@@ -5,21 +5,23 @@ import styles from "./Section.module.css";
 export function Section({
   title,
   titleId,
+  as: Heading = "h3",
   id,
   className,
   children,
 }: {
   title: React.ReactNode;
   titleId: string;
+  as?: "h2" | "h3";
   id?: string;
   className?: string;
   children: React.ReactNode;
 }) {
   return (
     <section className={cx(styles.section, className)} id={id} aria-labelledby={titleId}>
-      <h3 className={styles.title} id={titleId}>
+      <Heading className={styles.title} id={titleId}>
         {title}
-      </h3>
+      </Heading>
       {children}
     </section>
   );

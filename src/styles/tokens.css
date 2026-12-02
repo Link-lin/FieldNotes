@@ -194,7 +194,6 @@
     --action-primary-color: var(--on-accent);
     --action-primary-border: var(--accent-fill);
     --action-primary-weight: 700;
-    --ai-plan-border-style: solid;
     --route-arrow-text: none;
     --route-arrow-dot: inline;
 
@@ -409,7 +408,6 @@
     --action-primary-color: var(--on-ink);
     --action-primary-border: var(--ink);
     --action-primary-weight: 500;
-    --ai-plan-border-style: solid;
     --route-arrow-text: inline;
     --route-arrow-dot: none;
 
@@ -603,7 +601,6 @@
     --action-primary-color: var(--on-accent);
     --action-primary-border: var(--ink);
     --action-primary-weight: 800;
-    --ai-plan-border-style: dashed;
     --route-arrow-text: inline;
     --route-arrow-dot: none;
 
