@@ -136,6 +136,7 @@ export function useTripPanels({
     event: PlanItemDTO,
     { focusTitle = false, trigger, from }: { focusTitle?: boolean; trigger?: string; from?: From } = {},
   ) {
+    if (event.id.startsWith("optimistic-")) return;
     closeMenu();
     if (isPhoneWidth()) return phoneEvent(event, focusTitle, !!from);
     const currentOpen = live.current.panel;

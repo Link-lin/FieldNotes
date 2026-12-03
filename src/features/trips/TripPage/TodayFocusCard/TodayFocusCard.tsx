@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { googleSearchUrl } from "@/shared/map-links";
 import { pickTodayFocus, type TodayFocus } from "@/shared/quick-add";
+import { dateInZone } from "@/shared/time";
 import type { LodgingNight } from "@/shared/trip-insights";
 import { ButtonLink } from "@/components/ui/Button/Button";
 import { BedIcon, CopyIcon, MailIcon, PinIcon } from "@/components/ui/Icon/icons";
@@ -37,6 +38,7 @@ type Props = {
   trip: TripDetailDTO["trip"];
   items: PlanItemDTO[];
   lodgingNights: LodgingNight[];
+  lodgingByNight?: ReadonlyMap<string, LodgingNight[]>;
   onOpenEvent: (item: PlanItemDTO) => void;
   onOpenLodging?: (itemId: string) => void;
 };
@@ -44,9 +46,10 @@ type Props = {
 /**
  * TRIP-14: On-the-road Today focus card shown at the top of the Today view for ongoing trips.
  * Works for all roles (including viewers) and offline (TRIP-13) with 1-tap Maps, copyable Ref,
- * Gmail/PDF booking links, and tonight's Staying-at hotel summary.
+ * Gmail/PDF booking links, and tonight's Staying-at hotel summary. Rolls over cleanly at midnight
+ * in the trip's time zone.
  */
-export function TodayFocusCard({ trip, items, lodgingNights, onOpenEvent, onOpenLodging }: Props) {
+export function TodayFocusCard({ trip, items, lodgingNights, lodgingByNight, onOpenEvent, onOpenLodging }: Props) {
   const clientNow = useClientValue<number | null>(thisMinute, null);
   const [tickNow, setTickNow] = useState<number | null>(null);
   const [copyState, setCopyState] = useState<{ key: "focus" | "stay"; status: "copied" | "error" } | null>(null);
@@ -63,17 +66,30 @@ export function TodayFocusCard({ trip, items, lodgingNights, onOpenEvent, onOpen
   }, [copyState]);
 
   const nowMs = tickNow ?? clientNow;
+  const liveToday = useMemo(
+    () => (nowMs !== null ? dateInZone(trip.timeZone, nowMs) : trip.today),
+    [nowMs, trip.timeZone, trip.today],
+  );
+  const liveDayIndex = useMemo(() => {
+    if (liveToday === trip.today) return trip.dayIndex;
+    if (liveToday >= trip.startDate && liveToday <= trip.endDate) {
+      return Math.round((Date.parse(liveToday) - Date.parse(trip.startDate)) / 86_400_000) + 1;
+    }
+    return trip.dayIndex;
+  }, [liveToday, trip.today, trip.startDate, trip.endDate, trip.dayIndex]);
+  const liveTrip = useMemo(
+    () => (liveToday === trip.today ? trip : { ...trip, today: liveToday, dayIndex: liveDayIndex }),
+    [trip, liveToday, liveDayIndex],
+  );
   const focus = useMemo<TodayFocus | null>(() => {
     if (nowMs === null) return null;
-    return pickTodayFocus(items, trip, nowMs);
-  }, [items, trip, nowMs]);
+    return pickTodayFocus(items, liveTrip, nowMs);
+  }, [items, liveTrip, nowMs]);
 
-  const todayItemsFallback = useMemo(
-    () => items.filter((item) => item.timelineDate === trip.today),
-    [items, trip.today],
-  );
+  const todayItemsFallback = useMemo(() => items.filter((item) => item.timelineDate === liveToday), [items, liveToday]);
 
-  const primaryStay = lodgingNights[0] ?? null;
+  const activeLodgingNights = lodgingByNight ? (lodgingByNight.get(liveToday) ?? []) : lodgingNights;
+  const primaryStay = activeLodgingNights[0] ?? null;
   const stayItem = useMemo(
     () => (primaryStay ? (items.find((i) => i.id === primaryStay.itemId) ?? null) : null),
     [items, primaryStay],
@@ -122,7 +138,7 @@ export function TodayFocusCard({ trip, items, lodgingNights, onOpenEvent, onOpen
       <div className={styles.header}>
         <div className={styles.eyebrowRow}>
           <span className={cx("mono", styles.eyebrow)}>
-            On the road · Day {trip.dayIndex ?? 1} of {trip.dayCount}
+            On the road · Day {liveDayIndex ?? 1} of {trip.dayCount}
           </span>
           <Tag tone={statusTone}>{statusLabel}</Tag>
         </div>

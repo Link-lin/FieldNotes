@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
   ActiveAiRunDTO,
   ApplyProposalConflict,
@@ -390,9 +390,29 @@ export function TripPage({
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }
 
+  const [routedDriveMinutes, setRoutedDriveMinutes] = useState<Map<string, number>>(() => new Map());
+  const handleRoutedDriveMinutes = useCallback((next: Map<string, number>) => {
+    setRoutedDriveMinutes((prev) => {
+      let changed = false;
+      for (const [k, v] of next) {
+        if (prev.get(k) !== v) {
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) return prev;
+      const merged = new Map(prev);
+      for (const [k, v] of next) merged.set(k, v);
+      return merged;
+    });
+  }, []);
+
   const { byDate, inRange, days: liveDays } = useMemo(() => tripDays(trip, items), [trip, items]);
   const lodgingByNight = useMemo(() => computeLodgingByNight(items), [items]);
-  const sanityWarnings = useMemo(() => computeTripSanityChecks(trip, items), [trip, items]);
+  const sanityWarnings = useMemo(
+    () => computeTripSanityChecks(trip, items, { routedDriveMinutes }),
+    [trip, items, routedDriveMinutes],
+  );
   const itemById = useMemo(() => new Map<string, PlanItemDTO>(items.map((item) => [item.id, item])), [items]);
 
   const itemDateById = useMemo(
@@ -723,10 +743,10 @@ export function TripPage({
     }
   }
 
-  // A new price defaults to the currency last used on this trip, then the trip budget, then the owner's latest.
+  // A new price defaults to the trip budget's currency first, then the last priced item, then the owner's latest.
   const lastPriced = [...items].filter((i) => i.plannedPrice).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))[0];
   const defaultCurrency =
-    lastPriced?.plannedPrice?.currency ?? trip.budget?.currency ?? data.recentCurrencies[0] ?? "USD";
+    trip.budget?.currency ?? lastPriced?.plannedPrice?.currency ?? data.recentCurrencies[0] ?? "USD";
 
   // Events in the order the current tab shows them, for the panel's Previous and Next.
   const shown =
@@ -1186,8 +1206,44 @@ export function TripPage({
     return null;
   }
 
-  function handleQuickAddCreated(saved: PlanItemDTO) {
-    applySavedItem(saved, true);
+  function handleQuickAddOptimistic(tempItem: PlanItemDTO) {
+    setOptimistic((prev) => ({
+      ...prev,
+      upserts: {
+        ...prev.upserts,
+        [tempItem.id]: {
+          item: tempItem,
+          minVersion: 0,
+          created: true,
+          inFlight: true,
+        },
+      },
+    }));
+  }
+
+  function handleQuickAddFailed(tempId: string) {
+    setOptimistic((prev) => {
+      if (!(tempId in prev.upserts)) return prev;
+      const nextUpserts = { ...prev.upserts };
+      delete nextUpserts[tempId];
+      return { ...prev, upserts: nextUpserts };
+    });
+  }
+
+  function handleQuickAddCreated(saved: PlanItemDTO, tempId?: string) {
+    setOptimistic((prev) => {
+      const nextDeletes = { ...prev.deletes };
+      delete nextDeletes[saved.id];
+      const nextUpserts = { ...prev.upserts };
+      if (tempId) delete nextUpserts[tempId];
+      nextUpserts[saved.id] = {
+        item: saved,
+        minVersion: saved.version,
+        created: true,
+        inFlight: false,
+      };
+      return { deletes: nextDeletes, upserts: nextUpserts };
+    });
     markOwnWrite();
     router.refresh();
     toast({
@@ -1780,6 +1836,7 @@ export function TripPage({
                         trip={trip}
                         items={items}
                         lodgingNights={lodgingByNight.get(trip.today) ?? []}
+                        lodgingByNight={lodgingByNight}
                         onOpenEvent={(i) => panels.openEvent(i, { trigger: "[data-today-focus]" })}
                         onOpenLodging={(itemId) => {
                           const found = itemById.get(itemId);
@@ -1817,6 +1874,7 @@ export function TripPage({
                           empty={!hasTimed && !hasUnscheduled}
                           dayNote={dayNote}
                           tripId={trip.id}
+                          tripZone={trip.timeZone}
                           date={d}
                           canEditDayNote={canEdit}
                           onDayNoteSaved={() => router.refresh()}
@@ -1827,7 +1885,9 @@ export function TripPage({
                           }}
                           proposedCount={dayProposedCount}
                           onAdd={canEdit ? () => panels.openAdd(d, `[data-add-day="${d}"]`) : undefined}
+                          onQuickAddOptimistic={canEdit ? handleQuickAddOptimistic : undefined}
                           onQuickAddCreated={canEdit ? handleQuickAddCreated : undefined}
+                          onQuickAddFailed={canEdit ? handleQuickAddFailed : undefined}
                           onQuickAddFullDetails={
                             canEdit
                               ? (prefill) => panels.openAdd(d, `[data-quick-add="${d}"]`, undefined, prefill)
@@ -1907,6 +1967,7 @@ export function TripPage({
                   mapsKey={mapsKey}
                   vectorTileUrl={vectorTileUrl}
                   vectorGlyphsUrl={vectorGlyphsUrl}
+                  onRoutedDriveMinutes={handleRoutedDriveMinutes}
                 />
               </div>
             </>
@@ -1926,6 +1987,8 @@ export function TripPage({
           placeLookup={placeLookup}
           num={panels.item && panels.panel.kind === "event" ? (numbers.get(panels.item.id) ?? null) : null}
           mapsKey={mapsKey}
+          vectorTileUrl={vectorTileUrl}
+          vectorGlyphsUrl={vectorGlyphsUrl}
           defaultCurrency={defaultCurrency}
           recentCurrencies={data.recentCurrencies}
           focusTitle={panels.panel.kind === "event" && panels.panel.focusTitle}
