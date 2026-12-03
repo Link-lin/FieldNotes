@@ -162,6 +162,7 @@ export type FlightEndpointDTO = {
   localDateTime: string | null; // YYYY-MM-DDTHH:mm, no offset
   timeZone: string | null;
   timeDisambiguation: Disambiguation | null;
+  coordinates?: LatLon | null;
 };
 
 export type PlanItemDTO = {

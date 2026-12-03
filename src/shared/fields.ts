@@ -1,4 +1,4 @@
-import type { ItemType, LatLon, MoneyDTO, PlanItemDTO } from "./dto";
+import type { FlightEndpointDTO, ItemType, LatLon, MoneyDTO, PlanItemDTO } from "./dto";
 import type { ItemInput } from "./schemas";
 
 /*
@@ -72,6 +72,13 @@ const EMPTY_SCHEDULE: Record<"flight" | "other", Record<string, unknown>> = {
 };
 const kind = (type: unknown) => (type === "flight" ? "flight" : "other");
 
+const endpointInputOf = (e: FlightEndpointDTO) => ({
+  airportCode: e.airportCode,
+  localDateTime: e.localDateTime,
+  timeZone: e.timeZone,
+  timeDisambiguation: e.timeDisambiguation,
+});
+
 /** The stored item in the shape the item form saves, which is what the shared schema checks. */
 export function itemInputOf(dto: PlanItemDTO): ItemInput {
   const base = {
@@ -98,8 +105,8 @@ export function itemInputOf(dto: PlanItemDTO): ItemInput {
       plannedDepartureDate: f.plannedDepartureDate,
       airline: f.airline,
       flightNumber: f.flightNumber,
-      departure: { ...f.departure },
-      arrival: { ...f.arrival },
+      departure: endpointInputOf(f.departure),
+      arrival: endpointInputOf(f.arrival),
     };
   }
   return {
