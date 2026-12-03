@@ -45,6 +45,16 @@ describe("place queries", () => {
       "Mauna Kea, Hawaii",
     ]);
   });
+  it("adds a Hawaii County query variant for Big Island and avoids injecting conflicting islands", () => {
+    expect(placeQueries("Greenwell Farms, Kealakekua, Big Island, HI", destination)).toEqual([
+      "Greenwell Farms, Kealakekua, Big Island, HI",
+      "Greenwell Farms, Kealakekua, Hawaii County, HI",
+      "Greenwell Farms, Hawaii County, HI",
+    ]);
+    expect(placeQueries("Greenwell Farms", "Maui, Big Island, Hawaii")).toEqual(["Greenwell Farms, Hawaii"]);
+    expect(placeQueries("Greenwell Farms", "Oahu, Maui, Hawaii")).toEqual(["Greenwell Farms, Hawaii"]);
+    expect(placeQueries("Greenwell Farms", "Maui + Big Island, Hawaii")).toEqual(["Greenwell Farms, Hawaii"]);
+  });
 });
 
 describe("pin relevance and ambiguity", () => {
@@ -136,6 +146,72 @@ describe("pin relevance and ambiguity", () => {
         destination,
       ).candidates,
     ).toHaveLength(0);
+  });
+  it("matches Big Island and Oahu island aliases and US state codes while rejecting wrong islands", () => {
+    const greenwellBigIsland = venue("Greenwell Farms", {
+      city: "Kealakekua",
+      county: "Hawaii County",
+      formatted: "Greenwell Farms, Kealakekua, HI, United States",
+    });
+    const greenwellMaui = venue("Greenwell Farms", {
+      city: "Kihei",
+      county: "Maui County",
+      formatted: "Greenwell Farms, Kihei, HI, United States",
+    });
+    const bigIslandResult = placeMatches(
+      [greenwellMaui, greenwellBigIsland],
+      "Greenwell Farms, Kealakekua, Big Island, HI",
+      destination,
+    );
+    expect(bigIslandResult.candidates).toHaveLength(1);
+    expect(bigIslandResult.candidates[0]?.label).toContain("Kealakekua");
+    expect(bigIslandResult.suggestedIndex).toBe(0);
+
+    const shaveIce = venue("Matsumoto Shave Ice", {
+      city: "Haleiwa",
+      county: "Honolulu County",
+      formatted: "Matsumoto Shave Ice, Haleiwa, HI, United States",
+    });
+    const mauiShaveIce = venue("Matsumoto Shave Ice", {
+      city: "Lahaina",
+      county: "Maui County",
+      formatted: "Matsumoto Shave Ice, Lahaina, HI, United States",
+    });
+    const oahuResult = placeMatches(
+      [mauiShaveIce, shaveIce],
+      "Matsumoto Shave Ice, Haleiwa, Oahu, Hawaii",
+      "Oahu, Maui, Hawaii",
+    );
+    expect(oahuResult.candidates).toHaveLength(1);
+    expect(oahuResult.candidates[0]?.label).toContain("Haleiwa");
+    expect(oahuResult.suggestedIndex).toBe(0);
+  });
+  it("auto-pins shorter subset OSM landmark names and non-admin result types without accepting extra words", () => {
+    const punaluu = venue("Punaluʻu Beach", {
+      county: "Hawaiʻi County",
+      result_type: "natural",
+      formatted: "Punaluʻu Beach, Hawaiʻi County, HI, United States",
+    });
+    const punaluuRes = placeMatches([punaluu], "Punaluʻu Black Sand Beach, Big Island, Hawaii", destination);
+    expect(punaluuRes.candidates).toHaveLength(1);
+    expect(punaluuRes.suggestedIndex).toBe(0);
+
+    const akaka = venue("ʻAkaka Falls", {
+      county: "Hawaii County",
+      result_type: "natural",
+      formatted: "ʻAkaka Falls, Honomu, HI, United States",
+    });
+    const akakaRes = placeMatches([akaka], "Akaka Falls State Park, Big Island, Hawaii", destination);
+    expect(akakaRes.candidates).toHaveLength(1);
+    expect(akakaRes.suggestedIndex).toBe(0);
+
+    // Extra words like "Parking" must NOT qualify as a subset auto-pin.
+    const akakaParking = venue("Akaka Falls Parking", {
+      county: "Hawaii County",
+      result_type: "amenity",
+    });
+    const parkingRes = placeMatches([akakaParking], "Akaka Falls State Park, Big Island, Hawaii", destination);
+    expect(parkingRes.suggestedIndex).toBeNull();
   });
 });
 

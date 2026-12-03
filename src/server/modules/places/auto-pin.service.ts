@@ -1,7 +1,10 @@
 import "server-only";
 import { sql, type Kysely } from "kysely";
+import type { Actor } from "@/server/auth/actor";
+import { requireTripEditor } from "@/server/auth/access";
 import type { DB } from "@/server/core/db/schema";
 import { errorTag } from "@/server/core/http/respond";
+import type { Later } from "@/server/core/later";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
 import type { PlanItemDTO } from "@/shared/dto";
 import type { PlaceLookupResult } from "@/shared/places";
@@ -10,6 +13,50 @@ import { findPlaceCandidates, placeLookupConfigured } from "./geocode.service";
 
 /** Automatic lookups start at most this often, under Geoapify's free-plan rate of five a second. */
 const SPACING_MS = 250;
+const MAX_ATTEMPTED = 5_000;
+const ATTEMPT_TTL_MS = 30 * 60_000;
+const MAX_BACKFILL_PER_CALL = 50;
+
+const globalForAutoPin = globalThis as unknown as {
+  __fnAutoPinAttempted?: Map<string, number>;
+};
+
+function attemptedMap(): Map<string, number> {
+  return (globalForAutoPin.__fnAutoPinAttempted ??= new Map());
+}
+
+/** Clears the in-memory backfill attempt cache; for tests. */
+export function clearAutoPinAttemptedForTests(): void {
+  attemptedMap().clear();
+}
+
+function wasRecentlyAttempted(key: string, now: number): boolean {
+  const map = attemptedMap();
+  const expiresAt = map.get(key);
+  if (expiresAt === undefined) return false;
+  if (now >= expiresAt) {
+    map.delete(key);
+    return false;
+  }
+  return true;
+}
+
+function recordAttempted(key: string, now: number): void {
+  const map = attemptedMap();
+  if (map.has(key)) map.delete(key);
+  if (map.size >= MAX_ATTEMPTED) {
+    for (const [k, exp] of map) {
+      if (now >= exp) map.delete(k);
+    }
+    while (map.size >= MAX_ATTEMPTED) {
+      const oldest = map.keys().next().value;
+      if (oldest === undefined) break;
+      map.delete(oldest);
+    }
+  }
+  map.set(key, now + ATTEMPT_TTL_MS);
+}
+
 let nextSlot = 0;
 async function pace(): Promise<void> {
   const now = Date.now();
@@ -91,4 +138,52 @@ export async function autoPin(
     console.error(`[auto-pin] ${errorTag(err)}`);
     return 0;
   }
+}
+
+/**
+ * Queues one-time background auto-pinning for existing unpinned items on a trip, deduplicating
+ * `(tripId, itemId, location, destination)` in a bounded 30-minute process cache so reloads do not
+ * re-query unresolved places.
+ */
+export async function queueTripAutoPinBackfill(
+  db: Kysely<DB>,
+  actor: Actor,
+  tripId: string,
+  laterFn: Later,
+  find = findPlaceCandidates,
+): Promise<{ queued: number }> {
+  const { trip } = await requireTripEditor(db, actor, tripId);
+  if (!placeLookupConfigured()) return { queued: 0 };
+
+  const rows = await db
+    .selectFrom("plan_items")
+    .select(["id", "location"])
+    .where("trip_id", "=", tripId)
+    .where("deleted_at", "is", null)
+    .where("type", "<>", "flight")
+    .where("location", "is not", null)
+    .where("map_url", "is", null)
+    .where("latitude", "is", null)
+    .orderBy("local_date", "asc")
+    .orderBy("created_at", "asc")
+    .execute();
+
+  const now = Date.now();
+  const dest = trip.destination.trim();
+  const candidateIds: string[] = [];
+
+  for (const row of rows) {
+    const place = row.location?.trim();
+    if (!place) continue;
+    const key = `${tripId}:${row.id}:${place}:${dest}`;
+    if (wasRecentlyAttempted(key, now)) continue;
+    recordAttempted(key, now);
+    candidateIds.push(row.id);
+    if (candidateIds.length >= MAX_BACKFILL_PER_CALL) break;
+  }
+
+  if (candidateIds.length > 0) {
+    laterFn(async () => void (await autoPin(db, tripId, candidateIds, find)));
+  }
+  return { queued: candidateIds.length };
 }

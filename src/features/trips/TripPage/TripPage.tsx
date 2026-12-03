@@ -245,6 +245,23 @@ export function TripPage({
   // TRIP-11: the page follows changes made elsewhere (the AI planner, another tab, people it is shared with) on its own.
   useLiveRevision(`/api/trips/${trip.id}/revision`, tripRevision(trip));
 
+  // MAP-2: quietly backfill pins for existing unpinned items using raw fetch so lastWriteAt() stays untouched for TRIP-11.
+  const attemptedAutoPinRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!canEdit || !placeLookup) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const dest = trip.destination.trim();
+    const unpinnedKeys = data.items
+      .filter((item) => item.type !== "flight" && Boolean(item.location?.trim()) && !item.mapUrl && !item.coordinates)
+      .map((item) => `${trip.id}:${item.id}:${item.location!.trim()}:${dest}`);
+    if (!unpinnedKeys.some((key) => !attemptedAutoPinRef.current.has(key))) return;
+    for (const key of unpinnedKeys) attemptedAutoPinRef.current.add(key);
+    void fetch(`/api/trips/${trip.id}/auto-pin`, {
+      method: "POST",
+      credentials: "same-origin",
+    }).catch(() => {});
+  }, [canEdit, placeLookup, trip.id, trip.destination, data.items]);
+
   // CHAT-2 & CHAT-4: AI chat dock state and pending on-trip proposals (preloaded from SSR for zero-jump first paint).
   const [chatOpen, setChatOpen] = useState(canEdit && initialChatOpen);
   const [chatMessages, setChatMessages] = useState<TripChatMessageDTO[]>([]);
