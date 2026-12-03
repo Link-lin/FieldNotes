@@ -475,6 +475,43 @@ describe("computeTripSanityChecks (PLAN-8)", () => {
     expect(fallbackTransfers).toHaveLength(1);
     expect(fallbackTransfers[0]).toMatchObject({ itemIds: ["s2", "s3"] });
     expect(fallbackTransfers[0]!.detail).toContain("Straight-line distance");
+
+    // 2-minute / ~0.8 km neighborhood hop in a 0-min gap must not warn, while 22-minute drive in a 10-min gap must warn.
+    const hopA = makeItem({
+      id: "hop-a",
+      title: "Beachfront Hotel",
+      sortInstant: "2026-12-15T18:00:00.000Z", // 08:00 - 09:00
+      durationMinutes: 60,
+      coordinates: { latitude: 21.27825, longitude: -157.83295, source: "map_link" },
+    });
+    const hopB = makeItem({
+      id: "hop-b",
+      title: "Beachfront Cafe",
+      sortInstant: "2026-12-15T19:00:00.000Z", // 09:00 - 09:50 (0 min gap, ~0.8 km)
+      durationMinutes: 50,
+      coordinates: { latitude: 21.2767, longitude: -157.8252, source: "map_link" },
+    });
+    const crossTownC = makeItem({
+      id: "hop-c",
+      title: "Koko Marina",
+      sortInstant: "2026-12-15T20:00:00.000Z", // 10:00 (10 min gap after 09:50; 22 min drive!)
+      durationMinutes: 60,
+      coordinates: { latitude: 21.2814, longitude: -157.7109, source: "map_link" },
+    });
+
+    const floorWarnings = computeTripSanityChecks(
+      { startDate: "2026-12-15", endDate: "2026-12-15" },
+      [hopA, hopB, crossTownC],
+      {
+        routedDriveMinutes: new Map([
+          ["hop-a->hop-b", 2],
+          ["hop-b->hop-c", 22],
+        ]),
+      },
+    );
+    const floorTransfers = floorWarnings.filter((w) => w.kind === "tight_transfer");
+    expect(floorTransfers).toHaveLength(1);
+    expect(floorTransfers[0]).toMatchObject({ itemIds: ["hop-b", "hop-c"] });
   });
 });
 

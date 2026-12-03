@@ -15,6 +15,7 @@ describe("routing.service", () => {
 
   afterEach(() => {
     clearRouteCacheForTests();
+    vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
@@ -122,6 +123,7 @@ describe("routing.service", () => {
 
   it("serves subsequent identical mode+coord legs from LRU cache with zero upstream fetches", async () => {
     vi.stubEnv("GEOAPIFY_API_KEY", "");
+    vi.stubEnv("ROUTING_BASE_URL", "https://osrm.example.test");
     const fetchMock = vi.fn().mockImplementation(() =>
       Promise.resolve(
         new Response(
@@ -156,6 +158,114 @@ describe("routing.service", () => {
     // Different mode misses cache and fetches separately.
     await resolveRouteLeg("walk", { from: WAIKIKI, to: DIAMOND_HEAD });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("rounds 6-decimal doorstep coordinates to 4 decimals before caching and upstream calls", async () => {
+    vi.stubEnv("GEOAPIFY_API_KEY", "");
+    vi.stubEnv("ROUTING_BASE_URL", "https://osrm.example.test");
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          code: "Ok",
+          routes: [
+            {
+              distance: 1100,
+              duration: 180,
+              geometry: {
+                type: "LineString",
+                coordinates: [
+                  [-157.833, 21.2783],
+                  [-157.806, 21.2619],
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await resolveRouteLeg("drive", { from: [21.278251, -157.832959], to: [21.261912, -157.806031] });
+    // Second call within same 4-decimal bucket hits the cache cleanly with zero extra fetches.
+    await resolveRouteLeg("drive", { from: [21.27826, -157.83297], to: [21.26192, -157.80604] });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]![0])).toBe(
+      "https://osrm.example.test/route/v1/driving/-157.833,21.2783;-157.806,21.2619?overview=full&geometries=geojson",
+    );
+  });
+
+  it("uses routing.openstreetmap.de pedestrian/car servers with drive fallback and 1s public pacing when unset", async () => {
+    vi.stubEnv("GEOAPIFY_API_KEY", "");
+    vi.stubEnv("ROUTING_BASE_URL", "");
+    vi.useFakeTimers({ now: 1_700_000_000_000 });
+
+    const fetchMock = vi
+      .fn()
+      // walk -> routed-foot succeeds
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: "Ok",
+            routes: [
+              {
+                distance: 2500,
+                duration: 1800,
+                geometry: {
+                  type: "LineString",
+                  coordinates: [
+                    [-157.8271, 21.2766],
+                    [-157.806, 21.2619],
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      )
+      // drive -> routed-car fails -> falls back to project-osrm.org
+      .mockResolvedValueOnce(new Response("down", { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: "Ok",
+            routes: [
+              {
+                distance: 2800,
+                duration: 420,
+                geometry: {
+                  type: "LineString",
+                  coordinates: [
+                    [-157.8271, 21.2766],
+                    [-157.806, 21.2619],
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const walkPromise = resolveRouteLeg("walk", { from: WAIKIKI, to: DIAMOND_HEAD });
+    await vi.runAllTimersAsync();
+    const walkRes = await walkPromise;
+    expect(walkRes).toMatchObject({ routed: true, durationMinutes: 30, provider: "osrm" });
+    expect(String(fetchMock.mock.calls[0]![0])).toContain(
+      "https://routing.openstreetmap.de/routed-foot/route/v1/foot/",
+    );
+
+    const drivePromise = resolveRouteLeg("drive", { from: WAIKIKI, to: DIAMOND_HEAD });
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    const driveRes = await drivePromise;
+    expect(driveRes).toMatchObject({ routed: true, durationMinutes: 7, provider: "osrm" });
+    expect(String(fetchMock.mock.calls[1]![0])).toContain(
+      "https://routing.openstreetmap.de/routed-car/route/v1/driving/",
+    );
+    expect(String(fetchMock.mock.calls[2]![0])).toContain("https://router.project-osrm.org/route/v1/driving/");
   });
 
   it("short-circuits < 0.03 km (same spot) and > 250 km (inter-island) without calling fetch", async () => {
@@ -197,12 +307,13 @@ describe("routing.service", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("gracefully falls back without throwing on upstream 500, timeout, or NoRoute, and does not cache transient errors", async () => {
+  it("caches transient upstream failures for 30s without stampeding and recovers once expired", async () => {
     vi.stubEnv("GEOAPIFY_API_KEY", "");
+    vi.stubEnv("ROUTING_BASE_URL", "https://osrm.example.test");
+    vi.useFakeTimers({ now: 1_700_000_000_000 });
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(new Response("upstream error", { status: 500 }))
-      .mockRejectedValueOnce(new DOMException("The operation was aborted due to timeout", "TimeoutError"))
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -229,17 +340,21 @@ describe("routing.service", () => {
     const errRes = await resolveRouteLeg("drive", { from: WAIKIKI, to: DIAMOND_HEAD });
     expect(errRes).toMatchObject({ routed: false, provider: "straight", durationMinutes: null });
 
-    const timeoutRes = await resolveRouteLeg("drive", { from: WAIKIKI, to: DIAMOND_HEAD });
-    expect(timeoutRes).toMatchObject({ routed: false, provider: "straight", durationMinutes: null });
+    // Immediate retry within 30s uses short negative cache (no upstream stampede).
+    const negCachedRes = await resolveRouteLeg("drive", { from: WAIKIKI, to: DIAMOND_HEAD });
+    expect(negCachedRes).toMatchObject({ routed: false, provider: "straight", durationMinutes: null });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    // Because transient errors weren't cached for 24h, the 3rd attempt recovers via upstream.
+    // After 30s negative TTL expires, the leg recovers cleanly from upstream.
+    vi.advanceTimersByTime(30_001);
     const recovered = await resolveRouteLeg("drive", { from: WAIKIKI, to: DIAMOND_HEAD });
     expect(recovered).toMatchObject({ routed: true, provider: "osrm", durationMinutes: 7 });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("resolves legs with bounded concurrency (<= 5 in flight) and preserves order", async () => {
     vi.stubEnv("GEOAPIFY_API_KEY", "");
+    vi.stubEnv("ROUTING_BASE_URL", "https://osrm.example.test");
     let inFlight = 0;
     let maxInFlight = 0;
 
@@ -289,8 +404,8 @@ describe("routing.service", () => {
     expect(maxInFlight).toBeGreaterThan(1);
     for (let i = 0; i < legs.length; i++) {
       expect(results[i]!.routed).toBe(true);
-      expect(results[i]!.coordinates[1]![0]).toBeCloseTo(legs[i]!.to[1], 4);
-      expect(results[i]!.coordinates[1]![1]).toBeCloseTo(legs[i]!.to[0], 4);
+      expect(results[i]!.coordinates[1]![0]).toBeCloseTo(legs[i]!.to[1], 3);
+      expect(results[i]!.coordinates[1]![1]).toBeCloseTo(legs[i]!.to[0], 3);
     }
   });
 });

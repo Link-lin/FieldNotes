@@ -1,33 +1,73 @@
 import "server-only";
 import { haversineKm } from "@/shared/map-links";
-import { greatCircleArc, type RouteLegRequest, type RouteLegResult, type TravelMode } from "@/shared/route-geometry";
+import {
+  greatCircleArc,
+  MAX_ROUTED_KM,
+  MIN_ROUTED_KM,
+  roundRouteCoord,
+  type RouteLegRequest,
+  type RouteLegResult,
+  type TravelMode,
+} from "@/shared/route-geometry";
 
 const MAX_CACHE = 1000;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const NEGATIVE_CACHE_TTL_MS = 30 * 1000;
 const UPSTREAM_TIMEOUT_MS = 5000;
-const MIN_ROUTED_KM = 0.03;
-const MAX_ROUTED_KM = 250;
-const DEFAULT_OSRM_BASE_URL = "https://router.project-osrm.org";
+const PUBLIC_OSM_MIN_INTERVAL_MS = 1000;
+const DEFAULT_OSM_CAR_BASE = "https://routing.openstreetmap.de/routed-car";
+const DEFAULT_OSM_FOOT_BASE = "https://routing.openstreetmap.de/routed-foot";
+const DEFAULT_OSRM_FALLBACK_BASE = "https://router.project-osrm.org";
 const LEG_CONCURRENCY = 5;
 
 type CacheEntry = {
   result: RouteLegResult;
-  storedAt: number;
+  expiresAt: number;
 };
 
-const globalForRouteCache = globalThis as unknown as { __fnRouteCache?: Map<string, CacheEntry> };
+const globalForRouteCache = globalThis as unknown as {
+  __fnRouteCache?: Map<string, CacheEntry>;
+  __fnPublicRouteGate?: Promise<void>;
+  __fnPublicLastReqMs?: number;
+};
 
 function routeCache(): Map<string, CacheEntry> {
   return (globalForRouteCache.__fnRouteCache ??= new Map());
 }
 
-/** Clears the in-memory route cache; for tests. */
+/** Clears the in-memory route cache and public upstream rate gate; for tests. */
 export function clearRouteCacheForTests(): void {
   routeCache().clear();
+  globalForRouteCache.__fnPublicRouteGate = undefined;
+  globalForRouteCache.__fnPublicLastReqMs = undefined;
+}
+
+/** Enforces `>= 1000 ms` spacing between public OSM requests (only when no custom base/Geoapify key is set). */
+async function waitForPublicRouteSlot(): Promise<void> {
+  const prev = globalForRouteCache.__fnPublicRouteGate ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  globalForRouteCache.__fnPublicRouteGate = prev.then(() => gate);
+  await prev;
+  try {
+    const now = Date.now();
+    const last = globalForRouteCache.__fnPublicLastReqMs;
+    if (last !== undefined) {
+      const waitMs = PUBLIC_OSM_MIN_INTERVAL_MS - (now - last);
+      if (waitMs > 0) {
+        await new Promise<void>((r) => setTimeout(r, waitMs));
+      }
+    }
+    globalForRouteCache.__fnPublicLastReqMs = Date.now();
+  } finally {
+    release();
+  }
 }
 
 function cacheKey(mode: TravelMode, from: readonly [number, number], to: readonly [number, number]): string {
-  return `${mode}:${from[0].toFixed(5)},${from[1].toFixed(5)}->${to[0].toFixed(5)},${to[1].toFixed(5)}`;
+  return `${mode}:${roundRouteCoord(from[0]).toFixed(4)},${roundRouteCoord(from[1]).toFixed(4)}->${roundRouteCoord(to[0]).toFixed(4)},${roundRouteCoord(to[1]).toFixed(4)}`;
 }
 
 function cloneResult(res: RouteLegResult): RouteLegResult {
@@ -41,7 +81,7 @@ function getCached(key: string, now = Date.now()): RouteLegResult | null {
   const cache = routeCache();
   const entry = cache.get(key);
   if (!entry) return null;
-  if (now - entry.storedAt >= CACHE_TTL_MS) {
+  if (now >= entry.expiresAt) {
     cache.delete(key);
     return null;
   }
@@ -51,7 +91,7 @@ function getCached(key: string, now = Date.now()): RouteLegResult | null {
   return cloneResult(entry.result);
 }
 
-function setCached(key: string, result: RouteLegResult, now = Date.now()): void {
+function setCached(key: string, result: RouteLegResult, ttlMs: number, now = Date.now()): void {
   const cache = routeCache();
   if (cache.has(key)) cache.delete(key);
   while (cache.size >= MAX_CACHE) {
@@ -59,7 +99,7 @@ function setCached(key: string, result: RouteLegResult, now = Date.now()): void 
     if (oldest === undefined) break;
     cache.delete(oldest);
   }
-  cache.set(key, { result: cloneResult(result), storedAt: now });
+  cache.set(key, { result: cloneResult(result), expiresAt: now + ttlMs });
 }
 
 function straightFallback(
@@ -112,18 +152,27 @@ function parseGeoJsonLineCoords(geometry: unknown): Array<[number, number]> | nu
   return null;
 }
 
-function resolveOsrmBaseUrl(): string | null {
+type UpstreamTarget =
+  | { kind: "geoapify"; apiKey: string }
+  | { kind: "custom"; baseUrl: string }
+  | { kind: "public" }
+  | { kind: "disabled" };
+
+function resolveUpstreamTarget(): UpstreamTarget {
+  const geoapifyKey = process.env.GEOAPIFY_API_KEY?.trim();
+  if (geoapifyKey) return { kind: "geoapify", apiKey: geoapifyKey };
+
   const raw = process.env.ROUTING_BASE_URL?.trim();
-  if (!raw) return DEFAULT_OSRM_BASE_URL;
-  if (raw.toLowerCase() === "off") return null;
+  if (!raw) return { kind: "public" };
+  if (raw.toLowerCase() === "off") return { kind: "disabled" };
   try {
     const parsed = new URL(raw);
     if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password) {
-      return null;
+      return { kind: "disabled" };
     }
-    return raw.replace(/\/+$/, "").replace(/\/route\/v1$/, "");
+    return { kind: "custom", baseUrl: raw.replace(/\/+$/, "").replace(/\/route\/v1$/, "") };
   } catch {
-    return null;
+    return { kind: "disabled" };
   }
 }
 
@@ -231,8 +280,9 @@ async function fetchOsrmLeg(
 
 /**
  * Resolves one anonymous coordinate leg (`[lat, lon] -> [lat, lon]`) via Geoapify or OSRM,
- * short-circuiting same-spot (`< 0.03 km`) and inter-island/air (`> 250 km`) gaps and falling back
- * gracefully to straight-line geometry on any upstream failure without throwing.
+ * rounding coordinates to 4 decimal places (~11 m), short-circuiting same-spot (`< 0.03 km`) and
+ * inter-island/air (`> 250 km`) gaps, gating public OSM servers to `>= 1 req/s`, and caching successes
+ * for 24h and transient failures for 30s without throwing.
  */
 export async function resolveRouteLeg(mode: TravelMode, leg: RouteLegRequest): Promise<RouteLegResult> {
   const { from, to } = leg;
@@ -251,28 +301,44 @@ export async function resolveRouteLeg(mode: TravelMode, leg: RouteLegRequest): P
     };
   }
 
-  const key = cacheKey(mode, from, to);
+  const roundedFrom: [number, number] = [roundRouteCoord(from[0]), roundRouteCoord(from[1])];
+  const roundedTo: [number, number] = [roundRouteCoord(to[0]), roundRouteCoord(to[1])];
+
+  const key = cacheKey(mode, roundedFrom, roundedTo);
   const cached = getCached(key);
   if (cached) return cached;
 
-  const geoapifyKey = process.env.GEOAPIFY_API_KEY?.trim();
-  let routed: RouteLegResult | null = null;
+  const target = resolveUpstreamTarget();
+  if (target.kind === "disabled") {
+    return straightFallback(from, to, straightKm);
+  }
 
-  if (geoapifyKey) {
-    routed = await fetchGeoapifyLeg(mode, from, to, geoapifyKey, straightKm);
+  let routed: RouteLegResult | null = null;
+  if (target.kind === "geoapify") {
+    routed = await fetchGeoapifyLeg(mode, roundedFrom, roundedTo, target.apiKey, straightKm);
+  } else if (target.kind === "custom") {
+    routed = await fetchOsrmLeg(mode, roundedFrom, roundedTo, target.baseUrl, straightKm);
   } else {
-    const osrmBase = resolveOsrmBaseUrl();
-    if (osrmBase) {
-      routed = await fetchOsrmLeg(mode, from, to, osrmBase, straightKm);
+    await waitForPublicRouteSlot();
+    if (mode === "walk") {
+      routed = await fetchOsrmLeg("walk", roundedFrom, roundedTo, DEFAULT_OSM_FOOT_BASE, straightKm);
+    } else {
+      routed = await fetchOsrmLeg("drive", roundedFrom, roundedTo, DEFAULT_OSM_CAR_BASE, straightKm);
+      if (!routed) {
+        await waitForPublicRouteSlot();
+        routed = await fetchOsrmLeg("drive", roundedFrom, roundedTo, DEFAULT_OSRM_FALLBACK_BASE, straightKm);
+      }
     }
   }
 
   if (routed) {
-    setCached(key, routed);
+    setCached(key, routed, CACHE_TTL_MS);
     return cloneResult(routed);
   }
 
-  return straightFallback(from, to, straightKm);
+  const fallback = straightFallback(from, to, straightKm);
+  setCached(key, fallback, NEGATIVE_CACHE_TTL_MS);
+  return cloneResult(fallback);
 }
 
 /** Resolves a bounded list of legs concurrently (at most 5 in flight at once), preserving order. */

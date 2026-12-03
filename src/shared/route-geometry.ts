@@ -1,7 +1,28 @@
 import { z } from "zod";
+import { haversineKm } from "@/shared/map-links";
 
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
+
+export const MIN_ROUTED_KM = 0.03;
+export const MAX_ROUTED_KM = 250;
+
+/**
+ * Rounds coordinates to 4 decimal places (~11 m street-level accuracy) before routing cache keys
+ * or upstream requests so exact 5–7 decimal doorstep coordinates never leave the page or server.
+ */
+export function roundRouteCoord(value: number): number {
+  return Math.round(value * 1e4) / 1e4;
+}
+
+/**
+ * True iff a ground leg (`>= 0.03 km` and `<= 250 km`) warrants street/footpath routing rather than
+ * a same-spot straight segment or an inter-island / air gap.
+ */
+export function isGroundLegRoutable(from: readonly [number, number], to: readonly [number, number]): boolean {
+  const km = haversineKm(from, to);
+  return km >= MIN_ROUTED_KM && km <= MAX_ROUTED_KM;
+}
 
 export type TravelMode = "drive" | "walk";
 

@@ -252,10 +252,14 @@ export function computeTripSanityChecks(
       if (flightStartMsAll.some((depMs) => depMs >= a.endMs! && depMs <= b.startMs)) continue;
 
       const gapMin = Math.round(gapMs / 60_000);
+      const km = haversineKm(
+        [a.item.coordinates.latitude, a.item.coordinates.longitude],
+        [b.item.coordinates.latitude, b.item.coordinates.longitude],
+      );
       const routedRaw = options?.routedDriveMinutes?.get(`${a.item.id}->${b.item.id}`);
       if (routedRaw !== undefined && Number.isFinite(routedRaw) && routedRaw >= 0) {
         const driveMin = Math.round(routedRaw);
-        if (driveMin > 0 && (driveMin > gapMin || (gapMin < 45 && driveMin >= gapMin - 5))) {
+        if ((driveMin >= 15 || km >= 10) && (driveMin > gapMin || (gapMin < 45 && driveMin >= gapMin - 5))) {
           const gapPhrase = gapMin === 0 ? "with no buffer" : `in a ${gapMin} min gap`;
           warnings.push({
             id: `tight_transfer:${date}:${a.item.id}:${b.item.id}`,
@@ -270,10 +274,6 @@ export function computeTripSanityChecks(
       }
 
       if (gapMs >= TIGHT_TRANSFER_MAX_GAP_MS) continue;
-      const km = haversineKm(
-        [a.item.coordinates.latitude, a.item.coordinates.longitude],
-        [b.item.coordinates.latitude, b.item.coordinates.longitude],
-      );
       if (km < TIGHT_TRANSFER_MIN_KM) continue;
       const roundedKm = Math.round(km);
       warnings.push({

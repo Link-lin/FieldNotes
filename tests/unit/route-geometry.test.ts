@@ -3,6 +3,10 @@ import {
   curvedGroundFallback,
   greatCircleArc,
   greatCircleSegments,
+  isGroundLegRoutable,
+  MAX_ROUTED_KM,
+  MIN_ROUTED_KM,
+  roundRouteCoord,
   routeLegsPostSchema,
 } from "@/shared/route-geometry";
 
@@ -118,5 +122,24 @@ describe("routeLegsPostSchema", () => {
     expect(routeLegsPostSchema.safeParse({ legs: [{ from: [0, -180.1], to: [0, 0] }] }).success).toBe(false);
     expect(routeLegsPostSchema.safeParse({ legs: [{ from: [Number.NaN, 0], to: [0, 0] }] }).success).toBe(false);
     expect(routeLegsPostSchema.safeParse({ legs: [validLeg], extra: true }).success).toBe(false);
+  });
+});
+
+describe("roundRouteCoord & isGroundLegRoutable", () => {
+  it("rounds coordinates to 4 decimal places (~11 m)", () => {
+    expect(roundRouteCoord(21.278251)).toBe(21.2783);
+    expect(roundRouteCoord(-157.832959)).toBe(-157.833);
+    expect(roundRouteCoord(0)).toBe(0);
+  });
+
+  it("checks ground leg routability within [MIN_ROUTED_KM, MAX_ROUTED_KM]", () => {
+    expect(MIN_ROUTED_KM).toBe(0.03);
+    expect(MAX_ROUTED_KM).toBe(250);
+    // < 30 m same-spot
+    expect(isGroundLegRoutable([21.2766, -157.8271], [21.27661, -157.82711])).toBe(false);
+    // ~2.8 km Waikiki -> Diamond Head
+    expect(isGroundLegRoutable([21.2766, -157.8271], [21.2619, -157.806])).toBe(true);
+    // > 250 km HNL -> KOA
+    expect(isGroundLegRoutable([21.31839, -157.92567], [19.7388, -156.0456])).toBe(false);
   });
 });

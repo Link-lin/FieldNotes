@@ -46,11 +46,13 @@ export function PathStrip({ legs, highlightedLegIndex, onHighlightLeg, onOpen }:
                   className={styles.legBtn}
                   data-leg-index={legIndex}
                   data-leg-active={active ? "true" : undefined}
+                  aria-pressed={active}
                   aria-label={
                     durationMinutes !== null
                       ? `Leg from stop ${prev.n} to stop ${s.n}: about ${durationMinutes} min, ${km(d)}`
                       : `Leg from stop ${prev.n} to stop ${s.n}: about ${km(d)}`
                   }
+                  onClick={() => onHighlightLeg(active ? null : legIndex)}
                   onPointerEnter={() => onHighlightLeg(legIndex)}
                   onPointerLeave={() => onHighlightLeg(null)}
                   onFocus={() => onHighlightLeg(legIndex)}

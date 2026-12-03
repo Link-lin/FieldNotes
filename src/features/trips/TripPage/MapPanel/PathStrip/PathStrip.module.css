@@ -20,7 +20,7 @@
   min-height: var(--tap);
   max-width: 100%;
   padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
-  border: var(--stroke) solid var(--card-outline);
+  border: var(--stroke) solid var(--control-border);
   border-radius: var(--radius-pill);
   background: var(--surface-inset);
   color: var(--ink);
