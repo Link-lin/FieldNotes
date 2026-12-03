@@ -22,8 +22,14 @@ export function proxy(request: NextRequest) {
     hostOf(process.env.APPLE_ORIGIN, "https://appleid.apple.com"),
     hostOf(process.env.WECHAT_OPEN_ORIGIN, "https://open.weixin.qq.com"),
   ];
-  const vectorTileOrigin = hostOf(process.env.NEXT_PUBLIC_VECTOR_TILE_URL, "https://tiles.openfreemap.org");
-  const vectorGlyphsOrigin = hostOf(process.env.NEXT_PUBLIC_VECTOR_GLYPHS_URL, "https://tiles.openfreemap.org");
+  const vectorTileOrigin = hostOf(
+    process.env.VECTOR_TILE_URL?.trim() || process.env.NEXT_PUBLIC_VECTOR_TILE_URL,
+    "https://tiles.openfreemap.org",
+  );
+  const vectorGlyphsOrigin = hostOf(
+    process.env.VECTOR_GLYPHS_URL?.trim() || process.env.NEXT_PUBLIC_VECTOR_GLYPHS_URL,
+    "https://tiles.openfreemap.org",
+  );
   const vectorOrigins = [...new Set([vectorTileOrigin, vectorGlyphsOrigin])];
   const csp = [
     "default-src 'self'",

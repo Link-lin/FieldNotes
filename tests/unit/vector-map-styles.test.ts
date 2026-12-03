@@ -80,25 +80,44 @@ describe("VectorDayMap theme styles and privacy transform", () => {
     expect(paintOf(instrument, "background")?.["background-color"]).toBe("#ECECE8");
     expect(paintOf(archipelago, "background")?.["background-color"]).toBe("#F3DFA6");
 
-    expect(paintOf(paper, "water")?.["fill-color"]).toBe("#EAF3F4");
+    expect(paintOf(paper, "water")?.["fill-color"]).toBe("#DCECEE");
+    expect(paintOf(paper, "water-shoreline")?.["line-color"]).toBe("#9C8B68");
+    expect(paintOf(paper, "water-label")?.["text-color"]).toBe("#465B62");
     expect(paintOf(instrument, "water")?.["fill-color"]).toBe("#FFFFFF");
     expect(paintOf(archipelago, "water")?.["fill-color"]).toBe("#6CC4D3");
 
     expect(paintOf(paper, "route-line")?.["line-color"]).toBe("#3A3026");
     expect(paintOf(instrument, "route-line")?.["line-color"]).toBe("#FF5A1F");
+    expect(paintOf(instrument, "route-casing")?.["line-color"]).toBe("#161614");
     expect(paintOf(archipelago, "route-line")?.["line-color"]).toBe("#FF7A5C");
     expect(paintOf(archipelago, "route-casing")?.["line-color"]).toBe("#1F2340");
+
+    const minZoomOf = (style: ReturnType<typeof buildThemeMapStyle>, id: string) =>
+      (style.layers.find((l) => l.id === id) as { minzoom?: number } | undefined)?.minzoom;
+    expect(minZoomOf(archipelago, "road-major-casing")).toBe(7);
+    expect(minZoomOf(archipelago, "road-secondary-casing")).toBe(10);
+    expect(minZoomOf(archipelago, "road-minor-casing")).toBe(12.5);
   });
 
-  it("honors NEXT_PUBLIC_VECTOR_TILE_URL and NEXT_PUBLIC_VECTOR_GLYPHS_URL overrides", () => {
+  it("honors explicit options and env overrides, preserves font template placeholders, and rejects non-http URLs", () => {
     vi.stubEnv("NEXT_PUBLIC_VECTOR_TILE_URL", "https://tiles.example.com/planet");
     vi.stubEnv("NEXT_PUBLIC_VECTOR_GLYPHS_URL", "https://tiles.example.com/fonts/{fontstack}/{range}.pbf");
-    const style = buildThemeMapStyle("instrument");
-    expect(style.sources.openmaptiles).toEqual({
+    const envStyle = buildThemeMapStyle("instrument");
+    expect(envStyle.sources.openmaptiles).toEqual({
       type: "vector",
       url: "https://tiles.example.com/planet",
     });
-    expect(style.glyphs).toBe("https://tiles.example.com/fonts/{fontstack}/{range}.pbf");
+    expect(envStyle.glyphs).toBe("https://tiles.example.com/fonts/{fontstack}/{range}.pbf");
+
+    const optStyle = buildThemeMapStyle("paper", {
+      tileJsonUrl: "https://runtime.example.org/planet",
+      glyphsUrl: "javascript:alert(1)",
+    });
+    expect(optStyle.sources.openmaptiles).toEqual({
+      type: "vector",
+      url: "https://runtime.example.org/planet",
+    });
+    expect(optStyle.glyphs).toBe("https://tiles.example.com/fonts/{fontstack}/{range}.pbf");
   });
 
   it("enforces credentials: omit on external tile and glyph requests (ATLAS-7)", () => {

@@ -52,9 +52,19 @@ describe("the content security policy for vector map tiles and workers", () => {
     expect(directive("child-src")).toEqual(["'self'", "blob:"]);
   });
 
-  it("adds custom http/https vector tile and glyph origins and rejects non-http protocols", () => {
+  it("adds custom http/https vector tile and glyph origins (including runtime VECTOR_*) and rejects non-http protocols", () => {
+    vi.stubEnv("VECTOR_TILE_URL", "");
+    vi.stubEnv("VECTOR_GLYPHS_URL", "");
     vi.stubEnv("NEXT_PUBLIC_VECTOR_TILE_URL", "https://tiles.example.com/planet");
     vi.stubEnv("NEXT_PUBLIC_VECTOR_GLYPHS_URL", "javascript:alert(1)");
     expect(directive("connect-src")).toEqual(["'self'", "https://tiles.example.com", "https://tiles.openfreemap.org"]);
+
+    vi.stubEnv("VECTOR_TILE_URL", "https://runtime-tiles.example.org/planet");
+    vi.stubEnv("VECTOR_GLYPHS_URL", "https://runtime-fonts.example.org/{fontstack}/{range}.pbf");
+    expect(directive("connect-src")).toEqual([
+      "'self'",
+      "https://runtime-tiles.example.org",
+      "https://runtime-fonts.example.org",
+    ]);
   });
 });

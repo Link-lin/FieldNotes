@@ -40,7 +40,13 @@ export function pointing(e: { type: string; target: Pointable; relatedTarget: un
   const stop = e.target.closest("[data-hl]");
   if (stop) {
     const id = stop.getAttribute("data-hl")!;
-    return { light: { id, on }, look: stop.closest("svg") ? undefined : aim(stop, { kind: "event", id }) };
+    const onMapMarker = Boolean(
+      stop.closest("svg") ||
+      stop.closest("[data-vector-map]") ||
+      stop.matches("[data-pin]") ||
+      stop.closest("[data-pin]"),
+    );
+    return { light: { id, on }, look: onMapMarker ? undefined : aim(stop, { kind: "event", id }) };
   }
   const day = e.target.closest("[data-hl-day]");
   if (day) return { light: null, look: aim(day, { kind: "day", day: day.getAttribute("data-hl-day")! }) };

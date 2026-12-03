@@ -25,7 +25,6 @@ import { budgetComparisonOf, paidTotalsOf, plannedTotalsOf } from "@/shared/mone
 import { tripRevision } from "@/shared/revision";
 import { canEdit as mayEdit, canManage as mayManage } from "@/shared/roles";
 import {
-  comparePlanItems,
   computeLodgingByNight,
   computeTripSanityChecks,
   continuingLodgingForDate,
@@ -61,6 +60,17 @@ import { buildProposalView, splitProposedAdditions, type ProposedAddition } from
 import { REVIEW_CHANGED, sendReview } from "./review-events";
 import styles from "./TripPage.module.css";
 import { animateDayEnter } from "./day-motion";
+import {
+  EMPTY_OPTIMISTIC,
+  filterSettledProposals,
+  hasOptimisticEntries,
+  mergeNavSearch,
+  mergeOptimisticItems,
+  opSettlementKey,
+  pruneResolvedOptimistic,
+  rollbackReviewUpserts,
+  type OptimisticState,
+} from "./trip-page-state";
 import { useTripPanels } from "./useTripPanels";
 
 const LIT = "data-lit";
@@ -69,60 +79,6 @@ const OWN_CHANGE_MS = 2500;
 /** How long rows changed elsewhere stay lit. */
 const FRESH_MS = 2400;
 const VALID_ITEM_FIELDS = new Set<string>(ITEM_FIELDS);
-
-type OptimisticDelete = { item: PlanItemDTO; version: number; inFlight: boolean };
-type OptimisticUpsert = { item: PlanItemDTO; minVersion: number; inFlight: boolean };
-type OptimisticState = {
-  deletes: Record<string, OptimisticDelete>;
-  upserts: Record<string, OptimisticUpsert>;
-};
-
-const EMPTY_OPTIMISTIC: OptimisticState = { deletes: {}, upserts: {} };
-
-function hasOptimisticEntries(state: OptimisticState): boolean {
-  return Object.keys(state.deletes).length > 0 || Object.keys(state.upserts).length > 0;
-}
-
-function pruneResolvedOptimistic(state: OptimisticState, serverItems: readonly PlanItemDTO[]): OptimisticState {
-  if (!hasOptimisticEntries(state)) return state;
-  const serverById = new Map(serverItems.map((i) => [i.id, i]));
-  let changed = false;
-  const nextDeletes: Record<string, OptimisticDelete> = {};
-  for (const [id, del] of Object.entries(state.deletes)) {
-    const srv = serverById.get(id);
-    if (del.inFlight || (srv && srv.version <= del.version)) {
-      nextDeletes[id] = del;
-    } else {
-      changed = true;
-    }
-  }
-  const nextUpserts: Record<string, OptimisticUpsert> = {};
-  for (const [id, opt] of Object.entries(state.upserts)) {
-    const srv = serverById.get(id);
-    if (opt.inFlight || !srv || srv.version < opt.minVersion) {
-      nextUpserts[id] = opt;
-    } else {
-      changed = true;
-    }
-  }
-  return changed ? { deletes: nextDeletes, upserts: nextUpserts } : state;
-}
-
-function mergeOptimisticItems(serverItems: PlanItemDTO[], state: OptimisticState): PlanItemDTO[] {
-  if (!hasOptimisticEntries(state)) return serverItems;
-  const merged = new Map<string, PlanItemDTO>();
-  for (const srv of serverItems) {
-    if (!(srv.id in state.deletes)) merged.set(srv.id, srv);
-  }
-  for (const [id, opt] of Object.entries(state.upserts)) {
-    if (id in state.deletes) continue;
-    const existing = merged.get(id);
-    if (!existing || opt.inFlight || opt.item.version >= existing.version) {
-      merged.set(id, opt.item);
-    }
-  }
-  return [...merged.values()].sort(comparePlanItems);
-}
 
 const DESKTOP_QUERY = "(min-width: 1061px)";
 const WIDE_DESKTOP_QUERY = "(min-width: 1320px)";
@@ -156,6 +112,8 @@ export function TripPage({
   initialDay,
   initialView,
   mapsKey,
+  vectorTileUrl,
+  vectorGlyphsUrl,
   canEmail,
   placeLookup,
   aiConfigured = false,
@@ -168,6 +126,8 @@ export function TripPage({
   initialDay: string | null;
   initialView: TripView;
   mapsKey: string | null;
+  vectorTileUrl?: string;
+  vectorGlyphsUrl?: string;
   canEmail: boolean;
   placeLookup: boolean;
   aiConfigured?: boolean;
@@ -207,13 +167,21 @@ export function TripPage({
     };
   }, [data, items, trip.budget]);
 
-  function applySavedItem(saved: PlanItemDTO) {
+  function applySavedItem(saved: PlanItemDTO, created = false) {
     setOptimistic((prev) => {
       const nextDeletes = { ...prev.deletes };
       delete nextDeletes[saved.id];
       return {
         deletes: nextDeletes,
-        upserts: { ...prev.upserts, [saved.id]: { item: saved, minVersion: saved.version, inFlight: false } },
+        upserts: {
+          ...prev.upserts,
+          [saved.id]: {
+            item: saved,
+            minVersion: saved.version,
+            created: created || Boolean(prev.upserts[saved.id]?.created),
+            inFlight: false,
+          },
+        },
       };
     });
   }
@@ -234,11 +202,44 @@ export function TripPage({
   const [pendingProposalsState, setPendingProposals] = useState<TripProposalDTO[]>(() =>
     canEdit ? data.pendingProposals : [],
   );
+  const [settledProposals, setSettledProposals] = useState<{ proposalIds: string[]; opKeys: string[] }>({
+    proposalIds: [],
+    opKeys: [],
+  });
+  const settledSets = useMemo(
+    () => ({
+      proposalIds: new Set(settledProposals.proposalIds),
+      opKeys: new Set(settledProposals.opKeys),
+    }),
+    [settledProposals],
+  );
+  const settledSetsRef = useRef(settledSets);
+  useEffect(() => {
+    settledSetsRef.current = settledSets;
+  }, [settledSets]);
+
+  function markProposalSettled(proposalId: string, opId?: string, clearConflicts = true) {
+    if (opId) {
+      const key = opSettlementKey(proposalId, opId);
+      setSettledProposals((prev) => (prev.opKeys.includes(key) ? prev : { ...prev, opKeys: [...prev.opKeys, key] }));
+      if (clearConflicts) {
+        setProposalConflicts((prev) => prev.filter((c) => c.opId !== opId));
+      }
+      return;
+    }
+    setSettledProposals((prev) =>
+      prev.proposalIds.includes(proposalId) ? prev : { ...prev, proposalIds: [...prev.proposalIds, proposalId] },
+    );
+  }
+
   if (data.pendingProposals !== prevServerProposals) {
     setPrevServerProposals(data.pendingProposals);
     setPendingProposals(canEdit ? data.pendingProposals : []);
   }
-  const pendingProposals = useMemo(() => (canEdit ? pendingProposalsState : []), [canEdit, pendingProposalsState]);
+  const pendingProposals = useMemo(
+    () => (canEdit ? filterSettledProposals(pendingProposalsState, settledSets) : []),
+    [canEdit, pendingProposalsState, settledSets],
+  );
   const [chatConfigured, setChatConfigured] = useState(aiConfigured);
   const [gmailStatus, setGmailStatus] = useState<GmailConnectionState>(initialGmailStatus);
   const [chatLoaded, setChatLoaded] = useState(false);
@@ -270,7 +271,7 @@ export function TripPage({
       // Gracefully tolerate 404/network before backend chat routes are mounted or when offline.
       if (!res.ok) return;
       setChatMessages(res.data.messages);
-      setPendingProposals(res.data.pendingProposals.filter((p) => p.status === "pending"));
+      setPendingProposals(filterSettledProposals(res.data.pendingProposals, settledSetsRef.current));
       setChatConfigured(res.data.aiConfigured);
       setGmailStatus(res.data.gmailStatus);
     });
@@ -344,6 +345,15 @@ export function TripPage({
   // A day can vanish after a refresh (its last out-of-range event moved); fall back to Whole trip.
   const day = picked === "all" || days.includes(picked) ? picked : "all";
   const all = day === "all";
+  const dayRef = useRef(day);
+  const viewRef = useRef(view);
+  const chatOpenRef = useRef(effectiveChatOpen);
+  const skipNextNavPopRef = useRef(false);
+  useEffect(() => {
+    dayRef.current = day;
+    viewRef.current = view;
+    chatOpenRef.current = effectiveChatOpen;
+  }, [day, view, effectiveChatOpen]);
 
   // Stop numbers run across the whole trip; a day tab shows the same numbers (TRIP-2).
   const allStops = useMemo(() => tripStops(trip, byDate, liveDays), [trip, byDate, liveDays]);
@@ -465,7 +475,12 @@ export function TripPage({
         deletes: nextDeletes,
         upserts: {
           ...prev.upserts,
-          [item.id]: { item: optimisticRestored, minVersion: optimisticRestored.version, inFlight: true },
+          [item.id]: {
+            item: optimisticRestored,
+            minVersion: optimisticRestored.version,
+            created: true,
+            inFlight: true,
+          },
         },
       };
     });
@@ -484,7 +499,7 @@ export function TripPage({
       toast({ message: back.status === 410 ? `"${item.title}" can no longer be restored.` : back.message });
       return;
     }
-    applySavedItem(back.data);
+    applySavedItem(back.data, true);
     pendingRestoreFocusRef.current = item.id;
     // Drop the pending focus if the person clicks or tabs away, or if refresh never returns the item.
     const cancel = () => {
@@ -507,7 +522,7 @@ export function TripPage({
       const nextUpserts = { ...prev.upserts };
       delete nextUpserts[item.id];
       return {
-        deletes: { ...prev.deletes, [item.id]: { item, version: item.version, inFlight: true } },
+        deletes: { ...prev.deletes, [item.id]: { version: item.version, inFlight: true } },
         upserts: nextUpserts,
       };
     });
@@ -548,18 +563,21 @@ export function TripPage({
           reviewedAt: optimisticAt,
           version: willChange ? item.version + 1 : item.version,
         };
-        nextUpserts[item.id] = { item: nextItem, minVersion: nextItem.version, inFlight: true };
+        const existingUpsert = prev.upserts[item.id];
+        nextUpserts[item.id] = {
+          item: nextItem,
+          minVersion: nextItem.version,
+          created: Boolean(existingUpsert?.created),
+          inFlight: true,
+          rollbackTo: existingUpsert,
+        };
       }
       return { ...prev, upserts: nextUpserts };
     });
 
     const r = await sendReview(trip.id, list, reviewed);
     if (!r.ok) {
-      setOptimistic((prev) => {
-        const nextUpserts = { ...prev.upserts };
-        for (const item of list) delete nextUpserts[item.id];
-        return { ...prev, upserts: nextUpserts };
-      });
+      setOptimistic((prev) => rollbackReviewUpserts(prev, list));
       list.forEach((orig) => panels.acceptSaved(orig));
       router.refresh();
       toast({ message: r.status === 409 ? REVIEW_CHANGED : r.message });
@@ -568,7 +586,12 @@ export function TripPage({
     setOptimistic((prev) => {
       const nextUpserts = { ...prev.upserts };
       for (const saved of r.data) {
-        nextUpserts[saved.id] = { item: saved, minVersion: saved.version, inFlight: false };
+        nextUpserts[saved.id] = {
+          item: saved,
+          minVersion: saved.version,
+          created: Boolean(prev.upserts[saved.id]?.created),
+          inFlight: false,
+        };
       }
       return { ...prev, upserts: nextUpserts };
     });
@@ -605,7 +628,7 @@ export function TripPage({
       toast({ message: r.message });
       return;
     }
-    applySavedItem(r.data);
+    applySavedItem(r.data, true);
     // From the event view, the copy opens there, ready to change; from a row, focus stays on its menu. The address
     // changes before the refresh starts, so the refresh doesn't undo it.
     if (fromPanel) panels.go(r.data, true);
@@ -643,11 +666,24 @@ export function TripPage({
     allows: (want) =>
       want.kind === "trip" || want.kind === "share" ? canManage : want.kind === "add" ? canEdit : true,
     closeMenu: () => setMenuFor(null),
+    onPanelPop: () => {
+      skipNextNavPopRef.current = true;
+      const nextUrl = mergeNavSearch(window.location.href, {
+        day: dayRef.current,
+        view: viewRef.current,
+        chatOpen: chatOpenRef.current,
+      });
+      if (nextUrl) window.history.replaceState(window.history.state, "", nextUrl);
+    },
   });
 
-  // Sync client-only day, view, and AI dock state if browser history moves (registered after useTripPanels so panel guards run first).
+  // Sync client-only day, view, and AI dock state if browser history moves outside side-panel transitions.
   useEffect(() => {
     const onPopState = () => {
+      if (skipNextNavPopRef.current) {
+        skipNextNavPopRef.current = false;
+        return;
+      }
       const params = new URLSearchParams(window.location.search);
       setDay(params.get("day") ?? "all");
       const rawView = params.get("view");
@@ -717,6 +753,11 @@ export function TripPage({
       return res.message;
     }
     setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
+    if (res.data.proposal.status !== "pending") {
+      markProposalSettled(proposalId);
+    } else if (opId && !res.data.conflicts.some((c) => c.opId === opId)) {
+      markProposalSettled(proposalId, opId, false);
+    }
     if (res.data.conflicts.length > 0) {
       setProposalConflicts((prev) => {
         const nextIds = new Set(res.data.conflicts.map((c) => c.opId));
@@ -761,9 +802,8 @@ export function TripPage({
       return;
     }
     setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
-    if (opId) {
-      setProposalConflicts((prev) => prev.filter((c) => c.opId !== opId));
-    } else {
+    markProposalSettled(proposalId, opId);
+    if (!opId) {
       const opIds = new Set(res.data.proposal.ops.map((o) => o.opId));
       setProposalConflicts((prev) => prev.filter((c) => !opIds.has(c.opId)));
     }
@@ -792,6 +832,8 @@ export function TripPage({
             continue;
           }
           setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
+          if (res.data.proposal.status !== "pending") markProposalSettled(prop.id);
+          else if (!res.data.conflicts.some((c) => c.opId === op.opId)) markProposalSettled(prop.id, op.opId, false);
           if (res.data.conflicts.length > 0) allConflicts.push(...res.data.conflicts);
           if (res.data.appliedItemIds.length > 0 || res.data.conflicts.length === 0) appliedAny = true;
         }
@@ -802,6 +844,7 @@ export function TripPage({
           continue;
         }
         setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
+        if (res.data.proposal.status !== "pending") markProposalSettled(prop.id);
         if (res.data.conflicts.length > 0) allConflicts.push(...res.data.conflicts);
         if (res.data.appliedItemIds.length > 0 || res.data.conflicts.length === 0) appliedAny = true;
       }
@@ -836,6 +879,7 @@ export function TripPage({
         continue;
       }
       setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
+      markProposalSettled(prop.id);
     }
     setProposalBusy(false);
     setProposalConflicts([]);
@@ -869,7 +913,7 @@ export function TripPage({
         return {
           deletes: {
             ...prev.deletes,
-            [receipt.itemId]: { item: live ?? itemsRef.current[0]!, version: receipt.itemVersion, inFlight: false },
+            [receipt.itemId]: { version: receipt.itemVersion, inFlight: false },
           },
           upserts: nextUpserts,
         };
@@ -1027,7 +1071,7 @@ export function TripPage({
   }
 
   function handleIdeaPromoted(item: PlanItemDTO) {
-    applySavedItem(item);
+    applySavedItem(item, true);
     markOwnWrite();
     router.refresh();
     toast({
@@ -1062,6 +1106,7 @@ export function TripPage({
   }
 
   function handleChatCleared() {
+    for (const p of pendingProposals) markProposalSettled(p.id);
     setChatMessages([]);
     setPendingProposals([]);
     setProposalConflicts([]);
@@ -1476,7 +1521,16 @@ export function TripPage({
                     onSetBudget={() => panels.openTrip("budget", "[data-set-budget]")}
                   />
                 </div>
-                <MapPanel key={day} day={day} stops={stops} focus={mapFocus} onPin={openPin} mapsKey={mapsKey} />
+                <MapPanel
+                  key={day}
+                  day={day}
+                  stops={stops}
+                  focus={mapFocus}
+                  onPin={openPin}
+                  mapsKey={mapsKey}
+                  vectorTileUrl={vectorTileUrl}
+                  vectorGlyphsUrl={vectorGlyphsUrl}
+                />
               </div>
             </>
           )}
@@ -1513,7 +1567,7 @@ export function TripPage({
             router.refresh();
           }}
           onCreated={(saved) => {
-            applySavedItem(saved);
+            applySavedItem(saved, true);
             panels.created(saved);
             markOwnWrite();
             router.refresh();

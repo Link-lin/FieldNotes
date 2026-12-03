@@ -15,8 +15,11 @@ export function useLiveRevision(url: string, revision: string) {
   const router = useRouter();
   const watcher = useRef<RevisionWatcher | null>(null);
   useEffect(() => {
+    const isActive = () =>
+      document.visibilityState === "visible" && (typeof navigator === "undefined" || navigator.onLine !== false);
     const w = createRevisionWatcher({
       fetchRevision: async () => {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return { ok: false, status: 0 };
         const r = await api<{ revision: string }>("GET", url);
         return r.ok ? { ok: true, revision: r.data.revision } : { ok: false, status: r.status };
       },
@@ -25,19 +28,27 @@ export function useLiveRevision(url: string, revision: string) {
         setTimeout: (fn, ms) => window.setTimeout(fn, ms),
         clearTimeout: (id) => window.clearTimeout(id as number),
       },
-      visible: document.visibilityState === "visible",
+      visible: isActive(),
       busy: () => Date.now() - lastWriteAt() < OWN_REFRESH_MS,
     });
     watcher.current = w;
-    const onVisibility = () => w.setVisible(document.visibilityState === "visible");
-    const onFocus = () => w.poke();
-    document.addEventListener("visibilitychange", onVisibility);
+    const syncVisible = () => w.setVisible(isActive());
+    const onFocus = () => {
+      if (isActive()) w.poke();
+    };
+    const onOnline = () => {
+      syncVisible();
+      w.poke();
+    };
+    document.addEventListener("visibilitychange", syncVisible);
     window.addEventListener("focus", onFocus);
-    window.addEventListener("online", onFocus);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", syncVisible);
     return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("visibilitychange", syncVisible);
       window.removeEventListener("focus", onFocus);
-      window.removeEventListener("online", onFocus);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", syncVisible);
       w.dispose();
       watcher.current = null;
     };

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { getDb } from "@/server/core/db/client";
 import { HttpError } from "@/server/core/http/errors";
-import { aiConfig, mapsEmbedKey } from "@/server/core/env";
+import { aiConfig, mapsEmbedKey, vectorMapConfig } from "@/server/core/env";
 import { mailConfigured } from "@/server/core/mail";
 import { getGmailStatus } from "@/server/modules/gmail/gmail.service";
 import { placeLookupConfigured } from "@/server/modules/places/geocode.service";
@@ -47,6 +47,7 @@ export default async function TripRoute({ params, searchParams }: Props) {
       .executeTakeFirst(),
   ]);
   const isSharedTrip = Boolean(sharedRow) || (!data.trip.primaryOwner && !data.trip.creatorGone);
+  const vectorMap = vectorMapConfig();
 
   return (
     <TripPage
@@ -55,6 +56,8 @@ export default async function TripRoute({ params, searchParams }: Props) {
       initialDay={day ?? null}
       initialView={parseTripView(view)}
       mapsKey={mapsEmbedKey()}
+      vectorTileUrl={vectorMap.tileUrl}
+      vectorGlyphsUrl={vectorMap.glyphsUrl}
       canEmail={mailConfigured()}
       placeLookup={placeLookupConfigured()}
       aiConfigured={aiConfig() !== null}

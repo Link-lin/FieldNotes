@@ -38,6 +38,9 @@ type MapPalette = {
   roadMinorCasing: string;
   roadMajor: string;
   roadMajorCasing: string;
+  roadMinorMinZoom: number;
+  roadSecondaryMinZoom: number;
+  roadMajorMinZoom: number;
   rail: string;
   railDash: number[];
   aeroway: string;
@@ -58,10 +61,10 @@ const PALETTES: Record<Theme, MapPalette> = {
     landSubtle: "#EFE4C7",
     park: "#DDE6D6",
     wood: "#D4DFCB",
-    water: "#EAF3F4",
-    waterDeep: "#CBE0E6",
-    shoreline: "#CDBE96",
-    shorelineWidth: 1.2,
+    water: "#DCECEE",
+    waterDeep: "#BBD4DA",
+    shoreline: "#9C8B68",
+    shorelineWidth: 1.4,
     boundary: "#B8AA8E",
     building: "#EDE1C5",
     buildingOutline: "#D8CBB0",
@@ -69,13 +72,16 @@ const PALETTES: Record<Theme, MapPalette> = {
     roadMinorCasing: "#D8CBB0",
     roadMajor: "#F8DACD",
     roadMajorCasing: "#CDBE96",
+    roadMinorMinZoom: 12,
+    roadSecondaryMinZoom: 9,
+    roadMajorMinZoom: 6,
     rail: "#8E8066",
     railDash: [3, 3],
     aeroway: "#E4D9BF",
     labelPrimary: "#3A3026",
     labelSecondary: "#675C4C",
     labelHalo: "#F4EBD3",
-    waterLabel: "#5A7887",
+    waterLabel: "#465B62",
     routeLine: "#3A3026",
     routeWidth: 2.5,
     routeDash: [3, 2.5],
@@ -96,6 +102,9 @@ const PALETTES: Record<Theme, MapPalette> = {
     roadMinorCasing: "#C4C4BD",
     roadMajor: "#FFFFFF",
     roadMajorCasing: "#B5B5AE",
+    roadMinorMinZoom: 12,
+    roadSecondaryMinZoom: 9,
+    roadMajorMinZoom: 6,
     rail: "#84847E",
     railDash: [4, 3],
     aeroway: "#DCDCD6",
@@ -105,6 +114,8 @@ const PALETTES: Record<Theme, MapPalette> = {
     waterLabel: "#63635E",
     routeLine: "#FF5A1F",
     routeWidth: 2.5,
+    routeCasing: "#161614",
+    routeCasingWidth: 4.5,
   },
   archipelago: {
     land: "#F3DFA6",
@@ -122,6 +133,9 @@ const PALETTES: Record<Theme, MapPalette> = {
     roadMinorCasing: "#1F2340",
     roadMajor: "#FFFDF8",
     roadMajorCasing: "#1F2340",
+    roadMinorMinZoom: 12.5,
+    roadSecondaryMinZoom: 10,
+    roadMajorMinZoom: 7,
     rail: "#3F4560",
     railDash: [1.5, 3],
     aeroway: "#E8D5A0",
@@ -137,14 +151,23 @@ const PALETTES: Record<Theme, MapPalette> = {
   },
 };
 
+function validHttpUrl(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
 function resolvedTileUrl(override?: string): string {
-  const raw = override?.trim() || process.env.NEXT_PUBLIC_VECTOR_TILE_URL?.trim();
-  return raw || DEFAULT_VECTOR_TILE_URL;
+  return validHttpUrl(override) ?? validHttpUrl(process.env.NEXT_PUBLIC_VECTOR_TILE_URL) ?? DEFAULT_VECTOR_TILE_URL;
 }
 
 function resolvedGlyphsUrl(override?: string): string {
-  const raw = override?.trim() || process.env.NEXT_PUBLIC_VECTOR_GLYPHS_URL?.trim();
-  return raw || DEFAULT_VECTOR_GLYPHS_URL;
+  return validHttpUrl(override) ?? validHttpUrl(process.env.NEXT_PUBLIC_VECTOR_GLYPHS_URL) ?? DEFAULT_VECTOR_GLYPHS_URL;
 }
 
 /**
@@ -318,12 +341,12 @@ export function buildThemeMapStyle(
       type: "line",
       source: "openmaptiles",
       "source-layer": "transportation",
-      minzoom: 12,
+      minzoom: p.roadMinorMinZoom,
       filter: ["in", ["get", "class"], ["literal", ["minor", "service"]]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": p.roadMinorCasing,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.8, 16, 7.5],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.5, 16, 7.2],
       },
     },
     {
@@ -331,12 +354,12 @@ export function buildThemeMapStyle(
       type: "line",
       source: "openmaptiles",
       "source-layer": "transportation",
-      minzoom: 9,
+      minzoom: p.roadSecondaryMinZoom,
       filter: ["in", ["get", "class"], ["literal", ["secondary", "tertiary"]]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": p.roadMinorCasing,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 9, 1.6, 16, 10.5],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 9, 1.4, 16, 10],
       },
     },
     {
@@ -344,12 +367,12 @@ export function buildThemeMapStyle(
       type: "line",
       source: "openmaptiles",
       "source-layer": "transportation",
-      minzoom: 6,
+      minzoom: p.roadMajorMinZoom,
       filter: ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary"]]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": p.roadMajorCasing,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.4, 16, 13.5],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.3, 16, 13],
       },
     },
     {
@@ -357,7 +380,7 @@ export function buildThemeMapStyle(
       type: "line",
       source: "openmaptiles",
       "source-layer": "transportation",
-      minzoom: 12,
+      minzoom: p.roadMinorMinZoom,
       filter: ["in", ["get", "class"], ["literal", ["minor", "service"]]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
@@ -370,7 +393,7 @@ export function buildThemeMapStyle(
       type: "line",
       source: "openmaptiles",
       "source-layer": "transportation",
-      minzoom: 9,
+      minzoom: p.roadSecondaryMinZoom,
       filter: ["in", ["get", "class"], ["literal", ["secondary", "tertiary"]]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
@@ -383,7 +406,7 @@ export function buildThemeMapStyle(
       type: "line",
       source: "openmaptiles",
       "source-layer": "transportation",
-      minzoom: 6,
+      minzoom: p.roadMajorMinZoom,
       filter: ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary"]]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
@@ -447,7 +470,7 @@ export function buildThemeMapStyle(
         "text-color": p.waterLabel,
         "text-halo-color": p.water,
         "text-halo-width": 1.4,
-        "text-opacity": 0.85,
+        "text-opacity": 0.95,
       },
     },
     {

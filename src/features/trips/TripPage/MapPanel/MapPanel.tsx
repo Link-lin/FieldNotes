@@ -24,12 +24,16 @@ export function MapPanel({
   focus,
   onPin,
   mapsKey,
+  vectorTileUrl,
+  vectorGlyphsUrl,
 }: {
   day: string;
   stops: Stop[];
   focus: MapFocusStore;
   onPin: (id: string) => void;
   mapsKey: string | null;
+  vectorTileUrl?: string;
+  vectorGlyphsUrl?: string;
 }) {
   const all = day === "all";
   // TripPage keys this component by day, so changing days restores the local view.
@@ -91,7 +95,15 @@ export function MapPanel({
         {road && mapsKey ? (
           <GoogleRoadMap key={day} stops={stops} apiKey={mapsKey} />
         ) : (
-          <DayMapStage key={day} stops={stops} focus={focus} onPin={onPin} onModeChange={setMapMode} />
+          <DayMapStage
+            key={day}
+            stops={stops}
+            focus={focus}
+            onPin={onPin}
+            onModeChange={setMapMode}
+            vectorTileUrl={vectorTileUrl}
+            vectorGlyphsUrl={vectorGlyphsUrl}
+          />
         )}
         <StopList legs={legs} onOpen={onPin} />
         {total > 0 ? (

@@ -1,7 +1,7 @@
 "use client";
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   LngLat,
   Map as MapLibreMap,
@@ -17,11 +17,17 @@ import { cx as cn } from "@/lib/cx";
 import { haversineKm } from "@/shared/map-links";
 import { parseTheme, type Theme } from "@/shared/theme";
 import { prefersReducedMotion } from "../../day-motion";
-import { DayMap } from "../DayMap/DayMap";
 import { compass, edgePointers, framedStops, projectionFor } from "../DayMap/framing";
 import type { MapFocusStore } from "../map-focus";
 import { km } from "../StopList/StopList";
 import { buildThemeMapStyle, vectorMapTransformRequest } from "./mapStyles";
+import {
+  clampEdgePointerPosition,
+  clusterPins,
+  computeLabelVisibility,
+  fitPaddingForWidth,
+  type ClusteredPin,
+} from "./pin-layout";
 import styles from "./VectorDayMap.module.css";
 
 const MIN_ZOOM = 1.5;
@@ -43,17 +49,6 @@ const farKm = (v: number) => (v >= 1000 ? `${Math.round(v).toLocaleString("en-US
 function readActiveTheme(): Theme {
   if (typeof document === "undefined") return "instrument";
   return parseTheme(document.documentElement.getAttribute("data-theme")) ?? "instrument";
-}
-
-function canUseWebGL(): boolean {
-  if (typeof document === "undefined") return false;
-  try {
-    const canvas = document.createElement("canvas");
-    const gl = canvas.getContext("webgl2") ?? canvas.getContext("webgl") ?? canvas.getContext("experimental-webgl");
-    return gl !== null;
-  } catch {
-    return false;
-  }
 }
 
 function unwrapLon(lon: number, refLon: number): number {
@@ -97,20 +92,6 @@ function buildRouteGeoJson(stops: readonly Stop[]): GeoJSON.FeatureCollection<Ge
   return { type: "FeatureCollection", features };
 }
 
-function subscribeOnline(cb: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener("online", cb);
-  window.addEventListener("offline", cb);
-  return () => {
-    window.removeEventListener("online", cb);
-    window.removeEventListener("offline", cb);
-  };
-}
-
-function getOnlineSnapshot(): boolean {
-  return typeof navigator === "undefined" ? true : navigator.onLine !== false;
-}
-
 type HomeCamera = { center: [number, number]; zoom: number };
 
 function initialCameraFor(
@@ -118,6 +99,7 @@ function initialCameraFor(
   stops: readonly Stop[],
   coreIndices: readonly number[],
   medianLon: number,
+  containerWidth: number,
 ): HomeCamera {
   const pick = (coreIndices.length ? coreIndices : stops.map((_, i) => i)).map((i) => stops[i]!);
   if (pick.length === 0) return { center: [0, 20], zoom: 2 };
@@ -132,7 +114,7 @@ function initialCameraFor(
     return { center: sw, zoom: SINGLE_STOP_ZOOM };
   }
   const cam = map.cameraForBounds([sw, ne], {
-    padding: { top: 44, right: 44, bottom: 44, left: 56 },
+    padding: fitPaddingForWidth(containerWidth),
     maxZoom: FIT_MAX_ZOOM,
   });
   if (!cam || !cam.center) return { center: [medianLon, lats[0]!], zoom: SINGLE_STOP_ZOOM };
@@ -142,34 +124,34 @@ function initialCameraFor(
 
 /**
  * Interactive MapLibre GL vector day map (MAP-3 to MAP-5, ATLAS-7) with Paper, Instrument, and Archipelago
- * stylesheets, custom numbered markers, cluster dialog, far-stop edge pointers, timeline hover fly-to,
- * and automatic fallback to the upgraded bundled SVG `DayMap` offline or without WebGL.
+ * stylesheets, diameter-aware pin clustering, far-stop edge pointers, timeline hover fly-to, and in-place
+ * route/pin updates without recreating the WebGL context when stops change on the active day.
  */
 export function VectorDayMap({
   stops,
   focus,
   onPin,
-  onModeChange,
+  onTileFailed,
+  vectorTileUrl,
+  vectorGlyphsUrl,
 }: {
   stops: Stop[];
   focus: MapFocusStore;
   onPin: (id: string) => void;
-  onModeChange?: (mode: "vector" | "outline") => void;
+  onTileFailed?: () => void;
+  vectorTileUrl?: string;
+  vectorGlyphsUrl?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
-
-  const online = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, () => true);
-  const [webglReady] = useState(() => canUseWebGL());
-  const [tileFailed, setTileFailed] = useState(false);
   const hasLoadedTileRef = useRef(false);
-  const useFallback = !online || !webglReady || tileFailed;
+  const onTileFailedRef = useRef(onTileFailed);
 
   useEffect(() => {
-    onModeChange?.(useFallback ? "outline" : "vector");
-  }, [useFallback, onModeChange]);
+    onTileFailedRef.current = onTileFailed;
+  }, [onTileFailed]);
 
   const focused = useSyncExternalStore(focus.subscribe, focus.get, () => null);
   const litId = focused?.kind === "event" ? focused.id : null;
@@ -178,14 +160,16 @@ export function VectorDayMap({
   const coreIdSet = useMemo(() => new Set(coreIndices.map((i) => stops[i]!.id)), [coreIndices, stops]);
   const medianLon = useMemo(() => projectionFor(stops, coreIndices).medianLon, [stops, coreIndices]);
   const routeGeoJson = useMemo(() => buildRouteGeoJson(stops), [stops]);
+  const stopsLayoutKey = useMemo(
+    () => stops.map((s) => `${s.id}:${s.n}:${s.lat}:${s.lon}:${s.day}:${s.flight ? 1 : 0}`).join("|"),
+    [stops],
+  );
+  const hasStops = stops.length > 0;
+
   const stopsRef = useRef(stops);
   const coreIndicesRef = useRef(coreIndices);
   const medianLonRef = useRef(medianLon);
   const routeGeoJsonRef = useRef(routeGeoJson);
-  const stopsLayoutKey = useMemo(
-    () => stops.map((s) => `${s.id}:${s.lat}:${s.lon}:${s.day}:${s.flight ? 1 : 0}`).join("|"),
-    [stops],
-  );
   useEffect(() => {
     stopsRef.current = stops;
     coreIndicesRef.current = coreIndices;
@@ -217,10 +201,32 @@ export function VectorDayMap({
   const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastMovedAtRef = useRef(0);
+  const mountedLayoutKeyRef = useRef<string | null>(null);
 
-  // Initialize MapLibre instance when vector mode is active and stops exist.
+  const syncViewport = useCallback(() => {
+    const map = mapRef.current;
+    const el = containerRef.current;
+    if (!map || !el) return;
+    const rect = el.getBoundingClientRect();
+    const center = map.getCenter();
+    const projected = stopsRef.current.map((s) => {
+      const pt = map.project([unwrapLon(s.lon, medianLonRef.current), s.lat]);
+      return { s, x: pt.x, y: pt.y };
+    });
+    setViewport({
+      w: rect.width,
+      h: rect.height,
+      zoom: map.getZoom(),
+      lat: center.lat,
+      lng: center.lng,
+      home: homeRef.current,
+      projected,
+    });
+  }, []);
+
+  // Initialize MapLibre instance once per mount/day (`stops` edits update GeoJSON and pins in place).
   useEffect(() => {
-    if (useFallback || !stopsLayoutKey) return;
+    if (!hasStops) return;
     const el = containerRef.current;
     if (!el) return;
 
@@ -231,9 +237,10 @@ export function VectorDayMap({
     hasLoadedTileRef.current = false;
     setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString());
     const theme = readActiveTheme();
+    const styleOptions = { tileJsonUrl: vectorTileUrl, glyphsUrl: vectorGlyphsUrl };
     const map = new MapLibreMap({
       container: el,
-      style: buildThemeMapStyle(theme),
+      style: buildThemeMapStyle(theme, styleOptions),
       transformRequest: vectorMapTransformRequest,
       attributionControl: false,
       dragRotate: false,
@@ -244,31 +251,14 @@ export function VectorDayMap({
     });
     mapRef.current = map;
 
-    const home = initialCameraFor(map, curStops, curCore, curMedian);
+    const initialW = el.getBoundingClientRect().width || 400;
+    const home = initialCameraFor(map, curStops, curCore, curMedian, initialW);
     homeRef.current = home;
     map.jumpTo({ center: home.center, zoom: home.zoom });
 
     const syncRoute = () => {
       const src = map.getSource("route") as GeoJSONSource | undefined;
       if (src) src.setData(routeGeoJsonRef.current);
-    };
-
-    const syncViewport = () => {
-      const rect = el.getBoundingClientRect();
-      const center = map.getCenter();
-      const projected = stopsRef.current.map((s) => {
-        const pt = map.project([unwrapLon(s.lon, medianLonRef.current), s.lat]);
-        return { s, x: pt.x, y: pt.y };
-      });
-      setViewport({
-        w: rect.width,
-        h: rect.height,
-        zoom: map.getZoom(),
-        lat: center.lat,
-        lng: center.lng,
-        home,
-        projected,
-      });
     };
 
     map.on("style.load", syncRoute);
@@ -282,10 +272,9 @@ export function VectorDayMap({
       }
     });
     map.on("error", (e: ErrorEvent & { sourceId?: string }) => {
-      // Fall back cleanly if the vector source fails before loading any tiles.
       const sourceId = e.sourceId;
       if (!hasLoadedTileRef.current && (!sourceId || sourceId === "openmaptiles")) {
-        setTileFailed(true);
+        onTileFailedRef.current?.();
       }
     });
     map.on("movestart", (e: MapLibreEvent<MouseEvent | TouchEvent | WheelEvent | undefined>) => {
@@ -298,15 +287,29 @@ export function VectorDayMap({
     map.on("zoom", syncViewport);
     map.on("resize", syncViewport);
 
+    let lastWidth = initialW;
     const ro = new ResizeObserver(() => {
       map.resize();
+      const nextWidth = el.getBoundingClientRect().width;
+      if (!tookOverRef.current && nextWidth > 0 && Math.abs(nextWidth - lastWidth) > 12) {
+        lastWidth = nextWidth;
+        const resizedHome = initialCameraFor(
+          map,
+          stopsRef.current,
+          coreIndicesRef.current,
+          medianLonRef.current,
+          nextWidth,
+        );
+        homeRef.current = resizedHome;
+        map.jumpTo({ center: resizedHome.center, zoom: resizedHome.zoom });
+      }
       syncViewport();
     });
     ro.observe(el);
 
     const observer = new MutationObserver(() => {
       const nextTheme = readActiveTheme();
-      map.setStyle(buildThemeMapStyle(nextTheme));
+      map.setStyle(buildThemeMapStyle(nextTheme, styleOptions));
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
@@ -315,15 +318,39 @@ export function VectorDayMap({
     return () => {
       observer.disconnect();
       ro.disconnect();
+      mountedLayoutKeyRef.current = null;
       mapRef.current = null;
       map.remove();
     };
-  }, [useFallback, stopsLayoutKey]);
+  }, [hasStops, vectorTileUrl, vectorGlyphsUrl, syncViewport]);
+
+  // Update GeoJSON route, home bounds, and markers in place without tearing down the WebGL context.
+  useEffect(() => {
+    const map = mapRef.current;
+    const el = containerRef.current;
+    if (!map || !el || !hasStops) return;
+
+    if (mountedLayoutKeyRef.current === null) {
+      mountedLayoutKeyRef.current = stopsLayoutKey;
+      return;
+    }
+    if (mountedLayoutKeyRef.current === stopsLayoutKey) return;
+    mountedLayoutKeyRef.current = stopsLayoutKey;
+
+    const src = map.getSource("route") as GeoJSONSource | undefined;
+    if (src) src.setData(routeGeoJson);
+
+    const width = el.getBoundingClientRect().width || 400;
+    homeRef.current = initialCameraFor(map, stops, coreIndices, medianLon, width);
+
+    const raf = requestAnimationFrame(syncViewport);
+    return () => cancelAnimationFrame(raf);
+  }, [hasStops, stopsLayoutKey, stops, coreIndices, medianLon, routeGeoJson, syncViewport]);
 
   // Camera director for timeline / stop-list / day-tab hover & keyboard focus (MAP-5).
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || useFallback || !stops.length) return;
+    if (!map || !stops.length) return;
 
     const clearTimers = () => {
       if (focusTimerRef.current) {
@@ -390,7 +417,7 @@ export function VectorDayMap({
             [Math.min(...lons), Math.min(...lats)],
             [Math.max(...lons), Math.max(...lats)],
           ],
-          { padding: { top: 44, right: 44, bottom: 44, left: 56 }, maxZoom: FIT_MAX_ZOOM, duration },
+          { padding: fitPaddingForWidth(rect.width), maxZoom: FIT_MAX_ZOOM, duration },
         );
       }, delay);
     };
@@ -400,7 +427,7 @@ export function VectorDayMap({
       unsub();
       clearTimers();
     };
-  }, [focus, useFallback, stops, coreIdSet, medianLon]);
+  }, [focus, stops, coreIdSet, medianLon]);
 
   // Close cluster dialog on outside press.
   useEffect(() => {
@@ -427,10 +454,6 @@ export function VectorDayMap({
     );
   }
 
-  if (useFallback) {
-    return <DayMap stops={stops} focus={focus} onPin={onPin} />;
-  }
-
   const mapW = viewport.w || 400;
   const mapH = viewport.h || 340;
   const projected =
@@ -443,33 +466,7 @@ export function VectorDayMap({
   const away = projected.filter((q) => !onMap(q));
   const pr = stops.length > 5 ? 11 : 14;
 
-  // Merge pins closer than 14 screen pixels.
-  const lead: number[] = [];
-  const members = new Map<number, number[]>();
-  pts.forEach((a, i) => {
-    lead[i] = i;
-    for (let j = 0; j < i; j++) {
-      if (lead[j] === j && Math.hypot(a.x - pts[j]!.x, a.y - pts[j]!.y) < 14) {
-        lead[i] = j;
-        members.set(j, [...(members.get(j) ?? []), i]);
-        break;
-      }
-    }
-  });
-
-  const shown = pts
-    .map((p, i) => ({ p, i }))
-    .filter(({ i }) => lead[i] === i)
-    .map(({ p, i }) => {
-      const together = [i, ...(members.get(i) ?? [])].map((g) => pts[g]!.s);
-      const group = together.map((s) => s.n);
-      const joined = group.join("·");
-      const text =
-        group.length > 1 ? (joined.length <= 5 ? joined : `${group[0]}+${group.length - 1}`) : String(group[0]);
-      const r = group.length > 1 ? pr + (text.length > 2 ? 7 : 3) : pr;
-      const label = group.length > 1 ? `Stops ${group.join(", ")}` : short(p.s.name);
-      return { p, i, group, together, text, r, label, right: p.x < mapW * 0.62 };
-    });
+  const shown = clusterPins(pts, pr, mapW);
 
   const nearestKm = (s: Stop) => {
     const refList = pts.length ? pts : projected;
@@ -488,6 +485,7 @@ export function VectorDayMap({
         : `${first.n} · ${first.airport ?? short(first.name, 16)}`;
     const dist = farKm(Math.min(...group.map(nearestKm)));
     const half = ((text.length + dist.length + 3) * 6.4 + 30) / 2;
+    const pos = clampEdgePointerPosition(ptr.x, ptr.y, half, mapW, mapH);
     return {
       ...ptr,
       group,
@@ -495,37 +493,19 @@ export function VectorDayMap({
       text,
       dist,
       half,
-      left: Math.max(half + 4, Math.min(mapW - half - 4, ptr.x)),
-      top: Math.max(16, Math.min(mapH - 16, ptr.y)),
+      left: pos.left,
+      top: pos.top,
     };
   });
 
-  // Collision-avoidant pin labels.
-  const placed: Array<{ x: number; y: number; w: number; h: number }> = [
-    ...pointers.map((ptr) => ({ x: ptr.left - ptr.half, y: ptr.top - 12, w: ptr.half * 2, h: 24 })),
-    { x: 0, y: 0, w: 56, h: 92 }, // zoom controls keep-out
-    { x: mapW - 52, y: 0, w: 52, h: 60 }, // north arrow keep-out
-  ];
-  const circles = shown.map((d) => ({ x: d.p.x, y: d.p.y, r: d.r + 2 }));
-  const labelOn = shown.map((d, ix) => {
-    const c = circles[ix]!;
-    const w = d.label.length * 6.8 + 10;
-    const h = 18;
-    const off = d.r + 6;
-    const bx = d.right ? c.x + off : c.x - off - w;
-    const by = c.y - 9;
-    if (bx < 6 || bx + w > mapW - 6 || by < 6 || by + h > mapH - 36) return false;
-    let ok = !placed.some((q) => bx < q.x + q.w && bx + w > q.x && by < q.y + q.h && by + h > q.y);
-    if (ok) {
-      ok = !circles.some(
-        (q, j) => j !== ix && bx < q.x + q.r && bx + w > q.x - q.r && by < q.y + q.r && by + h > q.y - q.r,
-      );
-    }
-    if (ok) placed.push({ x: bx, y: by, w, h });
-    return ok;
-  });
+  const labelOn = computeLabelVisibility(
+    shown,
+    mapW,
+    mapH,
+    pointers.map((ptr) => ({ x: ptr.left - ptr.half, y: ptr.top - 14, w: ptr.half * 2, h: 28 })),
+  );
 
-  const open = shown.find((d) => d.p.s.id === openLead && d.group.length > 1) ?? null;
+  const open = shown.find((d) => d.together[0]!.id === openLead && d.group.length > 1) ?? null;
 
   function closeList(refocus: boolean) {
     const leadId = openLead;
@@ -537,9 +517,10 @@ export function VectorDayMap({
     }
   }
 
-  function activate(d: (typeof shown)[number]) {
+  function activate(d: ClusteredPin) {
+    const leadId = d.together[0]!.id;
     if (d.group.length < 2) {
-      onPin(d.p.s.id);
+      onPin(leadId);
       return;
     }
     const apart = d.together.some((a) =>
@@ -555,15 +536,15 @@ export function VectorDayMap({
           [Math.max(...lons), Math.max(...lats)],
         ],
         {
-          padding: 56,
+          padding: fitPaddingForWidth(mapW),
           maxZoom: MAX_ZOOM - 1,
           duration: prefersReducedMotion() ? 0 : 450,
         },
       );
       return;
     }
-    const opening = openLead !== d.p.s.id;
-    setOpenLead(opening ? d.p.s.id : null);
+    const opening = openLead !== leadId;
+    setOpenLead(opening ? leadId : null);
     if (opening) requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>("button")?.focus());
   }
 
@@ -595,15 +576,16 @@ export function VectorDayMap({
         <div ref={overlayRef} className={styles.overlay}>
           {viewport.w > 0 &&
             shown.map((d, ix) => {
+              const leadStop = d.together[0]!;
               const size = d.r * 2;
-              const fontSize = d.text.length > 2 ? 10 : pr > 12 ? 13 : 11;
+              const fontSize = d.text.length > 3 ? 9.5 : d.text.length > 2 ? 10 : pr > 12 ? 13 : 11;
               return (
                 <button
-                  key={d.p.s.id}
+                  key={leadStop.id}
                   type="button"
                   className={styles.pin}
-                  style={{ left: d.p.x, top: d.p.y }}
-                  data-hl={d.p.s.id}
+                  style={{ left: d.x, top: d.y }}
+                  data-hl={leadStop.id}
                   data-hl-also={
                     d.group.length > 1
                       ? d.together
@@ -613,18 +595,18 @@ export function VectorDayMap({
                       : undefined
                   }
                   data-lit={litId !== null && d.together.some((s) => s.id === litId) ? "" : undefined}
-                  data-pin={d.p.s.id}
+                  data-pin={leadStop.id}
                   aria-label={
                     d.group.length > 1
                       ? `Stops ${d.group.join(", ")}, at nearly the same place`
-                      : `Stop ${d.p.s.n}: ${d.p.s.name}`
+                      : `Stop ${leadStop.n}: ${leadStop.name}`
                   }
                   aria-haspopup={d.group.length > 1 ? "dialog" : undefined}
-                  aria-expanded={d.group.length > 1 ? openLead === d.p.s.id : undefined}
+                  aria-expanded={d.group.length > 1 ? openLead === leadStop.id : undefined}
                   onClick={() => activate(d)}
                 >
                   <span
-                    className={cn(styles.dot, d.p.s.need && styles.need)}
+                    className={cn(styles.dot, leadStop.need && styles.need)}
                     style={{ width: size, height: size, fontSize }}
                   >
                     {d.text}
@@ -632,7 +614,7 @@ export function VectorDayMap({
                   {labelOn[ix] ? (
                     <span
                       className={styles.pinLabel}
-                      style={d.right ? { left: d.r + 6 } : { right: d.r + 6 }}
+                      style={d.right ? { left: "calc(100% + 8px)" } : { right: "calc(100% + 8px)" }}
                       aria-hidden="true"
                     >
                       {d.label}
@@ -649,8 +631,8 @@ export function VectorDayMap({
               role="dialog"
               aria-label={`Stops ${open.group.join(", ")}, at nearly the same place`}
               style={{
-                left: Math.max(8, Math.min(open.p.x + open.r + 8, mapW - 288)),
-                top: Math.max(8, Math.min(open.p.y - 18, mapH - 140)),
+                left: Math.max(8, Math.min(open.x + open.r + 8, mapW - 288)),
+                top: Math.max(8, Math.min(open.y - 18, mapH - 140)),
               }}
               onKeyDown={(e) => {
                 if (e.key !== "Escape") return;
