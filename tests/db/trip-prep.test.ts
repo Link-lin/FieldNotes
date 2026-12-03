@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { sql, type Kysely } from "kysely";
 import * as m0018 from "../../db/migrations/0018_trip_prep";
+import * as m0019 from "../../db/migrations/0019_idea_stars";
 import type { Actor } from "@/server/auth/actor";
 import type { MailMessage } from "@/server/core/mail";
 import { getDashboard } from "@/server/modules/dashboard/dashboard.service";
@@ -192,8 +193,9 @@ describe("0018_trip_prep migration, constraints, and cascades", () => {
     expect(remainingIdeas).toHaveLength(0);
     expect(remainingLogs).toHaveLength(0);
 
-    // Clean down() and re-up()
+    // Clean down() and re-up() (step down dependent 0019_idea_stars first, then restore both)
     const unknownDb = testDb() as unknown as Kysely<unknown>;
+    await m0019.down(unknownDb);
     await m0018.down(unknownDb);
     expect(await tableExists("trip_checklist_items")).toBe(false);
     expect(await tableExists("trip_ideas")).toBe(false);
@@ -203,6 +205,7 @@ describe("0018_trip_prep migration, constraints, and cascades", () => {
     expect(await columnExists("User", "booking_reminders_enabled")).toBe(false);
 
     await m0018.up(unknownDb);
+    await m0019.up(unknownDb);
     expect(await tableExists("trip_checklist_items")).toBe(true);
     expect(await tableExists("trip_ideas")).toBe(true);
     expect(await tableExists("booking_reminder_log")).toBe(true);
