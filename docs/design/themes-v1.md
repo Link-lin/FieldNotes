@@ -15,7 +15,7 @@ A theme changes colors, type, radii, shadows, illustration and motion. It never 
 
 ## How a theme is built
 
-`<html data-theme="paper|instrument|archipelago">`, set on the server (see the technical design), selects one block of tokens in `src/styles/tokens.css`, with `:root` carrying Instrument's tokens as the fallback (for bare error shells rendered without `data-theme`). Components use only role tokens, never a theme's raw values and never `[data-theme]` selectors for color. A component whose art differs by theme (the globe controls, the status card, the day keys, the day panel, the trip header actions and cover frame, and the up-next display) may use `:global([data-theme="…"])` in its module for that art only, and canvas code reads the role tokens with `getComputedStyle` and redraws when the theme changes.
+`<html data-theme="paper|instrument|archipelago">`, set on the server (see the technical design), selects one block of tokens in `src/styles/tokens.css`, with `:root` carrying Instrument's tokens as the fallback (for bare error shells rendered without `data-theme`). Components use only role tokens, never a theme's raw values and never `[data-theme]` selectors for color. A component whose art differs by theme (the globe controls, the status card, the day keys, the day panel, the day map `DayMap.module.css`, the trip header actions and cover frame, and the up-next display) may use `:global([data-theme="…"])` in its module for that art only, and canvas code reads the role tokens with `getComputedStyle` and redraws when the theme changes.
 
 ### Role tokens
 
@@ -114,6 +114,7 @@ The layout is the same in every theme ([Trip page v1](trip-page-v1.md), [Atlas v
 | Up next card | A paper card with a hairline rule, timing in the display serif | White card, timing and flight codes in Doto (`--font-panel`) in `--accent-ink` and ink | Cream card with an ink outline and a hard shadow, timing in the display face |
 | Status card on the globe | Paper card | Frosted card (the frosted material), black **Open today** pill | Cream outlined card, coral **Open today** button |
 | Globe | Today's globe | White sphere, land as a dot pattern in ink, orange markers outlined in ink, faint grid | Ocean sphere with sand-and-green land outlined in ink; markers carry small flags (coral ongoing, yellow upcoming) on an ink-outlined base so they read on sea and sand; past trips are rings |
+| Day map (`DayMap.module.css`) | Celadon water, parchment land with warm double-line coast, vintage graticule, ink dashed route | Crisp white water, dot-matrix land pattern with hairline coast, orange vector route line | Teal sea with subtle wave pattern, golden-sand coastline and lush green island interior with 2px navy shore, coral/ink dotted trail |
 | Header actions | Today's buttons | Round keys with a visible label under each; **Add to itinerary** is the orange key | Chunky pill buttons with an ink outline and a hard shadow; **Add to itinerary** coral |
 | Day panel (each day's heading and timeline) | None: the timeline sits on the page as today | White grouped panel, hairline row dividers | Cream panel with an ink outline, dotted row dividers |
 | Trip title size | `--display-scale` 1 | 0.78 | 0.82 |
