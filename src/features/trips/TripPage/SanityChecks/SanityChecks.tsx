@@ -5,6 +5,7 @@ import type { TripSanityWarning, TripSanityWarningKind } from "@/shared/trip-ins
 import { ChevronDownIcon, SparkleIcon, WarnIcon } from "@/components/ui/Icon/icons";
 import { cx } from "@/lib/cx";
 import { fmtShort } from "@/lib/format";
+import { useDismissedChecks } from "./dismissed-checks";
 import styles from "./SanityChecks.module.css";
 
 const KIND_LABEL: Record<TripSanityWarningKind, string> = {
@@ -14,6 +15,7 @@ const KIND_LABEL: Record<TripSanityWarningKind, string> = {
 };
 
 type Props = {
+  tripId: string;
   warnings: TripSanityWarning[];
   canEdit: boolean;
   aiConfigured: boolean;
@@ -22,16 +24,35 @@ type Props = {
 };
 
 /**
- * PLAN-8: calm, collapsible schedule sanity checks drawer (overlaps, uncovered nights, tight transfers).
- * Renders nothing when the itinerary has zero warnings.
+ * PLAN-8: calm, collapsible schedule sanity checks drawer (overlaps, uncovered nights, tight transfers). Each check
+ * can be dismissed on this device; dismissed ones can be shown again. Renders nothing when there are no warnings.
  */
-export function SanityChecks({ warnings, canEdit, aiConfigured, onJumpToWarning, onAskAiToFix }: Props) {
+export function SanityChecks({ tripId, warnings, canEdit, aiConfigured, onJumpToWarning, onAskAiToFix }: Props) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
+  const { dismissed, dismiss, restoreAll } = useDismissedChecks(tripId);
 
   if (warnings.length === 0) return null;
 
-  const count = warnings.length;
+  const active = warnings.filter((w) => !dismissed.has(w.id));
+  const hiddenCount = warnings.length - active.length;
+  const restoreButton =
+    hiddenCount > 0 ? (
+      <button type="button" className={styles.restoreBtn} data-sanity-restore onClick={restoreAll}>
+        Show dismissed ({hiddenCount})
+      </button>
+    ) : null;
+
+  // Every check dismissed: only a quiet way to bring them back.
+  if (active.length === 0) {
+    return (
+      <div className={styles.wrap} data-sanity-checks data-print-hide>
+        {restoreButton}
+      </div>
+    );
+  }
+
+  const count = active.length;
   const label = `${count} schedule ${count === 1 ? "check" : "checks"}`;
 
   return (
@@ -54,7 +75,7 @@ export function SanityChecks({ warnings, canEdit, aiConfigured, onJumpToWarning,
       {open ? (
         <div id={panelId} className={styles.panel} role="region" aria-label="Schedule checks" data-sanity-panel>
           <ul className={styles.list}>
-            {warnings.map((w) => (
+            {active.map((w) => (
               <li key={w.id} className={styles.row} data-sanity-kind={w.kind}>
                 <button
                   type="button"
@@ -69,20 +90,32 @@ export function SanityChecks({ warnings, canEdit, aiConfigured, onJumpToWarning,
                   <span className={styles.title}>{w.title}</span>
                   <span className={styles.detail}>{w.detail}</span>
                 </button>
-                {canEdit && aiConfigured && onAskAiToFix ? (
+                <div className={styles.rowActions}>
+                  {canEdit && aiConfigured && onAskAiToFix ? (
+                    <button
+                      type="button"
+                      className={styles.aiFixBtn}
+                      data-sanity-ask-ai={w.id}
+                      onClick={() => onAskAiToFix(w)}
+                    >
+                      <SparkleIcon />
+                      <span>Ask AI to fix</span>
+                    </button>
+                  ) : null}
                   <button
                     type="button"
-                    className={styles.aiFixBtn}
-                    data-sanity-ask-ai={w.id}
-                    onClick={() => onAskAiToFix(w)}
+                    className={styles.dismissBtn}
+                    data-sanity-dismiss={w.id}
+                    aria-label={`Dismiss: ${w.title}`}
+                    onClick={() => dismiss(w.id)}
                   >
-                    <SparkleIcon />
-                    <span>Ask AI to fix</span>
+                    Dismiss
                   </button>
-                ) : null}
+                </div>
               </li>
             ))}
           </ul>
+          {restoreButton ? <div className={styles.panelFoot}>{restoreButton}</div> : null}
         </div>
       ) : null}
     </div>

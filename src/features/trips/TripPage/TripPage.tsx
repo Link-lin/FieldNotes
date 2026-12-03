@@ -1075,6 +1075,7 @@ export function TripPage({
             </div>
             {view === "itinerary" && sanityWarnings.length > 0 ? (
               <SanityChecks
+                tripId={trip.id}
                 warnings={sanityWarnings}
                 canEdit={canEdit}
                 aiConfigured={chatConfigured}
