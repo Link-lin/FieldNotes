@@ -27,6 +27,8 @@ WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
+# Next's standalone output leaves out public/; without it /sw.js (TRIP-13 offline) is a 404.
+COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/migrate.mjs ./migrate.mjs
 USER node
 EXPOSE 3000

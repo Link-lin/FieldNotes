@@ -1,5 +1,5 @@
 /* Email field and its button on one line; the button wraps under the field on narrow screens. */
-.invite { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
+.invite { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3); }
 .invite > .email { flex: 1 1 240px; }
 .invite > .roleField { flex: 0 1 200px; }
 /* How they will join: two radios on one line above the field. */

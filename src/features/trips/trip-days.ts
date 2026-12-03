@@ -1,6 +1,7 @@
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { haversineKm } from "@/shared/map-links";
 import { addDays, dateRange } from "@/shared/time";
+import { durationText } from "@/shared/trip-insights";
 import { flightRoute, selectUpNextItem } from "@/shared/trip-status";
 import { fmtDay } from "@/lib/format";
 
@@ -98,7 +99,8 @@ export function eventTimeText(item: PlanItemDTO, tripZone: string): string {
   }
   if (!item.localDate) return "No date";
   if (!item.localTime) return "Time not set";
-  return `${item.localTime}${item.timeZone && item.timeZone !== tripZone ? ` (${item.timeZone})` : ""}${item.durationMinutes ? ` · ${item.durationMinutes} min` : ""}`;
+  const length = durationText(item.type, item.durationMinutes);
+  return `${item.localTime}${item.timeZone && item.timeZone !== tripZone ? ` (${item.timeZone})` : ""}${length ? ` · ${length}` : ""}`;
 }
 
 /**

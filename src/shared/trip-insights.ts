@@ -47,6 +47,14 @@ export function lodgingNightsCount(durationMinutes: number | null): number {
   return Math.min(MAX_LODGING_NIGHTS, Math.max(1, Math.round(durationMinutes / 1440)));
 }
 
+/** How a timeline line states an event's length: nights for a stay (PLAN-6), minutes otherwise. */
+export function durationText(type: string, durationMinutes: number | null): string | null {
+  if (!durationMinutes) return null;
+  if (type !== "lodging") return `${durationMinutes} min`;
+  const nights = lodgingNightsCount(durationMinutes);
+  return `${nights} ${nights === 1 ? "night" : "nights"}`;
+}
+
 /**
  * PLAN-6: maps each covered night date (`YYYY-MM-DD`) to the lodging stay(s) covering that night.
  * Night 1 is the check-in day (`timelineDate`); Nights 2..N are continuing nights.

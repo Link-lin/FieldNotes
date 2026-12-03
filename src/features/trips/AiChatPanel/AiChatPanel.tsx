@@ -86,6 +86,13 @@ const EMPTY_PLAN_STARTERS = [
   "Help me pick a destination",
 ] as const;
 
+/** A trip that exists (destination and dates set) but has no events yet. */
+const EMPTY_TRIP_STARTERS = [
+  "Sketch a day-by-day outline",
+  "Find a place to stay",
+  "Suggest things to do on Day 1",
+] as const;
+
 const EXISTING_PLAN_STARTERS = [
   "Check my schedule for gaps",
   "Suggest dinner spots for Day 1",
@@ -323,10 +330,8 @@ export function AiChatPanel(props: AiChatPanelProps) {
     stickToBottomRef.current = distanceFromBottom < 64;
   }
 
-  const starters = useMemo(() => {
-    if (!isTripMode || !props.hasItems) return EMPTY_PLAN_STARTERS;
-    return EXISTING_PLAN_STARTERS;
-  }, [isTripMode, props]);
+  const tripHasItems = isTripMode && props.hasItems;
+  const starters = !isTripMode ? EMPTY_PLAN_STARTERS : tripHasItems ? EXISTING_PLAN_STARTERS : EMPTY_TRIP_STARTERS;
 
   function focusComposerOrClose() {
     requestAnimationFrame(() => {
@@ -753,12 +758,18 @@ export function AiChatPanel(props: AiChatPanelProps) {
         {showEmptyState ? (
           <div className={styles.empty}>
             <p className={styles.emptyTitle}>
-              {!isTripMode || !props.hasItems ? "Where are you thinking of going?" : `Adjust ${props.tripTitle}`}
+              {!isTripMode
+                ? "Where are you thinking of going?"
+                : tripHasItems
+                  ? `Adjust ${props.tripTitle}`
+                  : `Start planning ${props.tripTitle}`}
             </p>
             <p className={styles.emptyNote}>
-              {!isTripMode || !props.hasItems
+              {!isTripMode
                 ? "Tell me your destination, dates or how many days, rough budget, and pace — or fill in the plan on the left manually."
-                : "Small tweaks apply right away with Undo. Bigger changes stage on the plan for your review."}
+                : tripHasItems
+                  ? "Small tweaks apply right away with Undo. Bigger changes stage on the plan for your review."
+                  : "Ask for an outline, stays or things to do. Bigger changes stage on the plan for your review."}
             </p>
             <div className={styles.starters} role="group" aria-label="Suggested prompts">
               {resolvedGmailStatus === "connected" ? (
@@ -785,6 +796,12 @@ export function AiChatPanel(props: AiChatPanelProps) {
               const directChanges = msg.metadata?.directChanges ?? [];
               const proposalId = msg.metadata?.proposalId;
               const proposalBadge = proposalId ? proposalBadges[proposalId] : undefined;
+              // Once the page's live list no longer holds it, the proposal was applied or dismissed on the plan.
+              const proposalReviewed =
+                !!proposalId &&
+                parentPendingProposals !== undefined &&
+                props.loading !== true &&
+                !parentPendingProposals.some((p) => p.id === proposalId && p.ops.some((o) => o.status === "pending"));
               return (
                 <article
                   key={msg.id}
@@ -855,11 +872,15 @@ export function AiChatPanel(props: AiChatPanelProps) {
                     <div
                       className={cx(
                         styles.proposalCard,
-                        props.showJumpStrip === false && props.onJumpToPlan && styles.proposalCardInteractive,
+                        props.showJumpStrip === false &&
+                          props.onJumpToPlan &&
+                          !proposalReviewed &&
+                          styles.proposalCardInteractive,
                       )}
                       data-proposal-card
+                      data-reviewed={proposalReviewed ? "true" : undefined}
                       onClick={
-                        props.showJumpStrip === false && props.onJumpToPlan
+                        props.showJumpStrip === false && props.onJumpToPlan && !proposalReviewed
                           ? (e) => {
                               if ((e.target as HTMLElement).closest("button")) return;
                               props.onJumpToPlan!();
@@ -868,17 +889,21 @@ export function AiChatPanel(props: AiChatPanelProps) {
                       }
                     >
                       <div className={styles.proposalHead}>
-                        <Tag tone="need">Proposed</Tag>
-                        {proposalBadge ? (
+                        <Tag tone={proposalReviewed ? "plain" : "need"}>
+                          {proposalReviewed ? "Reviewed" : "Proposed"}
+                        </Tag>
+                        {proposalBadge && !proposalReviewed ? (
                           <span className={cx("mono", styles.proposalCount)}>
                             {plural(proposalBadge.count, "change")}
                           </span>
                         ) : null}
                       </div>
                       <p className={styles.proposalSummary}>
-                        {proposalBadge?.summary ?? "Proposed changes staged on the plan for your review."}
+                        {proposalReviewed
+                          ? "You applied or dismissed these changes on the plan."
+                          : (proposalBadge?.summary ?? "Proposed changes staged on the plan for your review.")}
                       </p>
-                      {props.onJumpToPlan ? (
+                      {props.onJumpToPlan && !proposalReviewed ? (
                         <div>
                           {props.showJumpStrip === false ? (
                             <Button variant="link" className={styles.proposalJumpLink} onClick={props.onJumpToPlan}>

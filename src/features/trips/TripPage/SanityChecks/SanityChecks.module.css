@@ -160,13 +160,52 @@
   flex: none;
 }
 
+.rowActions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.dismissBtn,
+.restoreBtn {
+  flex: none;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  transition: color var(--dur-fast), background var(--dur-fast);
+}
+
+.dismissBtn:hover,
+.restoreBtn:hover {
+  color: var(--ink);
+  background: var(--surface-inset);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.panelFoot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-2);
+}
+
 @media (max-width: 600px) {
   .row {
     align-items: stretch;
   }
 
-  .aiFixBtn {
+  .rowActions {
     width: 100%;
+  }
+
+  .aiFixBtn {
+    flex: 1;
     justify-content: center;
     min-height: 38px;
   }

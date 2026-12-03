@@ -4,6 +4,7 @@ import {
   computeLodgingByNight,
   computeTripSanityChecks,
   continuingLodgingForDate,
+  durationText,
   lodgingNightsCount,
   MAX_LODGING_NIGHTS,
 } from "@/shared/trip-insights";
@@ -98,6 +99,16 @@ describe("computeLodgingByNight & continuingLodgingForDate (PLAN-6)", () => {
     const byNight = computeLodgingByNight([shortStay, nonLodging, undatedLodging]);
     expect(Array.from(byNight.keys())).toEqual(["2026-12-15"]);
     expect(byNight.get("2026-12-15")?.map((n) => n.itemId)).toEqual(["stay-1"]);
+  });
+});
+
+describe("durationText", () => {
+  it("states a stay in nights and anything else in minutes", () => {
+    expect(durationText("lodging", 2880)).toBe("2 nights");
+    expect(durationText("lodging", 1440)).toBe("1 night");
+    expect(durationText("activity", 90)).toBe("90 min");
+    expect(durationText("lodging", null)).toBeNull();
+    expect(durationText("meal", 0)).toBeNull();
   });
 });
 

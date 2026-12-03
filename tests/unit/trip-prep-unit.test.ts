@@ -556,6 +556,162 @@ describe("AI tool validation (GMAIL-6, PREP-3, IDEA-2, paidPrice forbidden)", ()
     expect(draftWithRef.ok).toBe(false);
   });
 
+  it("accepts the other item variant's fields when the model sends them empty, and still rejects real values", () => {
+    const emptyFlightEndpoint = { airportCode: null, localDateTime: null, timeZone: null };
+    // The exact shape gpt-6.2-sol sent live for "add lunch at Paia Fish Market".
+    const lunch = {
+      type: "meal",
+      title: "Lunch at Paia Fish Market",
+      bookingStatus: "not_required",
+      location: "Paia Fish Market, Paia, Maui",
+      notes: null,
+      links: [],
+      plannedPrice: null,
+      localDate: "2026-11-16",
+      localTime: "14:15",
+      timeZone: null,
+      durationMinutes: 45,
+      plannedDepartureDate: null,
+      airline: null,
+      flightNumber: null,
+      departure: emptyFlightEndpoint,
+      arrival: emptyFlightEndpoint,
+    };
+    const add = validateSmallChangeArgs(
+      { action: "add_item", summary: "Add lunch", item: lunch },
+      { trip: BASE_TRIP, itemsById, liveItemCount: 1 },
+    );
+    expect(add.ok).toBe(true);
+    if (add.ok && add.data.action === "add_item") {
+      expect(add.data.item).not.toHaveProperty("airline");
+      expect(add.data.item).not.toHaveProperty("departure");
+    }
+
+    const proposed = validateTripProposalArgs(
+      { summary: "Add lunch", ops: [{ kind: "add_item", item: lunch }] },
+      { trip: BASE_TRIP, role: "owner", itemsById, liveItemCount: 1, ideasById, ideasCount: 1 },
+    );
+    expect(proposed.ok).toBe(true);
+
+    const flight = {
+      type: "flight",
+      title: "Tokyo to Osaka",
+      bookingStatus: "needs_booking",
+      plannedDepartureDate: "2026-11-17",
+      airline: "ANA",
+      flightNumber: null,
+      departure: { airportCode: "HND", localDateTime: null, timeZone: null },
+      arrival: { airportCode: "ITM", localDateTime: null, timeZone: null },
+      localDate: null,
+      localTime: null,
+      timeZone: null,
+      durationMinutes: null,
+    };
+    const flightAdd = validateSmallChangeArgs(
+      { action: "add_item", summary: "Add flight", item: flight },
+      { trip: BASE_TRIP, itemsById, liveItemCount: 1 },
+    );
+    expect(flightAdd.ok).toBe(true);
+
+    // A real value in the other variant's fields is contradictory data, not filler: still rejected.
+    const contradictory = validateSmallChangeArgs(
+      { action: "add_item", summary: "Add lunch", item: { ...lunch, airline: "Hawaiian" } },
+      { trip: BASE_TRIP, itemsById, liveItemCount: 1 },
+    );
+    expect(contradictory.ok).toBe(false);
+
+    // A patch on a non-flight item with an all-empty flightDetails block is accepted.
+    const patched = validateSmallChangeArgs(
+      {
+        action: "update_item",
+        summary: "Rename hotel",
+        itemId: row.id,
+        patch: {
+          title: "Hotel Okura",
+          flightDetails: {
+            plannedDepartureDate: null,
+            airline: null,
+            flightNumber: null,
+            departure: emptyFlightEndpoint,
+            arrival: emptyFlightEndpoint,
+          },
+        },
+      },
+      { trip: BASE_TRIP, itemsById, liveItemCount: 1 },
+    );
+    expect(patched.ok).toBe(true);
+    const patchedWithRealFlight = validateSmallChangeArgs(
+      {
+        action: "update_item",
+        summary: "Rename hotel",
+        itemId: row.id,
+        patch: { title: "Hotel Okura", flightDetails: { airline: "ANA" } },
+      },
+      { trip: BASE_TRIP, itemsById, liveItemCount: 1 },
+    );
+    expect(patchedWithRealFlight.ok).toBe(false);
+  });
+
+  it("reads null type, title and booking status in a patch as unchanged, and lets verified Booked win", () => {
+    const booked = makeItemRow({ booking_status: "booked", booking_due_date: null });
+    const bookedDto = itemDto(booked, BASE_TRIP.time_zone, "2026-09-26");
+    const bookedById = new Map([[booked.id, { dto: bookedDto, row: booked }]]);
+
+    const keep = validateSmallChangeArgs(
+      {
+        action: "update_item",
+        summary: "Update notes",
+        itemId: booked.id,
+        patch: { title: null, type: null, bookingStatus: null, notes: "Late check-in" },
+      },
+      { trip: BASE_TRIP, itemsById: bookedById, liveItemCount: 1 },
+    );
+    expect(keep.ok).toBe(true);
+    if (keep.ok && keep.data.action === "update_item") {
+      expect(keep.data.patch).not.toHaveProperty("type");
+      expect(keep.data.patch).not.toHaveProperty("bookingStatus");
+      expect(keep.data.patch).not.toHaveProperty("title");
+    }
+
+    // A real downgrade of a person's Booked is still refused.
+    const downgrade = validateSmallChangeArgs(
+      { action: "update_item", summary: "Unbook", itemId: booked.id, patch: { bookingStatus: "Needs booking" } },
+      { trip: BASE_TRIP, itemsById: bookedById, liveItemCount: 1 },
+    );
+    expect(downgrade.ok).toBe(false);
+
+    // With a verified Booked from a read email, a contradictory status in the same patch is ignored.
+    const evidence: EmailEvidence = {
+      messageId: "msg_okura_booked",
+      subject: "Hotel Okura Confirmation",
+      sender: "reservations@okura.jp",
+      date: "2026-09-10",
+      pdfFilenames: [],
+    };
+    const verified = validateTripProposalArgs(
+      {
+        summary: "Sync hotel",
+        ops: [
+          {
+            kind: "update_item",
+            itemId: booked.id,
+            emailMessageId: evidence.messageId,
+            verifiedBookingStatus: "booked",
+            patch: { type: null, bookingStatus: "Needs booking", notes: "Confirmed by email" },
+          },
+        ],
+      },
+      {
+        trip: BASE_TRIP,
+        role: "owner",
+        itemsById: bookedById,
+        liveItemCount: 1,
+        readEmails: new Map([[evidence.messageId, evidence]]),
+      },
+    );
+    expect(verified.ok).toBe(true);
+  });
+
   it("validates add_checklist_items, add_ideas, and promote_idea (never booked) and includes checklist/ideas in context", () => {
     const validPrep = validateTripProposalArgs(
       {
@@ -598,6 +754,56 @@ describe("AI tool validation (GMAIL-6, PREP-3, IDEA-2, paidPrice forbidden)", ()
       if (promoteOp.kind === "promote_idea") {
         expect(promoteOp.ideaTitle).toBe("Nishiki Market food walk");
       }
+    }
+
+    // The shared `items` schema invites models to fill the sibling kind's fields (seen live with
+    // gpt-6.2-sol): keep each kind's own keys instead of rejecting the whole proposal.
+    const crossFilled = validateTripProposalArgs(
+      {
+        summary: "Packing list and ideas with sibling fields filled in",
+        ops: [
+          {
+            kind: "add_checklist_items",
+            items: [
+              {
+                category: "health",
+                label: "Reef-safe sunscreen",
+                note: null,
+                type: "other",
+                title: "Reef-safe sunscreen",
+                location: null,
+                notes: null,
+                estimatedPrice: null,
+              },
+            ],
+          },
+          {
+            kind: "add_ideas",
+            items: [
+              {
+                category: "other",
+                label: "Shave ice",
+                note: null,
+                type: "meal",
+                title: "Ululani's Shave Ice",
+                location: "Lahaina",
+                notes: null,
+                estimatedPrice: null,
+              },
+            ],
+          },
+        ],
+      },
+      { trip: BASE_TRIP, role: "editor", itemsById, liveItemCount: 1, ideasById, ideasCount: 1 },
+    );
+    expect(crossFilled.ok).toBe(true);
+    if (crossFilled.ok) {
+      const [checklistOp, ideasOp] = crossFilled.data.ops;
+      if (checklistOp?.kind !== "add_checklist_items" || ideasOp?.kind !== "add_ideas") throw new Error("op kinds");
+      expect(Object.keys(checklistOp.items[0]!).sort()).toEqual(["category", "label", "note"]);
+      expect(checklistOp.items[0]!.label).toBe("Reef-safe sunscreen");
+      expect(Object.keys(ideasOp.items[0]!).sort()).toEqual(["estimatedPrice", "location", "notes", "title", "type"]);
+      expect(ideasOp.items[0]!.title).toBe("Ululani's Shave Ice");
     }
 
     // promote_idea rejects booked
