@@ -11,7 +11,7 @@ import { tripRevision } from "@/shared/revision";
 import { canEdit } from "@/shared/roles";
 import { EventPanel } from "../EventPanel/EventPanel";
 import { REVIEW_CHANGED, sendReview } from "../TripPage/review-events";
-import { tripDays, tripStops } from "../trip-days";
+import { fallbackPinCenter, tripDays, tripStops } from "../trip-days";
 
 type Props = {
   data: TripDetailDTO;
@@ -118,6 +118,7 @@ export function EventPage({
       canEdit={canEdit(trip.role)}
       num={numbers.get(item.id) ?? null}
       mapsKey={mapsKey}
+      fallbackCenter={fallbackPinCenter(items, item.timelineDate, trip.atlasLocation)}
       vectorTileUrl={vectorTileUrl}
       vectorGlyphsUrl={vectorGlyphsUrl}
       defaultCurrency={defaultCurrency}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { FieldError, ItemType, PlanItemDTO, TripDetailDTO } from "@/shared/dto";
+import type { FieldError, ItemType, LatLon, PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { Field, FieldGrid, FormError } from "@/components/ui/Field/Field";
 import { SectionFrame } from "@/components/ui/EditSection/EditSection";
 import { api } from "@/lib/api";
@@ -43,6 +43,7 @@ type Props = {
   defaultCurrency: string;
   recentCurrencies: string[];
   placeLookup: boolean;
+  fallbackCenter?: LatLon | null;
   vectorTileUrl?: string;
   vectorGlyphsUrl?: string;
   formId: string;
@@ -74,6 +75,7 @@ export function NewEvent({
   defaultCurrency,
   recentCurrencies,
   placeLookup,
+  fallbackCenter = null,
   vectorTileUrl,
   vectorGlyphsUrl,
   formId,
@@ -241,6 +243,7 @@ export function NewEvent({
           isFlight={isFlight}
           tripDestination={trip.destination}
           tripAtlasLocation={trip.atlasLocation}
+          fallbackCenter={fallbackCenter ?? trip.atlasLocation}
           vectorTileUrl={vectorTileUrl}
           vectorGlyphsUrl={vectorGlyphsUrl}
           links={[]}

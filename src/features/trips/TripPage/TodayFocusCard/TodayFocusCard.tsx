@@ -4,18 +4,15 @@ import { useEffect, useMemo, useState } from "react";
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { googleSearchUrl } from "@/shared/map-links";
 import { pickTodayFocus, type TodayFocus } from "@/shared/quick-add";
-import { dateInZone } from "@/shared/time";
 import type { LodgingNight } from "@/shared/trip-insights";
 import { ButtonLink } from "@/components/ui/Button/Button";
 import { BedIcon, CopyIcon, MailIcon, PinIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
-import { useClientValue } from "@/lib/client-value";
 import { copyToClipboard } from "@/lib/clipboard";
 import { cx } from "@/lib/cx";
 import { eventTimeText, hasTime } from "@/features/trips/trip-days";
+import { useLiveTripToday } from "@/features/trips/use-live-trip-today";
 import styles from "./TodayFocusCard.module.css";
-
-const thisMinute = () => Math.floor(Date.now() / 60_000) * 60_000;
 
 function formatMinutesBrief(minutes: number): string {
   if (minutes < 60) return `${minutes}m`;
@@ -50,14 +47,8 @@ type Props = {
  * in the trip's time zone.
  */
 export function TodayFocusCard({ trip, items, lodgingNights, lodgingByNight, onOpenEvent, onOpenLodging }: Props) {
-  const clientNow = useClientValue<number | null>(thisMinute, null);
-  const [tickNow, setTickNow] = useState<number | null>(null);
+  const { nowMs, liveToday, liveDayIndex, liveTrip } = useLiveTripToday(trip);
   const [copyState, setCopyState] = useState<{ key: "focus" | "stay"; status: "copied" | "error" } | null>(null);
-
-  useEffect(() => {
-    const id = setInterval(() => setTickNow(thisMinute()), 60_000);
-    return () => clearInterval(id);
-  }, []);
 
   useEffect(() => {
     if (!copyState) return;
@@ -65,22 +56,6 @@ export function TodayFocusCard({ trip, items, lodgingNights, lodgingByNight, onO
     return () => clearTimeout(t);
   }, [copyState]);
 
-  const nowMs = tickNow ?? clientNow;
-  const liveToday = useMemo(
-    () => (nowMs !== null ? dateInZone(trip.timeZone, nowMs) : trip.today),
-    [nowMs, trip.timeZone, trip.today],
-  );
-  const liveDayIndex = useMemo(() => {
-    if (liveToday === trip.today) return trip.dayIndex;
-    if (liveToday >= trip.startDate && liveToday <= trip.endDate) {
-      return Math.round((Date.parse(liveToday) - Date.parse(trip.startDate)) / 86_400_000) + 1;
-    }
-    return trip.dayIndex;
-  }, [liveToday, trip.today, trip.startDate, trip.endDate, trip.dayIndex]);
-  const liveTrip = useMemo(
-    () => (liveToday === trip.today ? trip : { ...trip, today: liveToday, dayIndex: liveDayIndex }),
-    [trip, liveToday, liveDayIndex],
-  );
   const focus = useMemo<TodayFocus | null>(() => {
     if (nowMs === null) return null;
     return pickTodayFocus(items, liveTrip, nowMs);

@@ -65,7 +65,8 @@ import { TripHeader } from "./TripHeader/TripHeader";
 import { TripHighlights } from "./TripHighlights/TripHighlights";
 import { TripProposalBanner } from "./TripProposalBanner/TripProposalBanner";
 import { TripViewNav, type TripView } from "./TripViewNav/TripViewNav";
-import { dayNumber, isOutside, pad2, tripDays, tripStops } from "../trip-days";
+import { dayNumber, fallbackPinCenter, isOutside, pad2, tripDays, tripStops } from "../trip-days";
+import { useLiveTripToday } from "../use-live-trip-today";
 import { changesMessage, liveChanges } from "./live-changes";
 import { buildProposalView, splitProposedAdditions, type ProposedAddition } from "./proposal-view";
 import { REVIEW_CHANGED, sendReview } from "./review-events";
@@ -152,6 +153,7 @@ export function TripPage({
   const router = useRouter();
   const toast = useToast();
   const { trip, dayNotes, checklist, ideas } = data;
+  const { liveToday, liveTrip } = useLiveTripToday(trip);
   const packedCount = checklist.filter((c) => c.packed).length;
   const totalChecklist = checklist.length;
   const canEdit = mayEdit(trip.role); // events, bookings, notes and AI chat
@@ -1817,7 +1819,7 @@ export function TripPage({
                 />
               ) : null}
               <DayKeys
-                trip={trip}
+                trip={liveTrip}
                 days={days}
                 byDate={byDate}
                 eventCount={items.length}
@@ -1831,11 +1833,11 @@ export function TripPage({
               <div id="trip-panel" role="tabpanel" aria-labelledby={`tab-${day}`} className={styles.grid}>
                 <div className={styles.mainColumn}>
                   <div className={styles.main} ref={mainRef}>
-                    {trip.status === "ongoing" && day === trip.today ? (
+                    {liveTrip.status === "ongoing" && day === liveToday ? (
                       <TodayFocusCard
                         trip={trip}
                         items={items}
-                        lodgingNights={lodgingByNight.get(trip.today) ?? []}
+                        lodgingNights={lodgingByNight.get(liveToday) ?? []}
                         lodgingByNight={lodgingByNight}
                         onOpenEvent={(i) => panels.openEvent(i, { trigger: "[data-today-focus]" })}
                         onOpenLodging={(itemId) => {
@@ -1867,7 +1869,7 @@ export function TripPage({
                               {outside
                                 ? "Outside trip dates"
                                 : `Day ${pad2(dayNumber(trip, d))} of ${pad2(inRange.length)}`}
-                              {d === trip.today ? <TodayMark /> : null}
+                              {d === liveToday ? <TodayMark /> : null}
                             </>
                           }
                           outside={outside}
@@ -1987,6 +1989,15 @@ export function TripPage({
           placeLookup={placeLookup}
           num={panels.item && panels.panel.kind === "event" ? (numbers.get(panels.item.id) ?? null) : null}
           mapsKey={mapsKey}
+          fallbackCenter={fallbackPinCenter(
+            items,
+            panels.panel.kind === "event"
+              ? panels.item?.timelineDate
+              : panels.panel.kind === "add"
+                ? panels.panel.date
+                : day,
+            trip.atlasLocation,
+          )}
           vectorTileUrl={vectorTileUrl}
           vectorGlyphsUrl={vectorGlyphsUrl}
           defaultCurrency={defaultCurrency}

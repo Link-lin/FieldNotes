@@ -26,6 +26,8 @@ type Props = {
   tripDestination: string;
   /** Optional fallback center from the trip's globe point. */
   tripAtlasLocation?: LatLon | null;
+  /** Optional day-aware fallback center overriding `tripAtlasLocation` when placing an unpinned stop. */
+  fallbackCenter?: LatLon | null;
   vectorTileUrl?: string;
   vectorGlyphsUrl?: string;
   /** The event's other links; a map provider's can become its map link. */
@@ -44,12 +46,14 @@ export function PlaceFields({
   isFlight,
   tripDestination,
   tripAtlasLocation = null,
+  fallbackCenter = null,
   vectorTileUrl,
   vectorGlyphsUrl,
   links,
   autoPin,
   disabled = false,
 }: Props) {
+  const [initialMapUrl] = useState(v.mapUrl);
   const [finding, setFinding] = useState(false);
   const [matches, setMatches] = useState<PlaceLookupCandidate[]>([]);
   const [query, setQuery] = useState("");
@@ -227,21 +231,44 @@ export function PlaceFields({
       </Field>
       {!isFlight ? (
         <div className={styles.pickerRow}>
-          {!pin ? (
-            <Button
-              variant="quiet"
-              disabled={disabled}
-              aria-expanded={pickerOpen}
-              data-pin-picker-toggle
-              onClick={() => setPickerOpen((open) => !open)}
-            >
-              {pickerOpen ? "Hide map picker" : "Adjust or drop pin on map"}
-            </Button>
-          ) : null}
+          <div className={styles.pickerActions}>
+            {!pin ? (
+              <Button
+                variant="quiet"
+                disabled={disabled}
+                aria-expanded={pickerOpen}
+                data-pin-picker-toggle
+                onClick={() => setPickerOpen((open) => !open)}
+              >
+                {pickerOpen ? "Hide map picker" : "Adjust or drop pin on map"}
+              </Button>
+            ) : null}
+            {v.mapUrl !== initialMapUrl ? (
+              <Button
+                variant="quiet"
+                disabled={disabled}
+                data-pin-picker-reset
+                onClick={() => {
+                  setLookupUrl(null);
+                  onChange({ mapUrl: initialMapUrl });
+                }}
+              >
+                Reset pin
+              </Button>
+            ) : null}
+          </div>
           {pin || pickerOpen ? (
             <LazyPinPickerMap
               pin={pin}
-              fallbackCenter={tripAtlasLocation ? [tripAtlasLocation.latitude, tripAtlasLocation.longitude] : null}
+              fallbackCenter={
+                match
+                  ? [match.latitude, match.longitude]
+                  : fallbackCenter
+                    ? [fallbackCenter.latitude, fallbackCenter.longitude]
+                    : tripAtlasLocation
+                      ? [tripAtlasLocation.latitude, tripAtlasLocation.longitude]
+                      : null
+              }
               vectorTileUrl={vectorTileUrl}
               vectorGlyphsUrl={vectorGlyphsUrl}
               disabled={disabled}
