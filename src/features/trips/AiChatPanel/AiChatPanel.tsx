@@ -434,7 +434,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
               setStreamingText(turn.text);
               setToolStatus(null);
             } else if (event.type === "tool_status") {
-              setToolStatus(event.label);
+              setToolStatus(event.detail);
             } else if (event.type === "direct_change") {
               turn.receipts = [...turn.receipts, event.receipt];
               setLiveReceipts(turn.receipts);
@@ -558,7 +558,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
             setStreamingText(draftTurn.text);
             setToolStatus(null);
           } else if (event.type === "tool_status") {
-            setToolStatus(event.label);
+            setToolStatus(event.detail);
           } else if (event.type === "draft_proposal") {
             const badge: ProposalBadge = { summary: event.summary, count: event.ops.length };
             draftTurn.proposal = badge;

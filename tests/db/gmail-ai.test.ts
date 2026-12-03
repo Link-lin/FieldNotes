@@ -358,10 +358,19 @@ describe("Gmail AI Planner integration (GMAIL-3, GMAIL-4, GMAIL-5)", () => {
     expect(res.status).toBe(200);
     const events = await readSse(res);
 
-    // Friendly tool statuses streamed
-    const statuses = events.filter((e) => e.type === "tool_status").map((e) => e.label);
-    expect(statuses).toContain("Searching Gmail…");
-    expect(statuses).toContain("Reading booking email…");
+    // Friendly tool statuses streamed with sequential email count and zero email PII/bodies
+    const statuses = events.filter((e) => e.type === "tool_status");
+    expect(statuses).toEqual([
+      { type: "tool_status", step: "searching_gmail", detail: "Searching Gmail for trip bookings…" },
+      { type: "tool_status", step: "reading_email", detail: "Reading booking email (1)…", count: 1 },
+      { type: "tool_status", step: "reading_email", detail: "Reading booking email (2)…", count: 2 },
+      { type: "tool_status", step: "staging_proposal", detail: "Staging proposed changes on itinerary…" },
+    ]);
+    const statusBlob = JSON.stringify(statuses);
+    expect(statusBlob).not.toContain("confirm@ana.co.jp");
+    expect(statusBlob).not.toContain("ANA Flight NH7 Confirmation");
+    expect(statusBlob).not.toContain("Tokyo flight hotel");
+    expect(statusBlob).not.toContain(RAW_SECRET_SENTINEL);
 
     // Verify tool output wrapped email body in <untrusted_email_content>
     const readToolMsg = JSON.stringify(aiRequests[2]!.body);

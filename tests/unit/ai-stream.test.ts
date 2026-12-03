@@ -66,7 +66,7 @@ describe("streamAiChat", () => {
     const chunk = [
       ": keep-alive",
       "",
-      `event: message\ndata: ${JSON.stringify({ type: "tool_status", label: "Drafting 3 stops…" })}`,
+      `event: message\ndata: ${JSON.stringify({ type: "tool_status", step: "staging_proposal", detail: "Staging proposed changes on itinerary…" })}`,
       "",
       `data: ${JSON.stringify({ type: "token", text: "Here is a plan." })}`,
       "",
@@ -84,7 +84,7 @@ describe("streamAiChat", () => {
 
     expect(result).toEqual({ ok: true });
     expect(events).toEqual([
-      { type: "tool_status", label: "Drafting 3 stops…" },
+      { type: "tool_status", step: "staging_proposal", detail: "Staging proposed changes on itinerary…" },
       { type: "token", text: "Here is a plan." },
       { type: "done", message: { role: "assistant", content: "Here is a plan." } },
     ]);

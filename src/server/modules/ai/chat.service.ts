@@ -98,12 +98,32 @@ function enforceRateLimit(actor: Actor): void {
   }
 }
 
-function toolStatusLabel(name: string): string {
-  if (name === "search_gmail_bookings") return "Searching Gmail…";
-  if (name === "read_gmail_message") return "Reading booking email…";
-  if (name === "apply_small_change") return "Updating your plan…";
-  if (name === "propose_changes") return "Preparing suggestions…";
-  return "Working on your plan…";
+function buildToolStatusEvent(toolName: string, mode: "trip" | "draft", readCount?: number): AiStreamEvent | null {
+  if (toolName === "search_gmail_bookings") {
+    return { type: "tool_status", step: "searching_gmail", detail: "Searching Gmail for trip bookings…" };
+  }
+  if (toolName === "read_gmail_message") {
+    const count = readCount !== undefined && readCount >= 1 ? Math.min(100, readCount) : undefined;
+    return {
+      type: "tool_status",
+      step: "reading_email",
+      detail: count !== undefined ? `Reading booking email (${count})…` : "Reading booking email…",
+      ...(count !== undefined ? { count } : {}),
+    };
+  }
+  if (toolName === "apply_small_change") {
+    return { type: "tool_status", step: "applying_change", detail: "Updating itinerary…" };
+  }
+  if (toolName === "propose_changes") {
+    if (mode === "draft") {
+      return { type: "tool_status", step: "updating_draft", detail: "Updating draft trip preview…" };
+    }
+    return { type: "tool_status", step: "staging_proposal", detail: "Staging proposed changes on itinerary…" };
+  }
+  if (toolName === "set_draft_trip") {
+    return { type: "tool_status", step: "updating_draft", detail: "Updating draft trip preview…" };
+  }
+  return null;
 }
 
 type GmailTurnTracker = {
@@ -401,6 +421,8 @@ export async function streamTripChatTurn(
       };
       const tools = tripChatTools(snapshot.role, { gmailConnected: gmailTracker.connected });
       const maxSteps = gmailTracker.connected ? MAX_TOOL_STEPS_GMAIL : MAX_TOOL_STEPS;
+      let readStatusCount = 0;
+      const startedCallIds = new Set<string>();
 
       for (let step = 0; step < maxSteps; step++) {
         if (signal?.aborted) return;
@@ -446,7 +468,12 @@ export async function streamTripChatTurn(
             assistantText += chunk.text;
             yield { type: "token", text: chunk.text };
           } else if (chunk.type === "tool_call_start") {
-            yield { type: "tool_status", label: toolStatusLabel(chunk.name) };
+            if (!startedCallIds.has(chunk.callId)) {
+              startedCallIds.add(chunk.callId);
+              const nextRead = chunk.name === "read_gmail_message" ? ++readStatusCount : undefined;
+              const statusEvent = buildToolStatusEvent(chunk.name, "trip", nextRead);
+              if (statusEvent) yield statusEvent;
+            }
           } else if (chunk.type === "tool_call") {
             stepToolCalls.push(chunk.call);
           }
@@ -468,6 +495,13 @@ export async function streamTripChatTurn(
           if (snapshotStale) {
             snapshot = await loadTripSnapshot(db, actor, tripId, new Date());
             snapshotStale = false;
+          }
+
+          if (!startedCallIds.has(tc.id)) {
+            startedCallIds.add(tc.id);
+            const nextRead = tc.name === "read_gmail_message" ? ++readStatusCount : undefined;
+            const statusEvent = buildToolStatusEvent(tc.name, "trip", nextRead);
+            if (statusEvent) yield statusEvent;
           }
 
           const parsedJson = parseToolJson(tc.argumentsJson);
@@ -777,6 +811,8 @@ export async function streamDraftChatTurn(
       };
       const tools = draftChatTools({ gmailConnected: gmailTracker.connected });
       const maxSteps = gmailTracker.connected ? MAX_TOOL_STEPS_GMAIL : MAX_TOOL_STEPS;
+      let readStatusCount = 0;
+      const startedCallIds = new Set<string>();
 
       for (let step = 0; step < maxSteps; step++) {
         if (signal?.aborted) return;
@@ -816,13 +852,12 @@ export async function streamDraftChatTurn(
             assistantText += chunk.text;
             yield { type: "token", text: chunk.text };
           } else if (chunk.type === "tool_call_start") {
-            yield {
-              type: "tool_status",
-              label:
-                chunk.name === "search_gmail_bookings" || chunk.name === "read_gmail_message"
-                  ? toolStatusLabel(chunk.name)
-                  : "Preparing your trip plan…",
-            };
+            if (!startedCallIds.has(chunk.callId)) {
+              startedCallIds.add(chunk.callId);
+              const nextRead = chunk.name === "read_gmail_message" ? ++readStatusCount : undefined;
+              const statusEvent = buildToolStatusEvent(chunk.name, "draft", nextRead);
+              if (statusEvent) yield statusEvent;
+            }
           } else if (chunk.type === "tool_call") {
             stepToolCalls.push(chunk.call);
           }
@@ -839,6 +874,13 @@ export async function streamDraftChatTurn(
 
         for (const tc of stepToolCalls) {
           if (signal?.aborted) return;
+
+          if (!startedCallIds.has(tc.id)) {
+            startedCallIds.add(tc.id);
+            const nextRead = tc.name === "read_gmail_message" ? ++readStatusCount : undefined;
+            const statusEvent = buildToolStatusEvent(tc.name, "draft", nextRead);
+            if (statusEvent) yield statusEvent;
+          }
 
           const parsedJson = parseToolJson(tc.argumentsJson);
           if (!parsedJson.ok) {

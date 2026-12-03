@@ -380,7 +380,17 @@ describe("chat, proposal action, and SSE schemas", () => {
   it("validates every AiStreamEvent variant", () => {
     const events = [
       { type: "token", text: "Hello" },
-      { type: "tool_status", label: "Adding dinner…" },
+      { type: "tool_status", step: "searching_gmail", detail: "Searching Gmail for trip bookings…" },
+      {
+        type: "tool_status",
+        step: "reading_email",
+        detail: "Reading booking email (2)…",
+        count: 2,
+        total: 5,
+      },
+      { type: "tool_status", step: "applying_change", detail: "Updating itinerary…" },
+      { type: "tool_status", step: "staging_proposal", detail: "Staging proposed changes on itinerary…" },
+      { type: "tool_status", step: "updating_draft", detail: "Updating draft trip preview…" },
       {
         type: "direct_change",
         receipt: {

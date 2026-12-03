@@ -768,9 +768,26 @@ export type DismissProposalResponse = {
   proposal: TripProposalDTO;
 };
 
+export const toolStatusStepSchema = z.enum([
+  "searching_gmail",
+  "reading_email",
+  "applying_change",
+  "staging_proposal",
+  "updating_draft",
+]);
+export type ToolStatusStep = z.infer<typeof toolStatusStepSchema>;
+
 export const aiStreamEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("token"), text: z.string() }).strict(),
-  z.object({ type: z.literal("tool_status"), label: z.string() }).strict(),
+  z
+    .object({
+      type: z.literal("tool_status"),
+      step: toolStatusStepSchema,
+      detail: z.string().min(1).max(160),
+      count: z.number().int().min(1).max(100).optional(),
+      total: z.number().int().min(1).max(100).optional(),
+    })
+    .strict(),
   z.object({ type: z.literal("direct_change"), receipt: directChangeReceiptSchema }).strict(),
   z.object({ type: z.literal("proposal"), proposal: tripProposalDtoSchema }).strict(),
   z
