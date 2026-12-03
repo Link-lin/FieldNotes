@@ -90,6 +90,17 @@ function sameMoney(
   return a.currency === b.currency && trimAmount(a.amount) === trimAmount(b.amount);
 }
 
+function sameLinks(
+  a: ReadonlyArray<{ label: string; url: string }>,
+  b: ReadonlyArray<{ label: string; url: string }>,
+): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i]!.label !== b[i]!.label || a[i]!.url !== b[i]!.url) return false;
+  }
+  return true;
+}
+
 /**
  * Computes a minimal strict `AiItemPatchDTO` comparing an edited `AiProposedItem` against the live
  * `PlanItemDTO`, enforcing `CHAT-5` invariants (never patches `bookingStatus` when live is `booked`,
@@ -101,6 +112,7 @@ export function buildPatchFromEditedItem(live: PlanItemDTO, edited: AiProposedIt
   if (edited.title !== live.title) patch.title = edited.title;
   if (edited.location !== live.location) patch.location = edited.location;
   if (edited.notes !== live.notes) patch.notes = edited.notes;
+  if (!sameLinks(live.links, edited.links)) patch.links = edited.links;
 
   const livePrice = live.plannedPrice
     ? { amount: trimAmount(live.plannedPrice.amount), currency: live.plannedPrice.currency }

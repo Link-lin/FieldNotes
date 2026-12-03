@@ -35,6 +35,9 @@ function formatBreakdown(counts?: ProposalCounts): string | null {
   if (counts.update > 0) parts.push(plural(counts.update, "edit"));
   if (counts.delete > 0) parts.push(plural(counts.delete, "delete"));
   if (counts.tripDetails > 0) parts.push(plural(counts.tripDetails, "trip detail"));
+  if (counts.checklist > 0) parts.push(`+${plural(counts.checklist, "packing item")}`);
+  if (counts.ideas > 0) parts.push(`+${plural(counts.ideas, "idea")}`);
+  if (counts.promotions > 0) parts.push(plural(counts.promotions, "idea promotion"));
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
@@ -144,8 +147,8 @@ export function ProposalBar({
         <div className={styles.sharedCaution} role="note" data-shared-email-caution>
           <WarnIcon />
           <span>
-            This trip is shared — everyone invited can see notes and confirmation codes. Use <strong>Edit</strong> to
-            remove anything private before applying.
+            This trip is shared — everyone invited can see confirmation codes, notes, and links. Use{" "}
+            <strong>Edit</strong> to remove anything private before applying.
           </span>
         </div>
       ) : null}

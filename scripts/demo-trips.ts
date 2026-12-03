@@ -18,6 +18,7 @@ import { scheduleErrors, toValues } from "@/server/modules/items/items.rules";
 import { matchDestination } from "@/server/modules/places/catalog";
 import { upsertDayNoteRow } from "@/server/modules/trips/day-notes.repository";
 import { deleteTripRow, insertTrip } from "@/server/modules/trips/trips.repository";
+import type { ChecklistCategory, IdeaType } from "@/shared/dto";
 import { itemInputSchema, toFieldErrors } from "@/shared/schemas";
 import { addDays, dateInZone } from "@/shared/time";
 
@@ -27,14 +28,33 @@ export const KAUAI_TITLE = "Kauaʻi long weekend (test, happening now)";
 export const KYOTO_TITLE = "Kyoto long weekend (test, shared with you)";
 export const OSAKA_TITLE = "Osaka street food (test, you can edit)";
 export const SEOUL_TITLE = "Seoul weekend (test, you co-own)";
-/** A made-up person who owns the shared Kyoto trip and is an accepted viewer of Hawaii. */
+/** A made-up person who owns the shared Kyoto trip and is an accepted editor of Hawaii. */
 export const TEST_FRIEND = { email: "sam.rivera@example.com", name: "Sam Rivera (test)" };
 
 const HAWAII_ZONE = "Pacific/Honolulu";
 
 type Money = { amount: string; currency: string };
 type Price = Money & { label: "estimate" | "quote" };
+type PaidSpec = Money & { paidDate: string };
 type Endpoint = { airportCode: string | null; localDateTime: string | null; timeZone: string | null };
+
+type ChecklistSpec = {
+  category: ChecklistCategory;
+  label: string;
+  note?: string;
+  packed?: boolean;
+  ai?: boolean;
+};
+
+type IdeaSpec = {
+  type: IdeaType;
+  title: string;
+  location?: string;
+  notes?: string;
+  links?: Array<{ label: string; url: string }>;
+  estimatedPrice?: Money;
+  ai?: boolean;
+};
 
 type Common = {
   title: string;
@@ -45,6 +65,8 @@ type Common = {
   bookingStatus: "not_required" | "needs_booking" | "booked";
   bookingDueDate?: string;
   price?: Price;
+  paidPrice?: PaidSpec;
+  confirmationRef?: string;
   /** Imported from an AI response: source "ai", and its price stays an unverified AI estimate. */
   ai?: boolean;
   /** An AI price the owner has confirmed (BUDGET-4): source stays "ai", price becomes the owner's. */
@@ -92,6 +114,10 @@ export type TripSpec = {
   cover?: "hawaii" | "kyoto";
   /** Optional per-day titles and notes (PLAN-7). */
   dayNotes?: Record<string, { title?: string | null; note?: string | null }>;
+  /** Optional packing & pre-trip checklist items (PREP-1). */
+  checklist?: ChecklistSpec[];
+  /** Optional unscheduled candidate ideas (IDEA-1). */
+  ideas?: IdeaSpec[];
   items: ItemSpec[];
   viewers: Viewer[];
 };
@@ -134,6 +160,64 @@ export function demoTrips(today: string): TripSpec[] {
         note: "Download offline maps before leaving Wailea; fill the gas tank in Pāʻia.",
       },
     },
+    checklist: [
+      { category: "documents", label: "Driver's license & rental insurance card", packed: true },
+      {
+        category: "documents",
+        label: "National Parks annual pass",
+        note: "Covers Haleakalā and Volcanoes",
+        packed: true,
+      },
+      {
+        category: "clothing",
+        label: "Warm fleece for Haleakalā sunrise",
+        note: "Summit can be ~4°C before dawn",
+        ai: true,
+      },
+      { category: "clothing", label: "Swimwear & rash guard", packed: true },
+      { category: "tech", label: "Offline maps downloaded for Maui & Big Island", ai: true },
+      { category: "tech", label: "USB-C car charger & waterproof phone pouch", packed: false },
+      {
+        category: "health",
+        label: "Reef-safe mineral sunscreen (SPF 50)",
+        note: "Oxybenzone-free required in Hawaiʻi",
+        ai: true,
+      },
+      { category: "gear", label: "Snorkel mask & fins", note: "Or rent near Hanauma Bay", packed: false },
+      { category: "pre_trip", label: "Confirm Pearl Harbor timed-entry tickets", packed: false },
+    ],
+    ideas: [
+      {
+        type: "meal",
+        title: "Leonard's Bakery malasadas",
+        location: "933 Kapahulu Ave, Honolulu",
+        estimatedPrice: { amount: "18.00", currency: "USD" },
+        notes: "Original custard and haupia malasadas; easiest right after landing at HNL.",
+      },
+      {
+        type: "activity",
+        title: "Kualoa Ranch Jurassic Valley tour",
+        location: "49-560 Kamehameha Hwy, Kāneʻohe",
+        estimatedPrice: { amount: "145.00", currency: "USD" },
+        notes: "Good rainy-day or swap option if North Shore surf is too rough.",
+        ai: true,
+      },
+      {
+        type: "meal",
+        title: "Matsumoto Shave Ice",
+        location: "66-111 Kamehameha Hwy, Haleʻiwa",
+        estimatedPrice: { amount: "12.00", currency: "USD" },
+        notes: "Add condensed milk and azuki beans on the way back from Laniākea Beach.",
+        ai: true,
+      },
+      {
+        type: "activity",
+        title: "Manta ray night snorkel in Kona",
+        location: "Keauhou Bay, Kailua-Kona",
+        estimatedPrice: { amount: "139.00", currency: "USD" },
+        notes: "Only if we have energy after Volcanoes National Park.",
+      },
+    ],
     viewers: [
       { kind: "accepted-friend", role: "editor" },
       { kind: "pending", email: "jordan.test@example.com", role: "owner" },
@@ -166,7 +250,15 @@ export function demoTrips(today: string): TripSpec[] {
         arrival: flightEnd("HNL", dt(0, "10:45"), HAWAII_ZONE),
         bookingStatus: "booked",
         price: usd("489.20"),
-        links: [{ label: "Manage booking", url: "https://www.hawaiianairlines.com/manage-trips" }],
+        paidPrice: { amount: "489.20", currency: "USD", paidDate: addDays(today, -14) },
+        confirmationRef: "HA8K2P",
+        links: [
+          { label: "Manage booking", url: "https://www.hawaiianairlines.com/manage-trips" },
+          {
+            label: "Confirmation email & PDF (Gmail)",
+            url: "https://mail.google.com/mail/u/0/#inbox/190a1b2c3d4e5f6a",
+          },
+        ],
         notes: "Seats 23A and 23B. One checked bag each is included.",
       },
       {
@@ -191,6 +283,8 @@ export function demoTrips(today: string): TripSpec[] {
         durationMinutes: 4320,
         bookingStatus: "booked",
         price: usd("1896.48"),
+        paidPrice: { amount: "1896.48", currency: "USD", paidDate: addDays(today, -10) },
+        confirmationRef: "OUT-994182",
         links: [
           { label: "Reservation", url: "https://www.outrigger.com/hawaii/oahu/outrigger-reef-waikiki-beach-resort" },
           {
@@ -517,6 +611,8 @@ export function demoTrips(today: string): TripSpec[] {
         title: "Travel eSIM (priced in euros)",
         bookingStatus: "booked",
         price: { amount: "14.50", currency: "EUR", label: "quote" }, // a second currency, never added to USD
+        paidPrice: { amount: "14.50", currency: "EUR", paidDate: addDays(today, -5) },
+        confirmationRef: "ESIM-EU-441",
       },
       {
         type: "other",
@@ -740,6 +836,8 @@ function toInput(spec: ItemSpec): unknown {
     bookingStatus: spec.bookingStatus,
     bookingDueDate: spec.bookingDueDate ?? null,
     plannedPrice: spec.price ?? null,
+    paidPrice: spec.paidPrice ?? null,
+    confirmationRef: spec.confirmationRef ?? null,
   };
   if (spec.type === "flight") {
     const end = (e: Endpoint) => ({ ...e, timeDisambiguation: null });
@@ -852,6 +950,43 @@ export async function seedDemoTrips(
           const title = entry.title?.trim() || null;
           const note = entry.note?.trim() || null;
           if (title || note) await upsertDayNoteRow(tx, trip.id, date, title, note);
+        }
+      }
+
+      if (spec.checklist && spec.checklist.length > 0) {
+        for (let idx = 0; idx < spec.checklist.length; idx++) {
+          const c = spec.checklist[idx]!;
+          await tx
+            .insertInto("trip_checklist_items")
+            .values({
+              trip_id: trip.id,
+              category: c.category,
+              label: c.label,
+              note: c.note ?? null,
+              packed: Boolean(c.packed),
+              source: c.ai ? "ai" : "manual",
+              sort_order: idx,
+            })
+            .execute();
+        }
+      }
+
+      if (spec.ideas && spec.ideas.length > 0) {
+        for (const idea of spec.ideas) {
+          await tx
+            .insertInto("trip_ideas")
+            .values({
+              trip_id: trip.id,
+              type: idea.type,
+              title: idea.title,
+              location: idea.location ?? null,
+              notes: idea.notes ?? null,
+              links: JSON.stringify(idea.links ?? []),
+              estimated_amount: idea.estimatedPrice?.amount ?? null,
+              estimated_currency: idea.estimatedPrice?.currency ?? null,
+              source: idea.ai ? "ai" : "manual",
+            })
+            .execute();
         }
       }
 

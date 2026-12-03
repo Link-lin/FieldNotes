@@ -16,6 +16,8 @@ const baseItem: PlanItemDTO = {
   bookingDueDate: null,
   bookingDueState: null,
   plannedPrice: { amount: "20.0000", currency: "USD", label: "estimate", source: "ai" },
+  paidPrice: null,
+  confirmationRef: null,
   localDate: "2026-11-16",
   localTime: "18:30",
   timeZone: null,
@@ -65,5 +67,16 @@ describe("proposed-edit helpers (edit before accepting)", () => {
     const patch = buildPatchFromEditedItem(booked, { ...merged, notes: "Corner booth" });
     expect(patch).toEqual({ notes: "Corner booth" });
     expect("bookingStatus" in patch).toBe(false);
+  });
+
+  it("emits links patch when links are added or removed before apply (GMAIL-6)", () => {
+    const gmailLink = {
+      label: "Confirmation email (Gmail)",
+      url: "https://mail.google.com/mail/u/0/#inbox/abc123",
+    };
+    const merged = mergeItemWithPatch(baseItem, { links: [gmailLink] });
+    expect(merged.links).toEqual([gmailLink]);
+    expect(buildPatchFromEditedItem(baseItem, merged)).toEqual({ links: [gmailLink] });
+    expect(buildPatchFromEditedItem(baseItem, { ...merged, links: [] })).toEqual({});
   });
 });

@@ -178,6 +178,11 @@ export function EventRow({
           {draft ? <Tag tone="soft">AI draft, unverified</Tag> : null}
         </span>
       ) : null}
+      {item.confirmationRef ? (
+        <span className={styles.printRef} data-print-ref>
+          Ref: <code>{item.confirmationRef}</code>
+        </span>
+      ) : null}
       {item.notes ? <p className={styles.printNotes}>{item.notes}</p> : null}
       {showOverlays ? (
         <div className={styles.proposalSlot}>

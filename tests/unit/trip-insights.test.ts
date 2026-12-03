@@ -26,6 +26,8 @@ function makeItem(over: Partial<PlanItemDTO> = {}): PlanItemDTO {
     bookingDueDate: null,
     bookingDueState: null,
     plannedPrice: null,
+    paidPrice: null,
+    confirmationRef: null,
     localDate: "2026-12-15",
     localTime: "09:00",
     timeZone: null,

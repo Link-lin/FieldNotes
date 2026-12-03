@@ -16,7 +16,7 @@ export function testDb(): Kysely<DB> {
 }
 
 export async function reset(): Promise<void> {
-  await sql`truncate user_gmail_connections, trip_proposals, trip_chat_messages, trip_day_notes, plan_items, import_receipts, trip_viewers, trips, usage_counts, "Session", "Account", "User" cascade`.execute(
+  await sql`truncate booking_reminder_log, trip_ideas, trip_checklist_items, user_gmail_connections, trip_proposals, trip_chat_messages, trip_day_notes, plan_items, import_receipts, trip_viewers, trips, usage_counts, "Session", "Account", "User" cascade`.execute(
     testDb(),
   );
 }
@@ -75,6 +75,8 @@ export function event(over: Partial<Record<string, unknown>> = {}): ItemInput {
     bookingStatus: "not_required",
     bookingDueDate: null,
     plannedPrice: null,
+    paidPrice: null,
+    confirmationRef: null,
     localDate: "2026-11-17",
     localTime: "07:00",
     timeZone: null,
@@ -96,6 +98,8 @@ export function flight(over: Partial<Record<string, unknown>> = {}): ItemInput {
     bookingStatus: "needs_booking",
     bookingDueDate: null,
     plannedPrice: null,
+    paidPrice: null,
+    confirmationRef: null,
     plannedDepartureDate: null,
     airline: null,
     flightNumber: null,

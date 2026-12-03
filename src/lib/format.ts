@@ -1,4 +1,4 @@
-import type { TripSummaryDTO } from "@/shared/dto";
+import type { ChecklistCategory, TripSummaryDTO } from "@/shared/dto";
 import { formatMoney } from "@/shared/money";
 
 // Calendar strings are formatted by hand so server and browser render identical text
@@ -17,6 +17,10 @@ export const fmtDay = (d: string) => {
 export const fmtShort = (d: string) => {
   const p = parts(d);
   return `${p.day} ${MONTHS[p.m - 1]}`;
+};
+export const fmtFullDate = (d: string) => {
+  const p = parts(d);
+  return `${p.day} ${MONTHS[p.m - 1]} ${p.y}`;
 };
 export const fmtMonth = (d: string) => (MONTHS[parts(d).m - 1] ?? "").toUpperCase();
 /** An instant (ISO timestamp) as a date in the viewer's own zone, "4 Oct 2026". Browser-only data, so no server/browser mismatch. */
@@ -64,6 +68,16 @@ export const TYPE_LABEL = {
   activity: "Activity",
   other: "Other",
 } as const;
+
+export const CHECKLIST_CATEGORY_LABEL: Record<ChecklistCategory, string> = {
+  documents: "Documents",
+  clothing: "Clothing",
+  tech: "Tech",
+  health: "Health",
+  gear: "Gear",
+  pre_trip: "Pre-trip",
+  other: "Other",
+};
 
 /** Book-by wording for a booking task (BOOK-2). */
 export function dueText(due: string | null, state: string): string {

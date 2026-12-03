@@ -76,6 +76,15 @@ export function itemDto(row: PlanItemRow, tripZone: string, today: string): Plan
             source: row.price_source,
           }
         : null,
+    paidPrice:
+      row.paid_amount !== null && row.paid_currency && row.paid_date
+        ? {
+            amount: trimAmount(row.paid_amount),
+            currency: row.paid_currency,
+            paidDate: row.paid_date,
+          }
+        : null,
+    confirmationRef: row.confirmation_ref,
     localDate: row.local_date,
     localTime: hm(row.local_time),
     timeZone: row.time_zone,

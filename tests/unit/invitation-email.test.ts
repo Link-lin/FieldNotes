@@ -17,7 +17,7 @@ describe("invitation email", () => {
     for (const part of [mail.text, mail.html]) {
       expect(part).toContain("Link Lin");
       expect(part).toContain("Hawaii test trip");
-      expect(part).toContain("change its events, bookings and notes");
+      expect(part).toContain("change its events, bookings, checklist, ideas and notes");
       expect(part).toContain("sam@example.com");
       expect(part).toContain("https://notes.example.com/invite#abc_DEF-123");
       expect(part).toContain("11 Oct 2026 (UTC)"); // the recipient's zone is unknown, so the date says which zone it is in

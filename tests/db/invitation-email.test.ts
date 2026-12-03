@@ -56,7 +56,7 @@ describe("emailing invitations", () => {
     expect(sent).toMatchObject({ to: "newcomer@example.com", replyTo: "owner@example.com" });
     expect(sent.subject).toBe("Link Lin shared \u201cHawaii & friends\u201d with you on Field Notes");
     expect(sent.text).toContain(link.invitationUrl);
-    expect(sent.text).toContain("change its events, bookings and notes");
+    expect(sent.text).toContain("change its events, bookings, checklist, ideas and notes");
     expect(sent.html).toContain("Hawaii &amp; friends");
     // The link in the email is the one that works, and it is still returned to the owner.
     await stageInvitation(db(), tokenOf(link.invitationUrl), NOW);

@@ -1,4 +1,5 @@
 import type { ColumnType, Generated, Selectable } from "kysely";
+import type { ChecklistCategory, IdeaType, ReminderLeadDays } from "@/shared/dto";
 import type { Theme } from "@/shared/theme";
 
 /** NUMERIC columns are read as exact decimal strings (pg default parser). */
@@ -16,6 +17,10 @@ export interface UserTable {
   image: string | null;
   /** THEME-1: the account's appearance choice; defaults to Instrument. */
   theme: Generated<Theme>;
+  /** BOOK-5: opt-in per-account booking-due email reminders (off by default). */
+  booking_reminders_enabled: Generated<boolean>;
+  /** BOOK-5: how many days before booking_due_date to send an upcoming reminder (1, 3, or 7). */
+  reminder_lead_days: Generated<ReminderLeadDays>;
 }
 
 export interface AccountTable {
@@ -84,6 +89,48 @@ export interface TripDayNotesTable {
   title: string | null;
   note: string | null;
   updated_at: Stamp;
+}
+
+/** PREP-1: per-trip packing and pre-trip checklist items. */
+export interface TripChecklistItemsTable {
+  id: Generated<string>;
+  trip_id: string;
+  category: Generated<ChecklistCategory>;
+  label: string;
+  note: string | null;
+  packed: Generated<boolean>;
+  source: Generated<"manual" | "ai">;
+  sort_order: Generated<number>;
+  created_at: Stamp;
+  updated_at: Stamp;
+}
+
+/** IDEA-1: candidate non-flight shortlist separate from live itinerary items. */
+export interface TripIdeasTable {
+  id: Generated<string>;
+  trip_id: string;
+  type: IdeaType;
+  title: string;
+  location: string | null;
+  notes: string | null;
+  links: ColumnType<Array<{ label: string; url: string }>, string, string>;
+  estimated_amount: Numeric | null;
+  estimated_currency: string | null;
+  source: Generated<"manual" | "ai">;
+  created_at: Stamp;
+  updated_at: Stamp;
+}
+
+export type ReminderKind = "upcoming" | "due_today" | "overdue";
+
+/** BOOK-6: idempotency log for sent booking-due email reminders. */
+export interface BookingReminderLogTable {
+  id: Generated<string>;
+  user_id: string;
+  item_id: string;
+  due_date: DateText;
+  kind: ReminderKind;
+  sent_at: Stamp;
 }
 
 export interface TripViewersTable {
@@ -206,6 +253,12 @@ export interface PlanItemsTable {
   planned_currency: string | null;
   price_label: "estimate" | "quote" | null;
   price_source: "ai" | "owner" | null;
+  /** BUDGET-8: optional actual paid amount, ISO currency, and payment date. */
+  paid_amount: Numeric | null;
+  paid_currency: string | null;
+  paid_date: DateText | null;
+  /** BUDGET-8 / GMAIL-6: short copyable booking confirmation code/reference (<= 80 chars). */
+  confirmation_ref: string | null;
   deleted_at: Date | null;
   version: Generated<number>;
   created_at: Stamp;
@@ -220,6 +273,9 @@ export interface DB {
   trips: TripsTable;
   trip_covers: TripCoversTable;
   trip_day_notes: TripDayNotesTable;
+  trip_checklist_items: TripChecklistItemsTable;
+  trip_ideas: TripIdeasTable;
+  booking_reminder_log: BookingReminderLogTable;
   trip_viewers: TripViewersTable;
   import_receipts: ImportReceiptsTable;
   plan_items: PlanItemsTable;
@@ -231,6 +287,9 @@ export interface DB {
 
 export type TripRow = Selectable<TripsTable>;
 export type TripDayNoteRow = Selectable<TripDayNotesTable>;
+export type TripChecklistItemRow = Selectable<TripChecklistItemsTable>;
+export type TripIdeaRow = Selectable<TripIdeasTable>;
+export type BookingReminderLogRow = Selectable<BookingReminderLogTable>;
 export type PlanItemRow = Selectable<PlanItemsTable>;
 export type TripChatMessageRow = Selectable<TripChatMessagesTable>;
 export type TripProposalRow = Selectable<TripProposalsTable>;

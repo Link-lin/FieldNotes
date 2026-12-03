@@ -1,8 +1,66 @@
-.nav { display: flex; align-items: center; }
-.count { display: inline-grid; place-items: center; min-width: var(--space-6); height: var(--space-6); padding: 0 6px; border-radius: var(--radius-pill); background: var(--surface-raised); box-shadow: inset 0 0 0 var(--stroke) var(--ticket-edge); color: var(--ink); font: 600 var(--label-size) var(--font-data); font-variant-numeric: tabular-nums; }
-.overdue { color: var(--danger-ink); font: 600 var(--label-size) var(--label-font); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nav { display: flex; align-items: center; min-width: 0; max-width: 100%; }
+.control { max-width: 100%; }
+.count {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--space-6);
+  width: auto;
+  height: var(--space-6);
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 var(--stroke) var(--ticket-edge);
+  color: var(--ink);
+  font: 600 var(--label-size) var(--font-data);
+  font-variant-numeric: tabular-nums;
+}
+.overdue {
+  color: var(--danger-ink);
+  font: 600 var(--label-size) var(--label-font);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 :global([role="group"]:not([data-thumb-ready="true"])) .overdue[data-selected="true"],
 :global([data-seg-overlay="true"]) .overdue { color: var(--seg-danger-on-thumb); }
+
 @media (max-width: 600px) {
-  .nav { margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter); }
+  .nav { margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter); width: auto; }
+  .nav .control,
+  .nav .control > [data-seg-overlay="true"] {
+    width: 100%;
+  }
+  /* Beat SegmentedControl's .stretchMobile .item (flex: 1) so tabs size proportionally to their content without clipping. */
+  .nav .control > button,
+  .nav .control > [data-seg-overlay="true"] > span {
+    flex: 1 1 auto;
+    min-width: auto;
+    gap: 4px;
+    padding-inline: 6px;
+    font-size: var(--text-xs);
+  }
+  .count {
+    min-width: 18px;
+    width: auto;
+    height: 18px;
+    padding: 0 5px;
+    line-height: 1;
+    font-size: var(--text-2xs);
+  }
+  .count[data-overdue="true"] {
+    background: var(--danger-soft);
+    box-shadow: inset 0 0 0 var(--stroke) var(--danger-ink);
+    color: var(--danger-ink);
+  }
+  /* Keep the full overdue text available to assistive tech without overflowing 390 px phones. */
+  .overdue {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
 }

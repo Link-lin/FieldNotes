@@ -11,8 +11,9 @@ import type {
   UpdateItemOp,
 } from "@/shared/ai-chat";
 import type { PlanItemDTO } from "@/shared/dto";
+import { providerLabel } from "@/shared/map-links";
 import { formatMoney } from "@/shared/money";
-import { Button } from "@/components/ui/Button/Button";
+import { Button, ButtonLink } from "@/components/ui/Button/Button";
 import { CheckIcon, EditIcon, MailIcon, PinIcon, PlaneIcon, TrashIcon, WarnIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { cx } from "@/lib/cx";
@@ -34,6 +35,7 @@ const FIELD_LABELS: Record<string, string> = {
   timeZone: "Time zone",
   durationMinutes: "Duration",
   bookingStatus: "Booking",
+  confirmationRef: "Confirmation #",
   plannedDepartureDate: "Departure date",
   airline: "Airline",
   flightNumber: "Flight number",
@@ -80,13 +82,21 @@ function EmailAttribution({ evidence }: { evidence: EmailEvidence }) {
   const sender = shortEmailSender(evidence.sender);
   const date = shortEmailDate(evidence.date);
   const tooltip = [evidence.subject, evidence.sender, evidence.date].filter(Boolean).join(" · ");
+  const pdfs = evidence.pdfFilenames ?? [];
   return (
-    <div className={styles.emailSource} data-email-source title={tooltip || undefined}>
-      <MailIcon />
-      <span className={styles.emailSourceText}>
-        From email · {sender}
-        {date ? ` · ${date}` : ""}
-      </span>
+    <div className={styles.emailBlock}>
+      <div className={styles.emailSource} data-email-source title={tooltip || undefined}>
+        <MailIcon />
+        <span className={styles.emailSourceText}>
+          From email · {sender}
+          {date ? ` · ${date}` : ""}
+        </span>
+      </div>
+      {pdfs.length > 0 ? (
+        <p className={styles.pdfHint} data-email-pdfs>
+          PDF in email: {pdfs.join(", ")}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -125,6 +135,7 @@ export function ProposedCard({
   const { item, emailEvidence, emailVerifiedBooking } = op;
   const isBookedFromEmail = Boolean(emailEvidence && emailVerifiedBooking?.bookingStatus === "booked");
   const isConfirmedQuote = Boolean(emailEvidence && emailVerifiedBooking?.priceLabel === "quote");
+  const verifiedRef = emailEvidence ? (emailVerifiedBooking?.confirmationRef ?? null) : null;
   const timeText = proposedTimeLine(item, tripZone);
   const isFlight = item.type === "flight";
   const carrier = isFlight ? [item.airline, item.flightNumber].filter(Boolean).join(" ") : "";
@@ -245,7 +256,7 @@ export function ProposedCard({
             </span>
           ) : null}
 
-          {item.plannedPrice || isBookedFromEmail || item.bookingStatus === "needs_booking" ? (
+          {item.plannedPrice || isBookedFromEmail || item.bookingStatus === "needs_booking" || verifiedRef ? (
             <div className={styles.tags}>
               {item.plannedPrice ? (
                 <Tag tone="price">
@@ -258,6 +269,21 @@ export function ProposedCard({
               ) : item.bookingStatus === "needs_booking" ? (
                 <Tag tone="need">Needs booking</Tag>
               ) : null}
+              {verifiedRef ? (
+                <Tag tone="soft" data-proposed-ref>
+                  Ref: <code className={styles.refCode}>{verifiedRef}</code>
+                </Tag>
+              ) : null}
+            </div>
+          ) : null}
+
+          {item.links.length > 0 ? (
+            <div className={styles.proposedLinks}>
+              {item.links.map((l, idx) => (
+                <ButtonLink key={idx} variant="quiet" external href={l.url} className={styles.proposedLinkBtn}>
+                  {l.label} · {providerLabel(l.url)} ↗
+                </ButtonLink>
+              ))}
             </div>
           ) : null}
 
@@ -266,7 +292,7 @@ export function ProposedCard({
           {isSharedTrip && emailEvidence ? (
             <p className={styles.sharedNote} data-card-shared-caution>
               <WarnIcon />
-              <span>Shared trip — confirmation codes in notes are visible to everyone invited.</span>
+              <span>Shared trip — confirmation codes, notes, and links are visible to everyone invited.</span>
             </p>
           ) : null}
         </>
@@ -309,6 +335,8 @@ export function ProposedEditOverlay({
   const { emailEvidence, emailVerifiedBooking } = op;
   const isBookedFromEmail = Boolean(emailEvidence && emailVerifiedBooking?.bookingStatus === "booked");
   const isConfirmedQuote = Boolean(emailEvidence && emailVerifiedBooking?.priceLabel === "quote");
+  const verifiedRef = emailEvidence ? (emailVerifiedBooking?.confirmationRef ?? null) : null;
+  const addedLinks = op.patch.links ?? [];
 
   const changes =
     op.changes.length > 0
@@ -327,7 +355,9 @@ export function ProposedEditOverlay({
     const hasVerified = Boolean(
       emailEvidence &&
       nextVerified &&
-      (nextVerified.bookingStatus !== undefined || nextVerified.priceLabel !== undefined),
+      (nextVerified.bookingStatus !== undefined ||
+        nextVerified.priceLabel !== undefined ||
+        nextVerified.confirmationRef !== undefined),
     );
     if (Object.keys(patch).length === 0 && !hasVerified) {
       setServerError("Change at least one field, or click Cancel.");
@@ -412,10 +442,24 @@ export function ProposedEditOverlay({
         />
       ) : (
         <>
-          {isBookedFromEmail || isConfirmedQuote ? (
+          {isBookedFromEmail || isConfirmedQuote || verifiedRef ? (
             <div className={styles.tags}>
               {isBookedFromEmail ? <Tag tone="booked">Booked</Tag> : null}
               {isConfirmedQuote ? <Tag tone="price">Confirmed quote</Tag> : null}
+              {verifiedRef ? (
+                <Tag tone="soft" data-proposed-ref>
+                  Ref: <code className={styles.refCode}>{verifiedRef}</code>
+                </Tag>
+              ) : null}
+            </div>
+          ) : null}
+          {addedLinks.length > 0 ? (
+            <div className={styles.proposedLinks}>
+              {addedLinks.map((l, idx) => (
+                <ButtonLink key={idx} variant="quiet" external href={l.url} className={styles.proposedLinkBtn}>
+                  {l.label} · {providerLabel(l.url)} ↗
+                </ButtonLink>
+              ))}
             </div>
           ) : null}
           <ul className={styles.changeList}>
@@ -433,7 +477,7 @@ export function ProposedEditOverlay({
           {isSharedTrip && emailEvidence ? (
             <p className={styles.sharedNote} data-card-shared-caution>
               <WarnIcon />
-              <span>Shared trip — confirmation codes in notes are visible to everyone invited.</span>
+              <span>Shared trip — confirmation codes, notes, and links are visible to everyone invited.</span>
             </p>
           ) : null}
         </>

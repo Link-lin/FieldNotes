@@ -544,6 +544,7 @@ export function EventPanel(props: Props) {
         <section className={styles.section} aria-label="Details">
           <EventProperties
             tripId={trip.id}
+            today={trip.today}
             item={item}
             canEdit={canEdit}
             defaultCurrency={props.defaultCurrency}

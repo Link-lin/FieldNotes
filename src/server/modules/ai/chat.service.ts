@@ -2,12 +2,14 @@ import "server-only";
 import type { Kysely } from "kysely";
 import { requireOwnerAccount, requireTripEditor } from "@/server/auth/access";
 import type { Actor } from "@/server/auth/actor";
-import type { DB, PlanItemRow, TripRow } from "@/server/core/db/schema";
+import type { DB, PlanItemRow, TripIdeaRow, TripRow } from "@/server/core/db/schema";
 import { aiConfig, type AiConfig } from "@/server/core/env";
 import { HttpError, invalid } from "@/server/core/http/errors";
 import { errorTag } from "@/server/core/http/respond";
 import type { Later } from "@/server/core/later";
 import { rateLimit } from "@/server/core/rate-limit";
+import { checklistItemDto } from "@/server/modules/checklist/checklist.mapper";
+import { listChecklistItems } from "@/server/modules/checklist/checklist.repository";
 import {
   getGmailStatus,
   GmailApiError,
@@ -16,6 +18,8 @@ import {
   readGmailMessage,
   searchGmailBookings,
 } from "@/server/modules/gmail/gmail.service";
+import { ideaDto } from "@/server/modules/ideas/ideas.mapper";
+import { listIdeas } from "@/server/modules/ideas/ideas.repository";
 import { itemInputOf } from "@/server/modules/items/items.ai";
 import { compareItems, itemDto } from "@/server/modules/items/items.mapper";
 import * as itemsRepo from "@/server/modules/items/items.repository";
@@ -39,7 +43,7 @@ import {
   type TripChatStateDTO,
   type TripProposalDTO,
 } from "@/shared/ai-chat";
-import type { GmailConnectionState, PlanItemDTO, TripDayNoteDTO } from "@/shared/dto";
+import type { ChecklistItemDTO, GmailConnectionState, PlanItemDTO, TripDayNoteDTO, TripIdeaDTO } from "@/shared/dto";
 import type { ItemInput } from "@/shared/schemas";
 import { dateInZone } from "@/shared/time";
 import { canAccessProposalRow, chatMessageDto, proposalDto } from "./chat.mapper";
@@ -188,11 +192,13 @@ async function executeGmailTool(
   tracker.emailContentSeen = true;
   try {
     const detail = await readGmailMessage(db, userId, validated.data.messageId);
+    const pdfFilenames = detail.pdfAttachments.map((a) => a.filename);
     tracker.readEmails.set(detail.messageId, {
       messageId: detail.messageId,
       subject: detail.subject.slice(0, 300),
       sender: detail.sender.slice(0, 200),
       date: detail.date.slice(0, 100),
+      ...(pdfFilenames.length > 0 ? { pdfFilenames } : {}),
     });
     const serialized = JSON.stringify({
       ok: true,
@@ -201,6 +207,7 @@ async function executeGmailTool(
       sender: detail.sender,
       date: detail.date,
       body: detail.body,
+      ...(detail.pdfAttachments.length > 0 ? { pdfAttachments: detail.pdfAttachments } : {}),
     });
     return {
       output: `<untrusted_email_content>\n${serialized}\n</untrusted_email_content>`,
@@ -255,6 +262,9 @@ type LiveTripSnapshot = {
   today: string;
   items: PlanItemDTO[];
   dayNotes: Record<string, TripDayNoteDTO>;
+  checklist: ChecklistItemDTO[];
+  ideas: TripIdeaDTO[];
+  ideasById: Map<string, { dto: TripIdeaDTO; row: TripIdeaRow }>;
   itemsById: Map<string, { dto: PlanItemDTO; row: PlanItemRow }>;
   pendingProposals: TripProposalDTO[];
 };
@@ -263,9 +273,11 @@ async function loadTripSnapshot(db: Kysely<DB>, actor: Actor, tripId: string, no
   const access = await requireTripEditor(db, actor, tripId);
   const role: "owner" | "editor" = access.role === "owner" ? "owner" : "editor";
   const today = dateInZone(access.trip.time_zone, now.getTime());
-  const [rows, dayNoteRows, proposals] = await Promise.all([
+  const [rows, dayNoteRows, checklistRows, ideaRows, proposals] = await Promise.all([
     itemsRepo.liveItems(db, access.trip.id),
     listDayNotes(db, access.trip.id),
+    listChecklistItems(db, access.trip.id),
+    listIdeas(db, access.trip.id),
     chatRepo.pendingProposals(db, access.trip.id),
   ]);
   const itemsById = new Map<string, { dto: PlanItemDTO; row: PlanItemRow }>();
@@ -276,12 +288,22 @@ async function loadTripSnapshot(db: Kysely<DB>, actor: Actor, tripId: string, no
     dtos.push(d);
   }
   dtos.sort(compareItems);
+  const ideasById = new Map<string, { dto: TripIdeaDTO; row: TripIdeaRow }>();
+  const ideas: TripIdeaDTO[] = [];
+  for (const row of ideaRows) {
+    const d = ideaDto(row);
+    ideasById.set(row.id, { dto: d, row });
+    ideas.push(d);
+  }
   return {
     trip: access.trip,
     role,
     today,
     items: dtos,
     dayNotes: dayNotesDto(dayNoteRows),
+    checklist: checklistRows.map(checklistItemDto),
+    ideas,
+    ideasById,
     itemsById,
     pendingProposals: proposals.filter((row) => canAccessProposalRow(row, actor.userId)).map(proposalDto),
   };
@@ -377,6 +399,8 @@ export async function streamTripChatTurn(
           role: snapshot.role,
           items: snapshot.items,
           dayNotes: snapshot.dayNotes,
+          checklist: snapshot.checklist,
+          ideas: snapshot.ideas,
           pendingProposals: snapshot.pendingProposals,
           today: snapshot.today,
           gmailStatus: gmailTracker.expired ? "expired" : gmailState,
@@ -586,6 +610,8 @@ export async function streamTripChatTurn(
               role: snapshot.role,
               itemsById: snapshot.itemsById,
               liveItemCount: snapshot.items.length,
+              ideasById: snapshot.ideasById,
+              ideasCount: snapshot.ideas.length,
               readEmails: gmailTracker.readEmails,
             });
             if (!validated.ok) {

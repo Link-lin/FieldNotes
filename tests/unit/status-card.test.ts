@@ -59,6 +59,8 @@ const item = (
   bookingDueDate: null,
   bookingDueState: null,
   plannedPrice: null,
+  paidPrice: null,
+  confirmationRef: null,
   localDate: timelineDate,
   localTime: null,
   timeZone: null,

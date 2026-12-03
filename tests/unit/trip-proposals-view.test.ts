@@ -227,7 +227,15 @@ describe("proposal-view helpers (CHAT-4)", () => {
     expect(view.pendingCountByDate.get("2026-10-21")).toBe(1); // 1 delete on ITEM_B
 
     expect(view.summaries).toEqual(["Build day 1 and add flight"]);
-    expect(view.counts).toEqual({ add: 6, update: 1, delete: 1, tripDetails: 1 });
+    expect(view.counts).toEqual({
+      add: 6,
+      update: 1,
+      delete: 1,
+      tripDetails: 1,
+      checklist: 0,
+      ideas: 0,
+      promotions: 0,
+    });
     expect(view.orderedTargets.map((t) => t.opId)).toEqual([
       "td-1",
       "add-extra-day",
@@ -373,5 +381,60 @@ describe("proposal-view helpers (CHAT-4)", () => {
     expect(view.editsByItemId.size).toBe(0);
     expect(view.deletesByItemId.size).toBe(0);
     expect(view.summaries).toEqual([]);
+  });
+
+  it("extracts pending add_checklist_items, add_ideas, and promote_idea ops with view targets", () => {
+    const p1 = proposal(
+      PROP_1,
+      [
+        {
+          opId: "chk-1",
+          kind: "add_checklist_items",
+          status: "pending",
+          items: [
+            { category: "documents", label: "Passport", note: null },
+            { category: "gear", label: "Rain jacket", note: "Packable" },
+          ],
+        },
+        {
+          opId: "idea-1",
+          kind: "add_ideas",
+          status: "pending",
+          items: [
+            {
+              type: "meal",
+              title: "Nishiki ramen",
+              location: "Kyoto",
+              notes: "Lunch backup",
+              estimatedPrice: { amount: "1500", currency: "JPY" },
+            },
+          ],
+        },
+        {
+          opId: "promo-1",
+          kind: "promote_idea",
+          status: "pending",
+          ideaId: ITEM_A,
+          ideaTitle: "Philosopher's Path",
+          localDate: "2026-10-20",
+          localTime: "10:00",
+          durationMinutes: 90,
+          bookingStatus: "not_required",
+        },
+      ],
+      { summary: "Prep and ideas" },
+    );
+
+    const view = buildProposalView([p1], ["2026-10-20"]);
+    expect(view.pendingCount).toBe(3);
+    expect(view.checklistOps).toHaveLength(1);
+    expect(view.ideaOps).toHaveLength(1);
+    expect(view.promoteIdeaOps).toHaveLength(1);
+    expect(view.counts).toMatchObject({ checklist: 2, ideas: 1, promotions: 1 });
+    expect(view.orderedTargets.map((t) => ({ opId: t.opId, view: t.view }))).toEqual([
+      { opId: "idea-1", view: "ideas" },
+      { opId: "promo-1", view: "ideas" },
+      { opId: "chk-1", view: "prep" },
+    ]);
   });
 });

@@ -1,14 +1,19 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { PlanItemRow, TripRow } from "@/server/core/db/schema";
+import type { PlanItemRow, TripIdeaRow, TripRow } from "@/server/core/db/schema";
+import { MESSAGE_ID_RE } from "@/server/modules/gmail/gmail.service";
+import { MAX_TRIP_IDEAS } from "@/server/modules/ideas/ideas.service";
 import { applyAiPatch, itemInputOf } from "@/server/modules/items/items.ai";
 import { scheduleErrors, toValues } from "@/server/modules/items/items.rules";
 import { ITEM_CAP } from "@/server/modules/items/items.service";
 import {
+  addChecklistItemsOpSchema,
+  addIdeasOpSchema,
   aiItemPatchSchema,
   aiProposedItemSchema,
   MAX_DRAFT_ITEMS,
+  promoteIdeaOpSchema,
   proposalOpSchema,
   proposedItemToItemInput,
   setTripDetailsOpSchema,
@@ -21,7 +26,7 @@ import {
   type ProposalOp,
 } from "@/shared/ai-chat";
 import { flightReadyToBook } from "@/shared/booking";
-import type { FieldError, PlanItemDTO } from "@/shared/dto";
+import { CHECKLIST_CATEGORIES, IDEA_TYPES, type FieldError, type PlanItemDTO, type TripIdeaDTO } from "@/shared/dto";
 import { sameValue } from "@/shared/fields";
 import { trimAmount } from "@/shared/money";
 import { itemInputSchema, toFieldErrors, type ItemInput } from "@/shared/schemas";
@@ -193,6 +198,12 @@ const GMAIL_OP_PROPERTIES = {
     enum: ["quote"],
     description: "Optional, ONLY when emailMessageId cites a read booking confirmation email with a confirmed price.",
   },
+  confirmationRef: {
+    type: "string",
+    maxLength: 80,
+    description:
+      "Optional short booking confirmation code (<= 80 chars), ONLY when emailMessageId cites a read booking confirmation email.",
+  },
 };
 
 /** Tool definitions for an existing trip (`apply_small_change`, `propose_changes`, plus Gmail tools when connected). */
@@ -202,8 +213,16 @@ export function tripChatTools(
 ): ProviderToolDefinition[] {
   const opKinds =
     role === "owner"
-      ? ["set_trip_details", "add_item", "update_item", "delete_item"]
-      : ["add_item", "update_item", "delete_item"];
+      ? [
+          "set_trip_details",
+          "add_item",
+          "update_item",
+          "delete_item",
+          "add_checklist_items",
+          "add_ideas",
+          "promote_idea",
+        ]
+      : ["add_item", "update_item", "delete_item", "add_checklist_items", "add_ideas", "promote_idea"];
 
   const gmailConnected = options.gmailConnected === true;
 
@@ -211,7 +230,7 @@ export function tripChatTools(
     {
       name: "apply_small_change",
       description:
-        "Directly apply ONE small, low-risk change on the existing trip: either add 1 explicitly requested event (add_item) or update fields on 1 existing event (update_item). Never use for deletions, trip details, Booked status, multiple items, or after reading any email — use propose_changes instead.",
+        "Directly apply ONE small, low-risk change on the existing trip: either add 1 explicitly requested event (add_item) or update fields on 1 existing event (update_item). Never use for deletions, trip details, checklist/ideas, Booked status, paidPrice, multiple items, or after reading any email — use propose_changes instead.",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -228,7 +247,7 @@ export function tripChatTools(
     {
       name: "propose_changes",
       description:
-        "Stage a validated proposal rendered on the trip page for explicit user confirmation. Use for multi-item plans, any deletion, batch edits, email-sourced bookings, or (for owners) trip-detail changes.",
+        "Stage a validated proposal rendered on the trip page for explicit user confirmation. Use for multi-item plans, any deletion, batch edits, packing/pre-trip checklist suggestions (add_checklist_items), brainstorming shortlist ideas (add_ideas), promoting a saved idea to the itinerary (promote_idea), email-sourced bookings, or (for owners) trip-detail changes.",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -258,6 +277,46 @@ export function tripChatTools(
                 itemId: { type: "string" },
                 patch: ITEM_PATCH_JSON_SCHEMA,
                 reason: { type: "string", maxLength: 300 },
+                // add_checklist_items (1–40) / add_ideas (1–20)
+                items: {
+                  type: "array",
+                  minItems: 1,
+                  maxItems: 40,
+                  description:
+                    "For add_checklist_items (1–40 {category, label, note?}) or add_ideas (1–20 {type, title, location?, notes?, estimatedPrice?}).",
+                  items: {
+                    type: "object",
+                    additionalProperties: false,
+                    properties: {
+                      category: { type: "string", enum: [...CHECKLIST_CATEGORIES] },
+                      label: { type: "string", maxLength: 200 },
+                      note: { type: ["string", "null"], maxLength: 500 },
+                      type: { type: "string", enum: [...IDEA_TYPES] },
+                      title: { type: "string", maxLength: 200 },
+                      location: { type: ["string", "null"], maxLength: 500 },
+                      notes: { type: ["string", "null"], maxLength: 5000 },
+                      estimatedPrice: { anyOf: [MONEY_JSON_SCHEMA, { type: "null" }] },
+                    },
+                  },
+                },
+                // promote_idea
+                ideaId: { type: "string", description: "UUID of the saved idea to promote (for promote_idea)." },
+                localDate: { type: ["string", "null"], description: "YYYY-MM-DD (for promote_idea)." },
+                localTime: {
+                  type: ["string", "null"],
+                  description: "24-hour HH:MM (for promote_idea; requires localDate).",
+                },
+                durationMinutes: {
+                  type: ["integer", "null"],
+                  minimum: 1,
+                  maximum: 20160,
+                  description: "Duration in minutes (for promote_idea).",
+                },
+                bookingStatus: {
+                  type: "string",
+                  enum: ["not_required", "needs_booking"],
+                  description: "For promote_idea only; never 'booked'.",
+                },
                 ...(gmailConnected ? GMAIL_OP_PROPERTIES : {}),
               },
             },
@@ -390,6 +449,30 @@ function extractCitedMessageId(op: Record<string, unknown>): string | null {
   return null;
 }
 
+/**
+ * GMAIL-6: builds a clean, PII-free Gmail deep link strictly from server-verified `emailEvidence.messageId`.
+ * Returns null if `messageId` fails `MESSAGE_ID_RE`.
+ */
+export function buildGmailDeepLink(evidence: EmailEvidence): { label: string; url: string } | null {
+  if (!MESSAGE_ID_RE.test(evidence.messageId)) return null;
+  return {
+    label: evidence.pdfFilenames?.length ? "Confirmation email & PDF (Gmail)" : "Confirmation email (Gmail)",
+    url: `https://mail.google.com/mail/#all/${evidence.messageId}`,
+  };
+}
+
+function appendGmailLink(
+  links: ReadonlyArray<{ label: string; url: string }>,
+  evidence: EmailEvidence | undefined,
+): Array<{ label: string; url: string }> {
+  if (!evidence) return [...links];
+  const deepLink = buildGmailDeepLink(evidence);
+  if (!deepLink) return [...links];
+  if (links.some((l) => l.url === deepLink.url)) return [...links];
+  if (links.length >= 20) return [...links];
+  return [...links, deepLink];
+}
+
 function resolveOpEmailVerification(
   op: Record<string, unknown>,
   path: string,
@@ -407,11 +490,19 @@ function resolveOpEmailVerification(
       ? (op.emailVerifiedBooking as Record<string, unknown>)
       : null;
 
+  const rawItemObj =
+    op.item && typeof op.item === "object" && !Array.isArray(op.item) ? (op.item as Record<string, unknown>) : null;
+  const rawPatchObj =
+    op.patch && typeof op.patch === "object" && !Array.isArray(op.patch) ? (op.patch as Record<string, unknown>) : null;
+
   const hasExplicitVerifiedFields =
     op.verifiedBookingStatus !== undefined ||
     op.verifiedPriceLabel !== undefined ||
+    op.confirmationRef !== undefined ||
     op.emailVerifiedBooking !== undefined ||
-    op.emailEvidence !== undefined;
+    op.emailEvidence !== undefined ||
+    rawItemObj?.confirmationRef !== undefined ||
+    rawPatchObj?.confirmationRef !== undefined;
 
   if (!citedId) {
     if (hasExplicitVerifiedFields) {
@@ -422,7 +513,7 @@ function resolveOpEmailVerification(
             path: `${path}.emailMessageId`,
             code: "unverified_email",
             message:
-              "Booked status, confirmed quotes, and email evidence require reading the confirmation email via read_gmail_message in this turn and citing its exact emailMessageId.",
+              "Booked status, confirmed quotes, confirmation references, and email evidence require reading the confirmation email via read_gmail_message in this turn and citing its exact emailMessageId.",
           },
         ],
       };
@@ -439,7 +530,7 @@ function resolveOpEmailVerification(
           path: `${path}.emailMessageId`,
           code: "unverified_email",
           message:
-            "Only a Gmail messageId read via read_gmail_message in this turn may be cited as emailEvidence or used for Booked/confirmed quote.",
+            "Only a Gmail messageId read via read_gmail_message in this turn may be cited as emailEvidence or used for Booked/confirmed quote/confirmationRef.",
         },
       ],
     };
@@ -450,10 +541,16 @@ function resolveOpEmailVerification(
     op.verifiedBookingStatus === "Booked" ||
     rawVerifiedObj?.bookingStatus === "booked";
   let wantsQuote = op.verifiedPriceLabel === "quote" || rawVerifiedObj?.priceLabel === "quote";
+  let rawConfirmationRef: unknown =
+    op.confirmationRef !== undefined ? op.confirmationRef : rawVerifiedObj?.confirmationRef;
 
   let sanitizedItem = op.item;
-  if (op.kind === "add_item" && op.item && typeof op.item === "object" && !Array.isArray(op.item)) {
-    const copy = { ...(op.item as Record<string, unknown>) };
+  if (op.kind === "add_item" && rawItemObj) {
+    const copy = { ...rawItemObj };
+    if (copy.confirmationRef !== undefined) {
+      if (rawConfirmationRef === undefined) rawConfirmationRef = copy.confirmationRef;
+      delete copy.confirmationRef;
+    }
     if (copy.bookingStatus === "booked" || copy.bookingStatus === "Booked") {
       wantsBooked = true;
       copy.bookingStatus = "needs_booking";
@@ -475,8 +572,12 @@ function resolveOpEmailVerification(
   if (op.kind === "update_item") {
     if (op.patch === undefined || op.patch === null) {
       sanitizedPatch = {};
-    } else if (typeof op.patch === "object" && !Array.isArray(op.patch)) {
-      const copy = { ...(op.patch as Record<string, unknown>) };
+    } else if (rawPatchObj) {
+      const copy = { ...rawPatchObj };
+      if (copy.confirmationRef !== undefined) {
+        if (rawConfirmationRef === undefined) rawConfirmationRef = copy.confirmationRef;
+        delete copy.confirmationRef;
+      }
       if (copy.bookingStatus === "booked" || copy.bookingStatus === "Booked") {
         wantsBooked = true;
         delete copy.bookingStatus;
@@ -495,24 +596,55 @@ function resolveOpEmailVerification(
     }
   }
 
-  if (!allowVerifiedBooking && (wantsBooked || wantsQuote)) {
+  let verifiedConfirmationRef: string | undefined;
+  if (rawConfirmationRef !== undefined && rawConfirmationRef !== null) {
+    if (typeof rawConfirmationRef !== "string" || rawConfirmationRef.includes("\u0000")) {
+      return {
+        ok: false,
+        errors: [
+          {
+            path: `${path}.confirmationRef`,
+            code: "invalid",
+            message: "Confirmation reference must be plain text of at most 80 characters.",
+          },
+        ],
+      };
+    }
+    const trimmed = rawConfirmationRef.trim();
+    if (trimmed.length > 80) {
+      return {
+        ok: false,
+        errors: [
+          {
+            path: `${path}.confirmationRef`,
+            code: "too_big",
+            message: "Keep confirmation reference to 80 characters or fewer.",
+          },
+        ],
+      };
+    }
+    if (trimmed.length > 0) verifiedConfirmationRef = trimmed;
+  }
+
+  if (!allowVerifiedBooking && (wantsBooked || wantsQuote || verifiedConfirmationRef !== undefined)) {
     return {
       ok: false,
       errors: [
         {
           path,
           code: "invalid",
-          message: "In /trips/new draft mode, propose items as drafts without Booked or confirmed quote flags.",
+          message: "In /trips/new draft mode, propose items as drafts without Booked, quote, or confirmationRef flags.",
         },
       ],
     };
   }
 
   const emailVerifiedBooking: EmailVerifiedBooking | undefined =
-    wantsBooked || wantsQuote
+    wantsBooked || wantsQuote || verifiedConfirmationRef !== undefined
       ? {
           ...(wantsBooked ? { bookingStatus: "booked" as const } : {}),
           ...(wantsQuote ? { priceLabel: "quote" as const } : {}),
+          ...(verifiedConfirmationRef !== undefined ? { confirmationRef: verifiedConfirmationRef } : {}),
         }
       : undefined;
 
@@ -706,6 +838,8 @@ export function validateTripProposalArgs(
     role: "owner" | "editor";
     itemsById: Map<string, { dto: PlanItemDTO; row: PlanItemRow }>;
     liveItemCount: number;
+    ideasById?: ReadonlyMap<string, { dto: TripIdeaDTO; row: TripIdeaRow }>;
+    ideasCount?: number;
     readEmails?: ReadonlyMap<string, EmailEvidence>;
   },
 ): ValidationOutcome<ValidatedProposal> {
@@ -736,6 +870,8 @@ export function validateTripProposalArgs(
   let effectiveEndDate = ctx.trip.end_date;
   let addCount = 0;
   let deleteCount = 0;
+  let ideaAddCount = 0;
+  let ideaPromoteCount = 0;
   const validatedOps: ProposalOp[] = [];
 
   for (let i = 0; i < args.ops.length; i++) {
@@ -811,12 +947,15 @@ export function validateTripProposalArgs(
         errors.push(...res.errors);
         continue;
       }
+      const stagedItem: AiProposedItem = ev.data.emailEvidence
+        ? { ...res.data.item, links: appendGmailLink(res.data.item.links, ev.data.emailEvidence) }
+        : res.data.item;
       validatedOps.push(
         proposalOpSchema.parse({
           opId,
           kind: "add_item",
           status: "pending",
-          item: res.data.item,
+          item: stagedItem,
           ...(ev.data.emailEvidence ? { emailEvidence: ev.data.emailEvidence } : {}),
           ...(ev.data.emailVerifiedBooking ? { emailVerifiedBooking: ev.data.emailVerifiedBooking } : {}),
         }),
@@ -844,8 +983,27 @@ export function validateTripProposalArgs(
         errors.push(...ev.errors);
         continue;
       }
+      let patchCandidate = ev.data.patch;
+      if (
+        ev.data.emailEvidence &&
+        patchCandidate &&
+        typeof patchCandidate === "object" &&
+        !Array.isArray(patchCandidate)
+      ) {
+        const deepLink = buildGmailDeepLink(ev.data.emailEvidence);
+        if (deepLink) {
+          const patchObj = patchCandidate as Record<string, unknown>;
+          const currentLinks = Array.isArray(patchObj.links)
+            ? (patchObj.links as Array<{ label: string; url: string }>)
+            : existing.dto.links;
+          const nextLinks = appendGmailLink(currentLinks, ev.data.emailEvidence);
+          if (nextLinks.length !== currentLinks.length) {
+            patchCandidate = { ...patchObj, links: nextLinks };
+          }
+        }
+      }
       const res = validateItemPatchForTrip(
-        ev.data.patch,
+        patchCandidate,
         existing.dto,
         existing.row,
         effectiveTimeZone,
@@ -905,10 +1063,114 @@ export function validateTripProposalArgs(
       continue;
     }
 
+    if (op.kind === "add_checklist_items") {
+      const parsed = addChecklistItemsOpSchema.safeParse({
+        opId,
+        kind: "add_checklist_items",
+        status: "pending",
+        items: op.items,
+      });
+      if (!parsed.success) {
+        errors.push(...prefixErrors(path, toFieldErrors(parsed.error)));
+        continue;
+      }
+      validatedOps.push(parsed.data);
+      continue;
+    }
+
+    if (op.kind === "add_ideas") {
+      const parsed = addIdeasOpSchema.safeParse({
+        opId,
+        kind: "add_ideas",
+        status: "pending",
+        items: op.items,
+      });
+      if (!parsed.success) {
+        errors.push(...prefixErrors(path, toFieldErrors(parsed.error)));
+        continue;
+      }
+      ideaAddCount += parsed.data.items.length;
+      validatedOps.push(parsed.data);
+      continue;
+    }
+
+    if (op.kind === "promote_idea") {
+      const idCheck = z.string().uuid({ message: "Provide a valid idea UUID." }).safeParse(op.ideaId);
+      if (!idCheck.success) {
+        errors.push(...prefixErrors(`${path}.ideaId`, toFieldErrors(idCheck.error)));
+        continue;
+      }
+      const existingIdea = ctx.ideasById?.get(idCheck.data);
+      if (!existingIdea) {
+        errors.push({
+          path: `${path}.ideaId`,
+          code: "not_found",
+          message: "No saved idea with that ID exists on this trip.",
+        });
+        continue;
+      }
+      const normalizedStatus =
+        op.bookingStatus === "Needs booking"
+          ? "needs_booking"
+          : op.bookingStatus === "Not required"
+            ? "not_required"
+            : op.bookingStatus;
+      const parsed = promoteIdeaOpSchema.safeParse({
+        opId,
+        kind: "promote_idea",
+        status: "pending",
+        ideaId: existingIdea.dto.id,
+        ideaTitle: existingIdea.dto.title,
+        ...(op.localDate !== undefined ? { localDate: op.localDate } : {}),
+        ...(op.localTime !== undefined ? { localTime: op.localTime } : {}),
+        ...(op.durationMinutes !== undefined ? { durationMinutes: op.durationMinutes } : {}),
+        ...(normalizedStatus !== undefined ? { bookingStatus: normalizedStatus } : {}),
+      });
+      if (!parsed.success) {
+        errors.push(...prefixErrors(path, toFieldErrors(parsed.error)));
+        continue;
+      }
+      // Verify schedule rules (e.g. DST gap/ambiguous localTime) against effectiveTimeZone before staging.
+      const schedCandidate = itemInputSchema.safeParse({
+        type: existingIdea.dto.type,
+        title: existingIdea.dto.title,
+        location: existingIdea.dto.location,
+        notes: existingIdea.dto.notes,
+        links: existingIdea.dto.links,
+        mapUrl: null,
+        bookingStatus: parsed.data.bookingStatus,
+        bookingDueDate: null,
+        plannedPrice: existingIdea.dto.estimatedPrice
+          ? { ...existingIdea.dto.estimatedPrice, label: "estimate" as const }
+          : null,
+        paidPrice: null,
+        confirmationRef: null,
+        localDate: parsed.data.localDate,
+        localTime: parsed.data.localTime,
+        timeZone: null,
+        timeDisambiguation: null,
+        durationMinutes: parsed.data.durationMinutes,
+      });
+      if (!schedCandidate.success) {
+        errors.push(...prefixErrors(path, toFieldErrors(schedCandidate.error)));
+        continue;
+      }
+      const schedErrs = scheduleErrors(schedCandidate.data, effectiveTimeZone);
+      if (schedErrs.length) {
+        errors.push(...prefixErrors(path, schedErrs));
+        continue;
+      }
+      addCount += 1;
+      ideaPromoteCount += 1;
+      validatedOps.push(parsed.data);
+      continue;
+    }
+
     errors.push({
       path: `${path}.kind`,
       code: "invalid",
-      message: "Op kind must be one of set_trip_details, add_item, update_item, or delete_item.",
+      message:
+        "Op kind must be one of set_trip_details, add_item, update_item, delete_item, add_checklist_items, add_ideas, or promote_idea.",
     });
   }
 
@@ -917,6 +1179,14 @@ export function validateTripProposalArgs(
       path: "ops",
       code: "item_cap",
       message: `Applying this proposal would exceed the ${ITEM_CAP}-event limit for a trip.`,
+    });
+  }
+
+  if (ctx.ideasCount !== undefined && ctx.ideasCount - ideaPromoteCount + ideaAddCount > MAX_TRIP_IDEAS) {
+    errors.push({
+      path: "ops",
+      code: "ideas_cap",
+      message: `Applying this proposal would exceed the ${MAX_TRIP_IDEAS}-idea limit for a trip.`,
     });
   }
 
@@ -1025,12 +1295,15 @@ export function validateDraftProposalArgs(
         errors.push(...res.errors);
         continue;
       }
+      const stagedItem: AiProposedItem = ev.data.emailEvidence
+        ? { ...res.data.item, links: appendGmailLink(res.data.item.links, ev.data.emailEvidence) }
+        : res.data.item;
       validatedOps.push(
         proposalOpSchema.parse({
           opId,
           kind: "add_item",
           status: "pending",
-          item: res.data.item,
+          item: stagedItem,
           ...(ev.data.emailEvidence ? { emailEvidence: ev.data.emailEvidence } : {}),
         }),
       );
@@ -1096,6 +1369,7 @@ export function buildProposalFieldChanges(before: ItemInput, after: ItemInput): 
   push("Notes", before.notes, after.notes);
   push("Links", formatLinks(before.links), formatLinks(after.links));
   push("Booking", BOOKING_LABELS[before.bookingStatus], BOOKING_LABELS[after.bookingStatus]);
+  push("Confirmation #", before.confirmationRef, after.confirmationRef);
   const showPriceLabel = Boolean(
     before.plannedPrice && after.plannedPrice && before.plannedPrice.label !== after.plannedPrice.label,
   );

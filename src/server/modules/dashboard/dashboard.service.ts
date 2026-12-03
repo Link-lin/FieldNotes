@@ -5,7 +5,7 @@ import type { DB } from "@/server/core/db/schema";
 import type { Actor } from "@/server/auth/actor";
 import { compareItems, itemDto } from "@/server/modules/items/items.mapper";
 import { liveItems, openBookingItems } from "@/server/modules/items/items.repository";
-import { recentCurrencies } from "@/server/modules/trips/budget.repository";
+import { recentCurrencies, recordedSpendingByYear } from "@/server/modules/trips/budget.repository";
 import { tripSummary } from "@/server/modules/trips/trips.mapper";
 import { visibleTrips } from "@/server/modules/trips/trips.repository";
 import type { BookingTaskDTO, DashboardDTO, DashboardStatusDTO, Role } from "@/shared/dto";
@@ -69,12 +69,18 @@ export async function getDashboard(db: Kysely<DB>, actor: Actor, now = new Date(
       .sort(compareItems);
     statusTrip = buildStatusTrip(featured, items, today);
   }
+  const ownedTripIds = rows.filter((r) => accessOf(actor, r).role === "owner").map((r) => r.id);
+  const [recordedSpending, recent] = await Promise.all([
+    recordedSpendingByYear(db, ownedTripIds),
+    actor.isOwner ? recentCurrencies(db, actor.userId) : Promise.resolve([]),
+  ]);
   return {
     canCreateTrips: actor.isOwner,
     trips,
     ownerBookingTasks,
     statusTrip,
-    recentCurrencies: actor.isOwner ? await recentCurrencies(db, actor.userId) : [],
+    recordedSpending,
+    recentCurrencies: recent,
     revision: revisionOf(actor, rows),
   };
 }

@@ -9,6 +9,7 @@ import { useLiveRevision } from "@/lib/use-live-revision";
 import { rememberReturn, innerScroller, takeReturn } from "@/lib/dashboard-return";
 import { GlobeLoading } from "./GlobeLoading/GlobeLoading";
 import { Hero } from "./Hero/Hero";
+import { RecordedSpending } from "./RecordedSpending/RecordedSpending";
 import { StatusCard } from "./StatusCard/StatusCard";
 import { TripList, type Filter } from "./TripList/TripList";
 import styles from "./Dashboard.module.css";
@@ -149,6 +150,9 @@ export function Dashboard({
             onShowOnGlobe={(id) => select(id, false)}
             canCreate={data.canCreateTrips}
           />
+          {data.recordedSpending.length > 0 ? (
+            <RecordedSpending className={styles.spending} spending={data.recordedSpending} />
+          ) : null}
           {hasTrips ? (
             <p className={styles.foot}>
               Markers are approximate destinations, never live location. The globe uses bundled map data and sends

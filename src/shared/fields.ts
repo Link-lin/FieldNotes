@@ -19,6 +19,8 @@ export const ITEM_FIELDS = [
   "bookingStatus",
   "bookingDueDate",
   "plannedPrice",
+  "paidPrice",
+  "confirmationRef",
   "localDate",
   "localTime",
   "timeZone",
@@ -83,6 +85,10 @@ export function itemInputOf(dto: PlanItemDTO): ItemInput {
     plannedPrice: dto.plannedPrice
       ? { amount: dto.plannedPrice.amount, currency: dto.plannedPrice.currency, label: dto.plannedPrice.label }
       : null,
+    paidPrice: dto.paidPrice
+      ? { amount: dto.paidPrice.amount, currency: dto.paidPrice.currency, paidDate: dto.paidPrice.paidDate }
+      : null,
+    confirmationRef: dto.confirmationRef,
   };
   if (dto.type === "flight") {
     const f = dto.flightDetails!;

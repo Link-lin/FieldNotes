@@ -106,7 +106,7 @@ export function useTripPanels({
 
   function phoneEvent(event: PlanItemDTO, editing: boolean, replace: boolean) {
     const query = new URLSearchParams();
-    if (view === "bookings") query.set("view", "bookings");
+    if (view !== "itinerary") query.set("view", view);
     else if (day !== "all") query.set("day", day);
     if (editing) query.set("edit", "1");
     const href = `/trips/${tripId}/items/${event.id}${query.size ? `?${query}` : ""}`;

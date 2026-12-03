@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { aiProposedItemSchema, chatMessageInputSchema, MAX_INITIAL_ITEMS, MAX_INITIAL_MESSAGES } from "./ai-chat";
-import { AMOUNT_PATTERN } from "./money";
+import { AMOUNT_PATTERN, PAID_AMOUNT_PATTERN } from "./money";
 import { isCurrencyCode } from "./currencies";
 import {
   canonicalTimeZone,
@@ -12,9 +12,12 @@ import {
   withinTripLength,
 } from "./time";
 import { parseWebUrl, MAX_URL_LENGTH } from "./map-links";
-import type { FieldError } from "./dto";
+import { CHECKLIST_CATEGORIES, IDEA_TYPES, type FieldError } from "./dto";
 import { ITEM_FIELDS, TRIP_FIELDS } from "./fields";
 import { THEMES } from "./theme";
+
+const noNul = (v: string) => !v.includes("\u0000");
+const NO_NUL_MSG = { message: "Remove unsupported control characters." };
 
 const dateStr = z.string().refine(isDate, { message: "Use a real date (YYYY-MM-DD)." });
 const timeStr = z.string().refine(isTime, { message: "Use a 24-hour time (HH:MM)." });
@@ -26,12 +29,38 @@ const zone = z
   .transform(canonicalTimeZone);
 const currency = z.string().refine(isCurrencyCode, { message: "Choose a real currency code, like USD." });
 const amount = z.string().regex(AMOUNT_PATTERN, { message: "Use zero or more, with up to 4 decimals." });
+const paidAmount = z.string().regex(PAID_AMOUNT_PATTERN, { message: "Use zero or more, with up to 2 decimals." });
 const optionalText = (max: number) =>
   z
     .string()
     .max(max)
     .nullable()
     .transform((v) => (v === null || v.trim() === "" ? null : v.trim()));
+const requiredNoNulText = (max: number, emptyMessage = "This field is required.") =>
+  z
+    .string()
+    .refine(noNul, NO_NUL_MSG)
+    .trim()
+    .min(1, { message: emptyMessage })
+    .max(max, { message: `Keep it to ${max} characters or fewer.` });
+const optionalNoNulText = (max: number) =>
+  z
+    .string()
+    .refine(noNul, NO_NUL_MSG)
+    .trim()
+    .max(max, { message: `Keep it to ${max} characters or fewer.` })
+    .nullable()
+    .optional()
+    .transform((v) => (v == null || v === "" ? null : v));
+const patchOptionalNoNulText = (max: number) =>
+  z
+    .string()
+    .refine(noNul, NO_NUL_MSG)
+    .trim()
+    .max(max, { message: `Keep it to ${max} characters or fewer.` })
+    .nullable()
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === null || v === "" ? null : v));
 const choice = z.enum(["earlier", "later"]).nullable();
 
 /** A trip is at most MAX_TRIP_DAYS long; invalid or reversed dates are reported by their own rules. */
@@ -127,9 +156,10 @@ export const coverRemoveSchema = z.object({ base: z.string().regex(/^([0-9a-f]{1
 
 const link = z
   .object({
-    label: z.string().trim().min(1).max(80),
+    label: requiredNoNulText(80, "Add a link label."),
     url: z
       .string()
+      .refine(noNul, NO_NUL_MSG)
       .max(MAX_URL_LENGTH)
       .refine((u) => parseWebUrl(u) !== null, { message: "Use an http or https link." }),
   })
@@ -140,6 +170,8 @@ const priceSchema = z
   .strict()
   .nullable();
 
+export const paidPriceSchema = z.object({ amount: paidAmount, currency, paidDate: dateStr }).strict().nullable();
+
 const common = {
   title: z.string().trim().min(1, { message: "Describe what it is." }).max(200),
   location: optionalText(500),
@@ -149,6 +181,8 @@ const common = {
   bookingStatus: z.enum(["not_required", "needs_booking", "booked"]),
   bookingDueDate: dateStr.nullable(),
   plannedPrice: priceSchema,
+  paidPrice: paidPriceSchema.optional().transform((v) => v ?? null),
+  confirmationRef: optionalNoNulText(80),
 };
 
 const endpoint = z
@@ -381,3 +415,115 @@ export const dayNoteInputSchema = z
   })
   .strict();
 export type DayNoteInput = z.infer<typeof dayNoteInputSchema>;
+
+/** PREP-1: checklist category and item schemas. */
+export const checklistCategorySchema = z.enum(CHECKLIST_CATEGORIES);
+
+export const checklistItemInputSchema = z
+  .object({
+    category: checklistCategorySchema.default("other"),
+    label: requiredNoNulText(200, "Add a checklist item."),
+    note: optionalNoNulText(500),
+  })
+  .strict();
+export type ChecklistItemInput = z.infer<typeof checklistItemInputSchema>;
+
+export const checklistBatchCreateSchema = z
+  .object({
+    items: z
+      .array(checklistItemInputSchema)
+      .min(1, { message: "Add at least one item." })
+      .max(40, { message: "Add at most 40 items at once." }),
+  })
+  .strict();
+
+export const checklistCreateSchema = z.union([checklistBatchCreateSchema, checklistItemInputSchema]);
+export type ChecklistCreateInput = z.infer<typeof checklistCreateSchema>;
+
+export const checklistPatchSchema = z
+  .object({
+    category: checklistCategorySchema.optional(),
+    label: requiredNoNulText(200, "Add a checklist item.").optional(),
+    note: patchOptionalNoNulText(500),
+    packed: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(100_000).optional(),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.category !== undefined ||
+      v.label !== undefined ||
+      v.note !== undefined ||
+      v.packed !== undefined ||
+      v.sortOrder !== undefined,
+    { message: "Specify at least one field to update." },
+  );
+export type ChecklistPatchInput = z.infer<typeof checklistPatchSchema>;
+
+/** IDEA-1, IDEA-2: candidate non-flight shortlist schemas. */
+export const ideaTypeSchema = z.enum(IDEA_TYPES);
+
+const estimatedPriceSchema = z.object({ amount: paidAmount, currency }).strict().nullable();
+
+export const ideaCreateSchema = z
+  .object({
+    type: ideaTypeSchema.default("activity"),
+    title: requiredNoNulText(200, "Give the idea a title."),
+    location: optionalNoNulText(500),
+    notes: optionalNoNulText(5000),
+    links: z.array(link).max(20).default([]),
+    estimatedPrice: estimatedPriceSchema.optional().transform((v) => v ?? null),
+  })
+  .strict();
+export type IdeaCreateInput = z.infer<typeof ideaCreateSchema>;
+
+export const ideaPatchSchema = z
+  .object({
+    type: ideaTypeSchema.optional(),
+    title: requiredNoNulText(200, "Give the idea a title.").optional(),
+    location: patchOptionalNoNulText(500),
+    notes: patchOptionalNoNulText(5000),
+    links: z.array(link).max(20).optional(),
+    estimatedPrice: estimatedPriceSchema.optional(),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.type !== undefined ||
+      v.title !== undefined ||
+      v.location !== undefined ||
+      v.notes !== undefined ||
+      v.links !== undefined ||
+      v.estimatedPrice !== undefined,
+    { message: "Specify at least one field to update." },
+  );
+export type IdeaPatchInput = z.infer<typeof ideaPatchSchema>;
+
+export const ideaPromoteSchema = z
+  .object({
+    localDate: dateStr.nullable().optional(),
+    localTime: timeStr.nullable().optional(),
+    durationMinutes: z.number().int().min(1).max(20160).nullable().optional(),
+    bookingStatus: z.enum(["not_required", "needs_booking", "booked"]).optional(),
+  })
+  .strict()
+  .superRefine((val, ctx) => {
+    if (val.localTime && !val.localDate) {
+      ctx.addIssue({ code: "custom", path: ["localTime"], message: "A time needs a date." });
+    }
+  });
+export type IdeaPromoteInput = z.infer<typeof ideaPromoteSchema>;
+
+/** BOOK-5: PATCH /api/account/preferences updates opt-in booking reminders. */
+export const accountPreferencesPatchSchema = z
+  .object({
+    bookingRemindersEnabled: z.boolean().optional(),
+    reminderLeadDays: z
+      .union([z.literal(1), z.literal(3), z.literal(7)], { message: "Choose 1, 3, or 7 days." })
+      .optional(),
+  })
+  .strict()
+  .refine((v) => v.bookingRemindersEnabled !== undefined || v.reminderLeadDays !== undefined, {
+    message: "Specify at least one preference to update.",
+  });
+export type AccountPreferencesPatch = z.infer<typeof accountPreferencesPatchSchema>;

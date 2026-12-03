@@ -20,6 +20,8 @@ const activity: PlanItemDTO = {
   bookingDueDate: null,
   bookingDueState: null,
   plannedPrice: { amount: "12.5", currency: "JPY", label: "estimate", source: "owner" },
+  paidPrice: null,
+  confirmationRef: null,
   localDate: "2026-11-16",
   localTime: "06:00",
   timeZone: null,

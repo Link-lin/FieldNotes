@@ -7,6 +7,10 @@ import type { DB, PlanItemRow, ProposalStatus } from "@/server/core/db/schema";
 import { forbidden, HttpError, invalid, notFound } from "@/server/core/http/errors";
 import { isUuid } from "@/server/core/http/request";
 import type { Later } from "@/server/core/later";
+import * as checklistRepo from "@/server/modules/checklist/checklist.repository";
+import { MAX_CHECKLIST_ITEMS } from "@/server/modules/checklist/checklist.service";
+import * as ideasRepo from "@/server/modules/ideas/ideas.repository";
+import { MAX_TRIP_IDEAS } from "@/server/modules/ideas/ideas.service";
 import { applyAiPatch, itemInputOf, priceChanged } from "@/server/modules/items/items.ai";
 import { itemDto } from "@/server/modules/items/items.mapper";
 import * as itemsRepo from "@/server/modules/items/items.repository";
@@ -124,8 +128,15 @@ export async function applyProposal(
           { path: "override", code: "invalid", message: "Override must provide tripDetails for set_trip_details." },
         ]);
       }
-      if (target.kind === "delete_item") {
-        throw invalid([{ path: "override", code: "invalid", message: "Overrides are not supported for delete_item." }]);
+      if (
+        target.kind === "delete_item" ||
+        target.kind === "add_checklist_items" ||
+        target.kind === "add_ideas" ||
+        target.kind === "promote_idea"
+      ) {
+        throw invalid([
+          { path: "override", code: "invalid", message: `Overrides are not supported for ${target.kind}.` },
+        ]);
       }
       if (
         override.emailVerifiedBooking !== undefined &&
@@ -149,12 +160,15 @@ export async function applyProposal(
     let tripUpdated = false;
     let itemsMutated = false;
 
-    // Order execution safely: trip details first (so new time zone applies), deletions before additions (frees item cap).
+    // Order execution safely: trip details first (so new time zone applies), deletions before additions/promotions (frees item cap), promotions before adding ideas (frees idea cap).
     const orderedTargets: ProposalOp[] = [
       ...targets.filter((op) => op.kind === "set_trip_details"),
       ...targets.filter((op) => op.kind === "delete_item"),
       ...targets.filter((op) => op.kind === "update_item"),
       ...targets.filter((op) => op.kind === "add_item"),
+      ...targets.filter((op) => op.kind === "promote_idea"),
+      ...targets.filter((op) => op.kind === "add_ideas"),
+      ...targets.filter((op) => op.kind === "add_checklist_items"),
     ];
 
     for (const op of orderedTargets) {
@@ -365,7 +379,8 @@ export async function applyProposal(
         if (override?.emailVerifiedBooking !== undefined && op.emailEvidence) {
           if (
             override.emailVerifiedBooking.bookingStatus !== undefined ||
-            override.emailVerifiedBooking.priceLabel !== undefined
+            override.emailVerifiedBooking.priceLabel !== undefined ||
+            override.emailVerifiedBooking.confirmationRef !== undefined
           ) {
             op.emailVerifiedBooking = override.emailVerifiedBooking;
           } else {
@@ -454,7 +469,8 @@ export async function applyProposal(
         if (override?.emailVerifiedBooking !== undefined && op.emailEvidence) {
           if (
             override.emailVerifiedBooking.bookingStatus !== undefined ||
-            override.emailVerifiedBooking.priceLabel !== undefined
+            override.emailVerifiedBooking.priceLabel !== undefined ||
+            override.emailVerifiedBooking.confirmationRef !== undefined
           ) {
             op.emailVerifiedBooking = override.emailVerifiedBooking;
           } else {
@@ -463,6 +479,149 @@ export async function applyProposal(
         }
         op.status = "applied";
         itemsMutated = true;
+        continue;
+      }
+
+      if (op.kind === "promote_idea") {
+        const idea = await ideasRepo.loadOptionalIdeaForUpdate(tx, currentTrip.id, op.ideaId);
+        if (!idea) {
+          op.status = "dismissed";
+          conflicts.push({
+            opId: op.opId,
+            message: `"${op.ideaTitle}" was already removed or promoted since this proposal was created.`,
+          });
+          continue;
+        }
+        if (liveCount >= ITEM_CAP) {
+          throw new HttpError(409, "item_cap", `A trip can have at most ${ITEM_CAP} events.`);
+        }
+        const localDate = op.localDate ?? null;
+        const localTime = localDate ? (op.localTime ?? null) : null;
+        const candidate = {
+          type: idea.type,
+          title: idea.title,
+          location: idea.location,
+          notes: idea.notes,
+          links: idea.links ?? [],
+          mapUrl: null,
+          // AI-staged promote_idea can never set `booked` (CHAT-5, IDEA-2).
+          bookingStatus: op.bookingStatus,
+          bookingDueDate: null,
+          plannedPrice:
+            idea.estimated_amount !== null && idea.estimated_currency
+              ? {
+                  amount: trimAmount(idea.estimated_amount),
+                  currency: idea.estimated_currency,
+                  label: "estimate" as const,
+                }
+              : null,
+          paidPrice: null,
+          confirmationRef: null,
+          localDate,
+          localTime,
+          timeZone: null,
+          timeDisambiguation: null,
+          durationMinutes: op.durationMinutes ?? null,
+        };
+        const parsed = itemInputSchema.safeParse(candidate);
+        if (!parsed.success) {
+          conflicts.push({
+            opId: op.opId,
+            message: toFieldErrors(parsed.error)[0]?.message ?? `"${op.ideaTitle}" has invalid fields.`,
+          });
+          continue;
+        }
+        const schedErrs = scheduleErrors(parsed.data, currentTrip.time_zone);
+        if (schedErrs.length) {
+          conflicts.push({ opId: op.opId, message: schedErrs[0]!.message });
+          continue;
+        }
+        const values = toValues(parsed.data, null);
+        if ("path" in values) {
+          conflicts.push({ opId: op.opId, message: values.message });
+          continue;
+        }
+        if (parsed.data.plannedPrice) {
+          values.price_source = idea.source === "ai" ? "ai" : "owner";
+        }
+        const inserted = await itemsRepo.insertItem(tx, currentTrip.id, idea.source, values);
+        await ideasRepo.deleteIdeaRow(tx, currentTrip.id, idea.id);
+        liveCount += 1;
+        if (idea.source === "ai") aiItemsCreated += 1;
+        appliedItemIds.push(inserted.id);
+        const today = dateInZone(currentTrip.time_zone, now.getTime());
+        if (wantsAutoPin(itemDto(inserted, currentTrip.time_zone, today))) {
+          autoPinCandidates.push(inserted.id);
+        }
+        op.status = "applied";
+        itemsMutated = true;
+        continue;
+      }
+
+      if (op.kind === "add_ideas") {
+        const existingIdeaCount = await ideasRepo.countIdeas(tx, currentTrip.id);
+        if (existingIdeaCount + op.items.length > MAX_TRIP_IDEAS) {
+          throw invalid([
+            {
+              path: "ops",
+              code: "ideas_cap",
+              message: `A trip can have at most ${MAX_TRIP_IDEAS} saved ideas.`,
+            },
+          ]);
+        }
+        await ideasRepo.insertIdeas(
+          tx,
+          currentTrip.id,
+          op.items.map((item) => ({
+            type: item.type,
+            title: item.title,
+            location: item.location,
+            notes: item.notes,
+            links: [],
+            estimated_amount: item.estimatedPrice?.amount ?? null,
+            estimated_currency: item.estimatedPrice?.currency ?? null,
+            source: "ai" as const,
+          })),
+        );
+        op.status = "applied";
+        itemsMutated = true;
+        continue;
+      }
+
+      if (op.kind === "add_checklist_items") {
+        const existingRows = await checklistRepo.listChecklistItems(tx, currentTrip.id);
+        const seen = new Set(existingRows.map((r) => `${r.category}\u0000${r.label.trim().toLowerCase()}`));
+        const unique = op.items.filter((item) => {
+          const key = `${item.category}\u0000${item.label.trim().toLowerCase()}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        if (existingRows.length + unique.length > MAX_CHECKLIST_ITEMS) {
+          throw invalid([
+            {
+              path: "ops",
+              code: "checklist_cap",
+              message: `A trip can have at most ${MAX_CHECKLIST_ITEMS} checklist items.`,
+            },
+          ]);
+        }
+        if (unique.length > 0) {
+          const baseOrder = (await checklistRepo.maxChecklistSortOrder(tx, currentTrip.id)) + 1;
+          await checklistRepo.insertChecklistItems(
+            tx,
+            currentTrip.id,
+            unique.map((item, idx) => ({
+              category: item.category,
+              label: item.label,
+              note: item.note,
+              source: "ai" as const,
+              sort_order: baseOrder + idx,
+            })),
+          );
+          itemsMutated = true;
+        }
+        op.status = "applied";
       }
     }
 

@@ -203,6 +203,10 @@ export async function copyItem(tx: Tx, src: PlanItemRow): Promise<PlanItemRow> {
       links: JSON.stringify(links),
       booking_status: src.booking_status === "booked" ? "needs_booking" : src.booking_status,
       booking_due_date: null,
+      paid_amount: null,
+      paid_currency: null,
+      paid_date: null,
+      confirmation_ref: null,
       is_copy: true,
     })
     .returningAll()

@@ -22,17 +22,19 @@ import {
 } from "./oauth";
 import {
   decodeHtmlEntities,
+  extractPdfAttachments,
   extractPlainText,
   scrubSensitiveText,
   type GmailHeader,
   type GmailMessagePart,
+  type GmailPdfAttachment,
 } from "./scrub";
 
 export { GmailExpiredError, GmailOAuthError };
 
 const GMAIL_API_TIMEOUT_MS = 15_000;
 const REFRESH_BUFFER_MS = 60_000;
-const MESSAGE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+export const MESSAGE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
 export class GmailNotConnectedError extends Error {
   readonly code = "gmail_not_connected";
@@ -66,6 +68,7 @@ export type GmailMessageDetail = {
   sender: string;
   date: string;
   body: string;
+  pdfAttachments: GmailPdfAttachment[];
 };
 
 const MAX_SUBJECT_CHARS = 300;
@@ -367,6 +370,7 @@ export async function readGmailMessage(db: Kysely<DB>, userId: string, messageId
   const extracted = extractPlainText(data.payload);
   const rawBody = extracted || (typeof data.snippet === "string" ? decodeHtmlEntities(data.snippet).trim() : "");
   const body = scrubSensitiveText(rawBody);
+  const pdfAttachments = extractPdfAttachments(data.payload);
 
   await touchGmailLastUsed(db, userId, new Date());
   return {
@@ -375,5 +379,6 @@ export async function readGmailMessage(db: Kysely<DB>, userId: string, messageId
     sender: scrubAndClamp(readHeader(headers, "From"), MAX_SENDER_CHARS),
     date: scrubAndClamp(readHeader(headers, "Date"), MAX_DATE_CHARS),
     body,
+    pdfAttachments,
   };
 }

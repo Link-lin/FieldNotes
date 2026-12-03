@@ -6,6 +6,71 @@ export type BookingStatus = "not_required" | "needs_booking" | "booked";
 export type MoneyDTO = { amount: string; currency: string };
 export type LatLon = { latitude: number; longitude: number };
 
+/** PREP-1: structured packing & pre-trip checklist categories. */
+export const CHECKLIST_CATEGORIES = ["documents", "clothing", "tech", "health", "gear", "pre_trip", "other"] as const;
+export type ChecklistCategory = (typeof CHECKLIST_CATEGORIES)[number];
+
+export type ChecklistItemDTO = {
+  id: string;
+  category: ChecklistCategory;
+  label: string;
+  note: string | null;
+  packed: boolean;
+  source: "manual" | "ai";
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** IDEA-1: non-flight candidate item types for the Ideas shortlist. */
+export const IDEA_TYPES = ["lodging", "transport", "meal", "activity", "other"] as const;
+export type IdeaType = (typeof IDEA_TYPES)[number];
+
+export type TripIdeaDTO = {
+  id: string;
+  type: IdeaType;
+  title: string;
+  location: string | null;
+  notes: string | null;
+  links: Array<{ label: string; url: string }>;
+  estimatedPrice: MoneyDTO | null;
+  source: "manual" | "ai";
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** BUDGET-8: recorded actual payment on an itinerary item. */
+export type PaidPriceDTO = {
+  amount: string;
+  currency: string;
+  paidDate: string;
+};
+
+/** BUDGET-8: exact per-currency recorded paid total for a trip or year. */
+export type PaidTotalDTO = {
+  currency: string;
+  total: string;
+  paidCount: number;
+};
+
+/** BUDGET-9: dashboard recorded trip spending grouped by payment year and currency. */
+export type YearlySpendingDTO = {
+  year: string;
+  totals: PaidTotalDTO[];
+};
+
+/** BOOK-5: opt-in per-account booking reminder lead-time options (days before due date). */
+export const REMINDER_LEAD_DAYS = [1, 3, 7] as const;
+export type ReminderLeadDays = (typeof REMINDER_LEAD_DAYS)[number];
+
+/** BOOK-5: per-account booking reminder preferences returned by /api/account/preferences. */
+export type AccountPreferencesDTO = {
+  bookingRemindersEnabled: boolean;
+  reminderLeadDays: ReminderLeadDays;
+  emailAvailable: boolean;
+  mailConfigured: boolean;
+};
+
 export type TripSummaryDTO = {
   id: string;
   title: string;
@@ -75,6 +140,8 @@ export type DashboardDTO = {
   ownerBookingTasks: BookingTaskDTO[];
   /** Ongoing or next upcoming trip for the dashboard status card (null when neither exists). */
   statusTrip: DashboardStatusDTO | null;
+  /** BUDGET-9: recorded paid totals by payment year and currency across trips the user owns. */
+  recordedSpending: YearlySpendingDTO[];
   /** Live updates (TRIP-11): what `/api/dashboard/revision` reports while nothing on the dashboard has changed. */
   revision: string;
 };
@@ -105,6 +172,10 @@ export type PlanItemDTO = {
   bookingDueDate: string | null;
   bookingDueState: DueState | null;
   plannedPrice: (MoneyDTO & { label: "estimate" | "quote"; source: "ai" | "owner" }) | null;
+  /** BUDGET-8: optional actual paid amount, currency, and payment date. */
+  paidPrice: PaidPriceDTO | null;
+  /** BUDGET-8 / GMAIL-6: short copyable confirmation number/code (<= 80 chars). */
+  confirmationRef: string | null;
   localDate: string | null;
   localTime: string | null;
   timeZone: string | null;
@@ -146,7 +217,10 @@ export type TripDetailDTO = {
   trip: TripSummaryDTO & { version: number; budget: MoneyDTO | null; today: string };
   items: PlanItemDTO[];
   dayNotes: Record<string, TripDayNoteDTO>;
+  checklist: ChecklistItemDTO[];
+  ideas: TripIdeaDTO[];
   plannedTotals: PlannedTotalDTO[];
+  paidTotals: PaidTotalDTO[];
   budgetComparison: BudgetComparisonDTO | null;
   /** As in DashboardDTO; empty for viewers. */
   recentCurrencies: string[];

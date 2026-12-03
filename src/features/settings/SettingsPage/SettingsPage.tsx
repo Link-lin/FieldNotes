@@ -9,9 +9,10 @@ import { Section } from "@/components/ui/Section/Section";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { cx } from "@/lib/cx";
 import { plural } from "@/lib/format";
-import type { GmailBannerStatus, GmailStatusDTO } from "@/shared/dto";
+import type { AccountPreferencesDTO, GmailBannerStatus, GmailStatusDTO } from "@/shared/dto";
 import { DeleteAccountDialog } from "./DeleteAccountDialog/DeleteAccountDialog";
 import { GmailSection } from "./GmailSection/GmailSection";
+import { RemindersSection } from "./RemindersSection/RemindersSection";
 import { ThemePicker } from "./ThemePicker/ThemePicker";
 import styles from "./SettingsPage.module.css";
 
@@ -30,10 +31,20 @@ type Props = {
   methods: SignInMethods | null;
   gmailStatus: GmailStatusDTO;
   gmailBanner: GmailBannerStatus | null;
+  preferences: AccountPreferencesDTO;
 };
 
-/** THEME-3, GMAIL-1, ACCESS-10, ACCESS-12: theme picker, Gmail bookings, sign-in methods, and account deletion. */
-export function SettingsPage({ name, email, ownedCount, sharedCount, methods, gmailStatus, gmailBanner }: Props) {
+/** THEME-3, GMAIL-1, BOOK-5, ACCESS-10, ACCESS-12: theme picker, Gmail bookings, reminders, sign-in methods, and account deletion. */
+export function SettingsPage({
+  name,
+  email,
+  ownedCount,
+  sharedCount,
+  methods,
+  gmailStatus,
+  gmailBanner,
+  preferences,
+}: Props) {
   const [confirming, setConfirming] = useState(false);
   const deleteButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -62,6 +73,8 @@ export function SettingsPage({ name, email, ownedCount, sharedCount, methods, gm
       </Section>
 
       <GmailSection initialStatus={gmailStatus} initialBanner={gmailBanner} />
+
+      <RemindersSection initialPreferences={preferences} />
 
       {methods ? (
         <Section as="h2" title="Sign-in methods" titleId="settings-signin">

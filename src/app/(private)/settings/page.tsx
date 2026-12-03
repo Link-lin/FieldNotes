@@ -3,6 +3,7 @@ import { signIn } from "@/server/auth/auth";
 import { currentSession, pageActor } from "@/server/auth/session";
 import { wechatEnabled } from "@/server/auth/wechat";
 import { getDb } from "@/server/core/db/client";
+import { getAccountPreferences } from "@/server/modules/account/account.service";
 import { getDashboard } from "@/server/modules/dashboard/dashboard.service";
 import { getGmailStatus } from "@/server/modules/gmail/gmail.service";
 import { SettingsPage } from "@/features/settings/SettingsPage/SettingsPage";
@@ -25,11 +26,12 @@ export default async function SettingsRoute({
   const apple = appleEnabled();
   const wechat = wechatEnabled();
   const db = getDb();
-  const [params, session, dash, gmailStatus, linkedRows] = await Promise.all([
+  const [params, session, dash, gmailStatus, preferences, linkedRows] = await Promise.all([
     searchParams,
     currentSession(),
     getDashboard(db, actor),
     getGmailStatus(db, actor.userId),
+    getAccountPreferences(db, actor),
     apple || wechat
       ? db.selectFrom("Account").select("provider").where("userId", "=", actor.userId).execute()
       : Promise.resolve(null),
@@ -61,6 +63,7 @@ export default async function SettingsRoute({
       sharedCount={dash.trips.filter((t) => t.role !== "owner").length}
       gmailStatus={gmailStatus}
       gmailBanner={gmailBanner}
+      preferences={preferences}
       methods={
         linked
           ? {

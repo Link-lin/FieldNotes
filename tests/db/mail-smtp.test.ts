@@ -118,7 +118,7 @@ describe("sending over SMTP", () => {
     const html = part(raw, "text/html");
     for (const body of [text, html]) {
       expect(body).toContain(link.invitationUrl); // the working link is in both parts
-      expect(body).toContain("change its events, bookings and notes");
+      expect(body).toContain("change its events, bookings, checklist, ideas and notes");
     }
     // The title's markup is literal text in the plain part and escaped in the HTML part.
     expect(text).toContain('Hawaii <b>& "friends"');
