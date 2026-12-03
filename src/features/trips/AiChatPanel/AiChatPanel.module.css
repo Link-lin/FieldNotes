@@ -373,6 +373,12 @@
   color: var(--ink);
 }
 
+.proposalCard[data-reviewed] {
+  border-style: solid;
+  border-color: var(--rule);
+  background: var(--surface-raised);
+}
+
 .proposalCardInteractive {
   cursor: pointer;
   transition: background var(--dur-fast);

@@ -652,6 +652,66 @@ describe("AI tool validation (GMAIL-6, PREP-3, IDEA-2, paidPrice forbidden)", ()
     expect(patchedWithRealFlight.ok).toBe(false);
   });
 
+  it("reads null type, title and booking status in a patch as unchanged, and lets verified Booked win", () => {
+    const booked = makeItemRow({ booking_status: "booked", booking_due_date: null });
+    const bookedDto = itemDto(booked, BASE_TRIP.time_zone, "2026-09-26");
+    const bookedById = new Map([[booked.id, { dto: bookedDto, row: booked }]]);
+
+    const keep = validateSmallChangeArgs(
+      {
+        action: "update_item",
+        summary: "Update notes",
+        itemId: booked.id,
+        patch: { title: null, type: null, bookingStatus: null, notes: "Late check-in" },
+      },
+      { trip: BASE_TRIP, itemsById: bookedById, liveItemCount: 1 },
+    );
+    expect(keep.ok).toBe(true);
+    if (keep.ok && keep.data.action === "update_item") {
+      expect(keep.data.patch).not.toHaveProperty("type");
+      expect(keep.data.patch).not.toHaveProperty("bookingStatus");
+      expect(keep.data.patch).not.toHaveProperty("title");
+    }
+
+    // A real downgrade of a person's Booked is still refused.
+    const downgrade = validateSmallChangeArgs(
+      { action: "update_item", summary: "Unbook", itemId: booked.id, patch: { bookingStatus: "Needs booking" } },
+      { trip: BASE_TRIP, itemsById: bookedById, liveItemCount: 1 },
+    );
+    expect(downgrade.ok).toBe(false);
+
+    // With a verified Booked from a read email, a contradictory status in the same patch is ignored.
+    const evidence: EmailEvidence = {
+      messageId: "msg_okura_booked",
+      subject: "Hotel Okura Confirmation",
+      sender: "reservations@okura.jp",
+      date: "2026-09-10",
+      pdfFilenames: [],
+    };
+    const verified = validateTripProposalArgs(
+      {
+        summary: "Sync hotel",
+        ops: [
+          {
+            kind: "update_item",
+            itemId: booked.id,
+            emailMessageId: evidence.messageId,
+            verifiedBookingStatus: "booked",
+            patch: { type: null, bookingStatus: "Needs booking", notes: "Confirmed by email" },
+          },
+        ],
+      },
+      {
+        trip: BASE_TRIP,
+        role: "owner",
+        itemsById: bookedById,
+        liveItemCount: 1,
+        readEmails: new Map([[evidence.messageId, evidence]]),
+      },
+    );
+    expect(verified.ok).toBe(true);
+  });
+
   it("validates add_checklist_items, add_ideas, and promote_idea (never booked) and includes checklist/ideas in context", () => {
     const validPrep = validateTripProposalArgs(
       {

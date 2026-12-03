@@ -785,6 +785,12 @@ export function AiChatPanel(props: AiChatPanelProps) {
               const directChanges = msg.metadata?.directChanges ?? [];
               const proposalId = msg.metadata?.proposalId;
               const proposalBadge = proposalId ? proposalBadges[proposalId] : undefined;
+              // Once the page's live list no longer holds it, the proposal was applied or dismissed on the plan.
+              const proposalReviewed =
+                !!proposalId &&
+                parentPendingProposals !== undefined &&
+                props.loading !== true &&
+                !parentPendingProposals.some((p) => p.id === proposalId && p.ops.some((o) => o.status === "pending"));
               return (
                 <article
                   key={msg.id}
@@ -855,11 +861,15 @@ export function AiChatPanel(props: AiChatPanelProps) {
                     <div
                       className={cx(
                         styles.proposalCard,
-                        props.showJumpStrip === false && props.onJumpToPlan && styles.proposalCardInteractive,
+                        props.showJumpStrip === false &&
+                          props.onJumpToPlan &&
+                          !proposalReviewed &&
+                          styles.proposalCardInteractive,
                       )}
                       data-proposal-card
+                      data-reviewed={proposalReviewed ? "true" : undefined}
                       onClick={
-                        props.showJumpStrip === false && props.onJumpToPlan
+                        props.showJumpStrip === false && props.onJumpToPlan && !proposalReviewed
                           ? (e) => {
                               if ((e.target as HTMLElement).closest("button")) return;
                               props.onJumpToPlan!();
@@ -868,17 +878,21 @@ export function AiChatPanel(props: AiChatPanelProps) {
                       }
                     >
                       <div className={styles.proposalHead}>
-                        <Tag tone="need">Proposed</Tag>
-                        {proposalBadge ? (
+                        <Tag tone={proposalReviewed ? "plain" : "need"}>
+                          {proposalReviewed ? "Reviewed" : "Proposed"}
+                        </Tag>
+                        {proposalBadge && !proposalReviewed ? (
                           <span className={cx("mono", styles.proposalCount)}>
                             {plural(proposalBadge.count, "change")}
                           </span>
                         ) : null}
                       </div>
                       <p className={styles.proposalSummary}>
-                        {proposalBadge?.summary ?? "Proposed changes staged on the plan for your review."}
+                        {proposalReviewed
+                          ? "You applied or dismissed these changes on the plan."
+                          : (proposalBadge?.summary ?? "Proposed changes staged on the plan for your review.")}
                       </p>
-                      {props.onJumpToPlan ? (
+                      {props.onJumpToPlan && !proposalReviewed ? (
                         <div>
                           {props.showJumpStrip === false ? (
                             <Button variant="link" className={styles.proposalJumpLink} onClick={props.onJumpToPlan}>

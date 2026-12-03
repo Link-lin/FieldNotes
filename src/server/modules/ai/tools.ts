@@ -109,7 +109,11 @@ const ITEM_PATCH_JSON_SCHEMA = {
   additionalProperties: false,
   properties: {
     title: { type: "string", maxLength: 200 },
-    type: { type: "string", enum: ["lodging", "transport", "meal", "activity", "other"] },
+    type: {
+      type: ["string", "null"],
+      enum: ["lodging", "transport", "meal", "activity", "other", null],
+      description: "null keeps the current type. A flight's type never changes.",
+    },
     location: { type: ["string", "null"], maxLength: 500 },
     notes: { type: ["string", "null"], maxLength: 5000 },
     links: { type: "array", maxItems: 20, items: LINK_JSON_SCHEMA },
@@ -119,9 +123,9 @@ const ITEM_PATCH_JSON_SCHEMA = {
     timeZone: { type: ["string", "null"], description: "IANA time zone (non-flight only)." },
     durationMinutes: { type: ["integer", "null"], minimum: 1, maximum: 20160 },
     bookingStatus: {
-      type: "string",
-      enum: ["Needs booking", "Not required"],
-      description: "Never 'Booked', and cannot alter a user-Booked item.",
+      type: ["string", "null"],
+      enum: ["Needs booking", "Not required", null],
+      description: "null keeps the current status. Never 'Booked', and cannot alter a user-Booked item.",
     },
     flightDetails: {
       type: "object",
@@ -466,13 +470,20 @@ function dropEmptyVariantFields(raw: unknown): unknown {
   );
 }
 
-/** Same as `dropEmptyVariantFields` for a patch, whose flight fields sit under `flightDetails`. */
+/** Patch fields that can't be cleared: an empty value from the model means "keep the current one". */
+const KEEP_WHEN_EMPTY_PATCH_KEYS = ["title", "type", "bookingStatus"] as const;
+
+/**
+ * Same as `dropEmptyVariantFields` for a patch, whose flight fields sit under `flightDetails`. Also drops empty
+ * values of fields that can't be cleared, since models fill every listed field and null there means "unchanged".
+ */
 function dropEmptyPatchVariantFields(raw: unknown, isFlight: boolean): unknown {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
   const otherVariantKeys: readonly string[] = isFlight ? NON_FLIGHT_ONLY_ITEM_KEYS : ["flightDetails"];
+  const keepKeys: readonly string[] = KEEP_WHEN_EMPTY_PATCH_KEYS;
   return Object.fromEntries(
     Object.entries(raw as Record<string, unknown>).filter(
-      ([key, value]) => !(otherVariantKeys.includes(key) && isEmptyToolValue(value)),
+      ([key, value]) => !((otherVariantKeys.includes(key) || keepKeys.includes(key)) && isEmptyToolValue(value)),
     ),
   );
 }
@@ -634,6 +645,8 @@ function resolveOpEmailVerification(
         wantsBooked = true;
         delete copy.bookingStatus;
       }
+      // A verified Booked from the email supersedes whatever status the patch also states.
+      if (wantsBooked) delete copy.bookingStatus;
       if (copy.plannedPrice && typeof copy.plannedPrice === "object" && !Array.isArray(copy.plannedPrice)) {
         const pCopy = { ...(copy.plannedPrice as Record<string, unknown>) };
         if (pCopy.label === "quote") {
