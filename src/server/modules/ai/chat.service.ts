@@ -2,6 +2,7 @@ import "server-only";
 import type { Kysely } from "kysely";
 import { requireOwnerAccount, requireTripEditor } from "@/server/auth/access";
 import type { Actor } from "@/server/auth/actor";
+import type { Conn } from "@/server/core/db/client";
 import type { DB, PlanItemRow, TripIdeaRow, TripRow } from "@/server/core/db/schema";
 import { aiConfig, type AiConfig } from "@/server/core/env";
 import { HttpError, invalid } from "@/server/core/http/errors";
@@ -231,20 +232,30 @@ async function executeGmailTool(
   }
 }
 
+/** Loads pending proposals for a trip, enforcing GMAIL-5 creator isolation on `emailEvidence` ops. */
+export async function getAccessiblePendingProposals(
+  db: Conn,
+  tripId: string,
+  userId: string,
+): Promise<TripProposalDTO[]> {
+  const proposals = await chatRepo.pendingProposals(db, tripId);
+  return proposals.filter((row) => canAccessProposalRow(row, userId)).map(proposalDto);
+}
+
 /** GET /api/trips/[tripId]/chat: returns `aiConfigured`, caller's `gmailStatus`, latest 100 messages, and pending proposals. */
 export async function getTripChatState(db: Kysely<DB>, actor: Actor, tripId: string): Promise<TripChatStateDTO> {
   await requireTripEditor(db, actor, tripId);
   const configured = aiConfig() !== null;
-  const [messages, proposals, gmail] = await Promise.all([
+  const [messages, pendingProposals, gmail] = await Promise.all([
     chatRepo.recentMessages(db, tripId, 100),
-    chatRepo.pendingProposals(db, tripId),
+    getAccessiblePendingProposals(db, tripId, actor.userId),
     getGmailStatus(db, actor.userId),
   ]);
   return {
     aiConfigured: configured,
     gmailStatus: gmail.status,
     messages: messages.map(chatMessageDto),
-    pendingProposals: proposals.filter((row) => canAccessProposalRow(row, actor.userId)).map(proposalDto),
+    pendingProposals,
   };
 }
 
@@ -273,12 +284,12 @@ async function loadTripSnapshot(db: Kysely<DB>, actor: Actor, tripId: string, no
   const access = await requireTripEditor(db, actor, tripId);
   const role: "owner" | "editor" = access.role === "owner" ? "owner" : "editor";
   const today = dateInZone(access.trip.time_zone, now.getTime());
-  const [rows, dayNoteRows, checklistRows, ideaRows, proposals] = await Promise.all([
+  const [rows, dayNoteRows, checklistRows, ideaRows, pendingProposals] = await Promise.all([
     itemsRepo.liveItems(db, access.trip.id),
     listDayNotes(db, access.trip.id),
     listChecklistItems(db, access.trip.id),
     listIdeas(db, access.trip.id),
-    chatRepo.pendingProposals(db, access.trip.id),
+    getAccessiblePendingProposals(db, access.trip.id, actor.userId),
   ]);
   const itemsById = new Map<string, { dto: PlanItemDTO; row: PlanItemRow }>();
   const dtos: PlanItemDTO[] = [];
@@ -305,7 +316,7 @@ async function loadTripSnapshot(db: Kysely<DB>, actor: Actor, tripId: string, no
     ideas,
     ideasById,
     itemsById,
-    pendingProposals: proposals.filter((row) => canAccessProposalRow(row, actor.userId)).map(proposalDto),
+    pendingProposals,
   };
 }
 

@@ -495,7 +495,9 @@ describe("Gmail AI Planner integration (GMAIL-3, GMAIL-4, GMAIL-5)", () => {
 
   it("keeps pending Gmail-backed proposals private to their creator on a shared trip (403 on editor apply/dismiss)", async () => {
     const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    const viewer = await makeActor("viewer-iso@example.com", "Viewer");
     await grant(trip.id, editor, "accepted", "editor");
+    await grant(trip.id, viewer, "accepted", "viewer");
     await connectMockGmail(owner.userId);
 
     // Owner A stages a Gmail-backed proposal AND a plain AI proposal on the shared trip
@@ -550,20 +552,28 @@ describe("Gmail AI Planner integration (GMAIL-3, GMAIL-4, GMAIL-5)", () => {
     const plainProp = plainEvents.find((e) => e.type === "proposal");
     if (plainProp?.type !== "proposal") throw new Error("expected plain proposal");
 
-    // Owner A sees both pending proposals
+    // Owner A sees both pending proposals in GET /chat AND in SSR getTripDetail
     const ownerState = (await (
       await chatRoute.GET(jsonReq("GET", `/api/trips/${trip.id}/chat`), ctx({ tripId: trip.id }))
     ).json()) as TripChatStateDTO;
     expect(ownerState.pendingProposals.map((p) => p.id)).toContain(gmailProp.proposal.id);
     expect(ownerState.pendingProposals.map((p) => p.id)).toContain(plainProp.proposal.id);
+    const ownerDetail = await getTripDetail(testDb(), owner, trip.id, NOW);
+    expect(ownerDetail.pendingProposals.map((p) => p.id)).toEqual(ownerState.pendingProposals.map((p) => p.id));
 
-    // Editor B does NOT see Owner A's Gmail-backed proposal, only the plain AI proposal
+    // Editor B does NOT see Owner A's Gmail-backed proposal, only the plain AI proposal (in both /chat and getTripDetail)
     session.actor = editor;
     const editorState = (await (
       await chatRoute.GET(jsonReq("GET", `/api/trips/${trip.id}/chat`), ctx({ tripId: trip.id }))
     ).json()) as TripChatStateDTO;
     expect(editorState.pendingProposals.map((p) => p.id)).not.toContain(gmailProp.proposal.id);
     expect(editorState.pendingProposals.map((p) => p.id)).toContain(plainProp.proposal.id);
+    const editorDetail = await getTripDetail(testDb(), editor, trip.id, NOW);
+    expect(editorDetail.pendingProposals.map((p) => p.id)).toEqual(editorState.pendingProposals.map((p) => p.id));
+
+    // Viewer C receives empty pendingProposals in getTripDetail
+    const viewerDetail = await getTripDetail(testDb(), viewer, trip.id, NOW);
+    expect(viewerDetail.pendingProposals).toEqual([]);
 
     // Editor B gets 403 attempting to apply or dismiss Owner A's Gmail-backed proposal
     const editorApply = await applyRoute.POST(

@@ -173,6 +173,12 @@ describe("items, money and map links", () => {
     );
     const d2 = await getTripDetail(db(), owner, t.id, NOW);
     expect(d2.budgetComparison).toMatchObject({ over: true, remaining: "0.0001" });
+
+    // In-memory plannedTotalsOf / budgetComparisonOf in getTripDetail match SQL budget repository output exactly.
+    const { budgetComparison: sqlCmp, plannedTotals: sqlTotals } =
+      await import("@/server/modules/trips/budget.repository");
+    expect(d2.plannedTotals).toEqual(await sqlTotals(db(), t.id));
+    expect(d2.budgetComparison).toEqual(await sqlCmp(db(), t.id));
   });
 
   it("pins a stop only from a changed, parseable map link", async () => {

@@ -1,4 +1,5 @@
 import { isCurrencyCode } from "./currencies";
+import type { BudgetComparisonDTO, ItemType, MoneyDTO, PaidTotalDTO, PlannedTotalDTO, PlanItemDTO } from "./dto";
 
 /** Nonnegative decimal string: at most 14 integer digits and 4 fractional digits. */
 export const AMOUNT_PATTERN = /^(0|[1-9]\d{0,13})(\.\d{1,4})?$/;
@@ -47,25 +48,122 @@ export function trimAmount(amount: string): string {
   return t === "" ? "0" : t;
 }
 
-/**
- * Exact nonnegative decimal string addition using BigInt (zero floating-point error).
- * Supports arbitrary fractional precision (e.g. `addExactDecimals("0.1", "0.2") === "0.3"`).
- */
-export function addExactDecimals(a: string, b: string): string {
-  const split = (s: string) => {
-    const clean = s.trim();
-    const dot = clean.indexOf(".");
-    if (dot === -1) return { int: clean || "0", frac: "" };
-    return { int: clean.slice(0, dot) || "0", frac: clean.slice(dot + 1) };
-  };
-  const pa = split(a);
-  const pb = split(b);
-  const scale = Math.max(pa.frac.length, pb.frac.length);
-  const toScaled = (p: { int: string; frac: string }) => BigInt(`${p.int}${p.frac.padEnd(scale, "0")}`);
-  const sum = toScaled(pa) + toScaled(pb);
-  if (scale === 0) return sum.toString();
-  const str = sum.toString().padStart(scale + 1, "0");
+function splitDecimal(s: string): { int: string; frac: string } {
+  const clean = s.trim();
+  const dot = clean.indexOf(".");
+  if (dot === -1) return { int: clean || "0", frac: "" };
+  return { int: clean.slice(0, dot) || "0", frac: clean.slice(dot + 1) };
+}
+
+function scaledBigInt(parts: { int: string; frac: string }, scale: number): bigint {
+  return BigInt(`${parts.int}${parts.frac.padEnd(scale, "0")}`);
+}
+
+function formatScaled(value: bigint, scale: number): string {
+  if (scale === 0) return value.toString();
+  const str = value.toString().padStart(scale + 1, "0");
   const intPart = str.slice(0, str.length - scale);
   const fracPart = str.slice(str.length - scale);
   return trimAmount(`${intPart}.${fracPart}`);
+}
+
+/** Exact nonnegative decimal comparison (`-1` if `a < b`, `0` if equal, `1` if `a > b`). */
+export function compareExactDecimals(a: string, b: string): -1 | 0 | 1 {
+  const pa = splitDecimal(a);
+  const pb = splitDecimal(b);
+  const scale = Math.max(pa.frac.length, pb.frac.length);
+  const va = scaledBigInt(pa, scale);
+  const vb = scaledBigInt(pb, scale);
+  return va < vb ? -1 : va > vb ? 1 : 0;
+}
+
+/** Exact nonnegative decimal addition using BigInt (zero floating-point error). */
+export function addExactDecimals(a: string, b: string): string {
+  const pa = splitDecimal(a);
+  const pb = splitDecimal(b);
+  const scale = Math.max(pa.frac.length, pb.frac.length);
+  return formatScaled(scaledBigInt(pa, scale) + scaledBigInt(pb, scale), scale);
+}
+
+/** Exact nonnegative `|a - b|` plus comparison (`cmp = compareExactDecimals(a, b)`). */
+export function absDiffExactDecimals(a: string, b: string): { diff: string; cmp: -1 | 0 | 1 } {
+  const pa = splitDecimal(a);
+  const pb = splitDecimal(b);
+  const scale = Math.max(pa.frac.length, pb.frac.length);
+  const va = scaledBigInt(pa, scale);
+  const vb = scaledBigInt(pb, scale);
+  if (va === vb) return { diff: "0", cmp: 0 };
+  if (va > vb) return { diff: formatScaled(va - vb, scale), cmp: 1 };
+  return { diff: formatScaled(vb - va, scale), cmp: -1 };
+}
+
+/** BUDGET-6: exact decimal planned totals per currency (ascending) and item type (descending by amount). */
+export function plannedTotalsOf(items: readonly PlanItemDTO[]): PlannedTotalDTO[] {
+  const byCurrency = new Map<
+    string,
+    { total: string; priceCount: number; unverifiedCount: number; byType: Map<ItemType, string> }
+  >();
+  for (const item of items) {
+    const price = item.plannedPrice;
+    if (!price) continue;
+    let bucket = byCurrency.get(price.currency);
+    if (!bucket) {
+      bucket = { total: "0", priceCount: 0, unverifiedCount: 0, byType: new Map() };
+      byCurrency.set(price.currency, bucket);
+    }
+    bucket.total = addExactDecimals(bucket.total, price.amount);
+    bucket.priceCount += 1;
+    if (price.source === "ai") bucket.unverifiedCount += 1;
+    const prevType = bucket.byType.get(item.type);
+    bucket.byType.set(item.type, prevType ? addExactDecimals(prevType, price.amount) : trimAmount(price.amount));
+  }
+  return [...byCurrency.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([currency, bucket]) => ({
+      currency,
+      total: bucket.total,
+      priceCount: bucket.priceCount,
+      unverifiedCount: bucket.unverifiedCount,
+      byType: [...bucket.byType.entries()]
+        .map(([type, amount]) => ({ type, amount }))
+        .sort((a, b) => compareExactDecimals(b.amount, a.amount) || (a.type < b.type ? -1 : a.type > b.type ? 1 : 0)),
+    }));
+}
+
+/** BUDGET-7: exact decimal planned-vs-budget comparison in the budget's own currency only. */
+export function budgetComparisonOf(
+  budget: MoneyDTO | null,
+  plannedTotals: readonly PlannedTotalDTO[],
+): BudgetComparisonDTO | null {
+  if (!budget) return null;
+  const budgetAmount = trimAmount(budget.amount);
+  const match = plannedTotals.find((t) => t.currency === budget.currency);
+  const planned = match ? trimAmount(match.total) : "0";
+  const { diff, cmp } = absDiffExactDecimals(planned, budgetAmount);
+  return {
+    currency: budget.currency,
+    budget: budgetAmount,
+    planned,
+    remaining: diff,
+    over: cmp > 0,
+  };
+}
+
+/** BUDGET-8: exact decimal paid totals grouped strictly by paid currency (never converting or mixing currencies). */
+export function paidTotalsOf(items: readonly PlanItemDTO[]): PaidTotalDTO[] {
+  const byCurrency = new Map<string, { total: string; paidCount: number }>();
+  for (const item of items) {
+    if (!item.paidPrice) continue;
+    const cur = item.paidPrice.currency;
+    const prev = byCurrency.get(cur);
+    if (prev) {
+      prev.total = addExactDecimals(prev.total, item.paidPrice.amount);
+      prev.paidCount += 1;
+    } else {
+      byCurrency.set(cur, { total: trimAmount(item.paidPrice.amount), paidCount: 1 });
+    }
+  }
+  return [...byCurrency.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([currency, v]) => ({ currency, total: v.total, paidCount: v.paidCount }));
 }

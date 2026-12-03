@@ -15,6 +15,7 @@ import {
   type TripAccess,
 } from "@/server/auth/access";
 import { insertInitialMessages } from "@/server/modules/ai/chat.repository";
+import { getAccessiblePendingProposals } from "@/server/modules/ai/chat.service";
 import { checklistItemDto } from "@/server/modules/checklist/checklist.mapper";
 import { listChecklistItems } from "@/server/modules/checklist/checklist.repository";
 import { ideaDto } from "@/server/modules/ideas/ideas.mapper";
@@ -41,14 +42,14 @@ import {
   type TripPatch,
 } from "@/shared/schemas";
 import { dateInZone, isDate } from "@/shared/time";
-import { budgetComparison, plannedTotals, recentCurrencies } from "./budget.repository";
+import { recentCurrencies } from "./budget.repository";
 import { deleteDayNoteRow, listDayNotes, upsertDayNoteRow } from "./day-notes.repository";
 import { applyTimeZoneChange } from "./time-zone.service";
 import { countUsage } from "@/server/modules/usage/usage.service";
-import { dayNotesDto, paidTotalsOf, tripSummary } from "./trips.mapper";
+import { budgetComparisonOf, dayNotesDto, paidTotalsOf, plannedTotalsOf, tripSummary } from "./trips.mapper";
 import { bumpTripVersion, deleteTripRow, insertTrip, updateTripRow } from "./trips.repository";
 
-/** A trip page: the trip, its live items in timeline order, day notes, checklist, ideas, and money totals. */
+/** A trip page: the trip, its live items in timeline order, day notes, checklist, ideas, money totals, and pending proposals. */
 export async function getTripDetail(
   db: Kysely<DB>,
   actor: Actor,
@@ -58,31 +59,37 @@ export async function getTripDetail(
   const access = await requireTripRead(db, actor, tripId);
   const { trip, role } = access;
   const today = dateInZone(trip.time_zone, now.getTime());
-  const [itemRows, dayNoteRows, checklistRows, ideaRows] = await Promise.all([
+  const canEdit = role === "owner" || role === "editor";
+  const [itemRows, dayNoteRows, checklistRows, ideaRows, recentCur, pendingProposals] = await Promise.all([
     liveItems(db, trip.id),
     listDayNotes(db, trip.id),
     listChecklistItems(db, trip.id),
     listIdeas(db, trip.id),
+    role === "owner" ? recentCurrencies(db, actor.userId) : Promise.resolve([]),
+    canEdit ? getAccessiblePendingProposals(db, trip.id, actor.userId) : Promise.resolve([]),
   ]);
   const items = itemRows.map((r) => itemDto(r, trip.time_zone, today)).sort(compareItems);
+  const budget =
+    trip.budget_amount !== null && trip.budget_currency
+      ? { amount: trimAmount(trip.budget_amount), currency: trip.budget_currency }
+      : null;
+  const planned = plannedTotalsOf(items);
   return {
     trip: {
       ...tripSummary(trip, access, now),
       version: trip.version,
-      budget:
-        trip.budget_amount !== null && trip.budget_currency
-          ? { amount: trimAmount(trip.budget_amount), currency: trip.budget_currency }
-          : null,
+      budget,
       today,
     },
     items,
     dayNotes: dayNotesDto(dayNoteRows),
     checklist: checklistRows.map(checklistItemDto),
     ideas: ideaRows.map(ideaDto),
-    plannedTotals: await plannedTotals(db, trip.id),
+    plannedTotals: planned,
     paidTotals: paidTotalsOf(items),
-    budgetComparison: await budgetComparison(db, trip.id),
-    recentCurrencies: role === "owner" ? await recentCurrencies(db, actor.userId) : [],
+    budgetComparison: budgetComparisonOf(budget, planned),
+    recentCurrencies: recentCur,
+    pendingProposals,
   };
 }
 

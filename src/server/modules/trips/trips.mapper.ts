@@ -1,27 +1,10 @@
 import "server-only";
 import type { TripDayNoteRow, TripRow } from "@/server/core/db/schema";
-import type { PaidTotalDTO, PlanItemDTO, Role, TripCoverDTO, TripDayNoteDTO, TripSummaryDTO } from "@/shared/dto";
-import { addExactDecimals, trimAmount } from "@/shared/money";
+import type { Role, TripCoverDTO, TripDayNoteDTO, TripSummaryDTO } from "@/shared/dto";
+import { budgetComparisonOf, paidTotalsOf, plannedTotalsOf } from "@/shared/money";
 import { dateInZone, daysBetween, tripStatus } from "@/shared/time";
 
-/** BUDGET-8: exact decimal paid totals grouped strictly by paid currency (never converting or mixing currencies). */
-export function paidTotalsOf(items: readonly PlanItemDTO[]): PaidTotalDTO[] {
-  const byCurrency = new Map<string, { total: string; paidCount: number }>();
-  for (const item of items) {
-    if (!item.paidPrice) continue;
-    const cur = item.paidPrice.currency;
-    const prev = byCurrency.get(cur);
-    if (prev) {
-      prev.total = addExactDecimals(prev.total, item.paidPrice.amount);
-      prev.paidCount += 1;
-    } else {
-      byCurrency.set(cur, { total: trimAmount(item.paidPrice.amount), paidCount: 1 });
-    }
-  }
-  return [...byCurrency.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([currency, v]) => ({ currency, total: v.total, paidCount: v.paidCount }));
-}
+export { budgetComparisonOf, paidTotalsOf, plannedTotalsOf };
 
 /** PLAN-7: maps day note rows to a date-keyed DTO record. */
 export function dayNotesDto(rows: readonly TripDayNoteRow[]): Record<string, TripDayNoteDTO> {

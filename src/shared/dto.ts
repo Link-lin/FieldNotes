@@ -1,3 +1,4 @@
+import type { TripProposalDTO } from "./ai-chat";
 import type { TripStatus, DueState, Disambiguation } from "./time";
 
 export type Role = "owner" | "editor" | "viewer";
@@ -224,6 +225,8 @@ export type TripDetailDTO = {
   budgetComparison: BudgetComparisonDTO | null;
   /** As in DashboardDTO; empty for viewers. */
   recentCurrencies: string[];
+  /** Pending AI proposals visible to the current user (empty for viewers; email-backed ops scoped to creator). */
+  pendingProposals: TripProposalDTO[];
 };
 
 export type FieldError = { path: string; code: string; message: string };
