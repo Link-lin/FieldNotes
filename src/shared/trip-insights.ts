@@ -1,10 +1,10 @@
 import type { BookingStatus, PlanItemDTO, TripSummaryDTO } from "./dto";
 import { haversineKm } from "./map-links";
-import { addDays, dateRange, isDate, resolveLocal } from "./time";
+import { addDays, dateRange, isDate, isTime, resolveLocal } from "./time";
 
 /**
- * Pure shared itinerary insights engine (PLAN-6 nightly lodging spans, PLAN-8 sanity checks).
- * Runs identically in browser and server with zero locale/ICU divergence.
+ * Pure shared itinerary insights engine (PLAN-6 nightly lodging spans, PLAN-8 sanity checks,
+ * IDEA-3 daylight free-window detection). Runs identically in browser and server with zero locale/ICU divergence.
  */
 
 export const MAX_LODGING_NIGHTS = 60;
@@ -273,4 +273,141 @@ export function computeTripSanityChecks(
   });
 
   return warnings;
+}
+
+const DAYTIME_START_MIN = 8 * 60;
+const DAYTIME_END_MIN = 21 * 60;
+const DEFAULT_EVENT_DURATION_MIN = 60;
+const MAX_NON_LODGING_WINDOW_MIN = 360;
+const MAX_LODGING_CHECKIN_MIN = 60;
+
+export type DayFreeWindow = {
+  afterItemId: string;
+  beforeItemId: string;
+  startLocalTime: string;
+  endLocalTime: string;
+  gapMinutes: number;
+  label: string;
+};
+
+function hhmmToMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number) as [number, number];
+  return h * 60 + m;
+}
+
+function minutesToHhmm(totalMinutes: number): string {
+  return `${String(Math.floor(totalMinutes / 60)).padStart(2, "0")}:${String(totalMinutes % 60).padStart(2, "0")}`;
+}
+
+function formatWindowDuration(gapMinutes: number): string {
+  const hours = Math.floor(gapMinutes / 60);
+  const mins = gapMinutes % 60;
+  return mins === 0 ? `${hours}h` : `${hours}h ${mins}m`;
+}
+
+function daytimePeriod(midpointMinutes: number): "morning" | "afternoon" | "evening" {
+  if (midpointMinutes < 12 * 60) return "morning";
+  if (midpointMinutes < 17 * 60) return "afternoon";
+  return "evening";
+}
+
+/**
+ * IDEA-3: detects open daytime windows (`>= minGapMinutes`, overlapping `08:00–21:00` local)
+ * between consecutive timed items on the same day. Multi-night lodging check-ins are treated
+ * as a 60-minute check-in window, and non-lodging durations cap at 360 minutes.
+ */
+export function computeDayFreeWindows(dayItems: readonly PlanItemDTO[], minGapMinutes = 180): DayFreeWindow[] {
+  type WindowSlot = {
+    item: PlanItemDTO;
+    startMs: number;
+    endMs: number;
+    startLocalMin: number | null;
+    endLocalMin: number | null;
+  };
+
+  const slots: WindowSlot[] = [];
+  for (const item of dayItems) {
+    if (!item.sortInstant) continue;
+    const startMs = Date.parse(item.sortInstant);
+    if (!Number.isFinite(startMs)) continue;
+
+    if (item.type === "flight") {
+      const depTime = item.flightDetails?.departure.localDateTime?.slice(11, 16) ?? null;
+      const startLocalMin = depTime && isTime(depTime) ? hhmmToMinutes(depTime) : null;
+      const arrMs = resolveFlightArrivalMs(item);
+      if (arrMs !== null && arrMs > startMs) {
+        const arrDt = item.flightDetails?.arrival.localDateTime ?? null;
+        const arrDate = arrDt?.slice(0, 10) ?? null;
+        const arrTime = arrDt?.slice(11, 16) ?? null;
+        const sameDay = arrDate !== null && item.timelineDate !== null && arrDate === item.timelineDate;
+        const endLocalMin = sameDay && arrTime && isTime(arrTime) ? hhmmToMinutes(arrTime) : null;
+        slots.push({ item, startMs, endMs: arrMs, startLocalMin, endLocalMin });
+      } else {
+        const endMs = startMs + DEFAULT_EVENT_DURATION_MIN * 60_000;
+        const endLocalMin = startLocalMin !== null ? startLocalMin + DEFAULT_EVENT_DURATION_MIN : null;
+        slots.push({ item, startMs, endMs, startLocalMin, endLocalMin });
+      }
+      continue;
+    }
+
+    const startLocalMin = item.localTime && isTime(item.localTime) ? hhmmToMinutes(item.localTime) : null;
+    const rawMins =
+      item.durationMinutes !== null && item.durationMinutes > 0 ? item.durationMinutes : DEFAULT_EVENT_DURATION_MIN;
+    const usedMins =
+      item.type === "lodging"
+        ? Math.min(rawMins, MAX_LODGING_CHECKIN_MIN)
+        : Math.min(rawMins, MAX_NON_LODGING_WINDOW_MIN);
+    const endMs = startMs + usedMins * 60_000;
+    const endLocalMin = startLocalMin !== null ? startLocalMin + usedMins : null;
+    slots.push({ item, startMs, endMs, startLocalMin, endLocalMin });
+  }
+
+  if (slots.length < 2) return [];
+
+  slots.sort((a, b) =>
+    compareSlots(
+      { item: a.item, startMs: a.startMs, endMs: a.endMs },
+      { item: b.item, startMs: b.startMs, endMs: b.endMs },
+    ),
+  );
+
+  const windows: DayFreeWindow[] = [];
+  let current = slots[0]!;
+
+  for (let i = 1; i < slots.length; i++) {
+    const next = slots[i]!;
+    if (next.startMs < current.endMs) {
+      if (next.endMs > current.endMs) current = next;
+      continue;
+    }
+
+    const gapMinutes = Math.round((next.startMs - current.endMs) / 60_000);
+    if (
+      gapMinutes >= minGapMinutes &&
+      current.endLocalMin !== null &&
+      current.endLocalMin < 1440 &&
+      next.startLocalMin !== null &&
+      next.startLocalMin > current.endLocalMin
+    ) {
+      const overlapStart = Math.max(current.endLocalMin, DAYTIME_START_MIN);
+      const overlapEnd = Math.min(next.startLocalMin, DAYTIME_END_MIN);
+      if (overlapEnd - overlapStart >= minGapMinutes) {
+        const startLocalTime = minutesToHhmm(current.endLocalMin);
+        const endLocalTime = minutesToHhmm(next.startLocalMin);
+        const period = daytimePeriod((overlapStart + overlapEnd) / 2);
+        windows.push({
+          afterItemId: current.item.id,
+          beforeItemId: next.item.id,
+          startLocalTime,
+          endLocalTime,
+          gapMinutes,
+          label: `${formatWindowDuration(gapMinutes)} open ${period}`,
+        });
+      }
+    }
+
+    current = next;
+  }
+
+  return windows;
 }

@@ -42,7 +42,7 @@ export function MapPanel({
   const road = !all && showRoad && !!mapsKey && stops.length > 0;
   const legs = stops.map((s, i) => {
     const prev = stops[i - 1];
-    const same = !!prev && prev.day === s.day && !prev.flight && !s.flight;
+    const same = !!prev && prev.day === s.day && !s.flight;
     return {
       s,
       same,
@@ -98,6 +98,7 @@ export function MapPanel({
           <DayMapStage
             key={day}
             stops={stops}
+            isSingleDay={!all}
             focus={focus}
             onPin={onPin}
             onModeChange={setMapMode}

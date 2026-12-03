@@ -16,7 +16,6 @@ import {
   fieldId,
   flightDraftOf,
   flightFields,
-  placeDraftOf,
   placeFields,
   priceDraftOf,
   priceFields,
@@ -33,12 +32,14 @@ import { FlightFields } from "../FlightFields/FlightFields";
 import { PlaceFields } from "../PlaceFields/PlaceFields";
 import { PriceFields } from "../PriceFields/PriceFields";
 import { WhenFields } from "../WhenFields/WhenFields";
+import type { QuickAddPrefill } from "../../TripPage/DaySection/QuickAddRow/QuickAddRow";
 import styles from "./NewEvent.module.css";
 
 type Props = {
   trip: TripDetailDTO["trip"];
   /** The day in view, or empty from Whole trip. */
   defaultDate: string;
+  prefill?: QuickAddPrefill | null;
   defaultCurrency: string;
   recentCurrencies: string[];
   placeLookup: boolean;
@@ -67,6 +68,7 @@ type Draft = {
 export function NewEvent({
   trip,
   defaultDate,
+  prefill = null,
   defaultCurrency,
   recentCurrencies,
   placeLookup,
@@ -76,12 +78,12 @@ export function NewEvent({
   onBusy,
 }: Props) {
   const [initial] = useState<Draft>(() => ({
-    title: "",
-    type: "activity",
-    when: whenDraftOf(null, defaultDate),
+    title: prefill?.title ?? "",
+    type: prefill?.type ?? "activity",
+    when: { ...whenDraftOf(null, defaultDate), time: prefill?.localTime ?? "" },
     flight: flightDraftOf(null, defaultDate),
-    place: placeDraftOf(null),
-    booking: bookingDraftOf(null, "activity"),
+    place: { location: prefill?.location ?? "", mapUrl: prefill?.mapUrl ?? "" },
+    booking: bookingDraftOf(null, prefill?.type ?? "activity"),
     price: priceDraftOf(null, defaultCurrency),
     notes: "",
   }));

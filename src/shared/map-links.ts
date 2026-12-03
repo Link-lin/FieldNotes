@@ -67,6 +67,39 @@ export function cleanMapUrl(value: string): string | null {
   return out.length <= 2048 ? out : null;
 }
 
+/**
+ * Clean an https URL belonging to a recognized map provider (Google Maps, Apple Maps,
+ * OpenStreetMap, Amap, Baidu Maps). Returns null for unrecognized hosts or invalid/non-https URLs.
+ */
+export function parseMapUrl(value: string): string | null {
+  const cleaned = cleanMapUrl(value);
+  if (!cleaned) return null;
+  const parsed = parseHttpsUrl(cleaned);
+  if (!parsed || !knownProvider(parsed)) return null;
+  return cleaned;
+}
+
+/** Return the first cleaned recognized map URL from an item's or idea's links array, or null. */
+export function firstMapUrl(links: ReadonlyArray<{ url: string }>): string | null {
+  for (const link of links) {
+    const cleaned = parseMapUrl(link.url);
+    if (cleaned) return cleaned;
+  }
+  return null;
+}
+
+/**
+ * Return the first cleaned recognized map URL that directly yields coordinates (`MAP-1`),
+ * skipping short links or Amap/Baidu links so `MAP-2` auto-pinning isn't suppressed when promoting.
+ */
+export function firstPinnableMapUrl(links: ReadonlyArray<{ url: string }>): string | null {
+  for (const link of links) {
+    const cleaned = parseMapUrl(link.url);
+    if (cleaned && coordinatesFromMapUrl(cleaned) !== null) return cleaned;
+  }
+  return null;
+}
+
 function coordinate(lat: string | undefined, lon: string | undefined): [number, number] | null {
   if (lat === undefined || lon === undefined) return null;
   const a = Number(lat);

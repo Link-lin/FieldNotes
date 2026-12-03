@@ -34,7 +34,28 @@
 .time { overflow-wrap: anywhere; font: 500 12px var(--font-data); font-variant-numeric: tabular-nums; color: var(--ink-3); letter-spacing: var(--track-sm); }
 .title { font-weight: 500; overflow-wrap: anywhere; }
 .flight {}
-.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.refBadge {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: var(--stroke) solid var(--control-border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--ink-2);
+  font-family: var(--font-code);
+  font-size: max(var(--text-2xs), var(--label-min));
+  font-weight: 600;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  transition: border-color var(--dur-fast), color var(--dur-fast), background var(--dur-fast);
+}
+.refBadge:hover { border-color: var(--ink); color: var(--ink); background: var(--surface-inset); }
+.refBadge svg { width: 12px; height: 12px; flex: none; }
 .links { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .place { display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 100%; gap: var(--space-2); align-items: center; color: var(--ink-2); font-size: var(--text-md); }
 .placeName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -54,6 +75,7 @@
 
 @media (pointer: coarse) {
   .event[data-editable="true"] > :is(.time, .title, .flight) { margin-right: 52px; }
+  .refBadge { min-height: var(--tap); padding-inline: var(--space-3); }
 }
 
 @media print {

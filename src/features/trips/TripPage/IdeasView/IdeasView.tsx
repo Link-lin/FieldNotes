@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { IDEA_TYPES, type IdeaType, type PlanItemDTO, type TripDetailDTO, type TripIdeaDTO } from "@/shared/dto";
 import { providerLabel } from "@/shared/map-links";
 import { formatMoney, PAID_AMOUNT_PATTERN, trimAmount } from "@/shared/money";
+import { parsePastedIdeaLink } from "@/shared/quick-add";
 import { dateRange } from "@/shared/time";
 import { Banner } from "@/components/ui/Banner/Banner";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
@@ -72,6 +73,8 @@ export function IdeasView({
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState(defaultCurrency);
   const [notes, setNotes] = useState("");
+  const [links, setLinks] = useState<Array<{ label: string; url: string }>>([]);
+  const [linkDraft, setLinkDraft] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -104,13 +107,71 @@ export function IdeasView({
 
   const fid = (name: string) => `${idPrefix}-${name}`;
 
+  function applyPastedUrl(rawUrl: string, fromTitleField: boolean): boolean {
+    const parsed = parsePastedIdeaLink(rawUrl);
+    if (!parsed) return false;
+    setLinks((prev) =>
+      prev.some((l) => l.url === parsed.url) ? prev : [...prev, { label: parsed.label, url: parsed.url }].slice(0, 20),
+    );
+    if (fromTitleField || !title.trim()) {
+      setTitle(parsed.suggestedTitle);
+    }
+    if (parsed.suggestedLocation && !location.trim()) {
+      setLocation(parsed.suggestedLocation);
+    }
+    return true;
+  }
+
+  function handleTitlePaste(e: React.ClipboardEvent<HTMLInputElement>) {
+    const pasted = e.clipboardData.getData("text");
+    if (!pasted) return;
+    if (applyPastedUrl(pasted, !title.trim())) {
+      e.preventDefault();
+    }
+  }
+
+  function handleLinkDraftAdd() {
+    if (!linkDraft.trim()) return;
+    if (!applyPastedUrl(linkDraft, false)) {
+      setAddError("Use a valid http:// or https:// link.");
+      return;
+    }
+    setAddError(null);
+    setLinkDraft("");
+  }
+
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
     if (!canEdit || adding) return;
     setAddError(null);
 
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle) {
+    let effectiveTitle = title.trim();
+    let effectiveLocation = location.trim();
+    let effectiveLinks = links;
+
+    const urlFromTitle = parsePastedIdeaLink(effectiveTitle);
+    if (urlFromTitle) {
+      effectiveTitle = urlFromTitle.suggestedTitle;
+      if (urlFromTitle.suggestedLocation && !effectiveLocation) effectiveLocation = urlFromTitle.suggestedLocation;
+      if (!effectiveLinks.some((l) => l.url === urlFromTitle.url)) {
+        effectiveLinks = [...effectiveLinks, { label: urlFromTitle.label, url: urlFromTitle.url }].slice(0, 20);
+      }
+    }
+    if (linkDraft.trim()) {
+      const urlFromDraft = parsePastedIdeaLink(linkDraft.trim());
+      if (!urlFromDraft) {
+        setAddError("Use a valid http:// or https:// link.");
+        document.getElementById(fid("link"))?.focus();
+        return;
+      }
+      if (!effectiveTitle) effectiveTitle = urlFromDraft.suggestedTitle;
+      if (urlFromDraft.suggestedLocation && !effectiveLocation) effectiveLocation = urlFromDraft.suggestedLocation;
+      if (!effectiveLinks.some((l) => l.url === urlFromDraft.url)) {
+        effectiveLinks = [...effectiveLinks, { label: urlFromDraft.label, url: urlFromDraft.url }].slice(0, 20);
+      }
+    }
+
+    if (!effectiveTitle) {
       setAddError("Give the idea a title.");
       document.getElementById(fid("title"))?.focus();
       return;
@@ -125,9 +186,10 @@ export function IdeasView({
     setAdding(true);
     const res = await api<TripIdeaDTO>("POST", `/api/trips/${trip.id}/ideas`, {
       type,
-      title: trimmedTitle,
-      location: location.trim() || null,
+      title: effectiveTitle,
+      location: effectiveLocation || null,
       notes: notes.trim() || null,
+      links: effectiveLinks,
       estimatedPrice: trimmedAmount ? { amount: trimmedAmount, currency } : null,
     });
     setAdding(false);
@@ -141,6 +203,8 @@ export function IdeasView({
     setLocation("");
     setAmount("");
     setNotes("");
+    setLinks([]);
+    setLinkDraft("");
     router.refresh();
     toast({ message: `Saved "${res.data.title}" to Ideas.`, quiet: true });
     requestAnimationFrame(() => document.getElementById(fid("title"))?.focus());
@@ -307,8 +371,13 @@ export function IdeasView({
                   <input
                     id={fid("title")}
                     value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Matsumoto Shave Ice, sunset kayak…"
+                    onPaste={handleTitlePaste}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (/^https?:\/\/\S+$/i.test(val.trim()) && applyPastedUrl(val, true)) return;
+                      setTitle(val);
+                    }}
+                    placeholder="Matsumoto Shave Ice, or paste a map link…"
                     maxLength={200}
                     data-idea-write
                   />
@@ -353,6 +422,48 @@ export function IdeasView({
                   />
                 </Field>
               </div>
+              <Field label="Link (optional)" htmlFor={fid("link")}>
+                <div className={styles.linkInputRow}>
+                  <input
+                    id={fid("link")}
+                    type="url"
+                    value={linkDraft}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData.getData("text");
+                      if (pasted && applyPastedUrl(pasted, false)) {
+                        e.preventDefault();
+                        setLinkDraft("");
+                      }
+                    }}
+                    onChange={(e) => setLinkDraft(e.target.value)}
+                    placeholder="https://maps.google.com/… or website"
+                    maxLength={2048}
+                    data-idea-write
+                  />
+                  {linkDraft.trim() ? (
+                    <Button type="button" variant="outline" className={styles.compactBtn} onClick={handleLinkDraftAdd}>
+                      Attach link
+                    </Button>
+                  ) : null}
+                </div>
+              </Field>
+              {links.length > 0 ? (
+                <div className={styles.linkChips} aria-label="Attached links">
+                  {links.map((l) => (
+                    <span key={l.url} className={styles.linkChip} data-idea-link-chip>
+                      <span>{l.label}</span>
+                      <button
+                        type="button"
+                        className={styles.linkChipRemove}
+                        aria-label={`Remove ${l.label} link`}
+                        onClick={() => setLinks((prev) => prev.filter((item) => item.url !== l.url))}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               <Field label="Notes" htmlFor={fid("notes")}>
                 <textarea
                   id={fid("notes")}

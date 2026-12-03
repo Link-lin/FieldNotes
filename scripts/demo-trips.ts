@@ -698,7 +698,7 @@ export function demoTrips(today: string): TripSpec[] {
     items: [],
   };
 
-  // Happening now (yesterday to tomorrow): the Travelling now tile and ticket, and Up next during a trip.
+  // Happening now (yesterday to tomorrow): the Travelling now tile and ticket, TodayFocusCard, and Up next during a trip.
   const kd0 = (n: number) => addDays(today, n);
   const kauai: TripSpec = {
     owner: "you",
@@ -709,6 +709,34 @@ export function demoTrips(today: string): TripSpec[] {
     timeZone: HAWAII_ZONE,
     budget: null,
     ownerPoint: { latitude: 22.07, longitude: -159.5 },
+    dayNotes: {
+      [kd0(0)]: {
+        title: "North Shore & Waimea",
+        note: "Sunrise at Kalalau first; keep afternoon open for Hanalei beaches before dinner.",
+      },
+    },
+    ideas: [
+      {
+        type: "activity",
+        title: "Queen's Bath overlook trail",
+        location: "Princeville, Kauaʻi",
+        links: [
+          {
+            label: "Google Maps",
+            url: "https://www.google.com/maps/place/Queen's+Bath/@22.22660,-159.48560,17z",
+          },
+        ],
+        ai: false,
+      },
+      {
+        type: "meal",
+        title: "Wishing Well Shave Ice",
+        location: "Hanalei, HI",
+        links: [{ label: "Apple Maps", url: "https://maps.apple.com/?ll=22.20330,-159.50050" }],
+        estimatedPrice: { amount: "18.00", currency: "USD" },
+        ai: true,
+      },
+    ],
     viewers: [],
     items: [
       {
@@ -719,6 +747,24 @@ export function demoTrips(today: string): TripSpec[] {
         time: "14:00",
         bookingStatus: "booked",
         price: usd("210.00"),
+      },
+      {
+        type: "lodging",
+        title: "1 Hotel Hanalei Bay",
+        location: "5520 Ka Haku Rd, Princeville, HI 96722",
+        mapUrl: "22.21220, -159.49790",
+        date: kd0(-1),
+        time: "15:00",
+        durationMinutes: 2880,
+        bookingStatus: "booked",
+        confirmationRef: "1HB-782419",
+        price: usd("680.00", "quote"),
+        links: [
+          {
+            label: "Confirmation email & PDF (Gmail)",
+            url: "https://mail.google.com/mail/u/0/#inbox/190a998877665544",
+          },
+        ],
       },
       {
         type: "activity",
@@ -734,6 +780,7 @@ export function demoTrips(today: string): TripSpec[] {
         type: "meal",
         title: "Dinner at Hanalei Dolphin",
         location: "Hanalei Dolphin, Hanalei",
+        mapUrl: "22.20390, -159.49940",
         date: kd0(0),
         time: "18:00",
         bookingStatus: "needs_booking",

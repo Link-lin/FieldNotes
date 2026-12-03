@@ -818,6 +818,86 @@ describe("GMAIL-6 & AI Prep/Ideas proposals end-to-end", () => {
       plannedPrice: { amount: "10", currency: "USD", label: "estimate", source: "owner" },
     });
   });
+
+  it("applies AI promote_idea with Google Maps coordinates pinned and Amap links kept unpinned for MAP-2", async () => {
+    const owner = await makeActor("owner@example.com", "Link");
+    session.actor = owner;
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+
+    const googleIdeaRes = await ideasRoute.POST(
+      req("POST", `/api/trips/${trip.id}/ideas`, {
+        type: "activity",
+        title: "Fushimi Inari",
+        location: "Fushimi, Kyoto",
+        links: [
+          {
+            label: "Google Maps",
+            url: "https://www.google.com/maps/place/Fushimi+Inari/@34.96710,135.77270,17z?entry=ttu",
+          },
+        ],
+      }),
+      { params: Promise.resolve({ tripId: trip.id }) },
+    );
+    const googleIdea = (await googleIdeaRes.json()) as TripIdeaDTO;
+
+    const amapIdeaRes = await ideasRoute.POST(
+      req("POST", `/api/trips/${trip.id}/ideas`, {
+        type: "activity",
+        title: "The Bund",
+        location: "Waitan, Shanghai",
+        links: [{ label: "Amap", url: "https://amap.com/place/B00155" }],
+      }),
+      { params: Promise.resolve({ tripId: trip.id }) },
+    );
+    const amapIdea = (await amapIdeaRes.json()) as TripIdeaDTO;
+
+    aiQueue.push(
+      responsesToolCall("call_promote_links", "propose_changes", {
+        summary: "Promote both map-linked ideas",
+        ops: [
+          {
+            kind: "promote_idea",
+            ideaId: googleIdea.id,
+            localDate: "2026-11-16",
+            localTime: "09:00",
+            bookingStatus: "not_required",
+          },
+          {
+            kind: "promote_idea",
+            ideaId: amapIdea.id,
+            localDate: "2026-11-16",
+            localTime: "15:00",
+            bookingStatus: "not_required",
+          },
+        ],
+      }),
+      responsesText("Promoted both ideas onto Day 2."),
+    );
+
+    const chatRes = await chatRoute.POST(
+      req("POST", `/api/trips/${trip.id}/chat`, { message: "Schedule both ideas" }),
+      { params: Promise.resolve({ tripId: trip.id }) },
+    );
+    const events = await readSseEvents(chatRes);
+    const proposal = events.find((e) => e.type === "proposal")!.proposal as TripProposalDTO;
+
+    const applyRes = await applyProposalRoute.POST(
+      req("POST", `/api/trips/${trip.id}/proposals/${proposal.id}/apply`, {}),
+      { params: Promise.resolve({ tripId: trip.id, proposalId: proposal.id }) },
+    );
+    expect(applyRes.status).toBe(200);
+
+    const detail = await getTripDetail(testDb(), owner, trip.id, NOW);
+    const fushimi = detail.items.find((i) => i.title === "Fushimi Inari")!;
+    expect(fushimi.mapUrl).toBe("https://www.google.com/maps/place/Fushimi+Inari/@34.96710,135.77270,17z");
+    expect(fushimi.coordinates).toEqual({ latitude: 34.9671, longitude: 135.7727, source: "map_link" });
+
+    // Amap link stays in item.links and stays unpinned so MAP-2 auto-pinning on location is not suppressed
+    const bund = detail.items.find((i) => i.title === "The Bund")!;
+    expect(bund.links).toEqual([{ label: "Amap", url: "https://amap.com/place/B00155" }]);
+    expect(bund.mapUrl).toBeNull();
+    expect(bund.coordinates).toBeNull();
+  });
 });
 
 describe("Opt-in Booking-Due Email Reminders (BOOK-5..6)", () => {
@@ -1187,5 +1267,56 @@ describe("Opt-in Booking-Due Email Reminders (BOOK-5..6)", () => {
     });
     expect(afterUnlock).toEqual({ usersEmailed: 1, itemsReminded: 1, failed: 0 });
     expect(sent).toHaveLength(2);
+  });
+
+  it("extracts map_url and coordinates (pin_source = null) when promoting an idea with a Google Maps link (IDEA-3)", async () => {
+    const owner = await makeActor("owner@example.com", "Link");
+    session.actor = owner;
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+
+    const createRes = await ideasRoute.POST(
+      req("POST", `/api/trips/${trip.id}/ideas`, {
+        type: "activity",
+        title: "Kiyomizu-dera",
+        location: "Higashiyama, Kyoto",
+        links: [
+          { label: "Website", url: "https://www.kiyomizudera.or.jp/" },
+          {
+            label: "Google Maps",
+            url: "https://www.google.com/maps/place/Kiyomizu-dera/@34.99490,135.78500,17z?utm_source=ig&entry=ttu",
+          },
+        ],
+      }),
+      { params: Promise.resolve({ tripId: trip.id }) },
+    );
+    expect(createRes.status).toBe(201);
+    const createdIdea = (await createRes.json()) as TripIdeaDTO;
+
+    const promoteRes = await ideaPromoteRoute.POST(
+      req("POST", `/api/trips/${trip.id}/ideas/${createdIdea.id}/promote`, {
+        localDate: "2026-11-16",
+        localTime: "10:00",
+      }),
+      { params: Promise.resolve({ tripId: trip.id, ideaId: createdIdea.id }) },
+    );
+    expect(promoteRes.status).toBe(201);
+    const promoted = (await promoteRes.json()) as { item: PlanItemDTO; deletedIdeaId: string };
+    expect(promoted.deletedIdeaId).toBe(createdIdea.id);
+    expect(promoted.item.mapUrl).toBe("https://www.google.com/maps/place/Kiyomizu-dera/@34.99490,135.78500,17z");
+    expect(promoted.item.coordinates).toEqual({
+      latitude: 34.9949,
+      longitude: 135.785,
+      source: "map_link",
+    });
+
+    const row = await testDb()
+      .selectFrom("plan_items")
+      .select(["map_url", "latitude", "longitude", "pin_source"])
+      .where("id", "=", promoted.item.id)
+      .executeTakeFirstOrThrow();
+    expect(row.map_url).toBe("https://www.google.com/maps/place/Kiyomizu-dera/@34.99490,135.78500,17z");
+    expect(row.latitude).toBe("34.99490");
+    expect(row.longitude).toBe("135.78500");
+    expect(row.pin_source).toBeNull();
   });
 });

@@ -22,11 +22,16 @@ import type { MapFocusStore } from "../map-focus";
 import { km } from "../StopList/StopList";
 import { buildThemeMapStyle, vectorMapTransformRequest } from "./mapStyles";
 import {
+  buildRouteRuns,
   clampEdgePointerPosition,
   clusterPins,
-  computeLabelVisibility,
+  computeRouteChevrons,
   fitPaddingForWidth,
+  layoutDayPins,
+  placePinLabels,
+  SAME_VENUE_KM,
   type ClusteredPin,
+  type DayPin,
 } from "./pin-layout";
 import styles from "./VectorDayMap.module.css";
 
@@ -35,7 +40,6 @@ const MAX_ZOOM = 17.5;
 const SINGLE_STOP_ZOOM = 12.8;
 const FIT_MAX_ZOOM = 13.8;
 const FOCUS_STOP_ZOOM = 13.8;
-const SAME_VENUE_KM = 0.15;
 const DWELL_MS = 200;
 const SWITCH_MS = 120;
 const LEAVE_MS = 320;
@@ -60,9 +64,7 @@ function unwrapLon(lon: number, refLon: number): number {
 
 function buildRouteGeoJson(stops: readonly Stop[]): GeoJSON.FeatureCollection<GeoJSON.LineString> {
   const features: GeoJSON.Feature<GeoJSON.LineString>[] = [];
-  let run: Stop[] = [];
-  const flush = () => {
-    if (run.length < 2) return;
+  for (const run of buildRouteRuns(stops)) {
     const coords: [number, number][] = [];
     let prevLon = run[0]!.lon;
     for (const s of run) {
@@ -75,20 +77,7 @@ function buildRouteGeoJson(stops: readonly Stop[]): GeoJSON.FeatureCollection<Ge
       properties: { day: run[0]!.day },
       geometry: { type: "LineString", coordinates: coords },
     });
-  };
-  for (const s of stops) {
-    if (s.flight) {
-      flush();
-      run = [];
-      continue;
-    }
-    if (run.length && run[run.length - 1]!.day !== s.day) {
-      flush();
-      run = [];
-    }
-    run.push(s);
   }
-  flush();
   return { type: "FeatureCollection", features };
 }
 
@@ -129,6 +118,7 @@ function initialCameraFor(
  */
 export function VectorDayMap({
   stops,
+  isSingleDay = false,
   focus,
   onPin,
   onTileFailed,
@@ -136,6 +126,7 @@ export function VectorDayMap({
   vectorGlyphsUrl,
 }: {
   stops: Stop[];
+  isSingleDay?: boolean;
   focus: MapFocusStore;
   onPin: (id: string) => void;
   onTileFailed?: () => void;
@@ -464,9 +455,17 @@ export function VectorDayMap({
   const onMap = (q: { x: number; y: number }) => q.x >= -16 && q.x <= mapW + 16 && q.y >= -16 && q.y <= mapH + 16;
   const pts = projected.filter(onMap);
   const away = projected.filter((q) => !onMap(q));
-  const pr = stops.length > 5 ? 11 : 14;
+  const pr = isSingleDay ? 10 : stops.length > 5 ? 11 : 14;
 
-  const shown = clusterPins(pts, pr, mapW);
+  const shown: DayPin[] = isSingleDay
+    ? layoutDayPins(pts, pr, mapW, mapH)
+    : clusterPins(pts, pr, mapW).map((p) => ({ ...p, anchorX: p.x, anchorY: p.y, displaced: false }));
+
+  const projectedById = new Map(projected.map((p) => [p.s.id, { x: p.x, y: p.y }]));
+  const projectedRuns = buildRouteRuns(stops).map((run) =>
+    run.map((s) => projectedById.get(s.id)).filter((pt): pt is { x: number; y: number } => pt !== undefined),
+  );
+  const chevrons = viewport.w > 0 ? computeRouteChevrons(projectedRuns, shown, mapW, mapH) : [];
 
   const nearestKm = (s: Stop) => {
     const refList = pts.length ? pts : projected;
@@ -498,7 +497,7 @@ export function VectorDayMap({
     };
   });
 
-  const labelOn = computeLabelVisibility(
+  const labelPlacements = placePinLabels(
     shown,
     mapW,
     mapH,
@@ -574,11 +573,34 @@ export function VectorDayMap({
       <div className={styles.stage} role="group" aria-label="Interactive vector street and terrain map of stops.">
         <div ref={containerRef} className={styles.mapCanvas} />
         <div ref={overlayRef} className={styles.overlay}>
+          {viewport.w > 0 && (chevrons.length > 0 || shown.some((d) => d.displaced)) ? (
+            <svg className={styles.routeOverlay} viewBox={`0 0 ${mapW} ${mapH}`} aria-hidden="true">
+              {chevrons.map((c, idx) => (
+                <g
+                  key={`chevron-${idx}`}
+                  transform={`translate(${c.x.toFixed(1)} ${c.y.toFixed(1)}) rotate(${c.angleDeg.toFixed(1)})`}
+                >
+                  <path className={styles.chevronHalo} d="M -4.5 -4 L 3 0 L -4.5 4" />
+                  <path className={styles.chevron} d="M -4.5 -4 L 3 0 L -4.5 4" />
+                </g>
+              ))}
+              {shown.map((d) =>
+                d.displaced ? (
+                  <g key={`leader-${d.together[0]!.id}`}>
+                    <line className={styles.leaderHalo} x1={d.anchorX} y1={d.anchorY} x2={d.x} y2={d.y} />
+                    <line className={styles.leaderLine} x1={d.anchorX} y1={d.anchorY} x2={d.x} y2={d.y} />
+                    <circle className={styles.anchorDot} cx={d.anchorX} cy={d.anchorY} r={3} />
+                  </g>
+                ) : null,
+              )}
+            </svg>
+          ) : null}
           {viewport.w > 0 &&
             shown.map((d, ix) => {
               const leadStop = d.together[0]!;
               const size = d.r * 2;
-              const fontSize = d.text.length > 3 ? 9.5 : d.text.length > 2 ? 10 : pr > 12 ? 13 : 11;
+              const fontSize = d.text.length > 3 ? 9 : d.text.length > 2 ? 9.5 : pr <= 10 ? 10.5 : pr > 12 ? 13 : 11;
+              const placement = labelPlacements[ix]!;
               return (
                 <button
                   key={leadStop.id}
@@ -611,12 +633,8 @@ export function VectorDayMap({
                   >
                     {d.text}
                   </span>
-                  {labelOn[ix] ? (
-                    <span
-                      className={styles.pinLabel}
-                      style={d.right ? { left: "calc(100% + 8px)" } : { right: "calc(100% + 8px)" }}
-                      aria-hidden="true"
-                    >
+                  {placement.visible ? (
+                    <span className={styles.pinLabel} data-label-side={placement.side} aria-hidden="true">
                       {d.label}
                     </span>
                   ) : null}

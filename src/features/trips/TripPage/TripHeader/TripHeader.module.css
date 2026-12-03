@@ -21,12 +21,53 @@
   align-content: start;
 }
 
+.topRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
 .back {
   justify-self: start;
   text-decoration: none;
   color: var(--ink-2);
   border-bottom: 1px solid transparent;
   padding: 4px 0;
+}
+
+.paletteTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: var(--stroke) solid var(--control-border);
+  background: var(--surface-inset);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: border-color var(--dur-fast), color var(--dur-fast);
+}
+
+.paletteTrigger:hover {
+  border-color: var(--ink-2);
+  color: var(--ink);
+}
+
+.paletteTrigger:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+
+.paletteKbd {
+  font: inherit;
+  color: var(--ink-3);
+}
+
+@media (max-width: 760px) {
+  .paletteTrigger {
+    display: none;
+  }
 }
 
 .back:hover {

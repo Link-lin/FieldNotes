@@ -79,6 +79,19 @@ export type AiChatPanelProps =
 type ProposalBadge = { summary: string; count: number };
 type UndoState = "idle" | "undoing" | "undone" | "error";
 type StreamErrorState = { message: string; retryPrompt?: string };
+type ToolStep = { id: number; step: string; detail: string; count?: number; done: boolean };
+
+function appendToolStep(prev: ToolStep[], event: { step: string; detail: string; count?: number }): ToolStep[] {
+  const completed = prev.map((s) => (s.done ? s : { ...s, done: true }));
+  const last = completed[completed.length - 1];
+  if (last && last.step === event.step && last.detail === event.detail) {
+    return [...completed.slice(0, -1), { ...last, count: event.count ?? last.count, done: false }];
+  }
+  return [
+    ...completed,
+    { id: completed.length + 1, step: event.step, detail: event.detail, count: event.count, done: false },
+  ];
+}
 
 const EMPTY_PLAN_STARTERS = [
   "5 days in Kyoto this spring",
@@ -202,7 +215,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [streamingText, setStreamingText] = useState("");
-  const [toolStatus, setToolStatus] = useState<string | null>(null);
+  const [toolSteps, setToolSteps] = useState<ToolStep[]>([]);
   const [liveReceipts, setLiveReceipts] = useState<DirectChangeReceipt[]>([]);
   const [liveProposal, setLiveProposal] = useState<ProposalBadge | null>(null);
   const [proposalMetaById, setProposalMetaById] = useState<Record<string, ProposalBadge>>({});
@@ -321,7 +334,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
     const el = threadRef.current;
     if (!el || !stickToBottomRef.current) return;
     el.scrollTop = el.scrollHeight;
-  }, [messageCount, streamingText, toolStatus, liveReceipts.length, liveProposal, streaming]);
+  }, [messageCount, streamingText, toolSteps, liveReceipts.length, liveProposal, streaming]);
 
   function onThreadScroll() {
     const el = threadRef.current;
@@ -396,7 +409,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
     setStreaming(true);
     streamingRef.current = true;
     setStreamingText("");
-    setToolStatus(null);
+    setToolSteps([]);
     setLiveReceipts([]);
     setLiveProposal(null);
     stickToBottomRef.current = true;
@@ -432,9 +445,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
             if (event.type === "token") {
               turn.text += event.text;
               setStreamingText(turn.text);
-              setToolStatus(null);
+              setToolSteps((prev) => (prev.some((s) => !s.done) ? prev.map((s) => ({ ...s, done: true })) : prev));
             } else if (event.type === "tool_status") {
-              setToolStatus(event.label);
+              setToolSteps((prev) => appendToolStep(prev, event));
             } else if (event.type === "direct_change") {
               turn.receipts = [...turn.receipts, event.receipt];
               setLiveReceipts(turn.receipts);
@@ -472,7 +485,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
                     };
               commitTripMessages((prev) => [...prev, finalMsg]);
               setStreamingText("");
-              setToolStatus(null);
+              setToolSteps([]);
               setLiveReceipts([]);
               setLiveProposal(null);
             } else if (event.type === "gmail_expired") {
@@ -489,7 +502,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
       if (abortRef.current === controller) abortRef.current = null;
       streamingRef.current = false;
       setStreaming(false);
-      setToolStatus(null);
+      setToolSteps([]);
 
       const hasPartial = Boolean(turn.text.trim() || turn.receipts.length > 0 || turn.proposal);
       if (!res.ok && !res.aborted) {
@@ -556,9 +569,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
           if (event.type === "token") {
             draftTurn.text += event.text;
             setStreamingText(draftTurn.text);
-            setToolStatus(null);
+            setToolSteps((prev) => (prev.some((s) => !s.done) ? prev.map((s) => ({ ...s, done: true })) : prev));
           } else if (event.type === "tool_status") {
-            setToolStatus(event.label);
+            setToolSteps((prev) => appendToolStep(prev, event));
           } else if (event.type === "draft_proposal") {
             const badge: ProposalBadge = { summary: event.summary, count: event.ops.length };
             draftTurn.proposal = badge;
@@ -576,7 +589,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
             }
             props.onMessagesChange([...nextMessages, { role: "assistant", content }]);
             setStreamingText("");
-            setToolStatus(null);
+            setToolSteps([]);
             setLiveProposal(null);
           } else if (event.type === "gmail_expired") {
             setExpiredMidTurn(event.message);
@@ -592,7 +605,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
     if (abortRef.current === controller) abortRef.current = null;
     streamingRef.current = false;
     setStreaming(false);
-    setToolStatus(null);
+    setToolSteps([]);
 
     const hasPartial = Boolean(draftTurn.text.trim() || draftTurn.proposal);
     if (!res.ok && !res.aborted) {
@@ -970,10 +983,23 @@ export function AiChatPanel(props: AiChatPanelProps) {
 
         {streaming ? (
           <article className={styles.turn} data-role="assistant" aria-live="polite" aria-label="AI Planner replying">
-            {toolStatus ? (
-              <div className={styles.toolPill} role="status">
-                <span className={styles.pulseDot} aria-hidden="true" />
-                <span>{toolStatus}</span>
+            {toolSteps.length > 0 ? (
+              <div className={styles.toolStepStrip} role="status" aria-live="polite" data-tool-steps>
+                {toolSteps.map((step) => (
+                  <span key={step.id} className={styles.toolPill} data-done={step.done ? "true" : undefined}>
+                    {step.done ? (
+                      <span className={styles.toolDoneIcon} aria-hidden="true">
+                        <CheckIcon />
+                      </span>
+                    ) : (
+                      <span className={styles.pulseDot} aria-hidden="true" />
+                    )}
+                    <span>{step.detail}</span>
+                    {step.count !== undefined ? (
+                      <span className={cx("mono", styles.toolCount)}>{step.count}</span>
+                    ) : null}
+                  </span>
+                ))}
               </div>
             ) : null}
 
@@ -981,7 +1007,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
               <div className={styles.bubble} data-role="assistant">
                 <MessageBody content={streamingText} streaming />
               </div>
-            ) : !toolStatus ? (
+            ) : toolSteps.length === 0 ? (
               <div className={styles.toolPill} role="status">
                 <span className={styles.pulseDot} aria-hidden="true" />
                 <span>Thinking…</span>

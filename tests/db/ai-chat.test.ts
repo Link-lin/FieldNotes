@@ -1033,4 +1033,115 @@ describe("/api/ai/chat/draft, extended POST /api/trips, cascade delete, and rate
     expect(limited.status).toBe(429);
     expect((await limited.json()).error.code).toBe("rate_limited");
   });
+
+  it("emits tool_status SSE frames before tool execution across trip and draft chat turns (CHAT-8)", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    session.actor = owner;
+
+    // Trip chat: apply_small_change + propose_changes (including completed-output fallback without output_item.added)
+    queue.push(
+      responsesToolCall("call_small", "apply_small_change", {
+        action: "add_item",
+        summary: "Add morning coffee",
+        item: {
+          type: "meal",
+          title: "Arsicault Coffee",
+          localDate: "2026-11-16",
+          localTime: "09:00",
+          bookingStatus: "not_required",
+        },
+      }),
+      (_req, res) =>
+        writeResponsesEvents(res, [
+          {
+            event: "response.completed",
+            data: {
+              type: "response.completed",
+              response: {
+                output: [
+                  {
+                    type: "function_call",
+                    call_id: "call_prop_completed",
+                    name: "propose_changes",
+                    arguments: JSON.stringify({
+                      summary: "Add afternoon walk",
+                      ops: [
+                        {
+                          kind: "add_item",
+                          item: {
+                            type: "activity",
+                            title: "Presidio Walk",
+                            localDate: "2026-11-16",
+                            localTime: "14:00",
+                            bookingStatus: "not_required",
+                          },
+                        },
+                      ],
+                    }),
+                  },
+                ],
+              },
+            },
+          },
+        ]),
+      responsesText("Done!"),
+    );
+
+    const tripRes = await chatRoute.POST(
+      req("POST", { message: "Add coffee and propose a walk" }),
+      ctx({ tripId: trip.id }),
+    );
+    expect(tripRes.status).toBe(200);
+    const tripEvents = await readSseEvents(tripRes);
+
+    const applyingIdx = tripEvents.findIndex(
+      (e) => e.type === "tool_status" && e.step === "applying_change" && e.detail === "Updating itinerary…",
+    );
+    const directIdx = tripEvents.findIndex((e) => e.type === "direct_change");
+    const stagingIdx = tripEvents.findIndex(
+      (e) =>
+        e.type === "tool_status" &&
+        e.step === "staging_proposal" &&
+        e.detail === "Staging proposed changes on itinerary…",
+    );
+    const proposalIdx = tripEvents.findIndex((e) => e.type === "proposal");
+    expect(applyingIdx).toBeGreaterThanOrEqual(0);
+    expect(directIdx).toBeGreaterThan(applyingIdx);
+    expect(stagingIdx).toBeGreaterThan(directIdx);
+    expect(proposalIdx).toBeGreaterThan(stagingIdx);
+
+    // Draft chat (/trips/new): updating_draft emitted before draft_proposal
+    queue.push(
+      responsesToolCall("call_draft", "propose_changes", {
+        summary: "Draft Kyoto starter",
+        ops: [
+          {
+            kind: "set_trip_details",
+            title: "Kyoto Autumn",
+            destination: "Kyoto, Japan",
+            startDate: "2026-11-15",
+            endDate: "2026-11-18",
+            timeZone: "Asia/Tokyo",
+          },
+        ],
+      }),
+      responsesText("Drafted Kyoto."),
+    );
+
+    const draftRes = await draftRoute.POST(
+      req("POST", {
+        messages: [{ role: "user", content: "Plan 3 days in Kyoto" }],
+        draftTrip: {},
+        draftItems: [],
+      }),
+    );
+    expect(draftRes.status).toBe(200);
+    const draftEvents = await readSseEvents(draftRes);
+    const draftStatusIdx = draftEvents.findIndex(
+      (e) => e.type === "tool_status" && e.step === "updating_draft" && e.detail === "Updating draft trip preview…",
+    );
+    const draftPropIdx = draftEvents.findIndex((e) => e.type === "draft_proposal");
+    expect(draftStatusIdx).toBeGreaterThanOrEqual(0);
+    expect(draftPropIdx).toBeGreaterThan(draftStatusIdx);
+  });
 });
