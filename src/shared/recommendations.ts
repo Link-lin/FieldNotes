@@ -1,5 +1,5 @@
 import type { IdeaType, PlanItemDTO, TripIdeaDTO, TripSummaryDTO } from "./dto";
-import { parseWebUrl, providerLabel } from "./map-links";
+import { parseMapUrl, providerLabel } from "./map-links";
 
 /**
  * Pure place-link sanitizer and clean recommendations formatter (DASH-9).
@@ -13,7 +13,8 @@ const MAX_LINK_LABEL_CHARS = 80;
 export type PublicLink = { label: string; url: string };
 
 /**
- * Returns true if `url` points to Gmail (`mail.google.com` or `*.mail.google.com`).
+ * Returns true if `url` points to Gmail (`mail.google.com` or `*.mail.google.com`),
+ * including trailing-dot FQDN forms (`mail.google.com.`).
  * Personal Gmail booking deep links must never leak into duplicated trips or shared recommendations.
  */
 export function isPrivateGmailLink(url: string): boolean {
@@ -22,7 +23,7 @@ export function isPrivateGmailLink(url: string): boolean {
   if (!trimmed) return false;
   try {
     const parsed = new URL(trimmed);
-    const host = parsed.hostname.toLowerCase();
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
     return host === "mail.google.com" || host.endsWith(".mail.google.com");
   } catch {
     return false;
@@ -34,10 +35,12 @@ function cleanSingleLine(value: string): string {
 }
 
 /**
- * Filters `links` down to valid `http:`/`https:` links with no userinfo and no private Gmail links,
- * deduplicating by canonical URL and capping at 20 entries.
- * When `mapUrl` is provided and `includeMapUrlAsLink` is not false, appends `mapUrl` if valid,
- * non-Gmail, not already present, and under the 20-link cap.
+ * Filters `links` strictly down to recognized public map-provider `https:` URLs
+ * (`Google Maps`, `Apple Maps`, `OpenStreetMap`, `Amap`, `Baidu Maps`) with no userinfo
+ * and no private Gmail links, stripping tracking parameters, deduplicating, and capping at 20 entries.
+ * Arbitrary non-map web/PDF/booking URLs are always dropped.
+ * When `mapUrl` is provided and `includeMapUrlAsLink` is not false, appends `mapUrl` if it is a
+ * recognized public map URL, not already present, and under the 20-link cap.
  */
 export function sanitizePublicLinks(
   links: ReadonlyArray<{ label: string; url: string }>,
@@ -52,30 +55,26 @@ export function sanitizePublicLinks(
     if (!entry || typeof entry.url !== "string") continue;
     const trimmedUrl = entry.url.trim();
     if (!trimmedUrl || isPrivateGmailLink(trimmedUrl)) continue;
-    const parsed = parseWebUrl(trimmedUrl);
-    if (!parsed) continue;
-    const key = parsed.toString();
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const cleaned = parseMapUrl(trimmedUrl);
+    if (!cleaned || isPrivateGmailLink(cleaned)) continue;
+    if (seen.has(cleaned)) continue;
+    seen.add(cleaned);
 
     const rawLabel = typeof entry.label === "string" ? cleanSingleLine(entry.label) : "";
-    const fallbackLabel = providerLabel(trimmedUrl) ?? parsed.hostname;
+    const fallbackLabel = providerLabel(cleaned) ?? "Map";
     const label = (rawLabel || fallbackLabel).slice(0, MAX_LINK_LABEL_CHARS);
-    result.push({ label, url: trimmedUrl });
+    result.push({ label, url: cleaned });
   }
 
   const includeMap = options?.includeMapUrlAsLink ?? true;
   if (includeMap && typeof mapUrl === "string" && result.length < MAX_PUBLIC_LINKS) {
     const trimmedMap = mapUrl.trim();
     if (trimmedMap && !isPrivateGmailLink(trimmedMap)) {
-      const parsedMap = parseWebUrl(trimmedMap);
-      if (parsedMap) {
-        const key = parsedMap.toString();
-        if (!seen.has(key)) {
-          seen.add(key);
-          const label = (providerLabel(trimmedMap) ?? "Map").slice(0, MAX_LINK_LABEL_CHARS);
-          result.push({ label, url: trimmedMap });
-        }
+      const cleanedMap = parseMapUrl(trimmedMap);
+      if (cleanedMap && !isPrivateGmailLink(cleanedMap) && !seen.has(cleanedMap)) {
+        seen.add(cleanedMap);
+        const label = (providerLabel(cleanedMap) ?? "Map").slice(0, MAX_LINK_LABEL_CHARS);
+        result.push({ label, url: cleanedMap });
       }
     }
   }
@@ -155,9 +154,14 @@ export function formatCleanRecommendations(
     }
   }
 
+  const sortedIdeas = ideas
+    .map((idea, index) => ({ idea, index }))
+    .sort((a, b) => b.idea.starCount - a.idea.starCount || a.index - b.index)
+    .map((entry) => entry.idea);
+
   const ideaEntries: string[][] = [];
   const seenIdeaTitles = new Set<string>();
-  for (const idea of ideas) {
+  for (const idea of sortedIdeas) {
     const normTitle = normalizePlaceTitle(idea.title);
     if (!normTitle || allSeenTitles.has(normTitle) || seenIdeaTitles.has(normTitle)) continue;
     seenIdeaTitles.add(normTitle);

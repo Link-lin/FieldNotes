@@ -30,7 +30,7 @@ import { matchDestination } from "@/server/modules/places/catalog";
 import { proposedItemToItemInput } from "@/shared/ai-chat";
 import type { FieldError, IdeaType, TripDayNoteDTO, TripDetailDTO, TripSummaryDTO } from "@/shared/dto";
 import { buildTripIcs, icsFilename } from "@/shared/ics";
-import { coordinatesFromMapUrl, firstMapUrl, firstPinnableMapUrl, parseHttpsUrl } from "@/shared/map-links";
+import { coordinatesFromMapUrl, firstMapUrl, firstPinnableMapUrl, parseMapUrl } from "@/shared/map-links";
 import { trimAmount } from "@/shared/money";
 import { isPrivateGmailLink, normalizePlaceTitle, sanitizePublicLinks } from "@/shared/recommendations";
 import { tripRevision } from "@/shared/revision";
@@ -436,8 +436,7 @@ export async function duplicateTripPlaces(
       if (seen.has(key)) continue;
       seen.add(key);
 
-      const safeMapUrl =
-        row.map_url && !isPrivateGmailLink(row.map_url) && parseHttpsUrl(row.map_url) ? row.map_url : null;
+      const safeMapUrl = row.map_url && !isPrivateGmailLink(row.map_url) ? parseMapUrl(row.map_url) : null;
       const hasCoords = safeMapUrl !== null && row.latitude !== null && row.longitude !== null;
 
       candidates.push({

@@ -136,7 +136,8 @@ export function DuplicatePlacesDialog({ trip, items, ideas, triggerSelector, onC
     >
       <form className={styles.form} onSubmit={(e) => void handleSubmit(e)} noValidate data-duplicate-places-form>
         <Banner tone="info" className={styles.privacyBanner}>
-          Dates, flights, prices, paid spend, booking states, confirmation codes, and Gmail links are never copied.
+          Only places and public map links copy over. Dates, flights, prices, paid spend, booking states, confirmation
+          codes, non-map links, and Gmail links are never copied.
         </Banner>
 
         <Field label="New trip name" htmlFor={fieldId("title")} error={err("title")} errorId={`${fid}-title-err`}>

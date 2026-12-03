@@ -720,13 +720,10 @@ export function IdeasView({
                               </Tag>
                             ) : null}
                             {!canEdit && idea.starCount > 0 ? (
-                              <span
-                                className={styles.starPill}
-                                data-idea-star-pill={idea.id}
-                                aria-label={plural(idea.starCount, "star")}
-                              >
+                              <span className={styles.starPill} data-idea-star-pill={idea.id}>
                                 <StarIcon filled />
                                 <span className={styles.starCount}>{idea.starCount}</span>
+                                <span className="visually-hidden"> {plural(idea.starCount, "star")}</span>
                               </span>
                             ) : null}
                           </div>
@@ -736,8 +733,9 @@ export function IdeasView({
                                 type="button"
                                 className={styles.starBtn}
                                 aria-pressed={idea.starredByMe}
-                                aria-label={idea.starredByMe ? `Remove star from ${idea.title}` : `Star ${idea.title}`}
-                                disabled={offline || starBusy}
+                                aria-label={`${idea.starredByMe ? "Remove star from" : "Star"} ${idea.title} (${plural(idea.starCount, "star")})`}
+                                aria-busy={starBusy || undefined}
+                                disabled={offline}
                                 onClick={() => void handleToggleStar(idea)}
                                 data-idea-write
                                 data-idea-star-btn={idea.id}

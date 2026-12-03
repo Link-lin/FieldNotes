@@ -88,7 +88,7 @@ export async function updateIdea(
         : {}),
     });
     if (!row) throw notFound();
-    const stats = await repo.getIdeaStarStats(tx, row.id, actor.userId);
+    const stats = await repo.getIdeaStarStats(tx, trip.id, row.id, actor.userId);
     await bumpTripVersion(tx, trip.id);
     return ideaDto({ ...row, ...stats });
   });
@@ -105,7 +105,7 @@ export async function toggleIdeaStar(
   return db.transaction().execute(async (tx) => {
     const { trip } = await requireTripEditor(tx, actor, tripId, true);
     const idea = await repo.loadIdeaForUpdate(tx, trip.id, ideaId);
-    const before = await repo.getIdeaStarStats(tx, idea.id, actor.userId);
+    const before = await repo.getIdeaStarStats(tx, trip.id, idea.id, actor.userId);
     const target = desired ?? !before.starred_by_me;
     let changed = false;
     if (target && !before.starred_by_me) {
@@ -116,7 +116,7 @@ export async function toggleIdeaStar(
     if (changed) {
       await bumpTripVersion(tx, trip.id);
     }
-    const after = changed ? await repo.getIdeaStarStats(tx, idea.id, actor.userId) : before;
+    const after = changed ? await repo.getIdeaStarStats(tx, trip.id, idea.id, actor.userId) : before;
     return {
       ideaId: idea.id,
       starCount: after.star_count,

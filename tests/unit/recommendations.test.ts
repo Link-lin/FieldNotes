@@ -61,10 +61,13 @@ function makeIdea(over: Partial<TripIdeaDTO> = {}): TripIdeaDTO {
 }
 
 describe("isPrivateGmailLink (DASH-9)", () => {
-  it("detects mail.google.com and subdomains case-insensitively", () => {
+  it("detects mail.google.com, subdomains, and trailing-dot FQDNs case-insensitively", () => {
     expect(isPrivateGmailLink("https://mail.google.com/mail/#all/18c123")).toBe(true);
     expect(isPrivateGmailLink("https://MAIL.GOOGLE.COM/mail/u/0/#inbox/xyz")).toBe(true);
     expect(isPrivateGmailLink("https://0.mail.google.com/mail/u/0/#inbox/xyz")).toBe(true);
+    expect(isPrivateGmailLink("https://mail.google.com./mail/#all/dot")).toBe(true);
+    expect(isPrivateGmailLink("https://MAIL.GOOGLE.COM.:443/mail/u/0/#inbox/dot")).toBe(true);
+    expect(isPrivateGmailLink("https://0.mail.google.com./mail/u/0/#inbox/dot")).toBe(true);
     expect(isPrivateGmailLink("  https://mail.google.com  ")).toBe(true);
   });
 
@@ -78,43 +81,60 @@ describe("isPrivateGmailLink (DASH-9)", () => {
 });
 
 describe("sanitizePublicLinks (DASH-9)", () => {
-  it("drops Gmail links and invalid/unsafe URLs while deduplicating and appending mapUrl", () => {
+  it("keeps only recognized public map links, dropping Gmail, non-map web links, and unsafe URLs", () => {
     const out = sanitizePublicLinks(
       [
         { label: "Gmail", url: "https://mail.google.com/mail/#all/abc" },
+        { label: "Trailing Dot Gmail", url: "https://mail.google.com./mail/#all/dot" },
         { label: "Sub Gmail", url: "https://0.mail.google.com/mail/u/1/#all/def" },
-        { label: "XSS", url: "javascript:alert(1)" },
-        { label: "Creds", url: "https://user:pass@example.com/secret" },
+        { label: "Policy PDF", url: "https://example.com/policies/test-policy.pdf" },
         { label: "Hotel", url: "https://hotel.example.com/kyoto" },
-        { label: "Hotel Dup", url: "https://hotel.example.com/kyoto" },
+        { label: "XSS", url: "javascript:alert(1)" },
+        { label: "Creds", url: "https://user:pass@maps.apple.com/?q=Kyoto" },
+        { label: "OSM Pin", url: "https://www.openstreetmap.org/?mlat=35.0123&mlon=135.6677" },
+        { label: "OSM Dup", url: "https://www.openstreetmap.org/?mlat=35.0123&mlon=135.6677" },
       ],
       "https://www.google.com/maps/search/?api=1&query=35.0116,135.7681",
     );
 
     expect(out).toEqual([
-      { label: "Hotel", url: "https://hotel.example.com/kyoto" },
+      { label: "OSM Pin", url: "https://www.openstreetmap.org/?mlat=35.0123&mlon=135.6677" },
       { label: "Google Maps", url: "https://www.google.com/maps/search/?api=1&query=35.0116,135.7681" },
     ]);
   });
 
-  it("never appends a private Gmail mapUrl and skips mapUrl when includeMapUrlAsLink is false", () => {
+  it("never appends a Gmail or non-map mapUrl and skips mapUrl when includeMapUrlAsLink is false", () => {
     expect(
-      sanitizePublicLinks([{ label: "Site", url: "https://example.com" }], "https://mail.google.com/mail/#all/abc"),
-    ).toEqual([{ label: "Site", url: "https://example.com" }]);
+      sanitizePublicLinks(
+        [{ label: "Apple", url: "https://maps.apple.com/?q=Kyoto" }],
+        "https://mail.google.com/mail/#all/abc",
+      ),
+    ).toEqual([{ label: "Apple", url: "https://maps.apple.com/?q=Kyoto" }]);
 
     expect(
-      sanitizePublicLinks([{ label: "Site", url: "https://example.com" }], "https://maps.apple.com/?q=Kyoto", {
-        includeMapUrlAsLink: false,
-      }),
-    ).toEqual([{ label: "Site", url: "https://example.com" }]);
+      sanitizePublicLinks(
+        [{ label: "Apple", url: "https://maps.apple.com/?q=Kyoto" }],
+        "https://example.com/policies/test-policy.pdf",
+      ),
+    ).toEqual([{ label: "Apple", url: "https://maps.apple.com/?q=Kyoto" }]);
+
+    expect(
+      sanitizePublicLinks(
+        [{ label: "Apple", url: "https://maps.apple.com/?q=Kyoto" }],
+        "https://www.openstreetmap.org/?mlat=35&mlon=135",
+        {
+          includeMapUrlAsLink: false,
+        },
+      ),
+    ).toEqual([{ label: "Apple", url: "https://maps.apple.com/?q=Kyoto" }]);
   });
 
   it("respects the 20-link cap and avoids duplicating an existing mapUrl", () => {
     const many = Array.from({ length: 22 }, (_, i) => ({
-      label: `Link ${i}`,
-      url: `https://example.com/p/${i}`,
+      label: `Pin ${i}`,
+      url: `https://maps.apple.com/?q=Place${i}`,
     }));
-    const capped = sanitizePublicLinks(many, "https://maps.apple.com/?q=Kyoto");
+    const capped = sanitizePublicLinks(many, "https://www.openstreetmap.org/?mlat=35&mlon=135");
     expect(capped).toHaveLength(20);
 
     const noDup = sanitizePublicLinks(
@@ -200,32 +220,66 @@ describe("formatCleanRecommendations (DASH-9)", () => {
       mapUrl: null,
     });
 
-    const duplicateIdea = makeIdea({ id: "i1", type: "meal", title: "gion karyo" });
-    const uniqueIdea = makeIdea({ id: "i2", type: "meal", title: "Nishiki Market" });
+    const duplicateIdea = makeIdea({ id: "i1", type: "meal", title: "gion karyo", starCount: 5 });
+    const nishikiIdea = makeIdea({
+      id: "i2",
+      type: "meal",
+      title: "Nishiki Market",
+      starCount: 1,
+      links: [
+        { label: "Market guide", url: "https://www.kyoto-nishiki.or.jp/" },
+        { label: "Policy PDF", url: "https://example.com/policies/test-policy.pdf" },
+        { label: "Private email", url: "https://mail.google.com./mail/u/0/#inbox/secret" },
+        { label: "Apple Maps", url: "https://maps.apple.com/?q=Nishiki+Market" },
+      ],
+    });
+    const topStarIdea = makeIdea({
+      id: "i3",
+      type: "activity",
+      title: "Philosopher's Path",
+      location: "Sakyo Ward, Kyoto",
+      starCount: 4,
+      links: [],
+    });
+    const tieStarIdea = makeIdea({
+      id: "i4",
+      type: "activity",
+      title: "Kamo River Walk",
+      location: "Kyoto",
+      starCount: 1,
+      links: [],
+    });
 
     const sheet = formatCleanRecommendations(
       { title: "Autumn in Kyoto", destination: "Kyoto, Japan" },
       [flightItem, lodging, activity, activityDup, meal, transport, other],
-      [duplicateIdea, uniqueIdea],
+      [duplicateIdea, nishikiIdea, topStarIdea, tieStarIdea],
     );
 
     expect(sheet).toContain("# Autumn in Kyoto — Recommendations");
     expect(sheet).toContain("Destination: Kyoto, Japan");
     expect(sheet).toContain("## Stays\n- **Ace Hotel Kyoto** — Nakagyo Ward, Kyoto");
-    expect(sheet).toContain("[Hotel site](https://acehotel.com/kyoto/)");
     expect(sheet).toContain("[Apple Maps](https://maps.apple.com/?ll=35.0088,135.7598)");
     expect(sheet).toContain("## Food & drink\n- **Gion Karyo** — Gion, Kyoto");
     expect(sheet).toContain("## Activities\n- **Fushimi Inari Shrine** — 68 Fukakusa Yabunouchicho, Kyoto");
     expect(sheet).toContain("## Getting around\n- **Haruka Express** — Kyoto Station");
     expect(sheet).toContain("## Other\n- **Pocket Wi-Fi Counter**");
-    expect(sheet).toContain("## More ideas\n- **Nishiki Market** — Nakagyo Ward, Kyoto");
-    expect(sheet).toContain("[Market guide](https://www.kyoto-nishiki.or.jp/)");
+    expect(sheet).toContain("## More ideas\n- **Philosopher's Path** — Sakyo Ward, Kyoto");
+    expect(sheet).toContain("[Apple Maps](https://maps.apple.com/?q=Nishiki+Market)");
+
+    // More ideas ordered by starCount DESC, preserving tie order
+    const philoIdx = sheet.indexOf("Philosopher's Path");
+    const nishikiIdx = sheet.indexOf("Nishiki Market");
+    const kamoIdx = sheet.indexOf("Kamo River Walk");
+    expect(philoIdx).toBeGreaterThan(-1);
+    expect(philoIdx).toBeLessThan(nishikiIdx);
+    expect(nishikiIdx).toBeLessThan(kamoIdx);
 
     // Deduplication assertions
     expect(sheet.match(/Fushimi Inari Shrine/gi)).toHaveLength(1);
     expect(sheet.match(/Gion Karyo/gi)).toHaveLength(1);
 
-    // Strict privacy assertions: zero flights, dates, times, prices, paid spend, booking states, refs, notes, Gmail links
+    // Strict privacy assertions: zero flights, dates, times, prices, paid spend, booking states, refs, notes, non-map web links, Gmail links
     const forbidden = [
       "SFO to KIX",
       "United",
@@ -252,6 +306,11 @@ describe("formatCleanRecommendations (DASH-9)", () => {
       "PRIVATE_NOTE",
       "CHECKIN_SECRET",
       "PRIVATE_IDEA_NOTE",
+      "Policy PDF",
+      "example.com",
+      "acehotel.com",
+      "kyoto-nishiki.or.jp",
+      "inari.jp",
       "mail.google.com",
     ];
     for (const secret of forbidden) {

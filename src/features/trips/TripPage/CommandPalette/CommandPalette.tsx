@@ -224,7 +224,7 @@ export function CommandPalette({
         id: "action-copy-recommendations",
         group: "Actions",
         title: "Copy clean recommendations",
-        subtitle: "Places and public links only (no dates or prices)",
+        subtitle: "Places and public map links only (no dates or prices)",
         keywords: "copy recommendations share export places markdown",
         run: () => onCopyRecommendations(),
       });

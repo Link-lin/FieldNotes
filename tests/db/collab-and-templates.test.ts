@@ -266,6 +266,70 @@ describe("POST /api/trips/[tripId]/ideas/[ideaId]/star (IDEA-4)", () => {
     expect(
       (await getTripDetail(testDb(), editor, trip.id, NOW)).ideas.find((i) => i.id === ideaA.id)?.starredByMe,
     ).toBe(true);
+
+    // Empty request body toggles cleanly; malformed non-JSON -> 400; wrong field type -> 422
+    const emptyToggleOn = await ideaStarRoute.POST(
+      new Request(`${ORIGIN}/api/trips/${trip.id}/ideas/${ideaA.id}/star`, {
+        method: "POST",
+        headers: { origin: ORIGIN },
+      }),
+      { params: Promise.resolve({ tripId: trip.id, ideaId: ideaA.id }) },
+    );
+    expect(emptyToggleOn.status).toBe(200);
+    expect((await emptyToggleOn.json()) as IdeaStarResultDTO).toEqual({
+      ideaId: ideaA.id,
+      starCount: 2,
+      starredByMe: true,
+    });
+
+    const badJsonRes = await ideaStarRoute.POST(
+      new Request(`${ORIGIN}/api/trips/${trip.id}/ideas/${ideaA.id}/star`, {
+        method: "POST",
+        headers: { origin: ORIGIN, "content-type": "application/json" },
+        body: "{bad json",
+      }),
+      { params: Promise.resolve({ tripId: trip.id, ideaId: ideaA.id }) },
+    );
+    expect(badJsonRes.status).toBe(400);
+
+    const badTypeRes = await ideaStarRoute.POST(
+      req("POST", `/api/trips/${trip.id}/ideas/${ideaA.id}/star`, { starred: "yes" }),
+      { params: Promise.resolve({ tripId: trip.id, ideaId: ideaA.id }) },
+    );
+    expect(badTypeRes.status).toBe(422);
+
+    // Active-member scoping: downgrading editor to viewer excludes their star from starCount immediately
+    await testDb()
+      .updateTable("trip_viewers")
+      .set({ role: "viewer" })
+      .where("trip_id", "=", trip.id)
+      .where("viewer_user_id", "=", editor.userId)
+      .execute();
+
+    const afterDowngradeOwner = await getTripDetail(testDb(), owner, trip.id, NOW);
+    expect(afterDowngradeOwner.ideas.find((i) => i.id === ideaA.id)?.starCount).toBe(1);
+    const afterDowngradeViewer = await getTripDetail(testDb(), editor, trip.id, NOW);
+    expect(afterDowngradeViewer.ideas.find((i) => i.id === ideaA.id)?.starCount).toBe(1);
+    expect(afterDowngradeViewer.ideas.find((i) => i.id === ideaA.id)?.starredByMe).toBe(false);
+
+    // Revoking editor grant altogether also excludes their vote (even with owner unstarred -> 0)
+    await testDb()
+      .updateTable("trip_viewers")
+      .set({ role: "editor", status: "revoked", invitation_token_hash: null, revoked_at: NOW })
+      .where("trip_id", "=", trip.id)
+      .where("viewer_user_id", "=", editor.userId)
+      .execute();
+    const afterRevokeOwner = await getTripDetail(testDb(), owner, trip.id, NOW);
+    expect(afterRevokeOwner.ideas.find((i) => i.id === ideaA.id)?.starCount).toBe(1);
+    await ideaStarRoute.POST(
+      new Request(`${ORIGIN}/api/trips/${trip.id}/ideas/${ideaA.id}/star`, {
+        method: "POST",
+        headers: { origin: ORIGIN },
+      }),
+      { params: Promise.resolve({ tripId: trip.id, ideaId: ideaA.id }) },
+    );
+    const afterAllUnstarred = await getTripDetail(testDb(), owner, trip.id, NOW);
+    expect(afterAllUnstarred.ideas.find((i) => i.id === ideaA.id)?.starCount).toBe(0);
   });
 });
 
@@ -329,6 +393,8 @@ describe("POST /api/trips/[tripId]/duplicate-places (DASH-9)", () => {
         notes: "Private boat pickup code 8844",
         links: [
           { label: "Gmail confirmation", url: "https://mail.google.com/mail/#all/18f999" },
+          { label: "Trailing dot Gmail", url: "https://mail.google.com./mail/u/0/#all/dot" },
+          { label: "Policy PDF", url: "https://example.com/policies/test-policy.pdf" },
           { label: "Hotel site", url: "https://hoshinoya.com/kyoto/" },
         ],
         mapUrl: "https://www.openstreetmap.org/?mlat=35.01230&mlon=135.66770",
@@ -454,7 +520,6 @@ describe("POST /api/trips/[tripId]/duplicate-places (DASH-9)", () => {
     expect(hoshinoya.notes).toBeNull();
     expect(hoshinoya.estimatedPrice).toBeNull();
     expect(hoshinoya.links).toEqual([
-      { label: "Hotel site", url: "https://hoshinoya.com/kyoto/" },
       { label: "OpenStreetMap", url: "https://www.openstreetmap.org/?mlat=35.01230&mlon=135.66770" },
     ]);
 
@@ -463,8 +528,12 @@ describe("POST /api/trips/[tripId]/duplicate-places (DASH-9)", () => {
     expect(nishiki.estimatedPrice).toBeNull();
     expect(nishiki.links).toEqual([{ label: "Map", url: "https://maps.apple.com/?ll=35.00500,135.76490" }]);
 
-    // Verify zero Gmail links, zero chat messages, zero viewers copied
-    expect(JSON.stringify(detail)).not.toContain("mail.google.com");
+    // Verify zero Gmail links, zero non-map links, zero chat messages, zero viewers copied
+    const detailJson = JSON.stringify(detail);
+    expect(detailJson).not.toContain("mail.google.com");
+    expect(detailJson).not.toContain("Policy PDF");
+    expect(detailJson).not.toContain("example.com");
+    expect(detailJson).not.toContain("hoshinoya.com");
     const copiedChat = await testDb()
       .selectFrom("trip_chat_messages")
       .selectAll()
@@ -546,7 +615,11 @@ describe("POST /api/trips/[tripId]/duplicate-places (DASH-9)", () => {
       expect(item.confirmationRef).toBeNull();
       expect(item.notes).toBeNull();
       expect(item.source).toBe("manual");
-      expect(JSON.stringify(item.links)).not.toContain("mail.google.com");
+      const itemLinksJson = JSON.stringify(item.links);
+      expect(itemLinksJson).not.toContain("mail.google.com");
+      expect(itemLinksJson).not.toContain("Policy PDF");
+      expect(itemLinksJson).not.toContain("example.com");
+      expect(itemLinksJson).not.toContain("hoshinoya.com");
     }
 
     const shrine = detail.items.find((i) => i.title === "Fushimi Inari Taisha")!;
