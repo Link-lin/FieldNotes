@@ -91,6 +91,10 @@ export async function applyProposal(
       );
     }
 
+    if (body.opId !== undefined && body.opIds !== undefined) {
+      throw invalid([{ path: "opIds", code: "invalid", message: "Specify either opId or opIds, not both." }]);
+    }
+
     let targets: ProposalOp[];
     if (body.opId !== undefined) {
       const found = ops.find((op) => op.opId === body.opId);
@@ -99,6 +103,17 @@ export async function applyProposal(
         return { proposal: proposalDto(proposalRow), appliedItemIds: [], conflicts: [] };
       }
       targets = [found];
+    } else if (body.opIds !== undefined) {
+      if (body.override !== undefined) {
+        throw invalid([{ path: "opId", code: "invalid", message: "An override requires a single opId." }]);
+      }
+      const idSet = new Set(body.opIds);
+      const matching = ops.filter((op) => idSet.has(op.opId));
+      if (matching.length === 0) throw notFound();
+      targets = matching.filter((op) => op.status === "pending");
+      if (targets.length === 0) {
+        return { proposal: proposalDto(proposalRow), appliedItemIds: [], conflicts: [] };
+      }
     } else {
       if (body.override !== undefined) {
         throw invalid([{ path: "opId", code: "invalid", message: "An override requires a single opId." }]);
@@ -755,19 +770,43 @@ export async function dismissProposal(
       );
     }
 
+    if (body.opId !== undefined && body.opIds !== undefined) {
+      throw invalid([{ path: "opIds", code: "invalid", message: "Specify either opId or opIds, not both." }]);
+    }
+
     let status: ProposalStatus;
+    let changed = false;
     if (body.opId !== undefined) {
       const found = ops.find((op) => op.opId === body.opId);
       if (!found) throw notFound();
       if (found.status === "pending") {
         found.status = "dismissed";
+        changed = true;
+      }
+      status = nextProposalStatus(ops);
+    } else if (body.opIds !== undefined) {
+      const idSet = new Set(body.opIds);
+      const matching = ops.filter((op) => idSet.has(op.opId));
+      if (matching.length === 0) throw notFound();
+      for (const op of matching) {
+        if (op.status === "pending") {
+          op.status = "dismissed";
+          changed = true;
+        }
       }
       status = nextProposalStatus(ops);
     } else {
       for (const op of ops) {
-        if (op.status === "pending") op.status = "dismissed";
+        if (op.status === "pending") {
+          op.status = "dismissed";
+          changed = true;
+        }
       }
       status = "discarded";
+    }
+
+    if (changed) {
+      await bumpTripVersion(tx, trip.id);
     }
 
     const updated = await chatRepo.updateProposal(tx, proposalRow.id, {

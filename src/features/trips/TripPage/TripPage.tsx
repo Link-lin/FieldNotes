@@ -23,7 +23,7 @@ import { clearEventReturn } from "@/lib/event-return";
 import { fmtDay, fmtShort, plural } from "@/lib/format";
 import { useLiveRevision } from "@/lib/use-live-revision";
 import { isAiDraft } from "@/shared/drafts";
-import { budgetComparisonOf, paidTotalsOf, plannedTotalsOf } from "@/shared/money";
+import { budgetComparisonOf, convertedBudgetComparisonOf, paidTotalsOf, plannedTotalsOf } from "@/shared/money";
 import { shiftLocalTime } from "@/shared/quick-add";
 import { formatCleanRecommendations } from "@/shared/recommendations";
 import { tripRevision } from "@/shared/revision";
@@ -185,12 +185,19 @@ export function TripPage({
   const liveData = useMemo<TripDetailDTO>(() => {
     if (items === data.items) return data;
     const plannedTotals = plannedTotalsOf(items);
+    const paidTotals = paidTotalsOf(items);
     return {
       ...data,
       items,
       plannedTotals,
-      paidTotals: paidTotalsOf(items),
+      paidTotals,
       budgetComparison: budgetComparisonOf(trip.budget, plannedTotals),
+      convertedBudgetComparison: convertedBudgetComparisonOf(
+        trip.budget,
+        plannedTotals,
+        paidTotals,
+        data.exchangeRates,
+      ),
     };
   }, [data, items, trip.budget]);
 

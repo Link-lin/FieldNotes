@@ -91,6 +91,17 @@ export interface TripDayNotesTable {
   updated_at: Stamp;
 }
 
+/** BUDGET-10: per-trip display-only exchange rates (`1 from_currency = rate to_currency`). */
+export interface TripExchangeRatesTable {
+  trip_id: string;
+  from_currency: string;
+  to_currency: string;
+  rate: Numeric;
+  source: "manual" | "reference";
+  fetched_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  updated_at: Stamp;
+}
+
 /** PREP-1: per-trip packing and pre-trip checklist items. */
 export interface TripChecklistItemsTable {
   id: Generated<string>;
@@ -320,6 +331,7 @@ export interface DB {
   trips: TripsTable;
   trip_covers: TripCoversTable;
   trip_day_notes: TripDayNotesTable;
+  trip_exchange_rates: TripExchangeRatesTable;
   trip_checklist_items: TripChecklistItemsTable;
   trip_ideas: TripIdeasTable;
   trip_idea_stars: TripIdeaStarsTable;
@@ -338,6 +350,7 @@ export interface DB {
 
 export type TripRow = Selectable<TripsTable>;
 export type TripDayNoteRow = Selectable<TripDayNotesTable>;
+export type TripExchangeRateRow = Selectable<TripExchangeRatesTable>;
 export type TripChecklistItemRow = Selectable<TripChecklistItemsTable>;
 export type TripIdeaRow = Selectable<TripIdeasTable>;
 export type TripIdeaStarRow = Selectable<TripIdeaStarsTable>;

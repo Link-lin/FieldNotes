@@ -233,6 +233,29 @@ export type BudgetComparisonDTO = {
   over: boolean;
 };
 
+/** BUDGET-10: per-trip display-only exchange rate (`1 fromCurrency = rate toCurrency`). */
+export type TripExchangeRateDTO = {
+  fromCurrency: string;
+  toCurrency: string;
+  rate: string;
+  source: "manual" | "reference";
+  fetchedAt: string | null;
+  updatedAt: string;
+};
+
+/** BUDGET-10: display-only converted budget comparison across trip currencies in the budget currency. */
+export type ConvertedBudgetComparisonDTO = {
+  currency: string;
+  budget: string;
+  convertedPlanned: string;
+  convertedPaid: string;
+  remaining: string;
+  over: boolean;
+  unverifiedCount: number;
+  convertedCurrencies: string[];
+  missingCurrencies: string[];
+};
+
 /** PLAN-7: optional per-day headline and reminder note. */
 export type TripDayNoteDTO = { title: string | null; note: string | null };
 
@@ -245,6 +268,8 @@ export type TripDetailDTO = {
   plannedTotals: PlannedTotalDTO[];
   paidTotals: PaidTotalDTO[];
   budgetComparison: BudgetComparisonDTO | null;
+  exchangeRates: TripExchangeRateDTO[];
+  convertedBudgetComparison?: ConvertedBudgetComparisonDTO | null;
   /** As in DashboardDTO; empty for viewers. */
   recentCurrencies: string[];
   /** Pending AI proposals visible to the current user (empty for viewers; email-backed ops scoped to creator). */

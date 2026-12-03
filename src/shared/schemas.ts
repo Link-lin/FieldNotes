@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { aiProposedItemSchema, chatMessageInputSchema, MAX_INITIAL_ITEMS, MAX_INITIAL_MESSAGES } from "./ai-chat";
-import { AMOUNT_PATTERN, PAID_AMOUNT_PATTERN } from "./money";
+import { AMOUNT_PATTERN, isPositiveRate, PAID_AMOUNT_PATTERN } from "./money";
 import { isCurrencyCode } from "./currencies";
 import {
   canonicalTimeZone,
@@ -549,3 +549,53 @@ export const accountPreferencesPatchSchema = z
     message: "Specify at least one preference to update.",
   });
 export type AccountPreferencesPatch = z.infer<typeof accountPreferencesPatchSchema>;
+
+/** BUDGET-10: PUT /api/trips/{tripId}/exchange-rates saves one or more manual display FX rates. */
+export const exchangeRatesPutSchema = z
+  .object({
+    rates: z
+      .array(
+        z
+          .object({
+            fromCurrency: currency,
+            toCurrency: currency,
+            rate: z.string().trim().refine(isPositiveRate, "Enter a positive rate with up to 8 decimal places."),
+          })
+          .strict(),
+      )
+      .min(1, { message: "Add at least one exchange rate." })
+      .max(30, { message: "Save at most 30 exchange rates at once." }),
+  })
+  .strict()
+  .superRefine((val, ctx) => {
+    const seen = new Set<string>();
+    for (let i = 0; i < val.rates.length; i++) {
+      const entry = val.rates[i]!;
+      if (entry.fromCurrency === entry.toCurrency) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["rates", i, "fromCurrency"],
+          message: "Choose two different currencies.",
+        });
+      }
+      const key = `${entry.fromCurrency}->${entry.toCurrency}`;
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["rates", i, "fromCurrency"],
+          message: "List each currency pair once.",
+        });
+      }
+      seen.add(key);
+    }
+  });
+export type ExchangeRatesPutInput = z.infer<typeof exchangeRatesPutSchema>;
+
+/** BUDGET-10: POST /api/trips/{tripId}/exchange-rates/refresh fetches privacy-safe reference rates. */
+export const exchangeRatesRefreshSchema = z
+  .object({
+    currencies: z.array(currency).max(30).optional(),
+    overwriteManual: z.boolean().optional(),
+  })
+  .strict();
+export type ExchangeRatesRefreshInput = z.infer<typeof exchangeRatesRefreshSchema>;
