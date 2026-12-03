@@ -404,6 +404,115 @@ describe("computeTripSanityChecks (PLAN-8)", () => {
     });
     expect(transfers[0]!.title).toMatch(/Tight transfer: ~39 km in 20 min between Kyoto Station and Osaka Castle/);
   });
+
+  it("uses routedDriveMinutes when available (including > 45 min gaps) and falls back cleanly for unrouted pairs", () => {
+    const coordsA = { latitude: 21.2766, longitude: -157.8271, source: "map_link" as const };
+    const coordsB = { latitude: 21.6401, longitude: -158.0631, source: "map_link" as const }; // ~47 km North Shore
+    const coordsC = { latitude: 21.269, longitude: -157.694, source: "map_link" as const }; // ~56 km Hanauma Bay
+    const coordsD = { latitude: 21.3069, longitude: -157.8583, source: "map_link" as const }; // ~17 km downtown
+
+    const stop1 = makeItem({
+      id: "s1",
+      title: "Waikiki Breakfast",
+      sortInstant: "2026-12-15T18:00:00.000Z", // 08:00 HST
+      durationMinutes: 60, // ends 09:00
+      coordinates: coordsA,
+    });
+    const stop2 = makeItem({
+      id: "s2",
+      title: "North Shore Surf",
+      sortInstant: "2026-12-15T19:50:00.000Z", // 09:50 HST (50 min gap! Straight-line fallback wouldn't fire)
+      durationMinutes: 60, // ends 10:50
+      coordinates: coordsB,
+    });
+    const stop3 = makeItem({
+      id: "s3",
+      title: "Dole Plantation",
+      sortInstant: "2026-12-15T21:15:00.000Z", // 11:15 HST (25 min gap)
+      durationMinutes: 60, // ends 12:15
+      coordinates: coordsC,
+    });
+    const stop4 = makeItem({
+      id: "s4",
+      title: "Honolulu Museum",
+      sortInstant: "2026-12-15T22:55:00.000Z", // 12:55 HST (40 min gap; ~21 km straight-line, but 15 min drive)
+      durationMinutes: 60,
+      coordinates: coordsD,
+    });
+
+    const routedDriveMinutes = new Map<string, number>([
+      ["s1->s2", 55], // 55 min drive in a 50 min gap (> gapMinutes even though gap >= 45)
+      ["s2->s3", 38], // 38 min drive in a 25 min gap
+      ["s3->s4", 15], // 15 min drive in a 40 min gap -> safe
+    ]);
+
+    const warnings = computeTripSanityChecks(
+      { startDate: "2026-12-15", endDate: "2026-12-15" },
+      [stop1, stop2, stop3, stop4],
+      { routedDriveMinutes },
+    );
+    const transfers = warnings.filter((w) => w.kind === "tight_transfer");
+    expect(transfers).toHaveLength(2);
+    expect(transfers[0]).toMatchObject({ itemIds: ["s1", "s2"] });
+    expect(transfers[0]!.detail).toContain("~55 min drive in a 50 min gap");
+    expect(transfers[1]).toMatchObject({ itemIds: ["s2", "s3"] });
+    expect(transfers[1]!.detail).toContain("~38 min drive in a 25 min gap");
+
+    // Near-gap (< 45 min gap and driveMin >= gapMin - 5) also warns.
+    const nearGap = computeTripSanityChecks({ startDate: "2026-12-15", endDate: "2026-12-15" }, [stop2, stop3], {
+      routedDriveMinutes: new Map([["s2->s3", 22]]),
+    });
+    expect(nearGap.filter((w) => w.kind === "tight_transfer")).toHaveLength(1);
+    expect(nearGap[0]!.detail).toContain("~22 min drive in a 25 min gap");
+
+    // Without routed entry for s1->s2, 50 min gap falls back to >= 45 min -> no warning, while < 45 & >= 25 km still triggers.
+    const partialFallback = computeTripSanityChecks(
+      { startDate: "2026-12-15", endDate: "2026-12-15" },
+      [stop1, stop2, stop3],
+      { routedDriveMinutes: new Map() },
+    );
+    const fallbackTransfers = partialFallback.filter((w) => w.kind === "tight_transfer");
+    expect(fallbackTransfers).toHaveLength(1);
+    expect(fallbackTransfers[0]).toMatchObject({ itemIds: ["s2", "s3"] });
+    expect(fallbackTransfers[0]!.detail).toContain("Straight-line distance");
+
+    // 2-minute / ~0.8 km neighborhood hop in a 0-min gap must not warn, while 22-minute drive in a 10-min gap must warn.
+    const hopA = makeItem({
+      id: "hop-a",
+      title: "Beachfront Hotel",
+      sortInstant: "2026-12-15T18:00:00.000Z", // 08:00 - 09:00
+      durationMinutes: 60,
+      coordinates: { latitude: 21.27825, longitude: -157.83295, source: "map_link" },
+    });
+    const hopB = makeItem({
+      id: "hop-b",
+      title: "Beachfront Cafe",
+      sortInstant: "2026-12-15T19:00:00.000Z", // 09:00 - 09:50 (0 min gap, ~0.8 km)
+      durationMinutes: 50,
+      coordinates: { latitude: 21.2767, longitude: -157.8252, source: "map_link" },
+    });
+    const crossTownC = makeItem({
+      id: "hop-c",
+      title: "Koko Marina",
+      sortInstant: "2026-12-15T20:00:00.000Z", // 10:00 (10 min gap after 09:50; 22 min drive!)
+      durationMinutes: 60,
+      coordinates: { latitude: 21.2814, longitude: -157.7109, source: "map_link" },
+    });
+
+    const floorWarnings = computeTripSanityChecks(
+      { startDate: "2026-12-15", endDate: "2026-12-15" },
+      [hopA, hopB, crossTownC],
+      {
+        routedDriveMinutes: new Map([
+          ["hop-a->hop-b", 2],
+          ["hop-b->hop-c", 22],
+        ]),
+      },
+    );
+    const floorTransfers = floorWarnings.filter((w) => w.kind === "tight_transfer");
+    expect(floorTransfers).toHaveLength(1);
+    expect(floorTransfers[0]).toMatchObject({ itemIds: ["hop-b", "hop-c"] });
+  });
 });
 
 describe("computeDayFreeWindows (IDEA-3)", () => {

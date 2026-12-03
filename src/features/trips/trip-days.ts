@@ -1,4 +1,4 @@
-import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
+import type { LatLon, PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { haversineKm } from "@/shared/map-links";
 import { addDays, dateRange } from "@/shared/time";
 import { durationText } from "@/shared/trip-insights";
@@ -41,6 +41,13 @@ export function tripDays(trip: Trip, items: PlanItemDTO[]) {
   return { byDate, inRange, days };
 }
 
+function stopLabel(item: PlanItemDTO): string {
+  if (item.flightDetails) return `Arrive ${item.flightDetails.arrival.airportCode}`;
+  const firstSegment = item.location?.split(",")[0]?.trim() ?? "";
+  if (!firstSegment || /^\d+\s/.test(firstSegment)) return item.title;
+  return firstSegment;
+}
+
 /** Stops in timeline order (timed, then unscheduled; undated items are not on the map). */
 export function tripStops(trip: Trip, byDate: Map<string, PlanItemDTO[]>, days: string[]): Stop[] {
   const out: Stop[] = [];
@@ -50,9 +57,7 @@ export function tripStops(trip: Trip, byDate: Map<string, PlanItemDTO[]>, days: 
         out.push({
           id: i.id,
           n: out.length + 1,
-          name: i.flightDetails
-            ? `Arrive ${i.flightDetails.arrival.airportCode}`
-            : i.location?.split(",")[0] || i.title,
+          name: stopLabel(i),
           lat: i.coordinates.latitude,
           lon: i.coordinates.longitude,
           flight: !!i.flightDetails,
@@ -72,6 +77,45 @@ export function straightLineKm(stops: Stop[]): number {
     if (p && p.day === s.day && !p.flight && !s.flight) km += haversineKm([p.lat, p.lon], [s.lat, s.lon]);
   });
   return km;
+}
+
+function itemFallbackCoord(item: PlanItemDTO): LatLon | null {
+  if (item.coordinates) return { latitude: item.coordinates.latitude, longitude: item.coordinates.longitude };
+  return item.flightDetails?.arrival.coordinates ?? item.flightDetails?.departure.coordinates ?? null;
+}
+
+/**
+ * Resolves a day-aware fallback center for interactive pin placement: prefers pinned ground items
+ * on `targetDate`, then any pinned/airport coordinate on `targetDate`, then trip-wide pins,
+ * falling back to the trip's globe anchor.
+ */
+export function fallbackPinCenter(
+  items: readonly PlanItemDTO[],
+  targetDate: string | null | undefined,
+  atlasLocation: LatLon | null,
+): LatLon | null {
+  if (targetDate) {
+    const dayItems = items.filter((item) => item.timelineDate === targetDate);
+    for (const item of dayItems) {
+      if (item.type !== "flight" && item.coordinates) {
+        return { latitude: item.coordinates.latitude, longitude: item.coordinates.longitude };
+      }
+    }
+    for (const item of dayItems) {
+      const coord = itemFallbackCoord(item);
+      if (coord) return coord;
+    }
+  }
+  for (const item of items) {
+    if (item.type !== "flight" && item.coordinates) {
+      return { latitude: item.coordinates.latitude, longitude: item.coordinates.longitude };
+    }
+  }
+  for (const item of items) {
+    const coord = itemFallbackCoord(item);
+    if (coord) return coord;
+  }
+  return atlasLocation;
 }
 
 /** Whether an event has a clock time: a flight's departure time, or an event's local time. */

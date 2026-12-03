@@ -3,39 +3,15 @@
 import dynamic from "next/dynamic";
 import { Component, useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Stop } from "@/features/trips/trip-days";
+import { canUseWebGL, getOnlineSnapshot, subscribeOnline } from "@/lib/map-support";
 import type { MapFocusStore } from "./map-focus";
 import mapPanelStyles from "./MapPanel.module.css";
-import { VectorDayMap } from "./VectorDayMap/VectorDayMap";
+import { VectorDayMap, type VectorRouteLeg } from "./VectorDayMap/VectorDayMap";
 
 const LazyOutlineDayMap = dynamic(() => import("./DayMap/DayMap").then((m) => m.DayMap), {
   ssr: false,
   loading: () => <div className={mapPanelStyles.mapSkeleton} aria-busy="true" aria-label="Loading offline map" />,
 });
-
-function subscribeOnline(cb: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener("online", cb);
-  window.addEventListener("offline", cb);
-  return () => {
-    window.removeEventListener("online", cb);
-    window.removeEventListener("offline", cb);
-  };
-}
-
-function getOnlineSnapshot(): boolean {
-  return typeof navigator === "undefined" ? true : navigator.onLine !== false;
-}
-
-function canUseWebGL(): boolean {
-  if (typeof document === "undefined") return false;
-  try {
-    const canvas = document.createElement("canvas");
-    const gl = canvas.getContext("webgl2") ?? canvas.getContext("webgl") ?? canvas.getContext("experimental-webgl");
-    return gl !== null;
-  } catch {
-    return false;
-  }
-}
 
 class OfflineMapBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -62,6 +38,8 @@ class OfflineMapBoundary extends Component<{ children: ReactNode }, { failed: bo
  */
 export function DayMapStage({
   stops,
+  routeLegs,
+  highlightedLegIndex = null,
   isSingleDay = false,
   focus,
   onPin,
@@ -70,6 +48,8 @@ export function DayMapStage({
   vectorGlyphsUrl,
 }: {
   stops: Stop[];
+  routeLegs?: readonly VectorRouteLeg[];
+  highlightedLegIndex?: number | null;
   isSingleDay?: boolean;
   focus: MapFocusStore;
   onPin: (id: string) => void;
@@ -117,6 +97,8 @@ export function DayMapStage({
   return (
     <VectorDayMap
       stops={stops}
+      routeLegs={routeLegs}
+      highlightedLegIndex={highlightedLegIndex}
       isSingleDay={isSingleDay}
       focus={focus}
       onPin={onPin}

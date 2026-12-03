@@ -1,16 +1,128 @@
 /* The map column stays in view while the timeline scrolls, in Whole trip too, and is never taller than
    the window; a long stop list scrolls inside it. */
-.aside { position: sticky; top: var(--space-4); display: grid; gap: var(--space-3); max-height: calc(100vh - 2 * var(--space-4)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--control-border) transparent; border-radius: var(--radius-2xl); }
-.card { background: var(--surface-raised); border: var(--stroke) solid var(--card-outline); border-radius: var(--radius-2xl); padding: var(--space-3); display: grid; gap: var(--space-3); }
+.aside {
+  position: sticky;
+  top: var(--space-4);
+  display: grid;
+  gap: var(--space-3);
+  max-height: calc(100vh - 2 * var(--space-4));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-border) transparent;
+  border-radius: var(--radius-2xl);
+  min-width: 0;
+}
+.card {
+  background: var(--surface-raised);
+  border: var(--stroke) solid var(--card-outline);
+  border-radius: var(--radius-2xl);
+  padding: var(--space-3);
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
 /* The panel remounts per day (key); its contents settle in as the timeline slides. */
-.card > * { animation: var(--kf-settle) 0.34s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-.card > :nth-child(2) { animation-delay: 40ms; }
-.card > :nth-child(n + 3) { animation-delay: 80ms; }
-.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); padding: 2px 4px 0; }
-.cap { display: grid; gap: 2px; }
-.cap b { font: var(--display-weight) 18px/1.2 var(--font-display); font-stretch: var(--display-stretch); color: var(--ink); }
-.cap :global(.mono) { color: var(--ink-3); font-size: max(10px, var(--label-min)); }
-.controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.mapSkeleton { width: 100%; aspect-ratio: 400 / 340; border-radius: var(--radius-md); background: var(--globe-ocean-a); border: var(--stroke) solid var(--rule); }
-.mapEmpty { padding: var(--space-8) var(--space-4); text-align: center; color: var(--ink-2); display: grid; gap: var(--space-2); }
-@media (max-width: 1060px) { .aside { position: static; order: -1; max-height: none; overflow: visible; } }
+.card > * {
+  animation: var(--kf-settle) 0.34s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.card > :nth-child(2) {
+  animation-delay: 40ms;
+}
+.card > :nth-child(n + 3) {
+  animation-delay: 80ms;
+}
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: 2px 4px 0;
+  min-width: 0;
+}
+.cap {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.cap b {
+  font: var(--display-weight) 18px/1.2 var(--font-display);
+  font-stretch: var(--display-stretch);
+  color: var(--ink);
+}
+.cap :global(.mono) {
+  color: var(--ink-3);
+  font-size: max(10px, var(--label-min));
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: var(--space-2);
+  column-gap: var(--space-3);
+  max-width: 100%;
+  min-width: 0;
+}
+.stopDisclosure {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.stopToggle {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--tap);
+  padding: var(--space-2) var(--space-3);
+  border: var(--stroke) solid var(--card-outline);
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+  color: var(--ink);
+  font: 500 var(--text-sm) / 1.3 var(--font-body);
+  text-align: left;
+  cursor: pointer;
+}
+.stopToggle:hover {
+  border-color: var(--control-border);
+}
+.stopToggle:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.stopToggleLabel {
+  color: var(--accent-ink);
+  font: var(--label-weight-strong) max(var(--text-xs), var(--label-min)) / 1.2 var(--label-font);
+  letter-spacing: var(--track-sm);
+  text-transform: var(--label-transform);
+}
+.mapSkeleton {
+  width: 100%;
+  aspect-ratio: 400 / 340;
+  border-radius: var(--radius-md);
+  background: var(--globe-ocean-a);
+  border: var(--stroke) solid var(--rule);
+}
+.mapEmpty {
+  padding: var(--space-8) var(--space-4);
+  text-align: center;
+  color: var(--ink-2);
+  display: grid;
+  gap: var(--space-2);
+}
+@media (pointer: coarse) {
+  .stopToggle {
+    min-height: 44px;
+  }
+}
+@media (max-width: 1060px) {
+  .aside {
+    position: static;
+    order: -1;
+    max-height: none;
+    overflow: visible;
+  }
+}

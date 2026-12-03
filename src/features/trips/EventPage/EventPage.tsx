@@ -11,7 +11,7 @@ import { tripRevision } from "@/shared/revision";
 import { canEdit } from "@/shared/roles";
 import { EventPanel } from "../EventPanel/EventPanel";
 import { REVIEW_CHANGED, sendReview } from "../TripPage/review-events";
-import { tripDays, tripStops } from "../trip-days";
+import { fallbackPinCenter, tripDays, tripStops } from "../trip-days";
 
 type Props = {
   data: TripDetailDTO;
@@ -20,11 +20,23 @@ type Props = {
   fromBookings: boolean;
   focusTitle: boolean;
   mapsKey: string | null;
+  vectorTileUrl?: string;
+  vectorGlyphsUrl?: string;
   placeLookup: boolean;
 };
 
 /** The same event view, edited in place, as the desktop panel, with a real URL and Back on phones (TRIP-10). */
-export function EventPage({ data, itemId, selectedDay, fromBookings, focusTitle, mapsKey, placeLookup }: Props) {
+export function EventPage({
+  data,
+  itemId,
+  selectedDay,
+  fromBookings,
+  focusTitle,
+  mapsKey,
+  vectorTileUrl,
+  vectorGlyphsUrl,
+  placeLookup,
+}: Props) {
   const router = useRouter();
   const toast = useToast();
   const { trip, items } = data;
@@ -53,7 +65,7 @@ export function EventPage({ data, itemId, selectedDay, fromBookings, focusTitle,
     .filter((event) => event.plannedPrice)
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))[0];
   const defaultCurrency =
-    lastPriced?.plannedPrice?.currency ?? trip.budget?.currency ?? data.recentCurrencies[0] ?? "USD";
+    trip.budget?.currency ?? lastPriced?.plannedPrice?.currency ?? data.recentCurrencies[0] ?? "USD";
   const query = fromBookings ? "?view=bookings" : day === "all" ? "" : `?day=${encodeURIComponent(day)}`;
   const back = `/trips/${trip.id}${query}`;
   const eventUrl = (target: PlanItemDTO) => `/trips/${trip.id}/items/${target.id}${query}`;
@@ -106,6 +118,9 @@ export function EventPage({ data, itemId, selectedDay, fromBookings, focusTitle,
       canEdit={canEdit(trip.role)}
       num={numbers.get(item.id) ?? null}
       mapsKey={mapsKey}
+      fallbackCenter={fallbackPinCenter(items, item.timelineDate, trip.atlasLocation)}
+      vectorTileUrl={vectorTileUrl}
+      vectorGlyphsUrl={vectorGlyphsUrl}
       defaultCurrency={defaultCurrency}
       recentCurrencies={data.recentCurrencies}
       focusTitle={focusTitle}

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { HttpError } from "@/server/core/http/errors";
-import { mapsEmbedKey } from "@/server/core/env";
+import { mapsEmbedKey, vectorMapConfig } from "@/server/core/env";
 import { pageActor } from "@/server/auth/session";
 import { placeLookupConfigured } from "@/server/modules/places/geocode.service";
 import { tripDetailForPage } from "@/server/modules/trips/trips.service";
@@ -21,6 +21,7 @@ export default async function EventRoute({ params, searchParams }: Props) {
   });
   if (!data.items.some((item) => item.id === itemId)) notFound();
   const query = await searchParams;
+  const vectorMap = vectorMapConfig();
   return (
     <EventPage
       key={itemId}
@@ -30,6 +31,8 @@ export default async function EventRoute({ params, searchParams }: Props) {
       fromBookings={query.view === "bookings"}
       focusTitle={query.edit === "1"}
       mapsKey={mapsEmbedKey()}
+      vectorTileUrl={vectorMap.tileUrl}
+      vectorGlyphsUrl={vectorMap.glyphsUrl}
       placeLookup={placeLookupConfigured()}
     />
   );

@@ -114,6 +114,7 @@ export function EventRow({
   }, [copyStatus]);
 
   const f = item.flightDetails;
+  const isPendingOptimistic = item.id.startsWith("optimistic-");
   const draft = isAiDraft(item);
   const showOverlays =
     canEdit && Boolean(onApplyProposalOp && onDismissProposalOp) && Boolean(pendingEdit || pendingDelete);
@@ -149,12 +150,13 @@ export function EventRow({
         type="button"
         className={styles.open}
         data-details={item.id}
+        disabled={isPendingOptimistic}
         aria-haspopup="dialog"
         aria-current={selected ? "true" : undefined}
         aria-label={`Details for ${item.title}`}
-        onClick={onOpen}
+        onClick={isPendingOptimistic ? undefined : onOpen}
       />
-      {canEdit ? (
+      {canEdit && !isPendingOptimistic ? (
         <div data-print-hide>
           <Menu
             className={styles.menu}

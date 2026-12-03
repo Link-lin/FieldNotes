@@ -103,12 +103,14 @@ export function itemDto(row: PlanItemRow, tripZone: string, today: string): Plan
             localDateTime: ts(row.departure_local_datetime),
             timeZone: row.departure_time_zone,
             timeDisambiguation: row.departure_disambiguation,
+            coordinates: airportPoint(row.departure_airport_code),
           },
           arrival: {
             airportCode: row.arrival_airport_code,
             localDateTime: ts(row.arrival_local_datetime),
             timeZone: row.arrival_time_zone,
             timeDisambiguation: row.arrival_disambiguation,
+            coordinates: airportPoint(row.arrival_airport_code),
           },
         }
       : null,

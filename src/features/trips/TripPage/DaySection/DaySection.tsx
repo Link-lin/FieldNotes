@@ -22,8 +22,9 @@ type Props = {
   note?: React.ReactNode;
   /** PLAN-7: persisted per-day headline and reminder note. */
   dayNote?: TripDayNoteDTO | null;
-  /** Trip ID and YYYY-MM-DD date for saving day notes (PLAN-7). */
+  /** Trip ID, time zone, and YYYY-MM-DD date for saving day notes (PLAN-7) and quick-add (PLAN-9). */
   tripId?: string;
+  tripZone?: string;
   date?: string;
   /** Owners and editors can add/edit/clear day titles and notes (PLAN-7). */
   canEditDayNote?: boolean;
@@ -33,8 +34,10 @@ type Props = {
   onOpenLodging?: (itemId: string) => void;
   /** Shows the dashed "Add an event to this day" row (people who can edit). */
   onAdd?: () => void;
-  /** PLAN-9: inline quick-add callback for dated days when editable. */
-  onQuickAddCreated?: (item: PlanItemDTO) => void;
+  /** PLAN-9: inline quick-add callbacks for dated days when editable. */
+  onQuickAddOptimistic?: (item: PlanItemDTO) => void;
+  onQuickAddCreated?: (item: PlanItemDTO, tempId?: string) => void;
+  onQuickAddFailed?: (tempId: string) => void;
   onQuickAddFullDetails?: (prefill: QuickAddPrefill) => void;
   /** Empty-day AI fill trigger beside "Add an event to this day" (owners/editors when AI is configured). */
   onFillWithAi?: () => void;
@@ -59,13 +62,16 @@ export function DaySection({
   note,
   dayNote = null,
   tripId,
+  tripZone,
   date,
   canEditDayNote = false,
   onDayNoteSaved,
   continuingLodging = [],
   onOpenLodging,
   onAdd,
+  onQuickAddOptimistic,
   onQuickAddCreated,
+  onQuickAddFailed,
   onQuickAddFullDetails,
   onFillWithAi,
   onAskDayAi,
@@ -291,8 +297,16 @@ export function DaySection({
 
       {note ? <p className="note">{note}</p> : null}
       {children}
-      {tripId && date && onQuickAddCreated && onQuickAddFullDetails ? (
-        <QuickAddRow tripId={tripId} date={date} onCreated={onQuickAddCreated} onFullDetails={onQuickAddFullDetails} />
+      {tripId && tripZone && date && onQuickAddCreated && onQuickAddFullDetails ? (
+        <QuickAddRow
+          tripId={tripId}
+          tripZone={tripZone}
+          date={date}
+          onOptimisticCreate={onQuickAddOptimistic}
+          onCreated={onQuickAddCreated}
+          onCreateFailed={onQuickAddFailed}
+          onFullDetails={onQuickAddFullDetails}
+        />
       ) : null}
       {onAdd || onFillWithAi ? (
         <div className={styles.dayActions} data-has-ai={onFillWithAi ? "true" : undefined} data-print-hide>

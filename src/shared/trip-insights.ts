@@ -141,11 +141,13 @@ const KIND_ORDER: Record<TripSanityWarningKind, number> = {
  * PLAN-8: detects non-blocking schedule warnings across a trip:
  * 1. `overlap`: timed non-lodging items on the same day with overlapping intervals or identical start instants.
  * 2. `missing_lodging`: uncovered nights (`startDate .. endDate - 1`) on multi-day trips.
- * 3. `tight_transfer`: consecutive timed non-flight items on the same day separated by `< 45 min` and `>= 25 km`.
+ * 3. `tight_transfer`: consecutive timed non-flight items on the same day separated by an insufficient buffer
+ *    (using routed drive minutes when supplied, or falling back to `< 45 min` and `>= 25 km` straight-line).
  */
 export function computeTripSanityChecks(
   trip: Pick<TripSummaryDTO, "startDate" | "endDate">,
   items: readonly PlanItemDTO[],
+  options?: { routedDriveMinutes?: ReadonlyMap<string, number> },
 ): TripSanityWarning[] {
   const warnings: TripSanityWarning[] = [];
 
@@ -246,15 +248,34 @@ export function computeTripSanityChecks(
       if (!a.item.coordinates || !b.item.coordinates) continue;
       if (a.endMs === null) continue;
       const gapMs = b.startMs - a.endMs;
-      if (gapMs < 0 || gapMs >= TIGHT_TRANSFER_MAX_GAP_MS) continue;
+      if (gapMs < 0) continue;
       if (flightStartMsAll.some((depMs) => depMs >= a.endMs! && depMs <= b.startMs)) continue;
+
+      const gapMin = Math.round(gapMs / 60_000);
       const km = haversineKm(
         [a.item.coordinates.latitude, a.item.coordinates.longitude],
         [b.item.coordinates.latitude, b.item.coordinates.longitude],
       );
+      const routedRaw = options?.routedDriveMinutes?.get(`${a.item.id}->${b.item.id}`);
+      if (routedRaw !== undefined && Number.isFinite(routedRaw) && routedRaw >= 0) {
+        const driveMin = Math.round(routedRaw);
+        if ((driveMin >= 15 || km >= 10) && (driveMin > gapMin || (gapMin < 45 && driveMin >= gapMin - 5))) {
+          const gapPhrase = gapMin === 0 ? "with no buffer" : `in a ${gapMin} min gap`;
+          warnings.push({
+            id: `tight_transfer:${date}:${a.item.id}:${b.item.id}`,
+            kind: "tight_transfer",
+            date,
+            title: `Tight transfer: ~${driveMin} min drive in ${gapMin} min between ${a.item.title} and ${b.item.title}`,
+            detail: `Estimated ~${driveMin} min drive ${gapPhrase} between "${a.item.title}" and "${b.item.title}".`,
+            itemIds: [a.item.id, b.item.id],
+          });
+        }
+        continue;
+      }
+
+      if (gapMs >= TIGHT_TRANSFER_MAX_GAP_MS) continue;
       if (km < TIGHT_TRANSFER_MIN_KM) continue;
       const roundedKm = Math.round(km);
-      const gapMin = Math.round(gapMs / 60_000);
       warnings.push({
         id: `tight_transfer:${date}:${a.item.id}:${b.item.id}`,
         kind: "tight_transfer",

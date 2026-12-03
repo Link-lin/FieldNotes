@@ -5,6 +5,7 @@ import {
   clampEdgePointerPosition,
   clusterPins,
   computeLabelVisibility,
+  computePolylineChevrons,
   computeRouteChevrons,
   controlKeepOuts,
   fitPaddingForWidth,
@@ -227,5 +228,42 @@ describe("VectorDayMap pin clustering and label placement", () => {
     expect(chevrons[0]!.angleDeg).toBeCloseTo(0, 2);
     expect(chevrons[0]!.x).toBeCloseTo(80 + 140 * 0.34, 1);
     expect(chevrons[1]!.x).toBeCloseTo(80 + 140 * 0.66, 1);
+  });
+
+  it("samples multi-point polyline chevrons by arc length while respecting short legs, pins, and keep-outs", () => {
+    const LPath = [
+      { x: 100, y: 120 },
+      { x: 200, y: 120 },
+      { x: 200, y: 220 },
+    ];
+    // Total arc length = 200 px >= 160 px -> placed at 34% (68 px -> east, 0 deg) and 66% (132 px -> south, 90 deg)
+    const chevrons = computePolylineChevrons([LPath], [], 420, 320);
+    expect(chevrons).toHaveLength(2);
+    expect(chevrons[0]!.x).toBeCloseTo(168, 1);
+    expect(chevrons[0]!.y).toBeCloseTo(120, 1);
+    expect(chevrons[0]!.angleDeg).toBeCloseTo(0, 2);
+    expect(chevrons[1]!.x).toBeCloseTo(200, 1);
+    expect(chevrons[1]!.y).toBeCloseTo(152, 1);
+    expect(chevrons[1]!.angleDeg).toBeCloseTo(90, 2);
+
+    // Mid-length polyline (100 px) places one midpoint chevron unless blocked by a pin
+    const shortMid = [
+      { x: 100, y: 150 },
+      { x: 150, y: 150 },
+      { x: 200, y: 150 },
+    ];
+    const unblocked = computePolylineChevrons([shortMid], [], 420, 320);
+    expect(unblocked).toHaveLength(1);
+    expect(unblocked[0]!.x).toBeCloseTo(150, 1);
+
+    const blockedByPin = computePolylineChevrons([shortMid], [{ x: 150, y: 150, r: 12 }], 420, 320);
+    expect(blockedByPin).toHaveLength(0);
+
+    // Too-short polyline (< 34 px) emits zero chevrons
+    const tiny = [
+      { x: 120, y: 120 },
+      { x: 140, y: 120 },
+    ];
+    expect(computePolylineChevrons([tiny], [], 420, 320)).toHaveLength(0);
   });
 });
