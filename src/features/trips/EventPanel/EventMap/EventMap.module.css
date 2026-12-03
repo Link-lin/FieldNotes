@@ -57,7 +57,7 @@
 .offlineFlight {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: var(--space-3);
   padding: var(--space-5) var(--space-4);
   border-radius: var(--radius-lg);
@@ -73,8 +73,9 @@
   font: 700 var(--text-sm) / 1.2 var(--font-data);
 }
 .arcSvg {
-  flex: 1;
+  flex: 0 1 14rem;
   min-width: 80px;
+  max-width: 22rem;
   height: 54px;
 }
 .arcLine {

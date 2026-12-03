@@ -10,6 +10,7 @@ import {
   type MapMouseEvent,
   type MapSourceDataEvent,
 } from "maplibre-gl";
+import { useClientValue } from "@/lib/client-value";
 import { canUseWebGL, getOnlineSnapshot, readActiveTheme, subscribeOnline } from "@/lib/map-support";
 import { prefersReducedMotion } from "@/features/trips/TripPage/day-motion";
 import {
@@ -21,7 +22,7 @@ import styles from "./PinPickerMap.module.css";
 type Props = {
   /** `[lat, lon]` currently set on the draft, or null if not pinned yet. */
   pin: [number, number] | null;
-  /** `[lat, lon]` fallback center from the trip's globe point. */
+  /** `[lat, lon]` fallback center from the trip's globe point or day stops. */
   fallbackCenter: [number, number] | null;
   onPick: (lat: number, lon: number) => void;
   vectorTileUrl?: string;
@@ -31,11 +32,12 @@ type Props = {
 
 const MIN_ZOOM = 1.5;
 const MAX_ZOOM = 17.5;
+const MAX_MERCATOR_LAT = 85;
 const NUDGE_STEP = 0.0002;
 const NUDGE_STEP_LARGE = 0.001;
 
 function clampLat(lat: number): number {
-  return Math.max(-90, Math.min(90, Math.round(lat * 1e5) / 1e5));
+  return Math.max(-MAX_MERCATOR_LAT, Math.min(MAX_MERCATOR_LAT, Math.round(lat * 1e5) / 1e5));
 }
 
 function normalizeLon(lon: number): number {
@@ -51,7 +53,8 @@ function normalizeLon(lon: number): number {
  */
 export function PinPickerMap({ pin, fallbackCenter, onPick, vectorTileUrl, vectorGlyphsUrl, disabled = false }: Props) {
   const online = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, () => true);
-  const [webglReady] = useState(() => canUseWebGL());
+  const mounted = useClientValue(() => true, false);
+  const webglReady = useClientValue(canUseWebGL, false);
   const [tileFailed, setTileFailed] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -78,7 +81,7 @@ export function PinPickerMap({ pin, fallbackCenter, onPick, vectorTileUrl, vecto
     return () => window.removeEventListener("online", recover);
   }, []);
 
-  const canRender = online && webglReady && !tileFailed;
+  const canRender = mounted && online && webglReady && !tileFailed;
 
   const ensureMarker = (map: MapLibreMap, coords: [number, number]) => {
     if (markerRef.current) {
@@ -234,7 +237,17 @@ export function PinPickerMap({ pin, fallbackCenter, onPick, vectorTileUrl, vecto
     }
   }, [pin, disabled]);
 
-  if (!canRender) return null;
+  if (!mounted) {
+    return <div className={styles.stage} aria-busy="true" aria-label="Loading map picker" />;
+  }
+
+  if (!canRender) {
+    return (
+      <p className="note" role="status">
+        Interactive map picker is unavailable offline or without WebGL. Paste a map link or coordinates above.
+      </p>
+    );
+  }
 
   return (
     <div className={styles.wrap} data-pin-picker-map>

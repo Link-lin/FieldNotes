@@ -7,6 +7,7 @@ import { embedTarget, googleEmbedUrl, googleSearchUrl } from "@/shared/map-links
 import { greatCircleArc, greatCircleSegments } from "@/shared/route-geometry";
 import { ButtonLink } from "@/components/ui/Button/Button";
 import { PinIcon } from "@/components/ui/Icon/icons";
+import { useClientValue } from "@/lib/client-value";
 import { canUseWebGL, getOnlineSnapshot, subscribeOnline } from "@/lib/map-support";
 import type { EventMapMarker } from "./VectorEventMap";
 import styles from "./EventMap.module.css";
@@ -15,6 +16,16 @@ const LazyVectorEventMap = dynamic(() => import("./VectorEventMap").then((m) => 
   ssr: false,
   loading: () => <div className={styles.skeleton} aria-busy="true" aria-label="Loading map" />,
 });
+
+function LoadingMapFrame() {
+  return (
+    <figure className={styles.map}>
+      <div className={styles.frame}>
+        <div className={styles.skeleton} aria-busy="true" aria-label="Loading map" />
+      </div>
+    </figure>
+  );
+}
 
 type Props = {
   item: PlanItemDTO;
@@ -38,7 +49,8 @@ function unwrapLon(lon: number, refLon: number): number {
  */
 export function EventMap({ item, destination, mapsKey, vectorTileUrl, vectorGlyphsUrl }: Props) {
   const online = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, () => true);
-  const [webglReady] = useState(() => canUseWebGL());
+  const mounted = useClientValue(() => true, false);
+  const webglReady = useClientValue(canUseWebGL, false);
   const [tileFailed, setTileFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
@@ -99,6 +111,10 @@ export function EventMap({ item, destination, mapsKey, vectorTileUrl, vectorGlyp
         },
       ];
 
+      if (!mounted) {
+        return <LoadingMapFrame />;
+      }
+
       if (canVector) {
         return (
           <figure className={styles.map}>
@@ -133,14 +149,15 @@ export function EventMap({ item, destination, mapsKey, vectorTileUrl, vectorGlyp
             aria-label={`Flight arc ${dep.airportCode} to ${arr.airportCode}`}
           >
             <span className={styles.airportPill}>{dep.airportCode ?? "DEP"}</span>
-            <svg className={styles.arcSvg} viewBox="0 0 180 54" aria-hidden="true">
+            <svg className={styles.arcSvg} viewBox="0 0 180 54" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
               <path d="M 10 42 Q 90 6 170 42" className={styles.arcLine} />
               <path d="M 96 19 L 85 15 L 88 20 L 85 25 Z" className={styles.arcPlane} />
             </svg>
             <span className={styles.airportPill}>{arr.airportCode ?? "ARR"}</span>
           </div>
           <figcaption className="note">
-            Offline flight arc · bundled airport coordinates ({dep.airportCode} → {arr.airportCode}).
+            Offline flight arc · bundled airport data ({dep.airportCode} → {arr.airportCode}). Interactive map returns
+            when back online.
           </figcaption>
         </figure>
       );
@@ -149,6 +166,9 @@ export function EventMap({ item, destination, mapsKey, vectorTileUrl, vectorGlyp
     const oneCoord = depCoord ?? arrCoord;
     const oneCode = depCoord ? dep.airportCode : arr.airportCode;
     if (oneCoord) {
+      if (!mounted) {
+        return <LoadingMapFrame />;
+      }
       if (canVector) {
         return (
           <figure className={styles.map}>
@@ -178,9 +198,9 @@ export function EventMap({ item, destination, mapsKey, vectorTileUrl, vectorGlyp
       return (
         <div className={styles.unpinnedCard}>
           <p className={styles.placeLine}>
-            <PinIcon /> {oneCode ?? "Airport"} ({oneCoord.latitude.toFixed(4)}, {oneCoord.longitude.toFixed(4)})
+            <PinIcon /> {oneCode ?? "Airport"}
           </p>
-          <p className="note">Offline · airport coordinates loaded from bundled data.</p>
+          <p className="note">Airport location loaded from bundled data · interactive map returns when back online.</p>
         </div>
       );
     }
@@ -188,6 +208,9 @@ export function EventMap({ item, destination, mapsKey, vectorTileUrl, vectorGlyp
 
   // 2. Pinned non-flight event (`item.coordinates` present).
   if (item.coordinates) {
+    if (!mounted) {
+      return <LoadingMapFrame />;
+    }
     const { latitude, longitude } = item.coordinates;
     if (canVector) {
       return (
@@ -213,9 +236,7 @@ export function EventMap({ item, destination, mapsKey, vectorTileUrl, vectorGlyp
         <p className={styles.placeLine}>
           <PinIcon /> {item.location ?? item.title}
         </p>
-        <p className="note">
-          Pinned at {latitude.toFixed(5)}, {longitude.toFixed(5)} (offline map unavailable).
-        </p>
+        <p className="note">Pinned on map · interactive map returns when back online.</p>
         {href ? (
           <div>
             <ButtonLink variant="quiet" external href={href}>

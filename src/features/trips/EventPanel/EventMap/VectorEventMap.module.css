@@ -49,11 +49,18 @@
   transform: translate(-50%, -50%);
 }
 
+.airportAnchor {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
 .airportBadge {
   position: absolute;
+  left: 0;
+  top: -6px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
   padding: 2px var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--surface-raised);
@@ -62,15 +69,20 @@
   box-shadow: var(--shadow-sm);
   font: 700 max(var(--text-xs), var(--label-min)) / 1.2 var(--font-data);
   letter-spacing: var(--track-sm);
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -100%);
   white-space: nowrap;
 }
 
 .airportDot {
-  width: 7px;
-  height: 7px;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--accent-fill);
+  border: 2px solid var(--surface-raised);
+  transform: translate(-50%, -50%);
 }
 
 .controls {

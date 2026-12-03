@@ -181,7 +181,7 @@ export function VectorEventMap({
   const computeHome = useCallback((map: MapLibreMap): HomeCam => {
     const b = boundsRef.current;
     if (b) {
-      const cam = map.cameraForBounds(b, { padding: { top: 44, right: 48, bottom: 44, left: 48 }, maxZoom: 10 });
+      const cam = map.cameraForBounds(b, { padding: { top: 48, right: 60, bottom: 48, left: 60 }, maxZoom: 10 });
       if (cam && cam.center) {
         const c = LngLat.convert(cam.center);
         return {
@@ -309,11 +309,11 @@ export function VectorEventMap({
             marker.kind === "airport" ? (
               <span
                 key={`${marker.badge ?? idx}-${marker.lat}`}
-                className={styles.airportBadge}
+                className={styles.airportAnchor}
                 style={{ left: x, top: y }}
               >
                 <span className={styles.airportDot} />
-                <span>{marker.badge}</span>
+                <span className={styles.airportBadge}>{marker.badge}</span>
               </span>
             ) : (
               <span key={`pin-${idx}`} className={styles.pinMarker} style={{ left: x, top: y }} title={marker.label} />
