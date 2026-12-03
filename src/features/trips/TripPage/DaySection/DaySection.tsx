@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { TripDayNoteDTO } from "@/shared/dto";
+import type { PlanItemDTO, TripDayNoteDTO } from "@/shared/dto";
 import type { LodgingNight } from "@/shared/trip-insights";
 import { Button } from "@/components/ui/Button/Button";
 import { BedIcon, NoteIcon, PlusIcon, SparkleIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { api } from "@/lib/api";
 import { cx } from "@/lib/cx";
+import { QuickAddRow, type QuickAddPrefill } from "./QuickAddRow/QuickAddRow";
 import styles from "./DaySection.module.css";
 
 type Props = {
@@ -32,6 +33,9 @@ type Props = {
   onOpenLodging?: (itemId: string) => void;
   /** Shows the dashed "Add an event to this day" row (people who can edit). */
   onAdd?: () => void;
+  /** PLAN-9: inline quick-add callback for dated days when editable. */
+  onQuickAddCreated?: (item: PlanItemDTO) => void;
+  onQuickAddFullDetails?: (prefill: QuickAddPrefill) => void;
   /** Empty-day AI fill trigger beside "Add an event to this day" (owners/editors when AI is configured). */
   onFillWithAi?: () => void;
   /** Populated-day header trigger to attach this day as AI chat context (owners/editors when AI is configured). */
@@ -61,6 +65,8 @@ export function DaySection({
   continuingLodging = [],
   onOpenLodging,
   onAdd,
+  onQuickAddCreated,
+  onQuickAddFullDetails,
   onFillWithAi,
   onAskDayAi,
   addKey,
@@ -285,6 +291,9 @@ export function DaySection({
 
       {note ? <p className="note">{note}</p> : null}
       {children}
+      {tripId && date && onQuickAddCreated && onQuickAddFullDetails ? (
+        <QuickAddRow tripId={tripId} date={date} onCreated={onQuickAddCreated} onFullDetails={onQuickAddFullDetails} />
+      ) : null}
       {onAdd || onFillWithAi ? (
         <div className={styles.dayActions} data-has-ai={onFillWithAi ? "true" : undefined} data-print-hide>
           {onAdd ? (

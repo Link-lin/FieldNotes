@@ -4,6 +4,7 @@ import type { PlanItemDTO } from "@/shared/dto";
 import { isPhoneWidth } from "@/lib/client-value";
 import { rememberEventReturn } from "@/lib/event-return";
 import { isPanelEntry, keepPanelEntryMark, panelEntry } from "@/lib/panel-history";
+import type { QuickAddPrefill } from "./DaySection/QuickAddRow/QuickAddRow";
 import type { PanelGuard } from "../EventPanel/EventPanel";
 import type { TripView } from "./TripViewNav/TripViewNav";
 import { panelFromSearch, type PanelRequest, type TripFocus } from "./panel-request";
@@ -21,7 +22,7 @@ type Panel =
       trigger: string;
       fresh?: boolean;
     }
-  | { kind: "add"; open: boolean; date: string; trigger: string | null }
+  | { kind: "add"; open: boolean; date: string; trigger: string | null; prefill?: QuickAddPrefill | null }
   | { kind: "trip"; open: boolean; focus: TripFocus; trigger: string | null }
   | { kind: "share"; open: boolean; trigger: string | null };
 
@@ -155,13 +156,13 @@ export function useTripPanels({
       );
     guardedSwitch(perform, from);
   }
-  function openAdd(date: string, trigger: string | null, from?: From) {
+  function openAdd(date: string, trigger: string | null, from?: From, prefill?: QuickAddPrefill | null) {
     closeMenu();
     const currentOpen = live.current.panel;
-    if (!from && currentOpen?.kind === "add" && currentOpen.open && currentOpen.date === date) {
+    if (!from && !prefill && currentOpen?.kind === "add" && currentOpen.open && currentOpen.date === date) {
       return;
     }
-    guardedSwitch(() => show({ kind: "add", open: true, date, trigger }, how(from)), from);
+    guardedSwitch(() => show({ kind: "add", open: true, date, trigger, prefill: prefill ?? null }, how(from)), from);
   }
   function openTrip(focus: TripFocus, trigger: string | null, from?: From) {
     guardedSwitch(() => show({ kind: "trip", open: true, focus, trigger }, how(from)), from);

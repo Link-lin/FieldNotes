@@ -47,6 +47,8 @@ type Props = {
   /** Number of pending AI proposal ops to badge on the AI Planner toggle (CHAT-4). */
   pendingProposalCount?: number;
   onToggleChat?: () => void;
+  /** Opens quick-jump command palette (TRIP-15). */
+  onOpenPalette?: () => void;
 };
 
 const SparkleIcon = () => (
@@ -81,6 +83,7 @@ export function TripHeader({
   chatOpen = false,
   pendingProposalCount = 0,
   onToggleChat,
+  onOpenPalette,
 }: Props) {
   const router = useRouter();
   // The cover open at full size, by version: one replaced or removed elsewhere closes it.
@@ -96,21 +99,36 @@ export function TripHeader({
     <>
       <header className={styles.head} data-compact={compact || undefined}>
         <div className={styles.lead}>
-          <Link
-            className={cx("mono", styles.back)}
-            href="/"
-            data-print-hide
-            onClick={(e) => {
-              // Return to the dashboard as it was (filter, scroll, focus on this trip; TRIP-1).
-              const url = dashboardUrl();
-              if (url !== "/") {
-                e.preventDefault();
-                router.push(url);
-              }
-            }}
-          >
-            ← All trips
-          </Link>
+          <div className={styles.topRow}>
+            <Link
+              className={cx("mono", styles.back)}
+              href="/"
+              data-print-hide
+              onClick={(e) => {
+                // Return to the dashboard as it was (filter, scroll, focus on this trip; TRIP-1).
+                const url = dashboardUrl();
+                if (url !== "/") {
+                  e.preventDefault();
+                  router.push(url);
+                }
+              }}
+            >
+              ← All trips
+            </Link>
+            {onOpenPalette ? (
+              <button
+                type="button"
+                className={cx("mono", styles.paletteTrigger)}
+                data-print-hide
+                data-palette-trigger
+                onClick={onOpenPalette}
+                aria-label="Open quick-jump palette (Command K)"
+              >
+                <span>Jump</span>
+                <kbd className={styles.paletteKbd}>⌘K</kbd>
+              </button>
+            ) : null}
+          </div>
           <TripTitleField
             tripId={trip.id}
             title={trip.title}

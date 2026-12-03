@@ -25,6 +25,7 @@ import { NotesEditor, type NotesEditorHandle } from "./NotesEditor/NotesEditor";
 import { PlaceSection } from "./PlaceSection/PlaceSection";
 import { WhenSection } from "./WhenSection/WhenSection";
 import { bookingForType, saveEventFields } from "./event-edit";
+import type { QuickAddPrefill } from "../TripPage/DaySection/QuickAddRow/QuickAddRow";
 import styles from "./EventPanel.module.css";
 
 /** Asked before the panel goes away or switches to another event/form: true to proceed now, false after running/asking about unsaved changes. */
@@ -36,6 +37,8 @@ type Props = {
   item: PlanItemDTO | null;
   /** A new event's date: the day in view, or empty from Whole trip. */
   defaultDate?: string;
+  /** Optional prefill from inline QuickAddRow "Full details…". */
+  addPrefill?: QuickAddPrefill | null;
   /** False while the panel slides out; it unmounts (onExited) when that finishes. */
   open: boolean;
   /** The event was deleted elsewhere while the panel was open (TRIP-11): it shows its last details, read-only. */
@@ -372,8 +375,10 @@ export function EventPanel(props: Props) {
         }
       >
         <NewEvent
+          key={`${props.defaultDate ?? ""}:${props.addPrefill?.title ?? ""}:${props.addPrefill?.localTime ?? ""}:${props.addPrefill?.type ?? ""}`}
           trip={trip}
           defaultDate={props.defaultDate ?? ""}
+          prefill={props.addPrefill}
           defaultCurrency={props.defaultCurrency}
           recentCurrencies={props.recentCurrencies}
           placeLookup={props.placeLookup ?? false}

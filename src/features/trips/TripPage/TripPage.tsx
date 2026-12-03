@@ -12,27 +12,33 @@ import type {
   TripChatStateDTO,
   TripProposalDTO,
 } from "@/shared/ai-chat";
-import type { GmailBannerStatus, GmailConnectionState, PlanItemDTO, TripDetailDTO } from "@/shared/dto";
+import type { GmailBannerStatus, GmailConnectionState, PlanItemDTO, TripDetailDTO, TripIdeaDTO } from "@/shared/dto";
 import { ITEM_FIELDS, itemInputOf } from "@/shared/fields";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { TripDetails } from "@/features/trips/TripDetails/TripDetails";
 import { api, lastWriteAt, markOwnWrite } from "@/lib/api";
 import { clearEventReturn } from "@/lib/event-return";
-import { fmtDay } from "@/lib/format";
+import { fmtDay, fmtShort } from "@/lib/format";
 import { useLiveRevision } from "@/lib/use-live-revision";
 import { isAiDraft } from "@/shared/drafts";
 import { budgetComparisonOf, paidTotalsOf, plannedTotalsOf } from "@/shared/money";
+import { shiftLocalTime } from "@/shared/quick-add";
 import { tripRevision } from "@/shared/revision";
 import { canEdit as mayEdit, canManage as mayManage } from "@/shared/roles";
+import { resolveLocal } from "@/shared/time";
 import {
+  computeDayFreeWindows,
   computeLodgingByNight,
   computeTripSanityChecks,
   continuingLodgingForDate,
+  type DayFreeWindow,
   type TripSanityWarning,
 } from "@/shared/trip-insights";
 import type { AiAutoPrompt, AiChatContext } from "../AiChatPanel/AiChatPanel";
+import { saveEventFields, whenDraftOf, whenFields } from "../EventPanel/event-edit";
 import { AddFab } from "./AddFab/AddFab";
 import { BookingList } from "./BookingList/BookingList";
+import { CommandPalette } from "./CommandPalette/CommandPalette";
 import { CostsSection } from "./CostsSection/CostsSection";
 import { DaySection, SubHeading, TodayMark } from "./DaySection/DaySection";
 import { DraftsNote } from "./DraftsNote/DraftsNote";
@@ -49,6 +55,7 @@ import { RecentlyDeleted } from "./RecentlyDeleted/RecentlyDeleted";
 import { SanityChecks } from "./SanityChecks/SanityChecks";
 import { ShareDialog } from "./ShareDialog/ShareDialog";
 import { Timeline } from "./Timeline/Timeline";
+import { TodayFocusCard } from "./TodayFocusCard/TodayFocusCard";
 import { TripChatDock } from "./TripChatDock/TripChatDock";
 import { TripHeader } from "./TripHeader/TripHeader";
 import { TripHighlights } from "./TripHighlights/TripHighlights";
@@ -153,6 +160,17 @@ export function TripPage({
       setOptimistic((prev) => pruneResolvedOptimistic(prev, data.items));
     }
   }
+
+  const [prevDataIdeas, setPrevDataIdeas] = useState(data.ideas);
+  const [promotedIdeaIds, setPromotedIdeaIds] = useState<string[]>([]);
+  if (data.ideas !== prevDataIdeas) {
+    setPrevDataIdeas(data.ideas);
+    if (promotedIdeaIds.length > 0) setPromotedIdeaIds([]);
+  }
+  const liveIdeas = useMemo(
+    () => (promotedIdeaIds.length === 0 ? ideas : ideas.filter((i) => !promotedIdeaIds.includes(i.id))),
+    [ideas, promotedIdeaIds],
+  );
 
   const items = useMemo(() => mergeOptimisticItems(data.items, optimistic), [data.items, optimistic]);
   const liveData = useMemo<TripDetailDTO>(() => {
@@ -1085,6 +1103,195 @@ export function TripPage({
     });
   }
 
+  async function promoteIdeaAt(idea: TripIdeaDTO, date: string, time: string): Promise<string | null> {
+    if (!canEdit) return "You do not have permission to edit this trip.";
+    const res = await api<{ item: PlanItemDTO; deletedIdeaId: string }>(
+      "POST",
+      `/api/trips/${trip.id}/ideas/${idea.id}/promote`,
+      {
+        localDate: date,
+        localTime: time || null,
+        bookingStatus: "not_required",
+      },
+    );
+    if (!res.ok) {
+      return res.fields[0]?.message ?? res.message;
+    }
+    setPromotedIdeaIds((prev) => (prev.includes(idea.id) ? prev : [...prev, idea.id]));
+    handleIdeaPromoted(res.data.item);
+    return null;
+  }
+
+  function handleQuickAddCreated(saved: PlanItemDTO) {
+    applySavedItem(saved, true);
+    markOwnWrite();
+    router.refresh();
+    toast({
+      message: `Added "${saved.title}"${saved.coordinates?.source === "map_link" ? " and pinned on the map" : ""}.`,
+      actionLabel: "Open",
+      onAction: () => panels.openEvent(saved),
+      quiet: true,
+    });
+  }
+
+  function resolveSortInstantOptimistic(localDate: string | null, localTime: string | null, itemZone: string | null) {
+    if (!localDate || !localTime) return null;
+    const zone = itemZone ?? trip.timeZone;
+    const resolved = resolveLocal(localDate, localTime, zone, null);
+    return resolved.ok ? new Date(resolved.epochMs).toISOString() : null;
+  }
+
+  async function shiftEventTime(item: PlanItemDTO, deltaMinutes: number) {
+    if (!canEdit || item.flightDetails || !item.localDate || !item.localTime) return;
+    setMenuFor(null);
+    const nextTime = shiftLocalTime(item.localTime, deltaMinutes);
+    if (!nextTime) {
+      toast({ message: "Can’t shift past midnight on the same day." });
+      return;
+    }
+    const start = whenFields(whenDraftOf(item));
+    const next = { ...start, localTime: nextTime, timeDisambiguation: null };
+    const optimisticItem: PlanItemDTO = {
+      ...item,
+      localTime: nextTime,
+      timeDisambiguation: null,
+      sortInstant: resolveSortInstantOptimistic(item.localDate, nextTime, item.timeZone) ?? item.sortInstant,
+      version: item.version + 1,
+    };
+    const prevUpsert = optimistic.upserts[item.id];
+    setOptimistic((prev) => ({
+      ...prev,
+      upserts: {
+        ...prev.upserts,
+        [item.id]: {
+          item: optimisticItem,
+          minVersion: optimisticItem.version,
+          created: Boolean(prevUpsert?.created),
+          inFlight: true,
+        },
+      },
+    }));
+
+    const res = await saveEventFields(trip.id, item.id, next, start);
+    if (!res.ok) {
+      setOptimistic((prev) => {
+        const nextUpserts = { ...prev.upserts };
+        if (prevUpsert) nextUpserts[item.id] = prevUpsert;
+        else delete nextUpserts[item.id];
+        return { ...prev, upserts: nextUpserts };
+      });
+      toast({ message: res.message });
+      return;
+    }
+    applySavedItem(res.item);
+    if (panels.item?.id === item.id) panels.acceptSaved(res.item);
+    markOwnWrite();
+    router.refresh();
+    toast({
+      message: `Shifted "${item.title}" to ${nextTime}.`,
+      actionLabel: "Undo",
+      onAction: () => {
+        void (async () => {
+          const cur = itemsRef.current.find((x) => x.id === item.id) ?? res.item;
+          const undoRes = await saveEventFields(
+            trip.id,
+            item.id,
+            whenFields(whenDraftOf(item)),
+            whenFields(whenDraftOf(cur)),
+          );
+          if (!undoRes.ok) {
+            toast({ message: undoRes.message });
+            return;
+          }
+          applySavedItem(undoRes.item);
+          if (panels.item?.id === item.id) panels.acceptSaved(undoRes.item);
+          markOwnWrite();
+          router.refresh();
+          toast({ message: `Restored "${item.title}" to ${item.localTime}.`, quiet: true });
+        })();
+      },
+    });
+  }
+
+  async function moveEventToDay(item: PlanItemDTO, targetDate: string | null) {
+    if (!canEdit || item.flightDetails || item.localDate === targetDate) return;
+    setMenuFor(null);
+    const start = whenFields(whenDraftOf(item));
+    const nextLocalTime = targetDate ? start.localTime : null;
+    const next = {
+      ...start,
+      localDate: targetDate,
+      localTime: nextLocalTime,
+      timeDisambiguation: null,
+    };
+    const optimisticItem: PlanItemDTO = {
+      ...item,
+      localDate: targetDate,
+      timelineDate: targetDate,
+      localTime: nextLocalTime,
+      timeDisambiguation: null,
+      sortInstant: resolveSortInstantOptimistic(targetDate, nextLocalTime, item.timeZone),
+      version: item.version + 1,
+    };
+    const prevUpsert = optimistic.upserts[item.id];
+    setOptimistic((prev) => ({
+      ...prev,
+      upserts: {
+        ...prev.upserts,
+        [item.id]: {
+          item: optimisticItem,
+          minVersion: optimisticItem.version,
+          created: Boolean(prevUpsert?.created),
+          inFlight: true,
+        },
+      },
+    }));
+
+    const res = await saveEventFields(trip.id, item.id, next, start);
+    if (!res.ok) {
+      setOptimistic((prev) => {
+        const nextUpserts = { ...prev.upserts };
+        if (prevUpsert) nextUpserts[item.id] = prevUpsert;
+        else delete nextUpserts[item.id];
+        return { ...prev, upserts: nextUpserts };
+      });
+      toast({ message: res.message });
+      return;
+    }
+    applySavedItem(res.item);
+    if (panels.item?.id === item.id) panels.acceptSaved(res.item);
+    markOwnWrite();
+    router.refresh();
+    const targetLabel = targetDate ? fmtShort(targetDate) : "Undated";
+    toast({
+      message: `Moved "${item.title}" to ${targetLabel}.`,
+      actionLabel: "Undo",
+      onAction: () => {
+        void (async () => {
+          const cur = itemsRef.current.find((x) => x.id === item.id) ?? res.item;
+          const undoRes = await saveEventFields(
+            trip.id,
+            item.id,
+            whenFields(whenDraftOf(item)),
+            whenFields(whenDraftOf(cur)),
+          );
+          if (!undoRes.ok) {
+            toast({ message: undoRes.message });
+            return;
+          }
+          applySavedItem(undoRes.item);
+          if (panels.item?.id === item.id) panels.acceptSaved(undoRes.item);
+          markOwnWrite();
+          router.refresh();
+          toast({
+            message: `Moved "${item.title}" back to ${item.localDate ? fmtShort(item.localDate) : "Undated"}.`,
+            quiet: true,
+          });
+        })();
+      },
+    });
+  }
+
   function askAiToFixWarning(warning: TripSanityWarning) {
     if (!canEdit || !chatConfigured) return;
     const outsideDay = isOutside(trip, warning.date);
@@ -1216,18 +1423,80 @@ export function TripPage({
     if (event) panels.openEvent(event);
   };
 
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [kbdEventId, setKbdEventId] = useState<string | null>(null);
+
   const eventPanelMounted = Boolean((panels.panel?.kind === "event" && panels.item) || panels.panel?.kind === "add");
   const eventPanelOpen = eventPanelMounted && Boolean(panels.panel?.open);
   const eventPresentation: "dock" | "panel" = isWideDesktop || (isDesktop && !effectiveChatOpen) ? "dock" : "panel";
   const eventDocked = eventPanelOpen && eventPresentation === "dock";
   const activeEventId = panels.panel?.kind === "event" && panels.panel.open ? panels.panel.id : null;
+  const highlightedEventId = activeEventId ?? kbdEventId;
+  const eventModalOpen = eventPanelOpen && !(panels.panel?.kind === "event" && eventDocked);
 
-  const timeline = (list: PlanItemDTO[], numbered: boolean, proposedAdditions: ProposedAddition[] = []) => (
+  const onGlobalKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    onGlobalKeyRef.current = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+        if (!paletteOpen && document.querySelector("[data-modal]:not([data-command-palette])")) return;
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.key !== "j" && e.key !== "k") return;
+      if (view !== "itinerary" || paletteOpen || eventModalOpen || shown.length === 0) return;
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable ||
+          target.closest('[role="dialog"], [role="menu"]'))
+      ) {
+        return;
+      }
+
+      const currentId = activeEventId ?? kbdEventId;
+      const idx = currentId ? shown.findIndex((item) => item.id === currentId) : -1;
+      const delta = e.key === "j" ? 1 : -1;
+      const nextIdx = idx === -1 ? (delta > 0 ? 0 : shown.length - 1) : (idx + delta + shown.length) % shown.length;
+      const targetItem = shown[nextIdx];
+      if (!targetItem) return;
+
+      e.preventDefault();
+      setKbdEventId(targetItem.id);
+      mapFocus.set(targetItem.coordinates ? { kind: "event", id: targetItem.id } : null);
+      const row = root.current?.querySelector<HTMLElement>(`[data-timeline] [data-hl="${CSS.escape(targetItem.id)}"]`);
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      row?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+      if (eventDocked && panels.panel?.kind === "event" && panels.panel.open) {
+        panels.go(targetItem);
+      } else {
+        row?.querySelector<HTMLElement>("[data-details]")?.focus({ preventScroll: true });
+      }
+    };
+  });
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => onGlobalKeyRef.current(e);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const timeline = (
+    list: PlanItemDTO[],
+    numbered: boolean,
+    proposedAdditions: ProposedAddition[] = [],
+    extra?: { freeWindows?: DayFreeWindow[]; freeWindowDate?: string },
+  ) => (
     <Timeline
       items={list}
       numbers={numbered ? numbers : null}
       canEdit={canEdit}
       tripZone={trip.timeZone}
+      tripDates={inRange}
       menuFor={menuFor}
       onMenu={setMenuFor}
       onOpen={(i) => panels.openEvent(i)}
@@ -1235,8 +1504,14 @@ export function TripPage({
       onReview={(i) => void reviewEvents([i], `[data-menu="${i.id}"]`)}
       onDuplicate={duplicateEvent}
       onDelete={deleteEvent}
+      onShiftTime={canEdit ? (i, delta) => void shiftEventTime(i, delta) : undefined}
+      onMoveToDay={canEdit ? (i, d) => void moveEventToDay(i, d) : undefined}
       onAskAi={canEdit && chatConfigured ? askAiAboutEvent : undefined}
-      activeEventId={activeEventId}
+      freeWindows={extra?.freeWindows}
+      freeWindowDate={extra?.freeWindowDate}
+      ideas={canEdit ? liveIdeas : undefined}
+      onPromoteIdeaAt={canEdit ? promoteIdeaAt : undefined}
+      activeEventId={highlightedEventId}
       proposedAdditions={proposedAdditions}
       editsByItemId={canEdit ? proposalView.editsByItemId : undefined}
       deletesByItemId={canEdit ? proposalView.deletesByItemId : undefined}
@@ -1296,6 +1571,7 @@ export function TripPage({
                 chatOpen={effectiveChatOpen}
                 pendingProposalCount={canEdit ? proposalView.pendingCount : 0}
                 onToggleChat={canEdit ? () => setChatState(!effectiveChatOpen) : undefined}
+                onOpenPalette={() => setPaletteOpen(true)}
               />
               {canManage && proposalView.tripDetailOp ? (
                 <TripProposalBanner
@@ -1314,7 +1590,7 @@ export function TripPage({
                 selected={view}
                 toBook={toBook.length}
                 overdue={overdueCount}
-                ideasCount={ideas.length}
+                ideasCount={liveIdeas.length}
                 packedCount={packedCount}
                 totalChecklist={totalChecklist}
                 onSelect={selectView}
@@ -1355,7 +1631,7 @@ export function TripPage({
               ) : null}
               <IdeasView
                 trip={trip}
-                ideas={ideas}
+                ideas={liveIdeas}
                 canEdit={canEdit}
                 aiConfigured={chatConfigured}
                 defaultCurrency={defaultCurrency}
@@ -1423,6 +1699,18 @@ export function TripPage({
               <div id="trip-panel" role="tabpanel" aria-labelledby={`tab-${day}`} className={styles.grid}>
                 <div className={styles.mainColumn}>
                   <div className={styles.main} ref={mainRef}>
+                    {trip.status === "ongoing" && day === trip.today ? (
+                      <TodayFocusCard
+                        trip={trip}
+                        items={items}
+                        lodgingNights={lodgingByNight.get(trip.today) ?? []}
+                        onOpenEvent={(i) => panels.openEvent(i, { trigger: "[data-today-focus]" })}
+                        onOpenLodging={(itemId) => {
+                          const found = itemById.get(itemId);
+                          if (found) panels.openEvent(found, { trigger: "[data-today-stay]" });
+                        }}
+                      />
+                    ) : null}
                     {(all ? days : [day]).map((d) => {
                       const list = byDate.get(d) ?? [];
                       const timed = list.filter((i) => i.sortInstant);
@@ -1436,6 +1724,7 @@ export function TripPage({
                       const outside = isOutside(trip, d);
                       const continuingLodging = continuingLodgingForDate(lodgingByNight, d);
                       const dayNote = dayNotes[d] ?? null;
+                      const dayFreeWindows = computeDayFreeWindows(timed);
                       return (
                         <DaySection
                           key={d}
@@ -1462,6 +1751,12 @@ export function TripPage({
                           }}
                           proposedCount={dayProposedCount}
                           onAdd={canEdit ? () => panels.openAdd(d, `[data-add-day="${d}"]`) : undefined}
+                          onQuickAddCreated={canEdit ? handleQuickAddCreated : undefined}
+                          onQuickAddFullDetails={
+                            canEdit
+                              ? (prefill) => panels.openAdd(d, `[data-quick-add="${d}"]`, undefined, prefill)
+                              : undefined
+                          }
                           onFillWithAi={
                             canEdit && chatConfigured && !hasTimed && !hasUnscheduled
                               ? () => fillDayWithAi(d)
@@ -1477,7 +1772,12 @@ export function TripPage({
                         >
                           {hasTimed || hasUnscheduled ? (
                             <>
-                              {hasTimed ? timeline(timed, true, proposedTimed) : null}
+                              {hasTimed
+                                ? timeline(timed, true, proposedTimed, {
+                                    freeWindows: dayFreeWindows,
+                                    freeWindowDate: d,
+                                  })
+                                : null}
                               {hasUnscheduled ? (
                                 <>
                                   <SubHeading>Unscheduled</SubHeading>
@@ -1543,6 +1843,7 @@ export function TripPage({
           trip={trip}
           item={panels.panel.kind === "event" ? panels.item : null}
           defaultDate={panels.panel.kind === "add" ? panels.panel.date : ""}
+          addPrefill={panels.panel.kind === "add" ? (panels.panel.prefill ?? null) : null}
           open={panels.panel.open}
           gone={panels.gone}
           canEdit={canEdit}
@@ -1647,6 +1948,22 @@ export function TripPage({
           onExited={panels.exited}
         />
       ) : null}
+      <CommandPalette
+        open={paletteOpen}
+        trip={trip}
+        days={days}
+        dayNotes={dayNotes}
+        items={items}
+        ideas={liveIdeas}
+        canEdit={canEdit}
+        aiConfigured={chatConfigured}
+        onClose={() => setPaletteOpen(false)}
+        onSelectView={selectView}
+        onSelectDay={(d) => selectDay(d, false)}
+        onOpenEvent={(i) => panels.openEvent(i)}
+        onAddEvent={() => panels.openAdd(all ? "" : day, "[data-add-top]")}
+        onToggleChat={() => setChatState(!effectiveChatOpen)}
+      />
     </div>
   );
 }

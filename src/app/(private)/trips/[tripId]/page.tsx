@@ -48,13 +48,22 @@ export default async function TripRoute({ params, searchParams }: Props) {
   ]);
   const isSharedTrip = Boolean(sharedRow) || (!data.trip.primaryOwner && !data.trip.creatorGone);
   const vectorMap = vectorMapConfig();
+  const initialView = parseTripView(view);
+  const defaultToday =
+    !day &&
+    !view &&
+    data.trip.status === "ongoing" &&
+    data.trip.startDate <= data.trip.today &&
+    data.trip.today <= data.trip.endDate
+      ? data.trip.today
+      : null;
 
   return (
     <TripPage
       key={tripId}
       data={data}
-      initialDay={day ?? null}
-      initialView={parseTripView(view)}
+      initialDay={day ?? defaultToday}
+      initialView={initialView}
       mapsKey={mapsEmbedKey()}
       vectorTileUrl={vectorMap.tileUrl}
       vectorGlyphsUrl={vectorMap.glyphsUrl}
