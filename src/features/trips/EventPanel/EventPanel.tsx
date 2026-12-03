@@ -46,6 +46,8 @@ type Props = {
   canEdit: boolean;
   num: { n: number; need: boolean } | null;
   mapsKey: string | null;
+  vectorTileUrl?: string;
+  vectorGlyphsUrl?: string;
   /** The previous and next events in the order the page shows them, if any. */
   prev: PlanItemDTO | null;
   next: PlanItemDTO | null;
@@ -382,6 +384,8 @@ export function EventPanel(props: Props) {
           defaultCurrency={props.defaultCurrency}
           recentCurrencies={props.recentCurrencies}
           placeLookup={props.placeLookup ?? false}
+          vectorTileUrl={props.vectorTileUrl}
+          vectorGlyphsUrl={props.vectorGlyphsUrl}
           formId={formId}
           onCreated={(saved) => {
             newDirty.current = false;
@@ -544,7 +548,13 @@ export function EventPanel(props: Props) {
           </span>
         </header>
 
-        <EventMap item={item} destination={trip.destination} mapsKey={props.mapsKey} />
+        <EventMap
+          item={item}
+          destination={trip.destination}
+          mapsKey={props.mapsKey}
+          vectorTileUrl={props.vectorTileUrl}
+          vectorGlyphsUrl={props.vectorGlyphsUrl}
+        />
 
         <section className={styles.section} aria-label="Details">
           <EventProperties
@@ -573,6 +583,8 @@ export function EventPanel(props: Props) {
           item={item}
           canEdit={canEdit}
           placeLookup={props.placeLookup ?? false}
+          vectorTileUrl={props.vectorTileUrl}
+          vectorGlyphsUrl={props.vectorGlyphsUrl}
           onSaved={onSaved}
         />
 

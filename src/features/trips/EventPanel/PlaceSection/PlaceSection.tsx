@@ -15,11 +15,13 @@ type Props = {
   item: PlanItemDTO;
   canEdit: boolean;
   placeLookup: boolean;
+  vectorTileUrl?: string;
+  vectorGlyphsUrl?: string;
   onSaved: (item: PlanItemDTO) => void;
 };
 
 /** Where the event is and how it is pinned (MAP-1, MAP-2), edited in place as one section. Removing a pin offers Undo. */
-export function PlaceSection({ trip, item, canEdit, placeLookup, onSaved }: Props) {
+export function PlaceSection({ trip, item, canEdit, placeLookup, vectorTileUrl, vectorGlyphsUrl, onSaved }: Props) {
   const isFlight = item.type === "flight";
   const save = async (next: PlaceDraft, start: PlaceDraft) => {
     const r = await saveEventFields(trip.id, item.id, placeFields(next), placeFields(start));
@@ -97,6 +99,9 @@ export function PlaceSection({ trip, item, canEdit, placeLookup, onSaved }: Prop
         placeLookup={placeLookup}
         isFlight={isFlight}
         tripDestination={trip.destination}
+        tripAtlasLocation={trip.atlasLocation}
+        vectorTileUrl={vectorTileUrl}
+        vectorGlyphsUrl={vectorGlyphsUrl}
         links={item.links}
         autoPin={item.coordinates?.source === "lookup" ? item.mapUrl : null}
         disabled={field.saving}

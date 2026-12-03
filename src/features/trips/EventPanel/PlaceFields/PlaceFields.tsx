@@ -1,6 +1,8 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
+import type { LatLon } from "@/shared/dto";
 import type { PlaceLookupCandidate, PlaceLookupResult } from "@/shared/places";
 import { coordinatesFromMapUrl, openStreetMapPointUrl, parseCoordinateText, providerLabel } from "@/shared/map-links";
 import { Button } from "@/components/ui/Button/Button";
@@ -8,6 +10,11 @@ import { Field, FieldGrid } from "@/components/ui/Field/Field";
 import { api } from "@/lib/api";
 import { errorId, fieldId, type PlaceDraft } from "../event-edit";
 import styles from "./PlaceFields.module.css";
+
+const LazyPinPickerMap = dynamic(() => import("./PinPickerMap/PinPickerMap").then((m) => m.PinPickerMap), {
+  ssr: false,
+  loading: () => <div className={styles.pickerSkeleton} aria-busy="true" aria-label="Loading pin picker map" />,
+});
 
 type Props = {
   value: PlaceDraft;
@@ -17,6 +24,10 @@ type Props = {
   placeLookup: boolean;
   isFlight: boolean;
   tripDestination: string;
+  /** Optional fallback center from the trip's globe point. */
+  tripAtlasLocation?: LatLon | null;
+  vectorTileUrl?: string;
+  vectorGlyphsUrl?: string;
   /** The event's other links; a map provider's can become its map link. */
   links: Array<{ label: string; url: string }>;
   /** The map link of a pin found automatically from the place name, if the event has one. */
@@ -24,7 +35,7 @@ type Props = {
   disabled?: boolean;
 };
 
-/** Where an event is (MAP-1, MAP-2): its place name, a lookup of that name, and the map link or coordinates that pin it. */
+/** Where an event is (MAP-1, MAP-2): its place name, a lookup of that name, interactive pin drag, and the map link or coordinates that pin it. */
 export function PlaceFields({
   value: v,
   onChange,
@@ -32,6 +43,9 @@ export function PlaceFields({
   placeLookup,
   isFlight,
   tripDestination,
+  tripAtlasLocation = null,
+  vectorTileUrl,
+  vectorGlyphsUrl,
   links,
   autoPin,
   disabled = false,
@@ -42,6 +56,7 @@ export function PlaceFields({
   const [chosen, setChosen] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [lookupUrl, setLookupUrl] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const request = useRef(0);
   useEffect(
     () => () => {
@@ -210,6 +225,34 @@ export function PlaceFields({
           aria-describedby={error("mapUrl") ? errorId("mapUrl") : `${fieldId("mapUrl")}-hint`}
         />
       </Field>
+      {!isFlight ? (
+        <div className={styles.pickerRow}>
+          {!pin ? (
+            <Button
+              variant="quiet"
+              disabled={disabled}
+              aria-expanded={pickerOpen}
+              data-pin-picker-toggle
+              onClick={() => setPickerOpen((open) => !open)}
+            >
+              {pickerOpen ? "Hide map picker" : "Adjust or drop pin on map"}
+            </Button>
+          ) : null}
+          {pin || pickerOpen ? (
+            <LazyPinPickerMap
+              pin={pin}
+              fallbackCenter={tripAtlasLocation ? [tripAtlasLocation.latitude, tripAtlasLocation.longitude] : null}
+              vectorTileUrl={vectorTileUrl}
+              vectorGlyphsUrl={vectorGlyphsUrl}
+              disabled={disabled}
+              onPick={(lat, lon) => {
+                setLookupUrl(null);
+                onChange({ mapUrl: openStreetMapPointUrl(lat, lon) });
+              }}
+            />
+          ) : null}
+        </div>
+      ) : null}
       {imported.length ? (
         <div className={styles.links}>
           <span className="muted">Links on this event:</span>

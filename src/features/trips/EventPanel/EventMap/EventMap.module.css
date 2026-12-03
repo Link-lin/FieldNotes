@@ -1,11 +1,116 @@
-.map { margin: 0; display: grid; gap: var(--space-2); }
-.frame { position: relative; height: 240px; border-radius: var(--radius-lg); overflow: hidden; border: var(--stroke) solid var(--card-outline); background: var(--surface-inset); }
+.map {
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.frame {
+  position: relative;
+  height: 240px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: var(--stroke) solid var(--card-outline);
+  background: var(--surface-inset);
+}
+.skeleton {
+  width: 100%;
+  height: 100%;
+  background: var(--globe-ocean-a);
+}
 /* The map fades in once it has loaded, over a quiet placeholder. */
-.frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; transition: opacity 0.35s var(--ease-out); }
-.map[data-loaded] iframe { opacity: 1; }
+.frame iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  opacity: 0;
+  transition: opacity 0.35s var(--ease-out);
+}
+.map[data-loaded] iframe {
+  opacity: 1;
+}
 /* The placeholder lies over the map, so it never takes a click, and it is gone once the map has faded in: otherwise it
    would swallow every click on the map, Google's own Open in Maps link included. */
-.loading { position: absolute; inset: 0; display: grid; place-items: center; font: var(--label-weight-strong) var(--label-size) var(--label-font); letter-spacing: var(--label-tracking); text-transform: var(--label-transform); color: var(--ink-3); background: repeating-linear-gradient(135deg, transparent 0 14px, color-mix(in srgb, var(--ink-3) 6%, transparent) 14px 15px); pointer-events: none; transition: opacity 0.35s, visibility 0s linear 0.35s; }
-.map[data-loaded] .loading { opacity: 0; visibility: hidden; }
-.empty { display: grid; gap: var(--space-1); padding: var(--space-4); border: var(--hairline-dashed); border-radius: var(--radius-lg); color: var(--ink-2); }
-.empty p { margin: 0; }
+.loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: var(--label-weight-strong) var(--label-size) var(--label-font);
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-transform);
+  color: var(--ink-3);
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 14px,
+    color-mix(in srgb, var(--ink-3) 6%, transparent) 14px 15px
+  );
+  pointer-events: none;
+  transition:
+    opacity 0.35s,
+    visibility 0s linear 0.35s;
+}
+.map[data-loaded] .loading {
+  opacity: 0;
+  visibility: hidden;
+}
+.offlineFlight {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-4);
+  border-radius: var(--radius-lg);
+  border: var(--stroke) solid var(--card-outline);
+  background: var(--globe-ocean-a);
+}
+.airportPill {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  border: var(--stroke) solid var(--ink);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font: 700 var(--text-sm) / 1.2 var(--font-data);
+}
+.arcSvg {
+  flex: 1;
+  min-width: 80px;
+  height: 54px;
+}
+.arcLine {
+  fill: none;
+  stroke: var(--accent-ink);
+  stroke-width: 2.2;
+  stroke-dasharray: 4 3;
+}
+.arcPlane {
+  fill: var(--accent-ink);
+}
+.unpinnedCard {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: var(--hairline-dashed);
+  border-radius: var(--radius-lg);
+  background: var(--surface-inset);
+  color: var(--ink-2);
+}
+.placeLine {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink);
+  font-weight: 600;
+}
+.empty {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border: var(--hairline-dashed);
+  border-radius: var(--radius-lg);
+  color: var(--ink-2);
+}
+.empty p {
+  margin: 0;
+}

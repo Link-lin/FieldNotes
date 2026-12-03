@@ -43,6 +43,8 @@ type Props = {
   defaultCurrency: string;
   recentCurrencies: string[];
   placeLookup: boolean;
+  vectorTileUrl?: string;
+  vectorGlyphsUrl?: string;
   formId: string;
   onCreated: (item: PlanItemDTO) => void;
   onDirty: (dirty: boolean) => void;
@@ -72,6 +74,8 @@ export function NewEvent({
   defaultCurrency,
   recentCurrencies,
   placeLookup,
+  vectorTileUrl,
+  vectorGlyphsUrl,
   formId,
   onCreated,
   onDirty,
@@ -236,6 +240,9 @@ export function NewEvent({
           placeLookup={placeLookup}
           isFlight={isFlight}
           tripDestination={trip.destination}
+          tripAtlasLocation={trip.atlasLocation}
+          vectorTileUrl={vectorTileUrl}
+          vectorGlyphsUrl={vectorGlyphsUrl}
           links={[]}
           autoPin={null}
         />
