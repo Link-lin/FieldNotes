@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TripProposalDTO } from "@/shared/ai-chat";
-import type { PlanItemDTO } from "@/shared/dto";
+import type { PlanItemDTO, TripDetailDTO, TripExchangeRateDTO } from "@/shared/dto";
 import {
   EMPTY_OPTIMISTIC,
   filterSettledProposals,
@@ -9,6 +9,7 @@ import {
   opSettlementKey,
   pruneResolvedOptimistic,
   rollbackReviewUpserts,
+  withLiveTripData,
   type OptimisticState,
 } from "@/features/trips/TripPage/trip-page-state";
 
@@ -133,5 +134,101 @@ describe("TripPage optimistic reconciliation and history preservation", () => {
       chatOpen: true,
     });
     expect(clean).toBeNull();
+  });
+
+  it("recomputes convertedBudgetComparison when optimistic items or exchangeRates change", () => {
+    const eurItem = makeItem("eur-1", 1, {
+      plannedPrice: { amount: "100", currency: "EUR", label: "quote", source: "owner" },
+      paidPrice: { amount: "50", currency: "EUR", paidDate: "2026-12-01" },
+    });
+    const baseData = {
+      trip: {
+        id: "trip-1",
+        title: "Hawaii",
+        destination: "Honolulu",
+        startDate: "2026-12-20",
+        endDate: "2026-12-27",
+        timeZone: "Pacific/Honolulu",
+        status: "upcoming",
+        daysToStart: 10,
+        dayIndex: null,
+        daysSinceEnd: null,
+        dayCount: 8,
+        role: "owner",
+        primaryOwner: true,
+        ownerName: null,
+        creatorGone: false,
+        atlasLocation: null,
+        cover: null,
+        version: 1,
+        budget: { amount: "500", currency: "USD" },
+        today: "2026-12-10",
+      },
+      items: [eurItem],
+      dayNotes: {},
+      checklist: [],
+      ideas: [],
+      plannedTotals: [
+        {
+          currency: "EUR",
+          total: "100",
+          unverifiedCount: 0,
+          priceCount: 1,
+          byType: [{ type: "activity", amount: "100" }],
+        },
+      ],
+      paidTotals: [{ currency: "EUR", total: "50", paidCount: 1 }],
+      budgetComparison: { currency: "USD", budget: "500", planned: "0", remaining: "500", over: false },
+      exchangeRates: [],
+      convertedBudgetComparison: {
+        currency: "USD",
+        budget: "500",
+        convertedPlanned: "0",
+        convertedPaid: "0",
+        remaining: "500",
+        over: false,
+        unverifiedCount: 0,
+        convertedCurrencies: [],
+        missingCurrencies: ["EUR"],
+      },
+      recentCurrencies: ["USD", "EUR"],
+      pendingProposals: [],
+      activeAiRun: null,
+    } satisfies TripDetailDTO;
+
+    // Unchanged references return exact same object
+    expect(withLiveTripData(baseData, baseData.items, baseData.exchangeRates)).toBe(baseData);
+
+    // Updating exchangeRates updates convertedBudgetComparison immediately
+    const nextRates: TripExchangeRateDTO[] = [
+      {
+        fromCurrency: "EUR",
+        toCurrency: "USD",
+        rate: "1.1",
+        source: "manual",
+        fetchedAt: null,
+        updatedAt: "2026-12-10T00:00:00Z",
+      },
+    ];
+    const withRates = withLiveTripData(baseData, baseData.items, nextRates);
+    expect(withRates.convertedBudgetComparison).toMatchObject({
+      convertedPlanned: "110",
+      convertedPaid: "55",
+      remaining: "390",
+      over: false,
+      convertedCurrencies: ["EUR"],
+      missingCurrencies: [],
+    });
+
+    // Adding an optimistic USD item updates both plannedTotals and convertedBudgetComparison
+    const usdItem = makeItem("usd-1", 1, {
+      plannedPrice: { amount: "400", currency: "USD", label: "quote", source: "owner" },
+    });
+    const withOptimistic = withLiveTripData(baseData, [eurItem, usdItem], nextRates);
+    expect(withOptimistic.convertedBudgetComparison).toMatchObject({
+      convertedPlanned: "510",
+      remaining: "10",
+      over: true,
+    });
   });
 });

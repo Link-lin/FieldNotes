@@ -1,7 +1,33 @@
 import type { TripProposalDTO } from "@/shared/ai-chat";
-import type { PlanItemDTO } from "@/shared/dto";
+import type { PlanItemDTO, TripDetailDTO, TripExchangeRateDTO } from "@/shared/dto";
+import { budgetComparisonOf, convertedBudgetComparisonOf, paidTotalsOf, plannedTotalsOf } from "@/shared/money";
 import { comparePlanItems } from "@/shared/trip-insights";
 import type { TripView } from "./TripViewNav/TripViewNav";
+
+/**
+ * Recomputes derived money totals and converted budget comparison whenever optimistic items
+ * or per-trip exchange rates change on the client, keeping `0 ms` UI parity with the server.
+ */
+export function withLiveTripData(
+  data: TripDetailDTO,
+  items: PlanItemDTO[],
+  exchangeRates: TripExchangeRateDTO[],
+): TripDetailDTO {
+  const itemsChanged = items !== data.items;
+  const ratesChanged = exchangeRates !== data.exchangeRates;
+  if (!itemsChanged && !ratesChanged) return data;
+  const plannedTotals = itemsChanged ? plannedTotalsOf(items) : data.plannedTotals;
+  const paidTotals = itemsChanged ? paidTotalsOf(items) : data.paidTotals;
+  return {
+    ...data,
+    items,
+    plannedTotals,
+    paidTotals,
+    budgetComparison: itemsChanged ? budgetComparisonOf(data.trip.budget, plannedTotals) : data.budgetComparison,
+    exchangeRates,
+    convertedBudgetComparison: convertedBudgetComparisonOf(data.trip.budget, plannedTotals, paidTotals, exchangeRates),
+  };
+}
 
 export type OptimisticDelete = { version: number; inFlight: boolean };
 

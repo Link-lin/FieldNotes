@@ -1,16 +1,19 @@
 "use client";
 
+import { useId, useState } from "react";
 import type { ApplyProposalConflict } from "@/shared/ai-chat";
 import { Button } from "@/components/ui/Button/Button";
 import { CheckIcon, WarnIcon } from "@/components/ui/Icon/icons";
 import { cx } from "@/lib/cx";
 import { plural } from "@/lib/format";
-import type { ProposalCounts } from "../proposal-view";
+import type { ProposalCounts, ProposalOverviewGroup, ProposalOverviewItem } from "../proposal-view";
+import { ProposalOverview } from "./ProposalOverview/ProposalOverview";
 import styles from "./ProposalBar.module.css";
 
 type Props = {
   pendingCount: number;
   counts?: ProposalCounts;
+  overviewGroups?: ProposalOverviewGroup[];
   summaries: string[];
   busy: boolean;
   conflicts: ApplyProposalConflict[];
@@ -23,6 +26,9 @@ type Props = {
   stepTotal?: number;
   onStepPrev?: () => void;
   onStepNext?: () => void;
+  onJumpToTarget?: (item: ProposalOverviewItem) => void;
+  onApplyGroup?: (group: ProposalOverviewGroup) => void;
+  onDismissGroup?: (group: ProposalOverviewGroup) => void;
   onApplyAll: () => void;
   onDiscardAll: () => void;
   onDismissConflicts?: () => void;
@@ -48,6 +54,7 @@ function formatBreakdown(counts?: ProposalCounts): string | null {
 export function ProposalBar({
   pendingCount,
   counts,
+  overviewGroups = [],
   summaries,
   busy,
   conflicts,
@@ -58,10 +65,16 @@ export function ProposalBar({
   stepTotal = 0,
   onStepPrev,
   onStepNext,
+  onJumpToTarget,
+  onApplyGroup,
+  onDismissGroup,
   onApplyAll,
   onDiscardAll,
   onDismissConflicts,
 }: Props) {
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const overviewId = useId();
+
   if (pendingCount === 0 && conflicts.length === 0) return null;
 
   const summaryText = summaries.join(" · ");
@@ -69,6 +82,7 @@ export function ProposalBar({
   const applicableCount = Math.max(0, pendingCount - ownerOnlyCount);
   const showStepper = stepTotal > 0 && Boolean(onStepPrev && onStepNext);
   const shownStep = Math.min(Math.max(stepIndex, 0), Math.max(0, stepTotal - 1)) + 1;
+  const showOverviewToggle = pendingCount >= 2 && overviewGroups.length > 0;
 
   return (
     <section className={styles.bar} role="region" aria-label="Proposed AI changes" data-proposal-bar tabIndex={-1}>
@@ -124,6 +138,18 @@ export function ProposalBar({
                 </button>
               </div>
             ) : null}
+            {showOverviewToggle ? (
+              <Button
+                variant="quiet"
+                className={styles.quietRaised}
+                aria-expanded={overviewOpen}
+                aria-controls={overviewId}
+                onClick={() => setOverviewOpen((open) => !open)}
+                data-proposal-overview-toggle
+              >
+                Overview ({overviewGroups.length}) {overviewOpen ? "▴" : "▾"}
+              </Button>
+            ) : null}
             {applicableCount > 0 ? (
               <Button variant="fill" disabled={busy} onClick={onApplyAll} data-proposal-apply-all>
                 <CheckIcon />
@@ -141,6 +167,17 @@ export function ProposalBar({
             </Button>
           </div>
         </div>
+      ) : null}
+
+      {showOverviewToggle && overviewOpen && onJumpToTarget && onApplyGroup && onDismissGroup ? (
+        <ProposalOverview
+          id={overviewId}
+          groups={overviewGroups}
+          busy={busy}
+          onJump={onJumpToTarget}
+          onApplyGroup={onApplyGroup}
+          onDismissGroup={onDismissGroup}
+        />
       ) : null}
 
       {pendingCount > 0 && isSharedTrip && hasEmailEvidence ? (

@@ -17,6 +17,7 @@ import { insertItem } from "@/server/modules/items/items.repository";
 import { scheduleErrors, toValues } from "@/server/modules/items/items.rules";
 import { matchDestination } from "@/server/modules/places/catalog";
 import { upsertDayNoteRow } from "@/server/modules/trips/day-notes.repository";
+import { upsertExchangeRates } from "@/server/modules/trips/exchange-rates.repository";
 import { deleteTripRow, insertTrip } from "@/server/modules/trips/trips.repository";
 import type { ChecklistCategory, IdeaType } from "@/shared/dto";
 import { itemInputSchema, toFieldErrors } from "@/shared/schemas";
@@ -119,6 +120,8 @@ export type TripSpec = {
   checklist?: ChecklistSpec[];
   /** Optional unscheduled candidate ideas (IDEA-1). */
   ideas?: IdeaSpec[];
+  /** Optional display-only exchange rates (BUDGET-10). */
+  exchangeRates?: Array<{ fromCurrency: string; toCurrency: string; rate: string; source: "manual" | "reference" }>;
   items: ItemSpec[];
   viewers: Viewer[];
 };
@@ -145,6 +148,7 @@ export function demoTrips(today: string): TripSpec[] {
     endDate: d(7),
     timeZone: HAWAII_ZONE,
     budget: { amount: "7500", currency: "USD" },
+    exchangeRates: [{ fromCurrency: "EUR", toCurrency: "USD", rate: "1.085", source: "reference" }],
     ownerPoint: { latitude: 20.8, longitude: -156.33 },
     cover: "hawaii",
     dayNotes: {
@@ -1053,6 +1057,18 @@ export async function seedDemoTrips(
 
       if (spec.cover && !(await saveCover(tx, trip.id, trip.version, demoCover(spec.cover))))
         throw new Error(`Couldn't store the cover of "${spec.title}".`);
+
+      if (spec.exchangeRates && spec.exchangeRates.length > 0) {
+        await upsertExchangeRates(
+          tx,
+          trip.id,
+          spec.exchangeRates.map((r) => ({
+            ...r,
+            fetchedAt: r.source === "reference" ? now : null,
+          })),
+          now,
+        );
+      }
 
       for (const v of spec.viewers) {
         const base = { trip_id: trip.id, accepted_at: null, revoked_at: null, viewer_user_id: null };

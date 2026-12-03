@@ -188,6 +188,13 @@
   color: var(--ink);
 }
 
+@media (pointer: coarse) {
+  .stepBtn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 600px) {
   .bar {
     position: static;
