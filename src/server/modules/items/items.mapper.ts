@@ -4,6 +4,7 @@ import type { PlanItemDTO } from "@/shared/dto";
 import { providerLabel } from "@/shared/map-links";
 import { trimAmount } from "@/shared/money";
 import { dueState, resolveLocal } from "@/shared/time";
+import { comparePlanItems } from "@/shared/trip-insights";
 import { airportPoint } from "@/server/modules/places/airports";
 
 const ts = (v: string | null) => (v ? v.replace(" ", "T").slice(0, 16) : null);
@@ -116,15 +117,5 @@ export function itemDto(row: PlanItemRow, tripZone: string, today: string): Plan
   };
 }
 
-/** Timeline order (PLAN-1): by date, timed items by instant, then untimed; creation order breaks ties. */
-
 /** Timeline order: date, then instant, then creation order (PLAN-1). */
-export function compareItems(a: PlanItemDTO, b: PlanItemDTO): number {
-  const da = a.timelineDate ?? "9999-99-99";
-  const dbb = b.timelineDate ?? "9999-99-99";
-  if (da !== dbb) return da < dbb ? -1 : 1;
-  if (a.sortInstant && b.sortInstant && a.sortInstant !== b.sortInstant) return a.sortInstant < b.sortInstant ? -1 : 1;
-  if (a.sortInstant && !b.sortInstant) return -1;
-  if (!a.sortInstant && b.sortInstant) return 1;
-  return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
-}
+export const compareItems = comparePlanItems;

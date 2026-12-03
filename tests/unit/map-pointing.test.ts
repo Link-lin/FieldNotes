@@ -72,6 +72,40 @@ describe("what the pointer or focus means for the highlight and the map", () => 
     });
   });
 
+  it("lights a stop for an HTML VectorDayMap pin or away pointer without moving the map", () => {
+    const vectorMap = el("div", { "data-vector-map": "" }, page);
+    const htmlPin = el("button", { "data-hl": "stop-1", "data-pin": "stop-1" }, vectorMap, true);
+    const htmlPinDot = el("span", {}, htmlPin);
+    const htmlAway = el("button", { "data-hl": "stop-far" }, vectorMap, true);
+    const detachedPin = el("button", { "data-hl": "stop-2", "data-pin": "stop-2" }, page);
+
+    expect(pointing(event("mouseover", htmlPin), HOVER)).toEqual({
+      light: { id: "stop-1", on: true },
+      look: undefined,
+    });
+    expect(pointing(event("mouseover", htmlPinDot), HOVER)).toEqual({
+      light: { id: "stop-1", on: true },
+      look: undefined,
+    });
+    expect(pointing(event("mouseout", htmlPin, blank), HOVER)).toEqual({
+      light: { id: "stop-1", on: false },
+      look: undefined,
+    });
+    expect(pointing(event("focusin", htmlPin), HOVER)).toEqual({ light: { id: "stop-1", on: true }, look: undefined });
+    expect(pointing(event("focusout", htmlPin, blank), HOVER)).toEqual({
+      light: { id: "stop-1", on: false },
+      look: undefined,
+    });
+    expect(pointing(event("mouseover", htmlAway), HOVER)).toEqual({
+      light: { id: "stop-far", on: true },
+      look: undefined,
+    });
+    expect(pointing(event("mouseover", detachedPin), HOVER)).toEqual({
+      light: { id: "stop-2", on: true },
+      look: undefined,
+    });
+  });
+
   it("points the map at a day from its heading, its label in the stop list or its tab, and sends it back on leaving", () => {
     expect(pointing(event("mouseover", inHeading), HOVER)).toEqual({
       light: null,

@@ -59,6 +59,7 @@ export function useTripPanels({
   view,
   allows,
   closeMenu,
+  onPanelPop,
 }: {
   tripId: string;
   items: PlanItemDTO[];
@@ -68,12 +69,18 @@ export function useTripPanels({
   /** Whether this person may use a panel the address asks for. */
   allows: (want: PanelRequest) => boolean;
   closeMenu: () => void;
+  /** Runs synchronously inside popstate whenever a panel opens or closes so client nav params stay intact. */
+  onPanelPop?: () => void;
 }) {
   const router = useRouter();
   const [panel, setPanel] = useState<Panel | null>(null);
   // Whether this page added the open panel's history entry, so closing it goes Back instead of leaving one behind.
   const pushed = useRef(false);
   const guard = useRef<PanelGuard | null>(null);
+  const onPanelPopRef = useRef(onPanelPop);
+  useEffect(() => {
+    onPanelPopRef.current = onPanelPop;
+  }, [onPanelPop]);
   const live = useRef({ panel, items });
   useEffect(() => {
     live.current = { panel, items };
@@ -219,7 +226,11 @@ export function useTripPanels({
   });
   useEffect(() => {
     const onPop = () => {
-      if (closing.current) return closing.current();
+      if (closing.current) {
+        closing.current();
+        onPanelPopRef.current?.();
+        return;
+      }
       const want = panelFromSearch(window.location.search);
       const open = live.current.panel?.open ? live.current.panel : null;
       if (open && !sameKind(want, open)) {
@@ -227,15 +238,18 @@ export function useTripPanels({
           // Unsaved changes: the panel keeps its entry and asks.
           window.history.pushState(panelEntry(), "", urlFor(open));
           pushed.current = true;
+          onPanelPopRef.current?.();
           return;
         }
         pushed.current = false;
         setPanel((state) => (state ? { ...state, open: false } : state));
+        onPanelPopRef.current?.();
         return;
       }
       if (!open && want) {
         pushed.current = true;
         reopen.current(want, "history");
+        onPanelPopRef.current?.();
       }
     };
     window.addEventListener("popstate", onPop);

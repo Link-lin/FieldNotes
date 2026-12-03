@@ -11,7 +11,8 @@ export function proxy(request: NextRequest) {
   // tests at stand-in servers; an unusable override falls back to the provider's own host.
   const hostOf = (override: string | undefined, own: string) => {
     try {
-      return new URL(override?.trim() || own).origin;
+      const url = new URL(override?.trim() || own);
+      return url.protocol === "http:" || url.protocol === "https:" ? url.origin : own;
     } catch {
       return own;
     }
@@ -21,6 +22,15 @@ export function proxy(request: NextRequest) {
     hostOf(process.env.APPLE_ORIGIN, "https://appleid.apple.com"),
     hostOf(process.env.WECHAT_OPEN_ORIGIN, "https://open.weixin.qq.com"),
   ];
+  const vectorTileOrigin = hostOf(
+    process.env.VECTOR_TILE_URL?.trim() || process.env.NEXT_PUBLIC_VECTOR_TILE_URL,
+    "https://tiles.openfreemap.org",
+  );
+  const vectorGlyphsOrigin = hostOf(
+    process.env.VECTOR_GLYPHS_URL?.trim() || process.env.NEXT_PUBLIC_VECTOR_GLYPHS_URL,
+    "https://tiles.openfreemap.org",
+  );
+  const vectorOrigins = [...new Set([vectorTileOrigin, vectorGlyphsOrigin])];
   const csp = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
@@ -28,7 +38,9 @@ export function proxy(request: NextRequest) {
     "style-src-attr 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
-    "connect-src 'self'",
+    `connect-src 'self' ${vectorOrigins.join(" ")}`,
+    "worker-src 'self' blob:",
+    "child-src 'self' blob:",
     // The event side panel embeds Google's Maps Embed API (MAP-8); nothing else may be framed.
     "frame-src https://www.google.com",
     "object-src 'none'",

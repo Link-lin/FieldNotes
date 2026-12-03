@@ -41,6 +41,38 @@ export function mapsEmbedKey(): string | null {
   return key ? key : null;
 }
 
+const DEFAULT_VECTOR_TILE_URL = "https://tiles.openfreemap.org/planet";
+const DEFAULT_VECTOR_GLYPHS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
+
+function validHttpUrl(raw: string | undefined, fallback: string): string {
+  const trimmed = raw?.trim();
+  if (!trimmed) return fallback;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? trimmed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Runtime-configurable vector tile & glyph endpoints (`VECTOR_TILE_URL` / `VECTOR_GLYPHS_URL`,
+ * falling back to `NEXT_PUBLIC_*` then public OpenFreeMap). Passed from SSR so Docker overrides
+ * work without rebuilding the client bundle.
+ */
+export function vectorMapConfig(): { tileUrl: string; glyphsUrl: string } {
+  return {
+    tileUrl: validHttpUrl(
+      process.env.VECTOR_TILE_URL?.trim() || process.env.NEXT_PUBLIC_VECTOR_TILE_URL,
+      DEFAULT_VECTOR_TILE_URL,
+    ),
+    glyphsUrl: validHttpUrl(
+      process.env.VECTOR_GLYPHS_URL?.trim() || process.env.NEXT_PUBLIC_VECTOR_GLYPHS_URL,
+      DEFAULT_VECTOR_GLYPHS_URL,
+    ),
+  };
+}
+
 export type AiApiMode = "responses" | "chat";
 
 export type AiConfig = {

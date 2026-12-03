@@ -1,8 +1,7 @@
 import { geoArea, geoPath, geoProjection, type GeoPermissibleObjects, type GeoProjection } from "d3-geo";
-import { feature, mesh } from "topojson-client";
-import type { GeometryCollection, Topology } from "topojson-specification";
+import { merge, mesh } from "topojson-client";
+import type { GeometryCollection, MultiPolygon, Polygon, Topology } from "topojson-specification";
 import countries10 from "world-atlas/countries-10m.json";
-import land10 from "world-atlas/land-10m.json";
 import cities from "@/data/map-cities.json";
 
 type Position = number[];
@@ -43,11 +42,14 @@ export type OutlineProjectionInput = {
 const topology = countries10 as unknown as Topology;
 const countries = topology.objects.countries as GeometryCollection;
 
-// Natural Earth geometry is bundled with the app. Neither layer fetches tiles or sends stops
-// to a map provider. The land outline has a projected exterior ring; the SVG paints that ring
-// as water over a land background so coastlines stay correct across the supported pan range.
-const landTopology = land10 as unknown as Topology;
-const land = feature(landTopology, landTopology.objects.land as GeometryCollection) as GeoPermissibleObjects;
+// Natural Earth geometry is bundled once from countries-10m.json (land is merged from countries to
+// avoid duplicating land-10m.json). Neither layer fetches tiles or sends stops to a map provider.
+// The merged land geometry preserves the projected exterior ring; the SVG paints that complement
+// as water over the land ground so coastlines and theme patterns stay correct across all zoom levels.
+const land = merge(
+  topology,
+  countries.geometries.filter((g): g is Polygon | MultiPolygon => g.type === "Polygon" || g.type === "MultiPolygon"),
+) as GeoPermissibleObjects;
 const borders = mesh(topology, countries, (a, b) => a !== b) as GeoPermissibleObjects;
 
 /** Name, longitude, latitude, Natural Earth label rank (lower means more prominent). */

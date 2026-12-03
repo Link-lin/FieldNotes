@@ -1,34 +1,44 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { googleDayUrl, haversineKm } from "@/shared/map-links";
 import { ButtonLink } from "@/components/ui/Button/Button";
 import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
 import { fmtDay } from "@/lib/format";
 import type { Stop } from "../../trip-days";
-import { DayMap } from "./DayMap/DayMap";
 import { GoogleRoadMap } from "./GoogleRoadMap/GoogleRoadMap";
 import type { MapFocusStore } from "./map-focus";
 import { km, StopList } from "./StopList/StopList";
 import styles from "./MapPanel.module.css";
 
-/** The sticky map column: bundled outline, plus an opt-in Google road route on a day tab. */
+const DayMapStage = dynamic(() => import("./DayMapStage").then((m) => m.DayMapStage), {
+  ssr: false,
+  loading: () => <div className={styles.mapSkeleton} aria-busy="true" aria-label="Loading map" />,
+});
+
+/** The sticky map column: theme-matched MapLibre vector map (with bundled SVG fallback), plus an opt-in Google road route on a day tab. */
 export function MapPanel({
   day,
   stops,
   focus,
   onPin,
   mapsKey,
+  vectorTileUrl,
+  vectorGlyphsUrl,
 }: {
   day: string;
   stops: Stop[];
   focus: MapFocusStore;
   onPin: (id: string) => void;
   mapsKey: string | null;
+  vectorTileUrl?: string;
+  vectorGlyphsUrl?: string;
 }) {
   const all = day === "all";
   // TripPage keys this component by day, so changing days restores the local view.
   const [showRoad, setShowRoad] = useState(false);
+  const [mapMode, setMapMode] = useState<"vector" | "outline">("vector");
   const road = !all && showRoad && !!mapsKey && stops.length > 0;
   const legs = stops.map((s, i) => {
     const prev = stops[i - 1];
@@ -41,6 +51,13 @@ export function MapPanel({
     };
   });
   const total = legs.reduce((sum, leg) => sum + leg.d, 0);
+  const subtitle = road
+    ? "Road map · Google"
+    : !stops.length
+      ? "Map · no pins yet"
+      : mapMode === "vector"
+        ? "Vector map · OpenStreetMap"
+        : "Offline map · bundled coastlines";
   return (
     <aside className={styles.aside} aria-label="Map" data-map-panel>
       <div className={styles.card}>
@@ -48,7 +65,7 @@ export function MapPanel({
         <div className={styles.top}>
           <div className={styles.cap}>
             <b>{all ? "Whole trip" : fmtDay(day)}</b>
-            <span className="mono">{road ? "Road map · Google" : "Outline map · no streets"}</span>
+            <span className="mono">{subtitle}</span>
           </div>
           {!all && stops.length ? (
             <div className={styles.controls} data-print-hide>
@@ -59,7 +76,7 @@ export function MapPanel({
                   value={road ? "road" : "outline"}
                   onChange={(next) => setShowRoad(next === "road")}
                   options={[
-                    { value: "outline", label: "Outline" },
+                    { value: "outline", label: "Map" },
                     { value: "road", label: "Road route" },
                   ]}
                 />
@@ -78,7 +95,15 @@ export function MapPanel({
         {road && mapsKey ? (
           <GoogleRoadMap key={day} stops={stops} apiKey={mapsKey} />
         ) : (
-          <DayMap key={day} stops={stops} focus={focus} onPin={onPin} />
+          <DayMapStage
+            key={day}
+            stops={stops}
+            focus={focus}
+            onPin={onPin}
+            onModeChange={setMapMode}
+            vectorTileUrl={vectorTileUrl}
+            vectorGlyphsUrl={vectorGlyphsUrl}
+          />
         )}
         <StopList legs={legs} onOpen={onPin} />
         {total > 0 ? (
@@ -96,12 +121,27 @@ export function MapPanel({
           <p className="note">
             {road
               ? "The road route is provided by Google. Stop-list distances remain straight-line estimates."
-              : `Zoom with + and −, the wheel or a pinch, and drag to move. Coastlines, borders and cities are approximate; pins come from saved map links.${all ? " Choose a day to see its road route." : mapsKey ? " Opening Road route sends this day's pinned coordinates to Google." : ""}`}
+              : mapMode === "vector"
+                ? `Zoom with + and −, the wheel or a pinch, and drag to move. Only public map tile coordinates are requested; zero trip data leaves this page.${all ? " Choose a day to see its road route." : mapsKey ? " Opening Road route sends this day's pinned coordinates to Google." : ""}`
+                : `Zoom with + and −, the wheel or a pinch, and drag to move. Bundled coastlines, borders and cities work offline with zero map-service requests.${all ? " Choose a day to see its road route." : mapsKey ? " Opening Road route sends this day's pinned coordinates to Google." : ""}`}
           </p>
         ) : null}
         {stops.length ? (
           <p className="note">
-            Imported place suggestions:{" "}
+            {!road && mapMode === "vector" ? (
+              <>
+                Map tiles:{" "}
+                <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">
+                  OpenFreeMap
+                </a>{" "}
+                ·{" "}
+                <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+                  © OpenStreetMap contributors
+                </a>
+                .{" "}
+              </>
+            ) : null}
+            Place lookup:{" "}
             <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">
               Powered by Geoapify
             </a>{" "}
