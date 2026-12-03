@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { getDb } from "@/server/core/db/client";
 import type { Tx } from "@/server/core/db/client";
 import type { DB, TripRow } from "@/server/core/db/schema";
@@ -16,6 +16,8 @@ import {
 } from "@/server/auth/access";
 import { insertInitialMessages } from "@/server/modules/ai/chat.repository";
 import { getAccessiblePendingProposals } from "@/server/modules/ai/chat.service";
+import { deleteUserTripDraft } from "@/server/modules/ai/draft.repository";
+import { abortLiveDraftRunsForUser } from "@/server/modules/ai/draft-run-manager";
 import { abortLiveRunsForTrip, getActiveAiRunForTrip, reconcileOrphanedAiRuns } from "@/server/modules/ai/run-manager";
 import { checklistItemDto } from "@/server/modules/checklist/checklist.mapper";
 import { listChecklistItems } from "@/server/modules/checklist/checklist.repository";
@@ -200,8 +202,22 @@ export async function createTrip(
       await insertInitialMessages(tx, trip.id, actor.userId, initialMessages, now);
     }
 
+    if (input.clearSavedDraft === true) {
+      await tx
+        .updateTable("draft_ai_runs")
+        .set({ status: "cancelled", updated_at: sql`now()`, finished_at: sql`now()` })
+        .where("user_id", "=", actor.userId)
+        .where("status", "=", "running")
+        .execute();
+      await deleteUserTripDraft(tx, actor.userId);
+    }
+
     return trip;
   });
+
+  if (input.clearSavedDraft === true) {
+    abortLiveDraftRunsForUser(actor.userId, true);
+  }
 
   if (validatedValues.length > 0) {
     await countUsage(db, [{ name: "ai_trip_created" }, { name: "ai_item_created", count: validatedValues.length }]);

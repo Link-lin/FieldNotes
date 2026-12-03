@@ -221,6 +221,32 @@
   background: var(--surface-raised);
 }
 
+.recordPaidRow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-3);
+  border: var(--stroke) solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.recordPaidRow:hover {
+  border-color: var(--ink);
+}
+
+@media (pointer: coarse) {
+  .recordPaidRow {
+    min-height: 44px;
+  }
+}
+
 .sharedNote {
   margin: 0;
   display: flex;

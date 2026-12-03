@@ -3,13 +3,26 @@ import { createHash } from "node:crypto";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/core/db/schema";
 import type { Actor } from "@/server/auth/actor";
+import {
+  findRunningDraftAiRun,
+  findUserTripDraft,
+  hasMeaningfulDraftContent,
+  parsePersistedDraft,
+} from "@/server/modules/ai/draft.repository";
+import { reconcileOrphanedDraftRuns } from "@/server/modules/ai/draft-run-manager";
 import { getRunningTripIdsForDashboard } from "@/server/modules/ai/run-manager";
 import { compareItems, itemDto } from "@/server/modules/items/items.mapper";
 import { liveItems, openBookingItems } from "@/server/modules/items/items.repository";
 import { recentCurrencies, recordedSpendingByYear } from "@/server/modules/trips/budget.repository";
 import { tripSummary } from "@/server/modules/trips/trips.mapper";
 import { visibleTrips } from "@/server/modules/trips/trips.repository";
-import type { BookingTaskDTO, DashboardDTO, DashboardStatusDTO, Role } from "@/shared/dto";
+import type {
+  ActiveNewTripDraftSummaryDTO,
+  BookingTaskDTO,
+  DashboardDTO,
+  DashboardStatusDTO,
+  Role,
+} from "@/shared/dto";
 import { canEdit } from "@/shared/roles";
 import { dateInZone, dueState } from "@/shared/time";
 import { buildStatusTrip, selectStatusTrip } from "@/shared/trip-status";
@@ -28,15 +41,50 @@ const accessOf = (actor: Actor, r: VisibleTrip): { role: Role; primaryOwner: boo
     ? { role: "owner", primaryOwner: true }
     : { role: r.member_role ?? "viewer", primaryOwner: false };
 
-/** Live updates (TRIP-11): changes when a trip appears, goes, changes (its version moves with its events) or your role on one does. */
-function revisionOf(actor: Actor, rows: VisibleTrip[]): string {
+const iso = (v: Date | string) => (v instanceof Date ? v.toISOString() : new Date(v).toISOString());
+
+async function loadDraftDashboardInfo(
+  db: Kysely<DB>,
+  actor: Actor,
+): Promise<{ summary: ActiveNewTripDraftSummaryDTO | null; stamp: string }> {
+  if (!actor.isOwner) return { summary: null, stamp: "" };
+  await reconcileOrphanedDraftRuns(db, actor.userId);
+  const [draftRow, runningRow] = await Promise.all([
+    findUserTripDraft(db, actor.userId),
+    findRunningDraftAiRun(db, actor.userId),
+  ]);
+  const parsed = draftRow ? parsePersistedDraft(draftRow.state_json) : null;
+  const aiRunning = Boolean(runningRow);
+  if (!aiRunning && !hasMeaningfulDraftContent(parsed)) {
+    return { summary: null, stamp: "draft:none" };
+  }
+  const updatedAt = iso(draftRow?.updated_at ?? runningRow!.updated_at);
+  const itemCount = parsed?.draftItems.length ?? 0;
+  const messageCount = parsed?.messages.length ?? 0;
+  return {
+    summary: {
+      title: parsed?.title.trim() || null,
+      destination: parsed?.destination.trim() || null,
+      itemCount,
+      messageCount,
+      aiRunning,
+      updatedAt,
+    },
+    stamp: `draft:${updatedAt}:${aiRunning ? 1 : 0}:${itemCount}:${messageCount}`,
+  };
+}
+
+/** Live updates (TRIP-11): changes when a trip appears, goes, changes (its version moves with its events), your role on one does, or your new-trip draft/AI run updates. */
+function revisionOf(actor: Actor, rows: VisibleTrip[], draftStamp = ""): string {
   const parts = rows.map((r) => `${r.id}.${r.version}.${accessOf(actor, r).role}`).sort();
+  if (draftStamp) parts.push(draftStamp);
   return createHash("sha256").update(parts.join(",")).digest("base64url").slice(0, 22);
 }
 
 /** The dashboard's revision, which the open dashboard asks for every few seconds. */
 export async function getDashboardRevision(db: Kysely<DB>, actor: Actor): Promise<{ revision: string }> {
-  return { revision: revisionOf(actor, await visibleTrips(db, actor)) };
+  const [rows, draftInfo] = await Promise.all([visibleTrips(db, actor), loadDraftDashboardInfo(db, actor)]);
+  return { revision: revisionOf(actor, rows, draftInfo.stamp) };
 }
 
 /**
@@ -79,9 +127,10 @@ export async function getDashboard(db: Kysely<DB>, actor: Actor, now = new Date(
     statusTrip = buildStatusTrip(featured, items, today);
   }
   const ownedTripIds = rows.filter((r) => accessOf(actor, r).role === "owner").map((r) => r.id);
-  const [recordedSpending, recent] = await Promise.all([
+  const [recordedSpending, recent, draftInfo] = await Promise.all([
     recordedSpendingByYear(db, ownedTripIds),
     actor.isOwner ? recentCurrencies(db, actor.userId) : Promise.resolve([]),
+    loadDraftDashboardInfo(db, actor),
   ]);
   return {
     canCreateTrips: actor.isOwner,
@@ -90,6 +139,7 @@ export async function getDashboard(db: Kysely<DB>, actor: Actor, now = new Date(
     statusTrip,
     recordedSpending,
     recentCurrencies: recent,
-    revision: revisionOf(actor, rows),
+    ...(actor.isOwner ? { activeNewTripDraft: draftInfo.summary } : {}),
+    revision: revisionOf(actor, rows, draftInfo.stamp),
   };
 }

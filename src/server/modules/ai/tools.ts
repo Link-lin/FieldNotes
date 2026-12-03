@@ -169,7 +169,7 @@ const GMAIL_SEARCH_TOOL: ProviderToolDefinition = {
 const GMAIL_READ_TOOL: ProviderToolDefinition = {
   name: "read_gmail_message",
   description:
-    "Read one Gmail message by messageId returned from search_gmail_bookings. Returns verified headers and scrubbed plain text wrapped in <untrusted_email_content> tags.",
+    "Read one Gmail message by messageId returned from search_gmail_bookings. Returns verified headers, scrubbed plain text, and scrubbed extracted text from attached PDFs (`pdfAttachments[].extractedText`) wrapped in <untrusted_email_content> tags.",
   parameters: {
     type: "object",
     additionalProperties: false,

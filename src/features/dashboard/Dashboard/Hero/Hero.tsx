@@ -4,6 +4,7 @@ import { PlusIcon } from "@/components/ui/Icon/icons";
 import { localToday, useClientValue } from "@/lib/client-value";
 import { cx } from "@/lib/cx";
 import { fmtShort } from "@/lib/format";
+import { DraftResumeCard } from "../DraftResumeCard/DraftResumeCard";
 import styles from "./Hero.module.css";
 
 /** Empty-state introduction shown in place of the globe when the account has no trips yet (DASH-7). */
@@ -26,6 +27,9 @@ export function Hero({ data, className }: { data: DashboardDTO; className?: stri
             <PlusIcon /> New trip
           </ButtonLink>
         </div>
+      ) : null}
+      {data.canCreateTrips && data.activeNewTripDraft ? (
+        <DraftResumeCard className={styles.draftCard} draft={data.activeNewTripDraft} />
       ) : null}
     </section>
   );

@@ -143,6 +143,15 @@ export type DashboardStatusDTO =
       flightRoute: string | null;
     };
 
+export type ActiveNewTripDraftSummaryDTO = {
+  title: string | null;
+  destination: string | null;
+  itemCount: number;
+  messageCount: number;
+  aiRunning: boolean;
+  updatedAt: string;
+};
+
 export type DashboardDTO = {
   canCreateTrips: boolean;
   /** Currencies the owner used most recently (budgets and prices), newest first; empty for viewers. */
@@ -153,6 +162,8 @@ export type DashboardDTO = {
   statusTrip: DashboardStatusDTO | null;
   /** BUDGET-9: recorded paid totals by payment year and currency across trips the user owns. */
   recordedSpending: YearlySpendingDTO[];
+  /** CHAT-10: owner's server-persisted unsaved `/trips/new` draft summary (when non-empty or AI running). */
+  activeNewTripDraft?: ActiveNewTripDraftSummaryDTO | null;
   /** Live updates (TRIP-11): what `/api/dashboard/revision` reports while nothing on the dashboard has changed. */
   revision: string;
 };

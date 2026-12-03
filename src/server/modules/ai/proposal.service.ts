@@ -33,7 +33,7 @@ import {
 } from "@/shared/ai-chat";
 import { flightReadyToBook } from "@/shared/booking";
 import { firstPinnableMapUrl } from "@/shared/map-links";
-import { trimAmount } from "@/shared/money";
+import { PAID_AMOUNT_PATTERN, trimAmount } from "@/shared/money";
 import { canManage } from "@/shared/roles";
 import { itemInputSchema, toFieldErrors, tripFieldsSchema } from "@/shared/schemas";
 import { dateInZone } from "@/shared/time";
@@ -118,17 +118,6 @@ export async function applyProposal(
     const override = body.override;
     if (override !== undefined) {
       const target = targets[0]!;
-      if (target.kind === "add_item" && override.item === undefined) {
-        throw invalid([{ path: "override", code: "invalid", message: "Override must provide item for add_item." }]);
-      }
-      if (target.kind === "update_item" && override.patch === undefined) {
-        throw invalid([{ path: "override", code: "invalid", message: "Override must provide patch for update_item." }]);
-      }
-      if (target.kind === "set_trip_details" && override.tripDetails === undefined) {
-        throw invalid([
-          { path: "override", code: "invalid", message: "Override must provide tripDetails for set_trip_details." },
-        ]);
-      }
       if (
         target.kind === "delete_item" ||
         target.kind === "add_checklist_items" ||
@@ -137,6 +126,17 @@ export async function applyProposal(
       ) {
         throw invalid([
           { path: "override", code: "invalid", message: `Overrides are not supported for ${target.kind}.` },
+        ]);
+      }
+      if (target.kind === "add_item" && (override.patch !== undefined || override.tripDetails !== undefined)) {
+        throw invalid([{ path: "override", code: "invalid", message: "Override must provide item for add_item." }]);
+      }
+      if (target.kind === "update_item" && (override.item !== undefined || override.tripDetails !== undefined)) {
+        throw invalid([{ path: "override", code: "invalid", message: "Override must provide patch for update_item." }]);
+      }
+      if (target.kind === "set_trip_details" && override.tripDetails === undefined) {
+        throw invalid([
+          { path: "override", code: "invalid", message: "Override must provide tripDetails for set_trip_details." },
         ]);
       }
       if (
@@ -148,6 +148,18 @@ export async function applyProposal(
             path: "override.emailVerifiedBooking",
             code: "invalid",
             message: "Only email-verified proposals can set Booked or confirmed quote.",
+          },
+        ]);
+      }
+      if (
+        override.recordPaid === true &&
+        ((target.kind !== "add_item" && target.kind !== "update_item") || !target.emailEvidence)
+      ) {
+        throw invalid([
+          {
+            path: "override.recordPaid",
+            code: "invalid",
+            message: "Only email-verified quote proposals can be recorded as paid on apply.",
           },
         ]);
       }
@@ -354,6 +366,48 @@ export async function applyProposal(
         } else if (priceChanged(beforeDto.plannedPrice, parsed.data.plannedPrice)) {
           values.price_source = "ai";
         }
+        if (override?.recordPaid === true) {
+          if (row.paid_amount !== null) {
+            throw invalid([
+              {
+                path: "override.recordPaid",
+                code: "invalid",
+                message: "This item already has a recorded payment.",
+              },
+            ]);
+          }
+          if (effectivePatch.plannedPrice === null || effectivePatch.plannedPrice === undefined) {
+            throw invalid([
+              {
+                path: "override.recordPaid",
+                code: "invalid",
+                message: "Recording as paid requires a confirmed quote price in the email proposal.",
+              },
+            ]);
+          }
+          if (!confirmQuote || !parsed.data.plannedPrice) {
+            throw invalid([
+              {
+                path: "override.recordPaid",
+                code: "invalid",
+                message: "Only email-verified quote proposals with a planned price can be recorded as paid on apply.",
+              },
+            ]);
+          }
+          const paidAmt = trimAmount(parsed.data.plannedPrice.amount);
+          if (!PAID_AMOUNT_PATTERN.test(paidAmt)) {
+            throw invalid([
+              {
+                path: "override.recordPaid",
+                code: "invalid",
+                message: "Paid amount must have at most 12 integer digits and 2 decimal places.",
+              },
+            ]);
+          }
+          values.paid_amount = paidAmt;
+          values.paid_currency = parsed.data.plannedPrice.currency;
+          values.paid_date = today;
+        }
         if (op.emailEvidence && row.source === "ai") {
           values.reviewed_at = now;
         } else if (
@@ -451,8 +505,33 @@ export async function applyProposal(
             },
           ]);
         }
+        const today = dateInZone(currentTrip.time_zone, now.getTime());
         if (parsed.data.plannedPrice) {
           values.price_source = confirmQuote ? "owner" : "ai";
+        }
+        if (override?.recordPaid === true) {
+          if (!confirmQuote || !parsed.data.plannedPrice) {
+            throw invalid([
+              {
+                path: "override.recordPaid",
+                code: "invalid",
+                message: "Only email-verified quote proposals with a planned price can be recorded as paid on apply.",
+              },
+            ]);
+          }
+          const paidAmt = trimAmount(parsed.data.plannedPrice.amount);
+          if (!PAID_AMOUNT_PATTERN.test(paidAmt)) {
+            throw invalid([
+              {
+                path: "override.recordPaid",
+                code: "invalid",
+                message: "Paid amount must have at most 12 integer digits and 2 decimal places.",
+              },
+            ]);
+          }
+          values.paid_amount = paidAmt;
+          values.paid_currency = parsed.data.plannedPrice.currency;
+          values.paid_date = today;
         }
         if (op.emailEvidence) {
           values.reviewed_at = now;
@@ -462,7 +541,6 @@ export async function applyProposal(
         liveCount += 1;
         aiItemsCreated += 1;
         appliedItemIds.push(inserted.id);
-        const today = dateInZone(currentTrip.time_zone, now.getTime());
         if (wantsAutoPin(itemDto(inserted, currentTrip.time_zone, today))) {
           autoPinCandidates.push(inserted.id);
         }

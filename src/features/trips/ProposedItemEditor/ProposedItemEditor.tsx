@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { aiProposedItemSchema, type AiProposedItem, type EmailVerifiedBooking } from "@/shared/ai-chat";
 import { flightReadyToBook } from "@/shared/booking";
 import type { FieldError } from "@/shared/dto";
-import { trimAmount } from "@/shared/money";
+import { formatMoney, trimAmount } from "@/shared/money";
 import { toFieldErrors } from "@/shared/schemas";
 import { Banner } from "@/components/ui/Banner/Banner";
 import { Button } from "@/components/ui/Button/Button";
@@ -30,12 +30,19 @@ type Props = {
   /** GMAIL-4: true when the underlying proposal op carries verified emailEvidence, allowing Booked and quote. */
   emailVerified?: boolean;
   initialEmailVerifiedBooking?: EmailVerifiedBooking;
+  /** GMAIL-8: allows checking "Also record as paid" for verified quote proposals on an existing trip. */
+  canRecordPaid?: boolean;
+  initialRecordPaid?: boolean;
   recentCurrencies?: string[];
   fallbackCurrency?: string;
   submitLabel: string;
   busy?: boolean;
   serverError?: string | null;
-  onSubmit: (edited: AiProposedItem, emailVerifiedBooking?: EmailVerifiedBooking) => void | Promise<void>;
+  onSubmit: (
+    edited: AiProposedItem,
+    emailVerifiedBooking?: EmailVerifiedBooking,
+    recordPaid?: boolean,
+  ) => void | Promise<void>;
   onCancel: () => void;
 };
 
@@ -49,6 +56,8 @@ export function ProposedItemEditor({
   lockType = false,
   emailVerified = false,
   initialEmailVerifiedBooking,
+  canRecordPaid = false,
+  initialRecordPaid = false,
   recentCurrencies = [],
   fallbackCurrency,
   submitLabel,
@@ -83,6 +92,7 @@ export function ProposedItemEditor({
   const [priceLabel, setPriceLabel] = useState<"estimate" | "quote">(
     emailVerified && initialEmailVerifiedBooking?.priceLabel === "quote" ? "quote" : "estimate",
   );
+  const [recordPaid, setRecordPaid] = useState(initialRecordPaid);
   const [confirmationRef, setConfirmationRef] = useState(
     emailVerified ? (initialEmailVerifiedBooking?.confirmationRef ?? "") : "",
   );
@@ -208,7 +218,11 @@ export function ProposedItemEditor({
         }
       : undefined;
 
-    void onSubmit(parsed.data, nextVerified);
+    const effectiveRecordPaid = Boolean(
+      emailVerified && canRecordPaid && priceLabel === "quote" && parsed.data.plannedPrice && recordPaid,
+    );
+
+    void onSubmit(parsed.data, nextVerified, effectiveRecordPaid);
   }
 
   return (
@@ -511,6 +525,25 @@ export function ProposedItemEditor({
           </Field>
         ) : null}
       </div>
+
+      {emailVerified && canRecordPaid && priceLabel === "quote" && priceAmount.trim().length > 0 ? (
+        <label className={styles.recordPaidRow}>
+          <input
+            type="checkbox"
+            checked={recordPaid}
+            disabled={busy}
+            onChange={(e) => setRecordPaid(e.target.checked)}
+            data-editor-record-paid
+          />
+          <span>
+            Also record{" "}
+            {/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(trimAmount(priceAmount))
+              ? formatMoney(trimAmount(priceAmount), priceCurrency)
+              : "quote"}{" "}
+            as paid
+          </span>
+        </label>
+      ) : null}
 
       {emailVerified ? (
         <Field

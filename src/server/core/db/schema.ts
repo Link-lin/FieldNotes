@@ -232,6 +232,28 @@ export interface TripAiRunsTable {
   finished_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
 }
 
+/** CHAT-10: per-user persisted `/trips/new` unsaved trip draft state. */
+export interface UserTripDraftsTable {
+  user_id: string;
+  state_json: ColumnType<unknown, string, string>;
+  gmail_used: Generated<boolean>;
+  updated_at: Stamp;
+}
+
+/** CHAT-10: detached server-side AI planner background runs for `/trips/new` drafts. */
+export interface DraftAiRunsTable {
+  id: Generated<string>;
+  user_id: string;
+  status: AiRunStatus;
+  current_step: string | null;
+  current_detail: string | null;
+  gmail_used: Generated<boolean>;
+  error_message: string | null;
+  started_at: Stamp;
+  updated_at: Stamp;
+  finished_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+}
+
 export type ItemType = "flight" | "lodging" | "transport" | "meal" | "activity" | "other";
 export type BookingStatus = "not_required" | "needs_booking" | "booked";
 export type Choice = "earlier" | "later";
@@ -309,6 +331,8 @@ export interface DB {
   trip_chat_messages: TripChatMessagesTable;
   trip_proposals: TripProposalsTable;
   trip_ai_runs: TripAiRunsTable;
+  user_trip_drafts: UserTripDraftsTable;
+  draft_ai_runs: DraftAiRunsTable;
   user_gmail_connections: UserGmailConnectionsTable;
 }
 
@@ -322,4 +346,6 @@ export type PlanItemRow = Selectable<PlanItemsTable>;
 export type TripChatMessageRow = Selectable<TripChatMessagesTable>;
 export type TripProposalRow = Selectable<TripProposalsTable>;
 export type TripAiRunRow = Selectable<TripAiRunsTable>;
+export type UserTripDraftRow = Selectable<UserTripDraftsTable>;
+export type DraftAiRunRow = Selectable<DraftAiRunsTable>;
 export type UserGmailConnectionRow = Selectable<UserGmailConnectionsTable>;
