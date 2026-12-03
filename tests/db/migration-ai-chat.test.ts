@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { sql, type Kysely } from "kysely";
 import * as m0015 from "../../db/migrations/0015_ai_chat";
+import * as m0020 from "../../db/migrations/0020_ai_background_runs";
 import { createTrip } from "@/server/modules/trips/trips.service";
 import { makeActor, NOW, reset, testDb, tripInput } from "./helpers";
 
@@ -152,7 +153,9 @@ describe("0015_ai_chat migration", () => {
   });
 
   it("reverses cleanly via down() and reapplies cleanly via up()", async () => {
+    // Step down dependent 0020_ai_background_runs first, then restore both.
     const rawDb = testDb() as unknown as Kysely<unknown>;
+    await m0020.down(rawDb);
     await m0015.down(rawDb);
     try {
       expect(await tableExists("trip_chat_messages")).toBe(false);
@@ -162,6 +165,7 @@ describe("0015_ai_chat migration", () => {
       }
     } finally {
       await m0015.up(rawDb);
+      await m0020.up(rawDb);
     }
     expect(await tableExists("trip_chat_messages")).toBe(true);
     expect(await tableExists("trip_proposals")).toBe(true);

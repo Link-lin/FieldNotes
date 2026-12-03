@@ -379,6 +379,7 @@ describe("chat, proposal action, and SSE schemas", () => {
 
   it("validates every AiStreamEvent variant", () => {
     const events = [
+      { type: "run_started", runId: UUID_1 },
       { type: "token", text: "Hello" },
       { type: "tool_status", step: "searching_gmail", detail: "Searching Gmail for trip bookings…" },
       {
@@ -431,6 +432,7 @@ describe("chat, proposal action, and SSE schemas", () => {
           createdAt: "2026-12-01T00:00:00.000Z",
         },
       },
+      { type: "cancelled", runId: UUID_1 },
       { type: "error", code: "provider_timeout", message: "The AI planner timed out." },
     ];
     for (const ev of events) {

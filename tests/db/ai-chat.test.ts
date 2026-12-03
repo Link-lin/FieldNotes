@@ -216,7 +216,13 @@ describe("AI chat authorization, origin checks, and unconfigured fallback (CHAT-
     expect(getRes.status).toBe(200);
     expect(getRes.headers.get("cache-control")).toContain("no-store");
     const state = (await getRes.json()) as TripChatStateDTO;
-    expect(state).toEqual({ aiConfigured: false, gmailStatus: "disconnected", messages: [], pendingProposals: [] });
+    expect(state).toEqual({
+      aiConfigured: false,
+      gmailStatus: "disconnected",
+      messages: [],
+      pendingProposals: [],
+      activeRun: null,
+    });
 
     const postRes = await chatRoute.POST(req("POST", { message: "Hi" }), ctx({ tripId: trip.id }));
     expect(postRes.status).toBe(503);
