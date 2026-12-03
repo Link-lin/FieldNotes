@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
+  ActiveAiRunDTO,
   ApplyProposalConflict,
   ApplyProposalOverride,
   ApplyProposalResponse,
@@ -19,7 +20,7 @@ import { TripDetails } from "@/features/trips/TripDetails/TripDetails";
 import { api, lastWriteAt, markOwnWrite } from "@/lib/api";
 import { copyToClipboard } from "@/lib/clipboard";
 import { clearEventReturn } from "@/lib/event-return";
-import { fmtDay, fmtShort } from "@/lib/format";
+import { fmtDay, fmtShort, plural } from "@/lib/format";
 import { useLiveRevision } from "@/lib/use-live-revision";
 import { isAiDraft } from "@/shared/drafts";
 import { budgetComparisonOf, paidTotalsOf, plannedTotalsOf } from "@/shared/money";
@@ -277,6 +278,12 @@ export function TripPage({
   const [chatConfigured, setChatConfigured] = useState(aiConfigured);
   const [gmailStatus, setGmailStatus] = useState<GmailConnectionState>(initialGmailStatus);
   const [chatLoaded, setChatLoaded] = useState(false);
+  const [prevTripDetailData, setPrevTripDetailData] = useState(data);
+  const [activeAiRun, setActiveAiRun] = useState<ActiveAiRunDTO | null>(() => (canEdit ? data.activeAiRun : null));
+  if (data !== prevTripDetailData) {
+    setPrevTripDetailData(data);
+    setActiveAiRun(canEdit ? data.activeAiRun : null);
+  }
   const [proposalBusy, setProposalBusy] = useState(false);
   const [proposalConflicts, setProposalConflicts] = useState<ApplyProposalConflict[]>([]);
   const [chatContext, setChatContext] = useState<AiChatContext | null>(null);
@@ -287,8 +294,19 @@ export function TripPage({
   const autoPromptSeq = useRef(0);
   const pulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pulsedElRef = useRef<HTMLElement | null>(null);
+  const prevActiveRunRef = useRef<ActiveAiRunDTO | null>(activeAiRun);
+  const cancelledByThisTabRef = useRef(false);
+  const runBaselineProposalIdsRef = useRef<Set<string> | null>(null);
 
   const effectiveChatOpen = canEdit && chatOpen;
+  const [prevWatchedRun, setPrevWatchedRun] = useState<ActiveAiRunDTO | null>(activeAiRun);
+  if (prevWatchedRun !== activeAiRun) {
+    const endedWhileClosed = prevWatchedRun !== null && activeAiRun === null && !effectiveChatOpen;
+    setPrevWatchedRun(activeAiRun);
+    if (endedWhileClosed) {
+      setChatLoaded(false);
+    }
+  }
   const effectiveChatOpenRef = useRef(effectiveChatOpen);
   useEffect(() => {
     effectiveChatOpenRef.current = effectiveChatOpen;
@@ -308,11 +326,41 @@ export function TripPage({
       setPendingProposals(filterSettledProposals(res.data.pendingProposals, settledSetsRef.current));
       setChatConfigured(res.data.aiConfigured);
       setGmailStatus(res.data.gmailStatus);
+      setActiveAiRun(res.data.activeRun);
     });
     return () => {
       cancelled = true;
     };
   }, [canEdit, trip.id, effectiveChatOpen]);
+
+  // CHAT-9: when a background run completes while the dock is closed, show a calm completion toast.
+  useEffect(() => {
+    const prev = prevActiveRunRef.current;
+    prevActiveRunRef.current = activeAiRun;
+    if (prev === null && activeAiRun !== null) {
+      runBaselineProposalIdsRef.current = new Set(pendingProposals.map((p) => p.id));
+      cancelledByThisTabRef.current = false;
+      return;
+    }
+    if (prev !== null && activeAiRun === null) {
+      const wasCancelledByTab = cancelledByThisTabRef.current;
+      cancelledByThisTabRef.current = false;
+      const baselineIds = runBaselineProposalIdsRef.current;
+      runBaselineProposalIdsRef.current = null;
+      if (!effectiveChatOpen && !wasCancelledByTab) {
+        const newOpsCount = pendingProposals
+          .filter((p) => !baselineIds || !baselineIds.has(p.id))
+          .reduce((sum, p) => sum + p.ops.filter((o) => o.status === "pending").length, 0);
+        toast({
+          message:
+            newOpsCount > 0
+              ? `AI Planner finished — ${plural(newOpsCount, "proposed change")} ready to review.`
+              : "AI Planner finished.",
+          quiet: true,
+        });
+      }
+    }
+  }, [activeAiRun, effectiveChatOpen, pendingProposals, toast]);
 
   // GMAIL-3: show brief feedback toast after returning from Gmail OAuth and clean the query param.
   const handledGmailBannerRef = useRef<string | null>(null);
@@ -1596,6 +1644,8 @@ export function TripPage({
                 onDuplicatePlaces={canCreateTrips ? () => setDuplicateOpen(true) : undefined}
                 chatOpen={effectiveChatOpen}
                 pendingProposalCount={canEdit ? proposalView.pendingCount : 0}
+                aiRunning={canEdit && Boolean(activeAiRun)}
+                aiRunDetail={canEdit ? (activeAiRun?.currentDetail ?? null) : null}
                 onToggleChat={canEdit ? () => setChatState(!effectiveChatOpen) : undefined}
                 onOpenPalette={() => setPaletteOpen(true)}
               />
@@ -1932,6 +1982,12 @@ export function TripPage({
           hasItems={items.length > 0}
           pendingProposalCount={proposalView.pendingCount}
           loading={chatLoading}
+          activeRun={activeAiRun}
+          onActiveRunChange={setActiveAiRun}
+          onRunCancelled={() => {
+            cancelledByThisTabRef.current = true;
+          }}
+          onRefreshTrip={() => router.refresh()}
           hasEventDock={eventDocked}
           chatContext={chatContext}
           onClearContext={() => setChatContext(null)}

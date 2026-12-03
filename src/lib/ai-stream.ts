@@ -1,3 +1,4 @@
+import { markOwnWrite } from "@/lib/api";
 import { aiStreamEventSchema, type AiStreamEvent } from "@/shared/ai-chat";
 import type { ApiError } from "@/shared/dto";
 
@@ -7,7 +8,7 @@ export type StreamAiChatOptions = {
 };
 
 export type AiStreamResult =
-  | { ok: true }
+  | { ok: true; ended?: boolean }
   | { ok: false; aborted: true }
   | { ok: false; aborted: false; status: number; code: string; message: string };
 
@@ -41,14 +42,9 @@ function dispatchFrame(rawFrame: string, onEvent: (event: AiStreamEvent) => void
   onEvent(validated.data);
 }
 
-/**
- * Same-origin POST client for AI Planner SSE streams (`/api/trips/[tripId]/chat` and `/api/ai/chat/draft`).
- * Parses SSE `data:` frames across arbitrary chunk boundaries, validates each frame against `aiStreamEventSchema`,
- * and returns a structured result without throwing on HTTP, network, or abort failures.
- */
-export async function streamAiChat(
+async function executeSseRequest(
   url: string,
-  body: unknown,
+  init: RequestInit,
   { signal, onEvent }: StreamAiChatOptions,
 ): Promise<AiStreamResult> {
   if (signal?.aborted) return { ok: false, aborted: true };
@@ -56,13 +52,12 @@ export async function streamAiChat(
   let res: Response;
   try {
     res = await fetch(url, {
-      method: "POST",
+      ...init,
       credentials: "same-origin",
       headers: {
-        "Content-Type": "application/json",
+        ...init.headers,
         Accept: "text/event-stream",
       },
-      body: JSON.stringify(body),
       signal,
     });
   } catch (err) {
@@ -74,6 +69,10 @@ export async function streamAiChat(
       code: "network",
       message: "Couldn't reach the server. Check your connection and try again.",
     };
+  }
+
+  if (res.status === 204) {
+    return { ok: true, ended: true };
   }
 
   if (!res.ok) {
@@ -152,4 +151,38 @@ export async function streamAiChat(
       // Ignore already-released lock.
     }
   }
+}
+
+/**
+ * Same-origin POST client for AI Planner SSE streams (`/api/trips/[tripId]/chat` and `/api/ai/chat/draft`).
+ * Parses SSE `data:` frames across arbitrary chunk boundaries, validates each frame against `aiStreamEventSchema`,
+ * and returns a structured result without throwing on HTTP, network, or abort failures.
+ */
+export async function streamAiChat(url: string, body: unknown, options: StreamAiChatOptions): Promise<AiStreamResult> {
+  markOwnWrite();
+  return executeSseRequest(
+    url,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+    {
+      ...options,
+      onEvent: (event) => {
+        if (event.type === "run_started") {
+          markOwnWrite();
+        }
+        options.onEvent(event);
+      },
+    },
+  );
+}
+
+/**
+ * Same-origin GET client for reconnecting to an active background AI run (`/api/trips/[tripId]/chat/stream`).
+ * Returns `{ ok: true, ended: true }` cleanly on `204 No Content`.
+ */
+export async function streamAiRun(url: string, options: StreamAiChatOptions): Promise<AiStreamResult> {
+  return executeSseRequest(url, { method: "GET" }, options);
 }

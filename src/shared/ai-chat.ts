@@ -633,11 +633,22 @@ export const tripChatMessageDtoSchema = z
   .strict();
 export type TripChatMessageDTO = z.infer<typeof tripChatMessageDtoSchema>;
 
+export type ActiveAiRunDTO = {
+  id: string;
+  status: "running";
+  currentStep: string | null;
+  currentDetail: string | null;
+  startedAt: string;
+  canStream: boolean; // false if gmailUsed && run.userId !== actor.userId
+  canCancel: boolean; // true for creator or trip owner
+};
+
 export type TripChatStateDTO = {
   aiConfigured: boolean;
   gmailStatus: GmailConnectionState;
   messages: TripChatMessageDTO[];
   pendingProposals: TripProposalDTO[];
+  activeRun: ActiveAiRunDTO | null;
 };
 
 export type DraftTripState = {
@@ -778,6 +789,7 @@ export const toolStatusStepSchema = z.enum([
 export type ToolStatusStep = z.infer<typeof toolStatusStepSchema>;
 
 export const aiStreamEventSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("run_started"), runId: z.string().uuid() }).strict(),
   z.object({ type: z.literal("token"), text: z.string() }).strict(),
   z
     .object({
@@ -807,6 +819,7 @@ export const aiStreamEventSchema = z.discriminatedUnion("type", [
     })
     .strict(),
   z.object({ type: z.literal("gmail_expired"), message: z.string() }).strict(),
+  z.object({ type: z.literal("cancelled"), runId: z.string().uuid() }).strict(),
   z.object({ type: z.literal("error"), code: z.string(), message: z.string() }).strict(),
 ]);
 export type AiStreamEvent = z.infer<typeof aiStreamEventSchema>;

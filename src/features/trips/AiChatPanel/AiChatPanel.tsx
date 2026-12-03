@@ -6,7 +6,9 @@ import {
   MAX_CHAT_MESSAGE_CHARS,
   MAX_DRAFT_CHAT_MESSAGES,
   MAX_DRAFT_ITEMS,
+  type ActiveAiRunDTO,
   type AiProposedItem,
+  type AiStreamEvent,
   type DirectChangeReceipt,
   type DraftTripState,
   type ProposalOp,
@@ -20,7 +22,7 @@ import { CheckIcon, MailIcon, ResetIcon, SparkleIcon } from "@/components/ui/Ico
 import { Tag } from "@/components/ui/Tag/Tag";
 import type { GmailConnectionState } from "@/shared/dto";
 import { api } from "@/lib/api";
-import { streamAiChat } from "@/lib/ai-stream";
+import { streamAiChat, streamAiRun } from "@/lib/ai-stream";
 import { cx } from "@/lib/cx";
 import { plural } from "@/lib/format";
 import { MessageBody } from "./MessageBody/MessageBody";
@@ -51,6 +53,10 @@ export type AiChatPanelProps =
       liveItemVersions?: ReadonlyMap<string, number>;
       pendingProposalCount: number;
       loading?: boolean;
+      activeRun?: ActiveAiRunDTO | null;
+      onActiveRunChange?: (run: ActiveAiRunDTO | null) => void;
+      onRunCancelled?: () => void;
+      onRefreshTrip?: () => void;
       showJumpStrip?: boolean;
       chatContext?: AiChatContext | null;
       onClearContext?: () => void;
@@ -222,8 +228,11 @@ export function AiChatPanel(props: AiChatPanelProps) {
   const [draftProposalByIndex, setDraftProposalByIndex] = useState<Record<number, ProposalBadge>>({});
   const [undoStates, setUndoStates] = useState<Record<string, UndoState>>({});
   const [errorState, setErrorState] = useState<StreamErrorState | null>(null);
+  const [conflictNotice, setConflictNotice] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [selfActiveRun, setSelfActiveRun] = useState<{ tripId: string; value: ActiveAiRunDTO | null } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const threadRef = useRef<HTMLDivElement | null>(null);
@@ -233,6 +242,10 @@ export function AiChatPanel(props: AiChatPanelProps) {
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const stickToBottomRef = useRef(true);
   const streamingRef = useRef(false);
+  const unmountedRef = useRef(false);
+  const currentRunIdRef = useRef<string | null>(null);
+  const attachedRunIdRef = useRef<string | null>(null);
+  const isCancelledRef = useRef(false);
   const lastAutoPromptIdRef = useRef<number | null>(null);
   const tripMessagesRef = useRef(tripMessages);
   useEffect(() => {
@@ -249,10 +262,10 @@ export function AiChatPanel(props: AiChatPanelProps) {
     [props],
   );
 
-  // Sync parent-supplied initialMessages when idle (without an effect).
+  // Sync parent-supplied initialMessages when idle, or when server history arrives during reconnect.
   if (isTripMode && initialTripMessages !== prevInitialMessages) {
     setPrevInitialMessages(initialTripMessages);
-    if (initialTripMessages !== undefined && !streaming) {
+    if (initialTripMessages !== undefined && (!streaming || initialTripMessages.length >= tripMessages.length)) {
       setTripMessages(initialTripMessages);
     }
   }
@@ -270,6 +283,14 @@ export function AiChatPanel(props: AiChatPanelProps) {
     isTripMode && (props.loading === true || (initialTripMessages === undefined && loadedTripId !== tripId));
 
   const parentPendingProposals = isTripMode ? props.pendingProposals : undefined;
+  const resolvedActiveRun: ActiveAiRunDTO | null = isTripMode
+    ? props.activeRun !== undefined
+      ? props.activeRun
+      : selfActiveRun?.tripId === tripId
+        ? selfActiveRun.value
+        : null
+    : null;
+  const privateRun = resolvedActiveRun?.status === "running" && !resolvedActiveRun.canStream ? resolvedActiveRun : null;
   const proposalBadges = useMemo(() => {
     if (!parentPendingProposals || parentPendingProposals.length === 0) return proposalMetaById;
     const merged: Record<string, ProposalBadge> = { ...proposalMetaById };
@@ -293,7 +314,10 @@ export function AiChatPanel(props: AiChatPanelProps) {
         setTripMessages(res.data.messages);
         setFetchedConfigured({ tripId, value: res.data.aiConfigured });
         setFetchedGmailStatus({ tripId, value: res.data.gmailStatus });
+        setSelfActiveRun({ tripId, value: res.data.activeRun });
+        if (props.mode === "trip") props.onActiveRunChange?.(res.data.activeRun);
         setErrorState(null);
+        setConflictNotice(null);
         const byId: Record<string, ProposalBadge> = {};
         for (const p of res.data.pendingProposals) {
           byId[p.id] = { summary: p.summary, count: p.ops.filter((o) => o.status === "pending").length };
@@ -306,13 +330,16 @@ export function AiChatPanel(props: AiChatPanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [isTripMode, tripId, initialTripMessages]);
+  }, [isTripMode, tripId, initialTripMessages, props]);
 
-  // Abort active SSE stream on unmount or trip switch.
+  // Detach active SSE stream on unmount or trip switch (never cancels server background run).
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
       abortRef.current?.abort();
       abortRef.current = null;
+      setConflictNotice(null);
     };
   }, [tripId]);
 
@@ -356,9 +383,55 @@ export function AiChatPanel(props: AiChatPanelProps) {
     });
   }
 
-  function stopStreaming() {
-    abortRef.current?.abort();
-    focusComposerOrClose();
+  async function stopStreaming() {
+    if (!isTripMode) {
+      abortRef.current?.abort();
+      focusComposerOrClose();
+      return;
+    }
+    if (cancelling) return;
+    setCancelling(true);
+    isCancelledRef.current = true;
+    props.onRunCancelled?.();
+    try {
+      let targetRunId = currentRunIdRef.current ?? resolvedActiveRun?.id ?? null;
+      if (!targetRunId) {
+        const stateRes = await api<TripChatStateDTO>("GET", `/api/trips/${props.tripId}/chat`);
+        if (stateRes.ok) {
+          targetRunId = stateRes.data.activeRun?.id ?? null;
+        }
+      }
+      abortRef.current?.abort();
+      abortRef.current = null;
+      if (targetRunId) {
+        const cancelRes = await api<{ cancelled: boolean; runId: string }>(
+          "POST",
+          `/api/trips/${props.tripId}/chat/runs/${targetRunId}/cancel`,
+        );
+        if (!cancelRes.ok && !unmountedRef.current) {
+          setErrorState({ message: cancelRes.message });
+        }
+      }
+      if (!unmountedRef.current) {
+        currentRunIdRef.current = null;
+        attachedRunIdRef.current = null;
+        streamingRef.current = false;
+        setStreaming(false);
+        setStreamingText("");
+        setToolSteps([]);
+        setLiveReceipts([]);
+        setLiveProposal(null);
+        setSelfActiveRun({ tripId: props.tripId, value: null });
+        props.onActiveRunChange?.(null);
+        props.onRefreshTrip?.();
+      }
+    } finally {
+      if (!unmountedRef.current) {
+        setCancelling(false);
+        isCancelledRef.current = false;
+        focusComposerOrClose();
+      }
+    }
   }
 
   async function handleUndo(receipt: DirectChangeReceipt) {
@@ -377,6 +450,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
     if (!isTripMode || clearing) return;
     setClearing(true);
     setErrorState(null);
+    setConflictNotice(null);
     const res = await api<void>("DELETE", `/api/trips/${props.tripId}/chat`);
     setClearing(false);
     setConfirmClear(false);
@@ -384,6 +458,10 @@ export function AiChatPanel(props: AiChatPanelProps) {
       setErrorState({ message: res.message });
       return;
     }
+    currentRunIdRef.current = null;
+    attachedRunIdRef.current = null;
+    setSelfActiveRun({ tripId: props.tripId, value: null });
+    props.onActiveRunChange?.(null);
     commitTripMessages(() => []);
     setProposalMetaById({});
     setUndoStates({});
@@ -391,9 +469,231 @@ export function AiChatPanel(props: AiChatPanelProps) {
     focusComposerOrClose();
   }
 
+  type TripStreamTurn = {
+    text: string;
+    receipts: DirectChangeReceipt[];
+    proposal: { id: string; badge: ProposalBadge } | null;
+    proposalIds: Set<string>;
+    gotDone: boolean;
+    gotCancelled: boolean;
+    gotError: boolean;
+    gotForbidden: boolean;
+    retryPrompt?: string;
+  };
+
+  function createTripTurn(retryPrompt?: string): TripStreamTurn {
+    return {
+      text: "",
+      receipts: [],
+      proposal: null,
+      proposalIds: new Set(),
+      gotDone: false,
+      gotCancelled: false,
+      gotError: false,
+      gotForbidden: false,
+      retryPrompt,
+    };
+  }
+
+  function applyTripStreamEvent(event: AiStreamEvent, turn: TripStreamTurn) {
+    if (props.mode !== "trip" || unmountedRef.current) return;
+    if (event.type === "run_started") {
+      currentRunIdRef.current = event.runId;
+      attachedRunIdRef.current = event.runId;
+      const runInfo: ActiveAiRunDTO =
+        resolvedActiveRun && resolvedActiveRun.id === event.runId
+          ? resolvedActiveRun
+          : {
+              id: event.runId,
+              status: "running",
+              currentStep: null,
+              currentDetail: null,
+              startedAt: nowIso(),
+              canStream: true,
+              canCancel: true,
+            };
+      setSelfActiveRun({ tripId: props.tripId, value: runInfo });
+      props.onActiveRunChange?.(runInfo);
+    } else if (event.type === "token") {
+      turn.text += event.text;
+      setStreamingText(turn.text);
+      setToolSteps((prev) => (prev.some((s) => !s.done) ? prev.map((s) => ({ ...s, done: true })) : prev));
+    } else if (event.type === "tool_status") {
+      setToolSteps((prev) => appendToolStep(prev, event));
+    } else if (event.type === "direct_change") {
+      if (!turn.receipts.some((r) => receiptKey(r) === receiptKey(event.receipt))) {
+        turn.receipts = [...turn.receipts, event.receipt];
+        setLiveReceipts(turn.receipts);
+        props.onDirectChange(event.receipt);
+      }
+    } else if (event.type === "proposal") {
+      if (!turn.proposalIds.has(event.proposal.id)) {
+        turn.proposalIds.add(event.proposal.id);
+        const badge: ProposalBadge = {
+          summary: event.proposal.summary,
+          count: event.proposal.ops.filter((o) => o.status === "pending").length || event.proposal.ops.length,
+        };
+        turn.proposal = { id: event.proposal.id, badge };
+        setLiveProposal(badge);
+        setProposalMetaById((prev) => ({ ...prev, [event.proposal.id]: badge }));
+        props.onProposal(event.proposal);
+      }
+    } else if (event.type === "done") {
+      turn.gotDone = true;
+      currentRunIdRef.current = null;
+      attachedRunIdRef.current = null;
+      setSelfActiveRun({ tripId: props.tripId, value: null });
+      props.onActiveRunChange?.(null);
+      const fallbackMeta =
+        turn.receipts.length > 0 || turn.proposal
+          ? {
+              ...(turn.receipts.length > 0 ? { directChanges: turn.receipts } : {}),
+              ...(turn.proposal ? { proposalId: turn.proposal.id } : {}),
+            }
+          : null;
+      const finalMsg: TripChatMessageDTO =
+        "id" in event.message
+          ? {
+              ...event.message,
+              metadata: event.message.metadata ?? fallbackMeta,
+            }
+          : {
+              id: nextLocalId("local-assistant"),
+              role: "assistant",
+              content: event.message.content || turn.text,
+              metadata: fallbackMeta,
+              createdAt: nowIso(),
+            };
+      commitTripMessages((prev) => (prev.some((m) => m.id === finalMsg.id) ? prev : [...prev, finalMsg]));
+      setStreamingText("");
+      setToolSteps([]);
+      setLiveReceipts([]);
+      setLiveProposal(null);
+    } else if (event.type === "gmail_expired") {
+      setExpiredMidTurn(event.message);
+      props.onGmailExpired?.();
+    } else if (event.type === "cancelled") {
+      turn.gotCancelled = true;
+      currentRunIdRef.current = null;
+      attachedRunIdRef.current = null;
+      setSelfActiveRun({ tripId: props.tripId, value: null });
+      props.onActiveRunChange?.(null);
+      setStreamingText("");
+      setToolSteps([]);
+      setLiveReceipts([]);
+      setLiveProposal(null);
+    } else if (event.type === "error") {
+      turn.gotError = true;
+      currentRunIdRef.current = null;
+      attachedRunIdRef.current = null;
+      if (event.code === "forbidden") {
+        turn.gotForbidden = true;
+        setStreamingText("");
+        setToolSteps([]);
+        setLiveReceipts([]);
+        setLiveProposal(null);
+        setErrorState(null);
+        return;
+      }
+      setSelfActiveRun({ tripId: props.tripId, value: null });
+      props.onActiveRunChange?.(null);
+      setErrorState({ message: event.message, ...(turn.retryPrompt ? { retryPrompt: turn.retryPrompt } : {}) });
+    }
+  }
+
+  async function reloadTripChatState(refreshTrip = false): Promise<TripChatStateDTO | null> {
+    if (props.mode !== "trip" || unmountedRef.current) return null;
+    const stateRes = await api<TripChatStateDTO>("GET", `/api/trips/${props.tripId}/chat`);
+    if (unmountedRef.current || !stateRes.ok) return null;
+    commitTripMessages(() => stateRes.data.messages);
+    setFetchedConfigured({ tripId: props.tripId, value: stateRes.data.aiConfigured });
+    setFetchedGmailStatus({ tripId: props.tripId, value: stateRes.data.gmailStatus });
+    const byId: Record<string, ProposalBadge> = {};
+    for (const p of stateRes.data.pendingProposals) {
+      byId[p.id] = { summary: p.summary, count: p.ops.filter((o) => o.status === "pending").length };
+      props.onProposal(p);
+    }
+    setProposalMetaById((prev) => ({ ...byId, ...prev }));
+    setSelfActiveRun({ tripId: props.tripId, value: stateRes.data.activeRun });
+    props.onActiveRunChange?.(stateRes.data.activeRun);
+    if (refreshTrip) props.onRefreshTrip?.();
+    return stateRes.data;
+  }
+
+  async function attachToActiveRun(run: ActiveAiRunDTO) {
+    if (props.mode !== "trip" || !run.canStream || streamingRef.current || attachedRunIdRef.current === run.id) return;
+    if (unmountedRef.current) return;
+
+    attachedRunIdRef.current = run.id;
+    currentRunIdRef.current = run.id;
+    setErrorState(null);
+    setConfirmClear(false);
+    setStreaming(true);
+    streamingRef.current = true;
+    setStreamingText("");
+    setToolSteps([]);
+    setLiveReceipts([]);
+    setLiveProposal(null);
+    stickToBottomRef.current = true;
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const turn = createTripTurn();
+
+    const res = await streamAiRun(`/api/trips/${props.tripId}/chat/stream?runId=${encodeURIComponent(run.id)}`, {
+      signal: controller.signal,
+      onEvent: (event) => applyTripStreamEvent(event, turn),
+    });
+
+    if (unmountedRef.current) return;
+    if (abortRef.current === controller) abortRef.current = null;
+    streamingRef.current = false;
+    attachedRunIdRef.current = null;
+    currentRunIdRef.current = null;
+    setStreaming(false);
+    setToolSteps([]);
+    setStreamingText("");
+    setLiveReceipts([]);
+    setLiveProposal(null);
+
+    if (
+      (res.ok && res.ended) ||
+      turn.gotForbidden ||
+      (!res.ok && !res.aborted && (res.status === 403 || res.code === "forbidden"))
+    ) {
+      await reloadTripChatState(Boolean(res.ok && res.ended));
+      return;
+    }
+    if (!res.ok && !res.aborted) {
+      setSelfActiveRun({ tripId: props.tripId, value: null });
+      props.onActiveRunChange?.(null);
+      setErrorState({ message: res.message });
+      return;
+    }
+    if (turn.gotDone) {
+      props.onRefreshTrip?.();
+    }
+  }
+
+  const attachToActiveRunRef = useRef(attachToActiveRun);
+  useEffect(() => {
+    attachToActiveRunRef.current = attachToActiveRun;
+  });
+
+  // Auto-reconnect to any streamable active run when opening/mounting in trip mode.
+  const activeRunId = resolvedActiveRun?.id ?? null;
+  const activeRunStatus = resolvedActiveRun?.status ?? null;
+  const activeRunCanStream = resolvedActiveRun?.canStream ?? false;
+  useEffect(() => {
+    if (!isTripMode || !tripId || loadingHistory) return;
+    if (activeRunStatus !== "running" || !activeRunId || !activeRunCanStream) return;
+    if (streamingRef.current || attachedRunIdRef.current === activeRunId || isCancelledRef.current) return;
+    void attachToActiveRunRef.current(resolvedActiveRun!);
+  }, [isTripMode, tripId, loadingHistory, activeRunId, activeRunStatus, activeRunCanStream, resolvedActiveRun]);
+
   async function sendPrompt(rawText: string, explicitContext?: AiChatContext | null) {
     const text = rawText.trim();
-    if (!text || !resolvedConfigured || streamingRef.current) return;
+    if (!text || !resolvedConfigured || streamingRef.current || privateRun) return;
     const activeCtx =
       explicitContext !== undefined ? explicitContext : props.mode === "trip" ? (props.chatContext ?? null) : null;
     const withContext = activeCtx ? `${buildContextPrefix(activeCtx)}${text}` : text;
@@ -405,6 +705,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
     setInput("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
     setErrorState(null);
+    setConflictNotice(null);
     setConfirmClear(false);
     setStreaming(true);
     streamingRef.current = true;
@@ -428,89 +729,54 @@ export function AiChatPanel(props: AiChatPanelProps) {
       };
       commitTripMessages((prev) => [...prev, optimisticUser]);
 
-      const turn = {
-        text: "",
-        receipts: [] as DirectChangeReceipt[],
-        proposal: null as { id: string; badge: ProposalBadge } | null,
-        gotDone: false,
-        gotError: false,
-      };
+      const turn = createTripTurn(bounded);
 
       const res = await streamAiChat(
         `/api/trips/${props.tripId}/chat`,
         { message: bounded },
         {
           signal: controller.signal,
-          onEvent: (event) => {
-            if (event.type === "token") {
-              turn.text += event.text;
-              setStreamingText(turn.text);
-              setToolSteps((prev) => (prev.some((s) => !s.done) ? prev.map((s) => ({ ...s, done: true })) : prev));
-            } else if (event.type === "tool_status") {
-              setToolSteps((prev) => appendToolStep(prev, event));
-            } else if (event.type === "direct_change") {
-              turn.receipts = [...turn.receipts, event.receipt];
-              setLiveReceipts(turn.receipts);
-              props.onDirectChange(event.receipt);
-            } else if (event.type === "proposal") {
-              const badge: ProposalBadge = {
-                summary: event.proposal.summary,
-                count: event.proposal.ops.filter((o) => o.status === "pending").length || event.proposal.ops.length,
-              };
-              turn.proposal = { id: event.proposal.id, badge };
-              setLiveProposal(badge);
-              setProposalMetaById((prev) => ({ ...prev, [event.proposal.id]: badge }));
-              props.onProposal(event.proposal);
-            } else if (event.type === "done") {
-              turn.gotDone = true;
-              const fallbackMeta =
-                turn.receipts.length > 0 || turn.proposal
-                  ? {
-                      ...(turn.receipts.length > 0 ? { directChanges: turn.receipts } : {}),
-                      ...(turn.proposal ? { proposalId: turn.proposal.id } : {}),
-                    }
-                  : null;
-              const finalMsg: TripChatMessageDTO =
-                "id" in event.message
-                  ? {
-                      ...event.message,
-                      metadata: event.message.metadata ?? fallbackMeta,
-                    }
-                  : {
-                      id: nextLocalId("local-assistant"),
-                      role: "assistant",
-                      content: event.message.content || turn.text,
-                      metadata: fallbackMeta,
-                      createdAt: nowIso(),
-                    };
-              commitTripMessages((prev) => [...prev, finalMsg]);
-              setStreamingText("");
-              setToolSteps([]);
-              setLiveReceipts([]);
-              setLiveProposal(null);
-            } else if (event.type === "gmail_expired") {
-              setExpiredMidTurn(event.message);
-              props.onGmailExpired?.();
-            } else if (event.type === "error") {
-              turn.gotError = true;
-              setErrorState({ message: event.message, retryPrompt: bounded });
-            }
-          },
+          onEvent: (event) => applyTripStreamEvent(event, turn),
         },
       );
 
+      // Unmount / dock close only detaches the browser SSE listener; never clobber parent run state.
+      if (unmountedRef.current) return;
+
       if (abortRef.current === controller) abortRef.current = null;
       streamingRef.current = false;
+      currentRunIdRef.current = null;
+      attachedRunIdRef.current = null;
       setStreaming(false);
       setToolSteps([]);
+
+      // 409 ai_run_in_progress: restore trimmed prompt with calm notice, reload state, and attach cleanly.
+      if (!res.ok && !res.aborted && res.status === 409 && res.code === "ai_run_in_progress") {
+        commitTripMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+        setStreamingText("");
+        setLiveReceipts([]);
+        setLiveProposal(null);
+        setInput((prev) => (prev.trim() ? prev : text));
+        requestAnimationFrame(() => resizeTextarea());
+        setConflictNotice("The AI Planner is already working on this trip — your message was kept in the box below.");
+        const state = await reloadTripChatState(false);
+        if (state?.activeRun && state.activeRun.canStream) {
+          void attachToActiveRunRef.current(state.activeRun);
+        }
+        return;
+      }
 
       const hasPartial = Boolean(turn.text.trim() || turn.receipts.length > 0 || turn.proposal);
       if (!res.ok && !res.aborted) {
         if (!hasPartial) {
           commitTripMessages((prev) => prev.filter((m) => m.id !== optimisticId));
         }
+        setSelfActiveRun({ tripId: props.tripId, value: null });
+        props.onActiveRunChange?.(null);
         setErrorState({ message: res.message, retryPrompt: bounded });
-      } else if (!turn.gotDone && hasPartial) {
+      } else if (turn.gotCancelled || isCancelledRef.current) {
+        // Explicit Stop already handled cancel & state cleanup cleanly.
+      } else if (!turn.gotDone && (res.ok || !res.aborted) && hasPartial) {
         const fallbackMeta =
           turn.receipts.length > 0 || turn.proposal
             ? {
@@ -535,6 +801,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
       setStreamingText("");
       setLiveReceipts([]);
       setLiveProposal(null);
+      if (turn.gotDone) props.onRefreshTrip?.();
       if (!res.ok && res.aborted) focusComposerOrClose();
       return;
     }
@@ -669,7 +936,8 @@ export function AiChatPanel(props: AiChatPanelProps) {
   }
 
   const pendingCount = isTripMode ? props.pendingProposalCount : 0;
-  const showEmptyState = resolvedConfigured && !loadingHistory && messageCount === 0 && !streaming;
+  const composerDisabled = !resolvedConfigured || Boolean(privateRun);
+  const showEmptyState = resolvedConfigured && !loadingHistory && messageCount === 0 && !streaming && !privateRun;
 
   return (
     <section className={styles.panel} aria-labelledby={headingId} data-ai-chat-panel>
@@ -683,7 +951,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
           </h2>
         </div>
         <div className={styles.barActions}>
-          {isTripMode && tripMessages.length > 0 && !streaming ? (
+          {isTripMode && tripMessages.length > 0 && !streaming && !privateRun ? (
             <Button
               ref={clearBtnRef}
               variant="quiet"
@@ -1056,6 +1324,35 @@ export function AiChatPanel(props: AiChatPanelProps) {
       </div>
 
       <div className={styles.composerWrap}>
+        {privateRun ? (
+          <Banner tone="info" role="status" className={styles.privateRunBanner} data-ai-private-run>
+            <p className={styles.privateRunText}>AI Planner is running a private check for another member…</p>
+            {privateRun.canCancel ? (
+              <Button
+                variant="outline"
+                className={styles.privateRunStop}
+                disabled={cancelling}
+                aria-label="Stop AI Planner run"
+                data-chat-stop
+                onClick={() => void stopStreaming()}
+              >
+                {cancelling ? "Stopping…" : "Stop run"}
+              </Button>
+            ) : null}
+          </Banner>
+        ) : null}
+
+        {conflictNotice ? (
+          <Banner tone="info" role="status" className={styles.errorBanner} data-ai-conflict-notice>
+            <p className={styles.errorText}>{conflictNotice}</p>
+            <div className="cluster">
+              <Button variant="quiet" onClick={() => setConflictNotice(null)}>
+                Dismiss
+              </Button>
+            </div>
+          </Banner>
+        ) : null}
+
         {errorState ? (
           <Banner tone="danger" role="alert" className={styles.errorBanner}>
             <p className={styles.errorText}>{errorState.message}</p>
@@ -1106,7 +1403,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
                   key={action}
                   type="button"
                   className={styles.quickPill}
-                  disabled={streaming}
+                  disabled={streaming || Boolean(privateRun)}
                   onClick={() => void sendPrompt(action)}
                 >
                   {action}
@@ -1139,7 +1436,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
             <button
               type="button"
               className={cx(styles.chip, styles.scanGmailBtn)}
-              disabled={streaming}
+              disabled={streaming || Boolean(privateRun)}
               onClick={() => void sendPrompt(scanGmailPrompt)}
               data-scan-gmail
             >
@@ -1147,6 +1444,12 @@ export function AiChatPanel(props: AiChatPanelProps) {
               <span>Scan Gmail</span>
             </button>
           </div>
+        ) : null}
+
+        {streaming && isTripMode ? (
+          <p className={styles.backgroundNote} data-ai-background-note>
+            Runs in the background — safe to close this panel.
+          </p>
         ) : null}
 
         <form className={styles.composer} onSubmit={handleFormSubmit}>
@@ -1160,14 +1463,16 @@ export function AiChatPanel(props: AiChatPanelProps) {
             rows={1}
             maxLength={MAX_CHAT_MESSAGE_CHARS}
             value={input}
-            disabled={!resolvedConfigured}
+            disabled={composerDisabled}
             aria-describedby={privacyId}
             placeholder={
-              resolvedConfigured
-                ? isTripMode
-                  ? "Ask to add, move, or refine…"
-                  : "Describe your trip idea…"
-                : "AI Planner unavailable"
+              !resolvedConfigured
+                ? "AI Planner unavailable"
+                : privateRun
+                  ? "AI Planner is busy…"
+                  : isTripMode
+                    ? "Ask to add, move, or refine…"
+                    : "Describe your trip idea…"
             }
             onChange={(e) => {
               setInput(e.target.value);
@@ -1176,15 +1481,22 @@ export function AiChatPanel(props: AiChatPanelProps) {
             onKeyDown={handleKeyDown}
           />
           {streaming ? (
-            <Button variant="outline" className={styles.sendBtn} onClick={stopStreaming}>
-              Stop
+            <Button
+              variant="outline"
+              className={styles.sendBtn}
+              disabled={cancelling}
+              aria-label="Stop generating"
+              data-chat-stop
+              onClick={() => void stopStreaming()}
+            >
+              {cancelling ? "Stopping…" : "Stop"}
             </Button>
           ) : (
             <Button
               type="submit"
               variant="fill"
               className={styles.sendBtn}
-              disabled={!resolvedConfigured || !input.trim()}
+              disabled={composerDisabled || !input.trim()}
             >
               Send
             </Button>

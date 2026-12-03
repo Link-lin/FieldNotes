@@ -176,6 +176,7 @@ export interface UsageCountsTable {
 
 export type ChatRole = "user" | "assistant";
 export type ProposalStatus = "pending" | "applied" | "discarded";
+export type AiRunStatus = "running" | "completed" | "failed" | "cancelled";
 export type GmailConnectionStatus = "active" | "expired";
 
 /** GMAIL-1, GMAIL-2: per-user encrypted read-only Gmail OAuth credentials. */
@@ -212,6 +213,23 @@ export interface TripProposalsTable {
   ops_json: ColumnType<unknown, string, string>;
   created_at: Stamp;
   resolved_at: Date | null;
+}
+
+/** CHAT-9: detached server-side AI planner background run metadata per trip. */
+export interface TripAiRunsTable {
+  id: Generated<string>;
+  trip_id: string;
+  user_id: string | null;
+  user_message_id: string | null;
+  assistant_message_id: string | null;
+  status: AiRunStatus;
+  current_step: string | null;
+  current_detail: string | null;
+  gmail_used: Generated<boolean>;
+  error_message: string | null;
+  started_at: Stamp;
+  updated_at: Stamp;
+  finished_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
 }
 
 export type ItemType = "flight" | "lodging" | "transport" | "meal" | "activity" | "other";
@@ -290,6 +308,7 @@ export interface DB {
   usage_counts: UsageCountsTable;
   trip_chat_messages: TripChatMessagesTable;
   trip_proposals: TripProposalsTable;
+  trip_ai_runs: TripAiRunsTable;
   user_gmail_connections: UserGmailConnectionsTable;
 }
 
@@ -302,4 +321,5 @@ export type BookingReminderLogRow = Selectable<BookingReminderLogTable>;
 export type PlanItemRow = Selectable<PlanItemsTable>;
 export type TripChatMessageRow = Selectable<TripChatMessagesTable>;
 export type TripProposalRow = Selectable<TripProposalsTable>;
+export type TripAiRunRow = Selectable<TripAiRunsTable>;
 export type UserGmailConnectionRow = Selectable<UserGmailConnectionsTable>;

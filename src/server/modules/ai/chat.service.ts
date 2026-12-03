@@ -1,5 +1,5 @@
 import "server-only";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { requireOwnerAccount, requireTripEditor } from "@/server/auth/access";
 import type { Actor } from "@/server/auth/actor";
 import type { Conn } from "@/server/core/db/client";
@@ -51,6 +51,7 @@ import { canAccessProposalRow, chatMessageDto, proposalDto } from "./chat.mapper
 import * as chatRepo from "./chat.repository";
 import { buildDraftContext, buildTripContext } from "./context";
 import { AiProviderError, streamProviderTurn, type ProviderToolCall, type ProviderTurnMessage } from "./provider";
+import { abortLiveRunsForTrip, getActiveAiRunForTrip, reconcileOrphanedAiRuns } from "./run-manager";
 import {
   buildUndoBeforeFields,
   draftChatTools,
@@ -262,28 +263,44 @@ export async function getAccessiblePendingProposals(
   return proposals.filter((row) => canAccessProposalRow(row, userId)).map(proposalDto);
 }
 
-/** GET /api/trips/[tripId]/chat: returns `aiConfigured`, caller's `gmailStatus`, latest 100 messages, and pending proposals. */
+/** GET /api/trips/[tripId]/chat: returns `aiConfigured`, caller's `gmailStatus`, latest 100 messages, pending proposals, and `activeRun`. */
 export async function getTripChatState(db: Kysely<DB>, actor: Actor, tripId: string): Promise<TripChatStateDTO> {
-  await requireTripEditor(db, actor, tripId);
+  const access = await requireTripEditor(db, actor, tripId);
+  const role: "owner" | "editor" = access.role === "owner" ? "owner" : "editor";
+  await reconcileOrphanedAiRuns(db, tripId);
   const configured = aiConfig() !== null;
-  const [messages, pendingProposals, gmail] = await Promise.all([
+  const [messages, pendingProposals, gmail, activeRun] = await Promise.all([
     chatRepo.recentMessages(db, tripId, 100),
     getAccessiblePendingProposals(db, tripId, actor.userId),
     getGmailStatus(db, actor.userId),
+    getActiveAiRunForTrip(db, tripId, actor.userId, role),
   ]);
   return {
     aiConfigured: configured,
     gmailStatus: gmail.status,
     messages: messages.map(chatMessageDto),
     pendingProposals,
+    activeRun,
   };
 }
 
-/** DELETE /api/trips/[tripId]/chat: deletes chat history and discards pending proposals for a fresh start. */
+/** DELETE /api/trips/[tripId]/chat: cancels any active run, deletes chat history, and discards pending proposals for a fresh start. */
 export async function clearTripChat(db: Kysely<DB>, actor: Actor, tripId: string): Promise<void> {
+  await requireTripEditor(db, actor, tripId);
+  abortLiveRunsForTrip(tripId, true);
   await db.transaction().execute(async (tx) => {
     await requireTripEditor(tx, actor, tripId, true);
-    await chatRepo.clearTripChatRows(tx, tripId);
+    const cancelledRuns = await tx
+      .updateTable("trip_ai_runs")
+      .set({ status: "cancelled", updated_at: sql`now()`, finished_at: sql`now()` })
+      .where("trip_id", "=", tripId)
+      .where("status", "=", "running")
+      .returning("id")
+      .execute();
+    const deletedCount = await chatRepo.clearTripChatRows(tx, tripId);
+    if (cancelledRuns.length > 0 || deletedCount > 0) {
+      await bumpTripVersion(tx, tripId);
+    }
   });
 }
 
@@ -371,6 +388,381 @@ async function createItemByAi(
   return created;
 }
 
+/** Validates trip editor role, server AI configuration, and per-user rate limit before starting a trip chat turn. */
+export async function validateTripChatTurnStart(db: Kysely<DB>, actor: Actor, tripId: string): Promise<AiConfig> {
+  await requireTripEditor(db, actor, tripId);
+  const config = requireAiConfigured();
+  enforceRateLimit(actor);
+  return config;
+}
+
+/**
+ * Runs the tool-calling AI loop for a trip chat turn whose user message has already been persisted.
+ * Shared by foreground turns and detached background runs (`CHAT-9`).
+ */
+export async function* runTripChatEngine(params: {
+  db: Kysely<DB>;
+  actor: Actor;
+  tripId: string;
+  userMessageCreatedAt: Date | string;
+  config: AiConfig;
+  signal?: AbortSignal;
+  later?: Later;
+}): AsyncGenerator<AiStreamEvent> {
+  const { db, actor, tripId, userMessageCreatedAt, config, signal, later } = params;
+  let assistantText = "";
+  let needStepSep = false;
+  const directChanges: DirectChangeReceipt[] = [];
+  const createdProposalIds: string[] = [];
+
+  try {
+    const historyRows = await chatRepo.recentMessages(db, tripId, CONTEXT_MESSAGE_LIMIT);
+    const turnMessages: ProviderTurnMessage[] = historyRows.map((row) => ({
+      role: row.role,
+      content: row.content,
+    }));
+
+    let snapshot = await loadTripSnapshot(db, actor, tripId, new Date());
+    const gmailState: GmailConnectionState = (await getGmailStatus(db, actor.userId)).status;
+    const gmailTracker: GmailTurnTracker = {
+      connected: gmailState === "connected",
+      expired: gmailState === "expired",
+      searchCalls: 0,
+      readCalls: 0,
+      emailContentSeen: false,
+      readEmails: new Map(),
+    };
+    const tools = tripChatTools(snapshot.role, { gmailConnected: gmailTracker.connected });
+    const maxSteps = gmailTracker.connected ? MAX_TOOL_STEPS_GMAIL : MAX_TOOL_STEPS;
+    let readStatusCount = 0;
+    const startedCallIds = new Set<string>();
+
+    for (let step = 0; step < maxSteps; step++) {
+      if (signal?.aborted) return;
+
+      const instructions = buildTripContext({
+        trip: snapshot.trip,
+        role: snapshot.role,
+        items: snapshot.items,
+        dayNotes: snapshot.dayNotes,
+        checklist: snapshot.checklist,
+        ideas: snapshot.ideas,
+        pendingProposals: snapshot.pendingProposals,
+        today: snapshot.today,
+        gmailStatus: gmailTracker.expired ? "expired" : gmailState,
+      });
+
+      let stepText = "";
+      const stepToolCalls: ProviderToolCall[] = [];
+
+      for await (const chunk of streamProviderTurn({
+        config,
+        instructions,
+        messages: turnMessages,
+        tools,
+        signal,
+      })) {
+        if (signal?.aborted) return;
+        if (chunk.type === "text_delta") {
+          if (needStepSep && stepText.length === 0 && assistantText.trim().length > 0 && chunk.text.trim().length > 0) {
+            const sep = assistantText.endsWith("\n\n") ? "" : assistantText.endsWith("\n") ? "\n" : "\n\n";
+            if (sep) {
+              assistantText += sep;
+              yield { type: "token", text: sep };
+            }
+            needStepSep = false;
+          }
+          stepText += chunk.text;
+          assistantText += chunk.text;
+          yield { type: "token", text: chunk.text };
+        } else if (chunk.type === "tool_call_start") {
+          if (!startedCallIds.has(chunk.callId)) {
+            startedCallIds.add(chunk.callId);
+            if (chunk.name === "apply_small_change" && gmailTracker.emailContentSeen) continue;
+            const nextRead = chunk.name === "read_gmail_message" ? ++readStatusCount : undefined;
+            const statusEvent = buildToolStatusEvent(chunk.name, "trip", nextRead);
+            if (statusEvent) yield statusEvent;
+          }
+        } else if (chunk.type === "tool_call") {
+          stepToolCalls.push(chunk.call);
+        }
+      }
+
+      if (stepToolCalls.length === 0) break;
+      if (assistantText.trim().length > 0) needStepSep = true;
+
+      turnMessages.push({
+        role: "assistant",
+        content: stepText,
+        toolCalls: stepToolCalls,
+      });
+
+      let snapshotStale = false;
+
+      for (const tc of stepToolCalls) {
+        if (signal?.aborted) return;
+        if (snapshotStale) {
+          snapshot = await loadTripSnapshot(db, actor, tripId, new Date());
+          snapshotStale = false;
+        }
+
+        if (!startedCallIds.has(tc.id)) {
+          startedCallIds.add(tc.id);
+          if (!(tc.name === "apply_small_change" && gmailTracker.emailContentSeen)) {
+            const nextRead = tc.name === "read_gmail_message" ? ++readStatusCount : undefined;
+            const statusEvent = buildToolStatusEvent(tc.name, "trip", nextRead);
+            if (statusEvent) yield statusEvent;
+          }
+        }
+
+        const parsedJson = parseToolJson(tc.argumentsJson);
+        if (!parsedJson.ok) {
+          turnMessages.push({
+            role: "tool",
+            callId: tc.id,
+            name: tc.name,
+            output: JSON.stringify({ ok: false, errors: parsedJson.errors }),
+          });
+          continue;
+        }
+
+        if (tc.name === "search_gmail_bookings" || tc.name === "read_gmail_message") {
+          const res = await executeGmailTool(db, actor.userId, tc, parsedJson.value, gmailTracker);
+          if (res.expiredEvent) yield res.expiredEvent;
+          turnMessages.push({
+            role: "tool",
+            callId: tc.id,
+            name: tc.name,
+            output: res.output,
+          });
+          continue;
+        }
+
+        if (tc.name === "apply_small_change") {
+          if (gmailTracker.emailContentSeen) {
+            turnMessages.push({
+              role: "tool",
+              callId: tc.id,
+              name: tc.name,
+              output: JSON.stringify({
+                ok: false,
+                errors: [
+                  {
+                    path: "",
+                    code: "email_read_direct_apply_locked",
+                    message: "After reading email content, all changes must use propose_changes for user review.",
+                  },
+                ],
+              }),
+            });
+            continue;
+          }
+          if (directChanges.length >= 1) {
+            turnMessages.push({
+              role: "tool",
+              callId: tc.id,
+              name: tc.name,
+              output: JSON.stringify({
+                ok: false,
+                errors: [
+                  {
+                    path: "",
+                    code: "direct_apply_limit",
+                    message:
+                      "Only one small change can be applied directly per turn. Use propose_changes to stage additional changes for review.",
+                  },
+                ],
+              }),
+            });
+            continue;
+          }
+          const validated = validateSmallChangeArgs(parsedJson.value, {
+            trip: snapshot.trip,
+            itemsById: snapshot.itemsById,
+            liveItemCount: snapshot.items.length,
+          });
+          if (!validated.ok) {
+            turnMessages.push({
+              role: "tool",
+              callId: tc.id,
+              name: tc.name,
+              output: JSON.stringify({ ok: false, errors: validated.errors }),
+            });
+            continue;
+          }
+
+          try {
+            const stepNow = new Date();
+            let receipt: DirectChangeReceipt;
+            if (validated.data.action === "add_item") {
+              const created = await createItemByAi(db, actor, tripId, validated.data.input, stepNow, later);
+              receipt = {
+                kind: "add_item",
+                itemId: created.id,
+                title: created.title,
+                summary: validated.data.summary,
+                itemVersion: created.version,
+                undoPayload: { kind: "delete_created" },
+              };
+            } else {
+              const before = await getItem(db, actor, tripId, validated.data.itemId, stepNow);
+              const { item: after } = await updateItemByAi(
+                db,
+                actor,
+                tripId,
+                validated.data.itemId,
+                validated.data.patch,
+                stepNow,
+                later,
+              );
+              const undoPayload =
+                after.version === before.version + 1
+                  ? {
+                      kind: "restore_fields" as const,
+                      before: buildUndoBeforeFields(itemInputOf(before), itemInputOf(after)),
+                    }
+                  : undefined;
+              receipt = {
+                kind: "update_item",
+                itemId: after.id,
+                title: after.title,
+                summary: validated.data.summary,
+                itemVersion: after.version,
+                ...(undoPayload ? { undoPayload } : {}),
+              };
+            }
+            directChanges.push(receipt);
+            snapshotStale = true;
+            yield { type: "direct_change", receipt };
+            turnMessages.push({
+              role: "tool",
+              callId: tc.id,
+              name: tc.name,
+              output: JSON.stringify({ ok: true, receipt }),
+            });
+          } catch (err) {
+            if (err instanceof HttpError) {
+              turnMessages.push({
+                role: "tool",
+                callId: tc.id,
+                name: tc.name,
+                output: JSON.stringify({
+                  ok: false,
+                  code: err.code,
+                  message: err.message,
+                  ...(err.fields ? { errors: err.fields } : {}),
+                }),
+              });
+            } else {
+              throw err;
+            }
+          }
+          continue;
+        }
+
+        if (tc.name === "propose_changes") {
+          const validated = validateTripProposalArgs(parsedJson.value, {
+            trip: snapshot.trip,
+            role: snapshot.role,
+            itemsById: snapshot.itemsById,
+            liveItemCount: snapshot.items.length,
+            ideasById: snapshot.ideasById,
+            ideasCount: snapshot.ideas.length,
+            readEmails: gmailTracker.readEmails,
+          });
+          if (!validated.ok) {
+            turnMessages.push({
+              role: "tool",
+              callId: tc.id,
+              name: tc.name,
+              output: JSON.stringify({ ok: false, errors: validated.errors }),
+            });
+            continue;
+          }
+
+          const row = await chatRepo.insertProposal(db, {
+            tripId,
+            createdByUserId: actor.userId,
+            messageId: null,
+            summary: validated.data.summary,
+            ops: validated.data.ops,
+          });
+          const dto = proposalDto(row);
+          createdProposalIds.push(dto.id);
+          snapshotStale = true;
+          yield { type: "proposal", proposal: dto };
+          turnMessages.push({
+            role: "tool",
+            callId: tc.id,
+            name: tc.name,
+            output: JSON.stringify({ ok: true, proposalId: dto.id, opCount: dto.ops.length }),
+          });
+          continue;
+        }
+
+        turnMessages.push({
+          role: "tool",
+          callId: tc.id,
+          name: tc.name,
+          output: JSON.stringify({
+            ok: false,
+            errors: [{ path: "", code: "unknown_tool", message: `Unknown tool: ${tc.name}.` }],
+          }),
+        });
+      }
+
+      if (snapshotStale) {
+        snapshot = await loadTripSnapshot(db, actor, tripId, new Date());
+      }
+    }
+
+    if (signal?.aborted) return;
+
+    if (!assistantText.trim()) {
+      const fallback = synthesizeFallbackReply(directChanges, createdProposalIds.length);
+      assistantText = fallback;
+      yield { type: "token", text: fallback };
+    }
+
+    const metadata: ChatMessageMetadata | null =
+      directChanges.length > 0 || createdProposalIds.length > 0
+        ? {
+            ...(directChanges.length > 0 ? { directChanges } : {}),
+            ...(createdProposalIds.length > 0 ? { proposalId: createdProposalIds[createdProposalIds.length - 1] } : {}),
+          }
+        : null;
+
+    const assistantCreatedAt = new Date(Math.max(Date.now(), new Date(userMessageCreatedAt).getTime() + 1));
+    const assistantRow = await chatRepo.insertMessage(db, {
+      tripId,
+      userId: null,
+      role: "assistant",
+      content: assistantText,
+      metadata,
+      createdAt: assistantCreatedAt,
+    });
+
+    if (createdProposalIds.length > 0) {
+      await chatRepo.linkProposalsToMessage(db, createdProposalIds, assistantRow.id);
+    }
+
+    yield { type: "done", message: chatMessageDto(assistantRow) };
+  } catch (err) {
+    if (signal?.aborted) return;
+    if (err instanceof AiProviderError) {
+      if (err.code === "aborted") return;
+      yield { type: "error", code: err.code, message: err.message };
+      return;
+    }
+    console.error(`[ai-chat] ${errorTag(err)}`);
+    yield {
+      type: "error",
+      code: "ai_error",
+      message: "Something went wrong talking to the AI planner. Try again.",
+    };
+  }
+}
+
 /**
  * Validates auth, provider configuration, and rate limits, persists the user message, and returns
  * the streaming `AiStreamEvent` generator for `POST /api/trips/[tripId]/chat`.
@@ -384,10 +776,7 @@ export async function streamTripChatTurn(
   later?: Later,
   now = new Date(),
 ): Promise<AsyncGenerator<AiStreamEvent>> {
-  await requireTripEditor(db, actor, tripId);
-  const config = requireAiConfigured();
-  enforceRateLimit(actor);
-
+  const config = await validateTripChatTurnStart(db, actor, tripId);
   const userRow = await chatRepo.insertMessage(db, {
     tripId,
     userId: actor.userId,
@@ -395,369 +784,15 @@ export async function streamTripChatTurn(
     content: message,
     createdAt: now,
   });
-
-  async function* run(): AsyncGenerator<AiStreamEvent> {
-    let assistantText = "";
-    let needStepSep = false;
-    const directChanges: DirectChangeReceipt[] = [];
-    const createdProposalIds: string[] = [];
-
-    try {
-      const historyRows = await chatRepo.recentMessages(db, tripId, CONTEXT_MESSAGE_LIMIT);
-      const turnMessages: ProviderTurnMessage[] = historyRows.map((row) => ({
-        role: row.role,
-        content: row.content,
-      }));
-
-      let snapshot = await loadTripSnapshot(db, actor, tripId, new Date());
-      const gmailState: GmailConnectionState = (await getGmailStatus(db, actor.userId)).status;
-      const gmailTracker: GmailTurnTracker = {
-        connected: gmailState === "connected",
-        expired: gmailState === "expired",
-        searchCalls: 0,
-        readCalls: 0,
-        emailContentSeen: false,
-        readEmails: new Map(),
-      };
-      const tools = tripChatTools(snapshot.role, { gmailConnected: gmailTracker.connected });
-      const maxSteps = gmailTracker.connected ? MAX_TOOL_STEPS_GMAIL : MAX_TOOL_STEPS;
-      let readStatusCount = 0;
-      const startedCallIds = new Set<string>();
-
-      for (let step = 0; step < maxSteps; step++) {
-        if (signal?.aborted) return;
-
-        const instructions = buildTripContext({
-          trip: snapshot.trip,
-          role: snapshot.role,
-          items: snapshot.items,
-          dayNotes: snapshot.dayNotes,
-          checklist: snapshot.checklist,
-          ideas: snapshot.ideas,
-          pendingProposals: snapshot.pendingProposals,
-          today: snapshot.today,
-          gmailStatus: gmailTracker.expired ? "expired" : gmailState,
-        });
-
-        let stepText = "";
-        const stepToolCalls: ProviderToolCall[] = [];
-
-        for await (const chunk of streamProviderTurn({
-          config,
-          instructions,
-          messages: turnMessages,
-          tools,
-          signal,
-        })) {
-          if (signal?.aborted) return;
-          if (chunk.type === "text_delta") {
-            if (
-              needStepSep &&
-              stepText.length === 0 &&
-              assistantText.trim().length > 0 &&
-              chunk.text.trim().length > 0
-            ) {
-              const sep = assistantText.endsWith("\n\n") ? "" : assistantText.endsWith("\n") ? "\n" : "\n\n";
-              if (sep) {
-                assistantText += sep;
-                yield { type: "token", text: sep };
-              }
-              needStepSep = false;
-            }
-            stepText += chunk.text;
-            assistantText += chunk.text;
-            yield { type: "token", text: chunk.text };
-          } else if (chunk.type === "tool_call_start") {
-            if (!startedCallIds.has(chunk.callId)) {
-              startedCallIds.add(chunk.callId);
-              if (chunk.name === "apply_small_change" && gmailTracker.emailContentSeen) continue;
-              const nextRead = chunk.name === "read_gmail_message" ? ++readStatusCount : undefined;
-              const statusEvent = buildToolStatusEvent(chunk.name, "trip", nextRead);
-              if (statusEvent) yield statusEvent;
-            }
-          } else if (chunk.type === "tool_call") {
-            stepToolCalls.push(chunk.call);
-          }
-        }
-
-        if (stepToolCalls.length === 0) break;
-        if (assistantText.trim().length > 0) needStepSep = true;
-
-        turnMessages.push({
-          role: "assistant",
-          content: stepText,
-          toolCalls: stepToolCalls,
-        });
-
-        let snapshotStale = false;
-
-        for (const tc of stepToolCalls) {
-          if (signal?.aborted) return;
-          if (snapshotStale) {
-            snapshot = await loadTripSnapshot(db, actor, tripId, new Date());
-            snapshotStale = false;
-          }
-
-          if (!startedCallIds.has(tc.id)) {
-            startedCallIds.add(tc.id);
-            if (!(tc.name === "apply_small_change" && gmailTracker.emailContentSeen)) {
-              const nextRead = tc.name === "read_gmail_message" ? ++readStatusCount : undefined;
-              const statusEvent = buildToolStatusEvent(tc.name, "trip", nextRead);
-              if (statusEvent) yield statusEvent;
-            }
-          }
-
-          const parsedJson = parseToolJson(tc.argumentsJson);
-          if (!parsedJson.ok) {
-            turnMessages.push({
-              role: "tool",
-              callId: tc.id,
-              name: tc.name,
-              output: JSON.stringify({ ok: false, errors: parsedJson.errors }),
-            });
-            continue;
-          }
-
-          if (tc.name === "search_gmail_bookings" || tc.name === "read_gmail_message") {
-            const res = await executeGmailTool(db, actor.userId, tc, parsedJson.value, gmailTracker);
-            if (res.expiredEvent) yield res.expiredEvent;
-            turnMessages.push({
-              role: "tool",
-              callId: tc.id,
-              name: tc.name,
-              output: res.output,
-            });
-            continue;
-          }
-
-          if (tc.name === "apply_small_change") {
-            if (gmailTracker.emailContentSeen) {
-              turnMessages.push({
-                role: "tool",
-                callId: tc.id,
-                name: tc.name,
-                output: JSON.stringify({
-                  ok: false,
-                  errors: [
-                    {
-                      path: "",
-                      code: "email_read_direct_apply_locked",
-                      message: "After reading email content, all changes must use propose_changes for user review.",
-                    },
-                  ],
-                }),
-              });
-              continue;
-            }
-            if (directChanges.length >= 1) {
-              turnMessages.push({
-                role: "tool",
-                callId: tc.id,
-                name: tc.name,
-                output: JSON.stringify({
-                  ok: false,
-                  errors: [
-                    {
-                      path: "",
-                      code: "direct_apply_limit",
-                      message:
-                        "Only one small change can be applied directly per turn. Use propose_changes to stage additional changes for review.",
-                    },
-                  ],
-                }),
-              });
-              continue;
-            }
-            const validated = validateSmallChangeArgs(parsedJson.value, {
-              trip: snapshot.trip,
-              itemsById: snapshot.itemsById,
-              liveItemCount: snapshot.items.length,
-            });
-            if (!validated.ok) {
-              turnMessages.push({
-                role: "tool",
-                callId: tc.id,
-                name: tc.name,
-                output: JSON.stringify({ ok: false, errors: validated.errors }),
-              });
-              continue;
-            }
-
-            try {
-              const stepNow = new Date();
-              let receipt: DirectChangeReceipt;
-              if (validated.data.action === "add_item") {
-                const created = await createItemByAi(db, actor, tripId, validated.data.input, stepNow, later);
-                receipt = {
-                  kind: "add_item",
-                  itemId: created.id,
-                  title: created.title,
-                  summary: validated.data.summary,
-                  itemVersion: created.version,
-                  undoPayload: { kind: "delete_created" },
-                };
-              } else {
-                const before = await getItem(db, actor, tripId, validated.data.itemId, stepNow);
-                const { item: after } = await updateItemByAi(
-                  db,
-                  actor,
-                  tripId,
-                  validated.data.itemId,
-                  validated.data.patch,
-                  stepNow,
-                  later,
-                );
-                const undoPayload =
-                  after.version === before.version + 1
-                    ? {
-                        kind: "restore_fields" as const,
-                        before: buildUndoBeforeFields(itemInputOf(before), itemInputOf(after)),
-                      }
-                    : undefined;
-                receipt = {
-                  kind: "update_item",
-                  itemId: after.id,
-                  title: after.title,
-                  summary: validated.data.summary,
-                  itemVersion: after.version,
-                  ...(undoPayload ? { undoPayload } : {}),
-                };
-              }
-              directChanges.push(receipt);
-              snapshotStale = true;
-              yield { type: "direct_change", receipt };
-              turnMessages.push({
-                role: "tool",
-                callId: tc.id,
-                name: tc.name,
-                output: JSON.stringify({ ok: true, receipt }),
-              });
-            } catch (err) {
-              if (err instanceof HttpError) {
-                turnMessages.push({
-                  role: "tool",
-                  callId: tc.id,
-                  name: tc.name,
-                  output: JSON.stringify({
-                    ok: false,
-                    code: err.code,
-                    message: err.message,
-                    ...(err.fields ? { errors: err.fields } : {}),
-                  }),
-                });
-              } else {
-                throw err;
-              }
-            }
-            continue;
-          }
-
-          if (tc.name === "propose_changes") {
-            const validated = validateTripProposalArgs(parsedJson.value, {
-              trip: snapshot.trip,
-              role: snapshot.role,
-              itemsById: snapshot.itemsById,
-              liveItemCount: snapshot.items.length,
-              ideasById: snapshot.ideasById,
-              ideasCount: snapshot.ideas.length,
-              readEmails: gmailTracker.readEmails,
-            });
-            if (!validated.ok) {
-              turnMessages.push({
-                role: "tool",
-                callId: tc.id,
-                name: tc.name,
-                output: JSON.stringify({ ok: false, errors: validated.errors }),
-              });
-              continue;
-            }
-
-            const row = await chatRepo.insertProposal(db, {
-              tripId,
-              createdByUserId: actor.userId,
-              messageId: null,
-              summary: validated.data.summary,
-              ops: validated.data.ops,
-            });
-            const dto = proposalDto(row);
-            createdProposalIds.push(dto.id);
-            snapshotStale = true;
-            yield { type: "proposal", proposal: dto };
-            turnMessages.push({
-              role: "tool",
-              callId: tc.id,
-              name: tc.name,
-              output: JSON.stringify({ ok: true, proposalId: dto.id, opCount: dto.ops.length }),
-            });
-            continue;
-          }
-
-          turnMessages.push({
-            role: "tool",
-            callId: tc.id,
-            name: tc.name,
-            output: JSON.stringify({
-              ok: false,
-              errors: [{ path: "", code: "unknown_tool", message: `Unknown tool: ${tc.name}.` }],
-            }),
-          });
-        }
-
-        if (snapshotStale) {
-          snapshot = await loadTripSnapshot(db, actor, tripId, new Date());
-        }
-      }
-
-      if (signal?.aborted) return;
-
-      if (!assistantText.trim()) {
-        const fallback = synthesizeFallbackReply(directChanges, createdProposalIds.length);
-        assistantText = fallback;
-        yield { type: "token", text: fallback };
-      }
-
-      const metadata: ChatMessageMetadata | null =
-        directChanges.length > 0 || createdProposalIds.length > 0
-          ? {
-              ...(directChanges.length > 0 ? { directChanges } : {}),
-              ...(createdProposalIds.length > 0
-                ? { proposalId: createdProposalIds[createdProposalIds.length - 1] }
-                : {}),
-            }
-          : null;
-
-      const assistantCreatedAt = new Date(Math.max(Date.now(), new Date(userRow.created_at).getTime() + 1));
-      const assistantRow = await chatRepo.insertMessage(db, {
-        tripId,
-        userId: null,
-        role: "assistant",
-        content: assistantText,
-        metadata,
-        createdAt: assistantCreatedAt,
-      });
-
-      if (createdProposalIds.length > 0) {
-        await chatRepo.linkProposalsToMessage(db, createdProposalIds, assistantRow.id);
-      }
-
-      yield { type: "done", message: chatMessageDto(assistantRow) };
-    } catch (err) {
-      if (signal?.aborted) return;
-      if (err instanceof AiProviderError) {
-        if (err.code === "aborted") return;
-        yield { type: "error", code: err.code, message: err.message };
-        return;
-      }
-      console.error(`[ai-chat] ${errorTag(err)}`);
-      yield {
-        type: "error",
-        code: "ai_error",
-        message: "Something went wrong talking to the AI planner. Try again.",
-      };
-    }
-  }
-
-  return run();
+  return runTripChatEngine({
+    db,
+    actor,
+    tripId,
+    userMessageCreatedAt: userRow.created_at,
+    config,
+    signal,
+    later,
+  });
 }
 
 function synthesizeFallbackReply(directChanges: DirectChangeReceipt[], proposalCount: number): string {

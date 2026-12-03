@@ -18,6 +18,7 @@ import * as m0016 from "./migrations/0016_gmail_connections";
 import * as m0017 from "./migrations/0017_trip_day_notes";
 import * as m0018 from "./migrations/0018_trip_prep";
 import * as m0019 from "./migrations/0019_idea_stars";
+import * as m0020 from "./migrations/0020_ai_background_runs";
 
 /** Migrations are listed explicitly so every runtime (tsx, tests) sees the same set. */
 const migrations: Record<string, Migration> = {
@@ -40,6 +41,7 @@ const migrations: Record<string, Migration> = {
   "0017_trip_day_notes": m0017,
   "0018_trip_prep": m0018,
   "0019_idea_stars": m0019,
+  "0020_ai_background_runs": m0020,
 };
 
 const provider: MigrationProvider = { getMigrations: async () => migrations };

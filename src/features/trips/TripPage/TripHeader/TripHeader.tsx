@@ -51,6 +51,10 @@ type Props = {
   chatOpen?: boolean;
   /** Number of pending AI proposal ops to badge on the AI Planner toggle (CHAT-4). */
   pendingProposalCount?: number;
+  /** Whether a background AI planner run is active on this trip (CHAT-9, editors/owners only). */
+  aiRunning?: boolean;
+  /** Privacy-safe detail string for the active background run tooltip/label. */
+  aiRunDetail?: string | null;
   onToggleChat?: () => void;
   /** Opens quick-jump command palette (TRIP-15). */
   onOpenPalette?: () => void;
@@ -102,6 +106,8 @@ export function TripHeader({
   onDuplicatePlaces,
   chatOpen = false,
   pendingProposalCount = 0,
+  aiRunning = false,
+  aiRunDetail = null,
   onToggleChat,
   onOpenPalette,
 }: Props) {
@@ -199,13 +205,28 @@ export function TripHeader({
               variant="outline"
               data-ai-planner
               data-active={chatOpen || undefined}
+              data-ai-running={aiRunning || undefined}
               aria-expanded={chatOpen}
+              aria-label={
+                aiRunning
+                  ? aiRunDetail
+                    ? `AI Planner — running in background (${aiRunDetail})`
+                    : "AI Planner — running in background"
+                  : undefined
+              }
+              title={aiRunning ? (aiRunDetail ?? "AI Planner running in background") : undefined}
               onClick={onToggleChat}
             >
               <span className={styles.keyCap} aria-hidden="true">
                 <SparkleIcon />
               </span>
               <span className={styles.actionLabel}>AI Planner</span>
+              {aiRunning ? (
+                <span className={styles.runningIndicator} aria-hidden="true">
+                  <span className={styles.runningDot} />
+                  <span className={styles.runningText}>Running</span>
+                </span>
+              ) : null}
               {pendingProposalCount > 0 ? (
                 <span className={styles.proposalBadge} aria-label={`${pendingProposalCount} proposed`}>
                   {pendingProposalCount}

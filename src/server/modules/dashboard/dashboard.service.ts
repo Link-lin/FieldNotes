@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/core/db/schema";
 import type { Actor } from "@/server/auth/actor";
+import { getRunningTripIdsForDashboard } from "@/server/modules/ai/run-manager";
 import { compareItems, itemDto } from "@/server/modules/items/items.mapper";
 import { liveItems, openBookingItems } from "@/server/modules/items/items.repository";
 import { recentCurrencies, recordedSpendingByYear } from "@/server/modules/trips/budget.repository";
@@ -43,8 +44,16 @@ export async function getDashboardRevision(db: Kysely<DB>, actor: Actor): Promis
  * edit (BOOK-3, due state in each trip's own zone), plus their recent currencies if they may create trips.
  */
 export async function getDashboard(db: Kysely<DB>, actor: Actor, now = new Date()): Promise<DashboardDTO> {
-  const rows = await visibleTrips(db, actor);
-  const trips = rows.map((r) => tripSummary(r, accessOf(actor, r), now));
+  let rows = await visibleTrips(db, actor);
+  const editableTripIds = rows.filter((r) => canEdit(accessOf(actor, r).role)).map((r) => r.id);
+  const { runningTripIds, reconciled } = await getRunningTripIdsForDashboard(db, editableTripIds);
+  if (reconciled) {
+    rows = await visibleTrips(db, actor);
+  }
+  const trips = rows.map((r) => ({
+    ...tripSummary(r, accessOf(actor, r), now),
+    ...(runningTripIds.has(r.id) ? { aiRunning: true } : {}),
+  }));
   const owned = new Map(rows.filter((r) => canEdit(accessOf(actor, r).role)).map((r) => [r.id, r]));
   const ownerBookingTasks: BookingTaskDTO[] = (await openBookingItems(db, [...owned.keys()]))
     .map((i) => {

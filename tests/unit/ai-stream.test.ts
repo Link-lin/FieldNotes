@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AiStreamEvent } from "@/shared/ai-chat";
-import { streamAiChat } from "@/lib/ai-stream";
+import { lastWriteAt } from "@/lib/api";
+import { streamAiChat, streamAiRun } from "@/lib/ai-stream";
 
 function sseResponse(chunks: Array<string | Uint8Array>, init?: ResponseInit): Response {
   const encoder = new TextEncoder();
@@ -221,5 +222,111 @@ describe("streamAiChat", () => {
       code: "network",
       message: "Couldn't reach the server. Check your connection and try again.",
     });
+  });
+});
+
+describe("streamAiRun", () => {
+  const RUN_ID = "11111111-1111-4111-8111-111111111111";
+
+  it("streams GET SSE events including run_started and cancelled", async () => {
+    const chunk = [
+      `data: ${JSON.stringify({ type: "run_started", runId: RUN_ID })}`,
+      "",
+      `data: ${JSON.stringify({ type: "tool_status", step: "staging_proposal", detail: "Staging proposed changes on itinerary…" })}`,
+      "",
+      `data: ${JSON.stringify({ type: "token", text: "Replayed text" })}`,
+      "",
+      `data: ${JSON.stringify({ type: "cancelled", runId: RUN_ID })}`,
+      "",
+    ].join("\n");
+
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse([chunk]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const events: AiStreamEvent[] = [];
+    const res = await streamAiRun("/api/trips/123/chat/stream", { onEvent: (e) => events.push(e) });
+
+    expect(res).toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/trips/123/chat/stream",
+      expect.objectContaining({
+        method: "GET",
+        credentials: "same-origin",
+        headers: { Accept: "text/event-stream" },
+      }),
+    );
+    expect(events).toEqual([
+      { type: "run_started", runId: RUN_ID },
+      { type: "tool_status", step: "staging_proposal", detail: "Staging proposed changes on itinerary…" },
+      { type: "token", text: "Replayed text" },
+      { type: "cancelled", runId: RUN_ID },
+    ]);
+  });
+
+  it("returns { ok: true, ended: true } cleanly on 204 No Content", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
+
+    const events: AiStreamEvent[] = [];
+    const res = await streamAiRun("/api/trips/123/chat/stream", { onEvent: (e) => events.push(e) });
+
+    expect(events).toEqual([]);
+    expect(res).toEqual({ ok: true, ended: true });
+  });
+
+  it("detaches cleanly with aborted: true when signal aborts", async () => {
+    const controller = new AbortController();
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "run_started", runId: RUN_ID })}\n\n`));
+      },
+      pull() {
+        return new Promise((_resolve, reject) => {
+          controller.signal.addEventListener("abort", () => {
+            const err = new Error("Aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        });
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(new Response(stream, { status: 200, headers: { "Content-Type": "text/event-stream" } })),
+    );
+
+    const events: AiStreamEvent[] = [];
+    const res = await streamAiRun("/api/trips/123/chat/stream", {
+      signal: controller.signal,
+      onEvent: (e) => {
+        events.push(e);
+        controller.abort();
+      },
+    });
+
+    expect(events).toEqual([{ type: "run_started", runId: RUN_ID }]);
+    expect(res).toEqual({ ok: false, aborted: true });
+  });
+
+  it("records markOwnWrite on streamAiChat POST and run_started", async () => {
+    const before = lastWriteAt();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          sseResponse([
+            `data: ${JSON.stringify({ type: "run_started", runId: RUN_ID })}\n\n`,
+            `data: ${JSON.stringify({ type: "done", message: { role: "assistant", content: "Done" } })}\n\n`,
+          ]),
+        ),
+    );
+    const events: AiStreamEvent[] = [];
+    const res = await streamAiChat("/api/trips/123/chat", { message: "Hi" }, { onEvent: (e) => events.push(e) });
+    expect(res).toEqual({ ok: true });
+    expect(lastWriteAt()).toBeGreaterThanOrEqual(before);
+    expect(lastWriteAt()).toBeGreaterThan(0);
   });
 });
