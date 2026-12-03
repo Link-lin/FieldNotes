@@ -228,6 +228,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
   const [draftProposalByIndex, setDraftProposalByIndex] = useState<Record<number, ProposalBadge>>({});
   const [undoStates, setUndoStates] = useState<Record<string, UndoState>>({});
   const [errorState, setErrorState] = useState<StreamErrorState | null>(null);
+  const [conflictNotice, setConflictNotice] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -316,6 +317,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
         setSelfActiveRun({ tripId, value: res.data.activeRun });
         if (props.mode === "trip") props.onActiveRunChange?.(res.data.activeRun);
         setErrorState(null);
+        setConflictNotice(null);
         const byId: Record<string, ProposalBadge> = {};
         for (const p of res.data.pendingProposals) {
           byId[p.id] = { summary: p.summary, count: p.ops.filter((o) => o.status === "pending").length };
@@ -337,6 +339,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
       unmountedRef.current = true;
       abortRef.current?.abort();
       abortRef.current = null;
+      setConflictNotice(null);
     };
   }, [tripId]);
 
@@ -447,6 +450,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
     if (!isTripMode || clearing) return;
     setClearing(true);
     setErrorState(null);
+    setConflictNotice(null);
     const res = await api<void>("DELETE", `/api/trips/${props.tripId}/chat`);
     setClearing(false);
     setConfirmClear(false);
@@ -473,6 +477,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
     gotDone: boolean;
     gotCancelled: boolean;
     gotError: boolean;
+    gotForbidden: boolean;
     retryPrompt?: string;
   };
 
@@ -485,6 +490,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
       gotDone: false,
       gotCancelled: false,
       gotError: false,
+      gotForbidden: false,
       retryPrompt,
     };
   }
@@ -580,6 +586,15 @@ export function AiChatPanel(props: AiChatPanelProps) {
       turn.gotError = true;
       currentRunIdRef.current = null;
       attachedRunIdRef.current = null;
+      if (event.code === "forbidden") {
+        turn.gotForbidden = true;
+        setStreamingText("");
+        setToolSteps([]);
+        setLiveReceipts([]);
+        setLiveProposal(null);
+        setErrorState(null);
+        return;
+      }
       setSelfActiveRun({ tripId: props.tripId, value: null });
       props.onActiveRunChange?.(null);
       setErrorState({ message: event.message, ...(turn.retryPrompt ? { retryPrompt: turn.retryPrompt } : {}) });
@@ -641,8 +656,12 @@ export function AiChatPanel(props: AiChatPanelProps) {
     setLiveReceipts([]);
     setLiveProposal(null);
 
-    if (res.ok && res.ended) {
-      await reloadTripChatState(true);
+    if (
+      (res.ok && res.ended) ||
+      turn.gotForbidden ||
+      (!res.ok && !res.aborted && (res.status === 403 || res.code === "forbidden"))
+    ) {
+      await reloadTripChatState(Boolean(res.ok && res.ended));
       return;
     }
     if (!res.ok && !res.aborted) {
@@ -686,6 +705,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
     setInput("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
     setErrorState(null);
+    setConflictNotice(null);
     setConfirmClear(false);
     setStreaming(true);
     streamingRef.current = true;
@@ -730,12 +750,15 @@ export function AiChatPanel(props: AiChatPanelProps) {
       setStreaming(false);
       setToolSteps([]);
 
-      // 409 ai_run_in_progress: drop duplicate optimistic message, reload state, and attach cleanly.
+      // 409 ai_run_in_progress: restore trimmed prompt with calm notice, reload state, and attach cleanly.
       if (!res.ok && !res.aborted && res.status === 409 && res.code === "ai_run_in_progress") {
         commitTripMessages((prev) => prev.filter((m) => m.id !== optimisticId));
         setStreamingText("");
         setLiveReceipts([]);
         setLiveProposal(null);
+        setInput((prev) => (prev.trim() ? prev : text));
+        requestAnimationFrame(() => resizeTextarea());
+        setConflictNotice("The AI Planner is already working on this trip — your message was kept in the box below.");
         const state = await reloadTripChatState(false);
         if (state?.activeRun && state.activeRun.canStream) {
           void attachToActiveRunRef.current(state.activeRun);
@@ -1309,12 +1332,24 @@ export function AiChatPanel(props: AiChatPanelProps) {
                 variant="outline"
                 className={styles.privateRunStop}
                 disabled={cancelling}
+                aria-label="Stop AI Planner run"
                 data-chat-stop
                 onClick={() => void stopStreaming()}
               >
-                {cancelling ? "Stopping…" : "Stop"}
+                {cancelling ? "Stopping…" : "Stop run"}
               </Button>
             ) : null}
+          </Banner>
+        ) : null}
+
+        {conflictNotice ? (
+          <Banner tone="info" role="status" className={styles.errorBanner} data-ai-conflict-notice>
+            <p className={styles.errorText}>{conflictNotice}</p>
+            <div className="cluster">
+              <Button variant="quiet" onClick={() => setConflictNotice(null)}>
+                Dismiss
+              </Button>
+            </div>
           </Banner>
         ) : null}
 

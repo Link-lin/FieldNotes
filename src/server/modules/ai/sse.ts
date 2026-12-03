@@ -12,12 +12,26 @@ export function encodeSseEvent(event: AiStreamEvent): Uint8Array {
  * Wraps an async stream of `AiStreamEvent`s into a same-origin, non-cached Server-Sent Events
  * Response (`Cache-Control: private, no-store`, `X-Accel-Buffering: no`).
  */
-export function sseResponse(stream: AsyncIterable<AiStreamEvent>, signal?: AbortSignal): Response {
-  const iterator = stream[Symbol.asyncIterator]();
+export function sseResponse(
+  stream: AsyncIterable<AiStreamEvent> | ((streamSignal: AbortSignal) => AsyncIterable<AiStreamEvent>),
+  signal?: AbortSignal,
+): Response {
+  const cancelController = new AbortController();
+  const forwardAbort = () => cancelController.abort();
+  if (signal) {
+    if (signal.aborted) {
+      cancelController.abort();
+    } else {
+      signal.addEventListener("abort", forwardAbort, { once: true });
+    }
+  }
+  const iterable = typeof stream === "function" ? stream(cancelController.signal) : stream;
+  const iterator = iterable[Symbol.asyncIterator]();
 
   const readable = new ReadableStream<Uint8Array>({
     async pull(controller) {
-      if (signal?.aborted) {
+      if (cancelController.signal.aborted) {
+        signal?.removeEventListener("abort", forwardAbort);
         controller.close();
         await iterator.return?.();
         return;
@@ -25,12 +39,14 @@ export function sseResponse(stream: AsyncIterable<AiStreamEvent>, signal?: Abort
       try {
         const next = await iterator.next();
         if (next.done) {
+          signal?.removeEventListener("abort", forwardAbort);
           controller.close();
           return;
         }
         controller.enqueue(encodeSseEvent(next.value));
       } catch (err) {
-        if (!signal?.aborted) {
+        signal?.removeEventListener("abort", forwardAbort);
+        if (!cancelController.signal.aborted) {
           console.error(`[ai-sse] ${errorTag(err)}`);
           controller.enqueue(
             encodeSseEvent({
@@ -44,6 +60,8 @@ export function sseResponse(stream: AsyncIterable<AiStreamEvent>, signal?: Abort
       }
     },
     async cancel() {
+      cancelController.abort();
+      signal?.removeEventListener("abort", forwardAbort);
       await iterator.return?.();
     },
   });

@@ -299,7 +299,7 @@ async function markRunFailed(
 
 async function markRunCancelled(db: Kysely<DB>, run: ManagedAiRun): Promise<void> {
   if (run.terminalEvent) return;
-  await db.transaction().execute(async (tx) => {
+  const cancelled = await db.transaction().execute(async (tx) => {
     const updated = await tx
       .updateTable("trip_ai_runs")
       .set({
@@ -311,11 +311,13 @@ async function markRunCancelled(db: Kysely<DB>, run: ManagedAiRun): Promise<void
       .where("status", "=", "running")
       .returning("id")
       .executeTakeFirst();
-    if (updated) {
-      await bumpTripVersion(tx, run.tripId);
-    }
+    if (!updated) return false;
+    await bumpTripVersion(tx, run.tripId);
+    return true;
   });
-  finalizeTerminal(run, { type: "cancelled", runId: run.id });
+  if (cancelled) {
+    finalizeTerminal(run, { type: "cancelled", runId: run.id });
+  }
 }
 
 async function pumpRun(db: Kysely<DB>, run: ManagedAiRun, engine: AsyncGenerator<AiStreamEvent>): Promise<void> {
@@ -332,19 +334,9 @@ async function pumpRun(db: Kysely<DB>, run: ManagedAiRun, engine: AsyncGenerator
         }
         run.toolSteps.push(event);
         const usesGmail = event.step === "searching_gmail" || event.step === "reading_email";
-        if (usesGmail && !run.gmailUsed) {
+        const becameGmail = usesGmail && !run.gmailUsed;
+        if (becameGmail) {
           run.gmailUsed = true;
-          for (const sub of [...run.subscribers]) {
-            if (sub.userId && sub.userId !== run.userId) {
-              pushToSubscriber(sub, {
-                type: "error",
-                code: "forbidden",
-                message: "This run is scanning private Gmail data.",
-              });
-              closeSubscriber(sub);
-              run.subscribers.delete(sub);
-            }
-          }
         }
         await db
           .updateTable("trip_ai_runs")
@@ -357,6 +349,19 @@ async function pumpRun(db: Kysely<DB>, run: ManagedAiRun, engine: AsyncGenerator
           .where("id", "=", run.id)
           .where("status", "=", "running")
           .execute();
+        if (becameGmail) {
+          for (const sub of [...run.subscribers]) {
+            if (sub.userId && sub.userId !== run.userId) {
+              pushToSubscriber(sub, {
+                type: "error",
+                code: "forbidden",
+                message: "This run is scanning private Gmail data.",
+              });
+              closeSubscriber(sub);
+              run.subscribers.delete(sub);
+            }
+          }
+        }
         broadcastEvent(run, event);
       } else if (event.type === "token") {
         if (run.accumulatedText.length < MAX_BUFFERED_TEXT_CHARS) {
@@ -523,6 +528,7 @@ export async function startBackgroundTripChatTurn(
           updated_at: now,
         })
         .execute();
+      await bumpTripVersion(tx, tripId);
       return userRow;
     });
     userCreatedAt = inserted.created_at;
@@ -728,10 +734,6 @@ export async function cancelAiRun(
   }
 
   const live = getRunStore().get(runId);
-  if (live) {
-    live.cancelledByUser = true;
-    live.controller.abort();
-  }
 
   if (row.status === "cancelled") {
     return { cancelled: true, runId };
@@ -758,11 +760,17 @@ export async function cancelAiRun(
     return true;
   });
 
+  if (!transitioned) {
+    return { cancelled: false, runId };
+  }
+
   if (live) {
+    live.cancelledByUser = true;
+    live.controller.abort();
     finalizeTerminal(live, { type: "cancelled", runId });
   }
 
-  return { cancelled: transitioned, runId };
+  return { cancelled: true, runId };
 }
 
 /**

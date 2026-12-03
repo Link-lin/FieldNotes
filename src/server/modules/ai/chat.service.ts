@@ -290,13 +290,17 @@ export async function clearTripChat(db: Kysely<DB>, actor: Actor, tripId: string
   abortLiveRunsForTrip(tripId, true);
   await db.transaction().execute(async (tx) => {
     await requireTripEditor(tx, actor, tripId, true);
-    await tx
+    const cancelledRuns = await tx
       .updateTable("trip_ai_runs")
       .set({ status: "cancelled", updated_at: sql`now()`, finished_at: sql`now()` })
       .where("trip_id", "=", tripId)
       .where("status", "=", "running")
+      .returning("id")
       .execute();
-    await chatRepo.clearTripChatRows(tx, tripId);
+    const deletedCount = await chatRepo.clearTripChatRows(tx, tripId);
+    if (cancelledRuns.length > 0 || deletedCount > 0) {
+      await bumpTripVersion(tx, tripId);
+    }
   });
 }
 

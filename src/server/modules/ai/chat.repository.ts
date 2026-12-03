@@ -148,7 +148,16 @@ export async function updateProposal(
 }
 
 /** Deletes all chat messages and proposals for a trip for a clean fresh start (CHAT-6). */
-export async function clearTripChatRows(tx: Tx, tripId: string): Promise<void> {
-  await tx.deleteFrom("trip_proposals").where("trip_id", "=", tripId).execute();
-  await tx.deleteFrom("trip_chat_messages").where("trip_id", "=", tripId).execute();
+export async function clearTripChatRows(tx: Tx, tripId: string): Promise<number> {
+  const deletedProposals = await tx
+    .deleteFrom("trip_proposals")
+    .where("trip_id", "=", tripId)
+    .returning("id")
+    .execute();
+  const deletedMessages = await tx
+    .deleteFrom("trip_chat_messages")
+    .where("trip_id", "=", tripId)
+    .returning("id")
+    .execute();
+  return deletedProposals.length + deletedMessages.length;
 }

@@ -627,9 +627,14 @@ describe("Background AI planner runs (CHAT-9)", () => {
     const slow2RunId = (
       slow2Events.find((e) => e.type === "run_started") as Extract<AiStreamEvent, { type: "run_started" }>
     ).runId;
+    const beforeDeleteVersion = (await getTripDetail(testDb(), owner, trip.id, NOW)).trip.version;
 
     const delRes = await chatRoute.DELETE(req("DELETE", `/api/trips/${trip.id}/chat`), ctx({ tripId: trip.id }));
     expect(delRes.status).toBe(204);
+
+    const afterDeleteDetail = await getTripDetail(testDb(), owner, trip.id, NOW);
+    expect(afterDeleteDetail.trip.version).toBeGreaterThan(beforeDeleteVersion);
+    expect(afterDeleteDetail.activeAiRun).toBeNull();
 
     const slow2Row = await testDb()
       .selectFrom("trip_ai_runs")
@@ -899,5 +904,75 @@ describe("Background AI planner runs (CHAT-9)", () => {
     expect(await coOwnerCancel.json()).toEqual({ cancelled: true, runId });
 
     releaseAfterSearch();
+  });
+
+  it("bumps trips.version and dashboard revision on run start, and refuses cancel after completion", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    await grant(trip.id, editor, "accepted", "editor");
+
+    const beforeTripDetail = await getTripDetail(testDb(), editor, trip.id, NOW);
+    const beforeDashboard = await getDashboard(testDb(), editor, NOW);
+
+    let releaseRun!: () => void;
+    const runGate = new Promise<void>((resolve) => {
+      releaseRun = resolve;
+    });
+    let runArrived!: () => void;
+    const runSeen = new Promise<void>((resolve) => {
+      runArrived = resolve;
+    });
+
+    queue = [
+      (_req, res) => {
+        runArrived();
+        void runGate.then(() => {
+          writeResponsesEvents(res, [
+            { event: "response.output_text.delta", data: { type: "response.output_text.delta", delta: "Finished!" } },
+            { event: "response.completed", data: { type: "response.completed", response: { output: [] } } },
+          ]);
+        });
+      },
+    ];
+
+    session.actor = owner;
+    const postRes = await chatRoute.POST(
+      req("POST", `/api/trips/${trip.id}/chat`, { message: "Check start version bump" }),
+      ctx({ tripId: trip.id }),
+    );
+    await runSeen;
+    const earlyEvents = await readSseUntil(postRes, (evs) => evs.some((e) => e.type === "run_started"));
+    const runId = (earlyEvents.find((e) => e.type === "run_started") as Extract<AiStreamEvent, { type: "run_started" }>)
+      .runId;
+
+    // Immediately while still running, trips.version and dashboard revision have moved for co-editors.
+    const duringTripDetail = await getTripDetail(testDb(), editor, trip.id, NOW);
+    const duringDashboard = await getDashboard(testDb(), editor, NOW);
+    expect(duringTripDetail.trip.version).toBeGreaterThan(beforeTripDetail.trip.version);
+    expect(duringTripDetail.activeAiRun?.id).toBe(runId);
+    expect(duringDashboard.revision).not.toBe(beforeDashboard.revision);
+    expect(duringDashboard.trips.find((t) => t.id === trip.id)?.aiRunning).toBe(true);
+
+    // Let the run finish cleanly.
+    releaseRun();
+    await waitFor(async () => {
+      const row = await testDb().selectFrom("trip_ai_runs").select("status").where("id", "=", runId).executeTakeFirst();
+      return row?.status === "completed";
+    });
+
+    // Cancel arriving after completion never overwrites completed status or assistant_message_id.
+    const lateCancelRes = await cancelRoute.POST(
+      req("POST", `/api/trips/${trip.id}/chat/runs/${runId}/cancel`),
+      ctx({ tripId: trip.id, runId }),
+    );
+    expect(lateCancelRes.status).toBe(200);
+    expect(await lateCancelRes.json()).toEqual({ cancelled: false, runId });
+
+    const finalRunRow = await testDb()
+      .selectFrom("trip_ai_runs")
+      .select(["status", "assistant_message_id"])
+      .where("id", "=", runId)
+      .executeTakeFirstOrThrow();
+    expect(finalRunRow.status).toBe("completed");
+    expect(finalRunRow.assistant_message_id).toBeTruthy();
   });
 });

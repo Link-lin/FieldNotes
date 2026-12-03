@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AiStreamEvent } from "@/shared/ai-chat";
+import { lastWriteAt } from "@/lib/api";
 import { streamAiChat, streamAiRun } from "@/lib/ai-stream";
 
 function sseResponse(chunks: Array<string | Uint8Array>, init?: ResponseInit): Response {
@@ -307,5 +308,25 @@ describe("streamAiRun", () => {
 
     expect(events).toEqual([{ type: "run_started", runId: RUN_ID }]);
     expect(res).toEqual({ ok: false, aborted: true });
+  });
+
+  it("records markOwnWrite on streamAiChat POST and run_started", async () => {
+    const before = lastWriteAt();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          sseResponse([
+            `data: ${JSON.stringify({ type: "run_started", runId: RUN_ID })}\n\n`,
+            `data: ${JSON.stringify({ type: "done", message: { role: "assistant", content: "Done" } })}\n\n`,
+          ]),
+        ),
+    );
+    const events: AiStreamEvent[] = [];
+    const res = await streamAiChat("/api/trips/123/chat", { message: "Hi" }, { onEvent: (e) => events.push(e) });
+    expect(res).toEqual({ ok: true });
+    expect(lastWriteAt()).toBeGreaterThanOrEqual(before);
+    expect(lastWriteAt()).toBeGreaterThan(0);
   });
 });

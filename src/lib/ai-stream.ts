@@ -1,3 +1,4 @@
+import { markOwnWrite } from "@/lib/api";
 import { aiStreamEventSchema, type AiStreamEvent } from "@/shared/ai-chat";
 import type { ApiError } from "@/shared/dto";
 
@@ -158,6 +159,7 @@ async function executeSseRequest(
  * and returns a structured result without throwing on HTTP, network, or abort failures.
  */
 export async function streamAiChat(url: string, body: unknown, options: StreamAiChatOptions): Promise<AiStreamResult> {
+  markOwnWrite();
   return executeSseRequest(
     url,
     {
@@ -165,7 +167,15 @@ export async function streamAiChat(url: string, body: unknown, options: StreamAi
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     },
-    options,
+    {
+      ...options,
+      onEvent: (event) => {
+        if (event.type === "run_started") {
+          markOwnWrite();
+        }
+        options.onEvent(event);
+      },
+    },
   );
 }
 

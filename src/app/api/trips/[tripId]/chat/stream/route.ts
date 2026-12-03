@@ -12,5 +12,5 @@ export const GET = route<{ tripId: string }>({}, async ({ db, actor, params, req
   const requestedRunId = url.searchParams.get("runId");
   const run = await getStreamableRunForTrip(db, actor, params.tripId, requestedRunId);
   if (!run) return undefined;
-  return sseResponse(subscribeToAiRun(run.id, req.signal, actor.userId), req.signal);
+  return sseResponse((streamSignal) => subscribeToAiRun(run.id, streamSignal, actor.userId), req.signal);
 });
