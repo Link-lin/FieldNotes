@@ -1188,4 +1188,55 @@ describe("Opt-in Booking-Due Email Reminders (BOOK-5..6)", () => {
     expect(afterUnlock).toEqual({ usersEmailed: 1, itemsReminded: 1, failed: 0 });
     expect(sent).toHaveLength(2);
   });
+
+  it("extracts map_url and coordinates (pin_source = null) when promoting an idea with a Google Maps link (IDEA-3)", async () => {
+    const owner = await makeActor("owner@example.com", "Link");
+    session.actor = owner;
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+
+    const createRes = await ideasRoute.POST(
+      req("POST", `/api/trips/${trip.id}/ideas`, {
+        type: "activity",
+        title: "Kiyomizu-dera",
+        location: "Higashiyama, Kyoto",
+        links: [
+          { label: "Website", url: "https://www.kiyomizudera.or.jp/" },
+          {
+            label: "Google Maps",
+            url: "https://www.google.com/maps/place/Kiyomizu-dera/@34.99490,135.78500,17z?utm_source=ig&entry=ttu",
+          },
+        ],
+      }),
+      { params: Promise.resolve({ tripId: trip.id }) },
+    );
+    expect(createRes.status).toBe(201);
+    const createdIdea = (await createRes.json()) as TripIdeaDTO;
+
+    const promoteRes = await ideaPromoteRoute.POST(
+      req("POST", `/api/trips/${trip.id}/ideas/${createdIdea.id}/promote`, {
+        localDate: "2026-11-16",
+        localTime: "10:00",
+      }),
+      { params: Promise.resolve({ tripId: trip.id, ideaId: createdIdea.id }) },
+    );
+    expect(promoteRes.status).toBe(201);
+    const promoted = (await promoteRes.json()) as { item: PlanItemDTO; deletedIdeaId: string };
+    expect(promoted.deletedIdeaId).toBe(createdIdea.id);
+    expect(promoted.item.mapUrl).toBe("https://www.google.com/maps/place/Kiyomizu-dera/@34.99490,135.78500,17z");
+    expect(promoted.item.coordinates).toEqual({
+      latitude: 34.9949,
+      longitude: 135.785,
+      source: "map_link",
+    });
+
+    const row = await testDb()
+      .selectFrom("plan_items")
+      .select(["map_url", "latitude", "longitude", "pin_source"])
+      .where("id", "=", promoted.item.id)
+      .executeTakeFirstOrThrow();
+    expect(row.map_url).toBe("https://www.google.com/maps/place/Kiyomizu-dera/@34.99490,135.78500,17z");
+    expect(row.latitude).toBe("34.99490");
+    expect(row.longitude).toBe("135.78500");
+    expect(row.pin_source).toBeNull();
+  });
 });
