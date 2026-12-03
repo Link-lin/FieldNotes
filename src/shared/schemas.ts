@@ -90,6 +90,7 @@ export const createTripSchema = z
     ...tripShape,
     initialItems: z.array(aiProposedItemSchema).max(MAX_INITIAL_ITEMS).optional(),
     initialMessages: z.array(chatMessageInputSchema).max(MAX_INITIAL_MESSAGES).optional(),
+    clearSavedDraft: z.boolean().optional(),
   })
   .strict()
   .refine(startsBeforeEnd, startsBeforeEndIssue)

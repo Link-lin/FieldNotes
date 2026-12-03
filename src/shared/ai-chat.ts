@@ -3,7 +3,7 @@ import { flightReadyToBook } from "./booking";
 import { isCurrencyCode } from "./currencies";
 import { CHECKLIST_CATEGORIES, IDEA_TYPES, type GmailConnectionState } from "./dto";
 import { MAX_URL_LENGTH, parseWebUrl } from "./map-links";
-import { AMOUNT_PATTERN, PAID_AMOUNT_PATTERN } from "./money";
+import { AMOUNT_PATTERN, PAID_AMOUNT_PATTERN, trimAmount } from "./money";
 import type { ItemInput } from "./schemas";
 import {
   canonicalTimeZone,
@@ -671,6 +671,197 @@ export const draftTripStatePartialSchema = z
   })
   .strict();
 
+export const placeDtoSchema = z
+  .object({
+    id: z.string().max(120),
+    label: z.string().max(200),
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+    kind: z.enum(["city", "country"]),
+    timeZones: z.array(z.string().max(100)).max(50),
+  })
+  .strict();
+
+export const draftChatHistoryMessageSchema = z
+  .object({
+    role: chatRoleSchema,
+    content: z.string().trim().min(1).max(MAX_CHAT_MESSAGE_CHARS),
+  })
+  .strict();
+
+export const draftDetailFieldSchema = z.enum(["title", "destination", "startDate", "endDate", "timeZone", "budget"]);
+export type DraftDetailField = z.infer<typeof draftDetailFieldSchema>;
+
+export const persistedDraftProposedDetailsSchema = z
+  .object({
+    summary: z.string().max(500),
+    title: z.string().max(200).optional(),
+    destination: z.string().max(200).optional(),
+    startDate: z.string().max(20).optional(),
+    endDate: z.string().max(20).optional(),
+    timeZone: z.string().max(100).optional(),
+    budget: aiMoneySchema.nullable().optional(),
+  })
+  .strict();
+export type PersistedDraftProposedDetails = z.infer<typeof persistedDraftProposedDetailsSchema>;
+
+export const persistedDraftItemSchema = z
+  .object({
+    clientId: z.string().min(1).max(64),
+    item: aiProposedItemSchema,
+    emailEvidence: emailEvidenceSchema.optional(),
+    emailVerifiedBooking: emailVerifiedBookingSchema.optional(),
+  })
+  .strict();
+export type PersistedDraftItem = z.infer<typeof persistedDraftItemSchema>;
+
+export const persistedNewTripDraftSchema = z
+  .object({
+    title: z.string().max(200),
+    destination: z.string().max(200),
+    startDate: z.string().max(20),
+    endDate: z.string().max(20),
+    chosenZone: z.string().max(100).nullable(),
+    zoneTouched: z.boolean(),
+    place: placeDtoSchema.nullable().optional(),
+    budgetAmount: z.string().max(40),
+    budgetCurrency: z.string().max(10),
+    touchedFields: z.array(draftDetailFieldSchema).max(6),
+    proposedDetails: persistedDraftProposedDetailsSchema.nullable(),
+    draftItems: z.array(persistedDraftItemSchema).max(MAX_INITIAL_ITEMS),
+    messages: z.array(draftChatHistoryMessageSchema).max(MAX_INITIAL_MESSAGES),
+  })
+  .strict();
+export type PersistedNewTripDraft = z.infer<typeof persistedNewTripDraftSchema>;
+
+export type NewTripDraftStateDTO = {
+  draft: PersistedNewTripDraft | null;
+  updatedAt: string | null;
+  activeRun: ActiveAiRunDTO | null;
+};
+
+/**
+ * CHAT-10: pure helper matching `NewTripWorkspace.handleDraftProposal` semantics so both the
+ * server background draft run manager and the client UI apply staged draft proposal ops identically.
+ */
+export function applyProposalOpsToDraftState(
+  state: PersistedNewTripDraft,
+  summary: string,
+  ops: readonly ProposalOp[],
+): PersistedNewTripDraft {
+  let title = state.title;
+  let destination = state.destination;
+  let startDate = state.startDate;
+  let endDate = state.endDate;
+  let chosenZone = state.chosenZone;
+  let place = state.place;
+  let budgetAmount = state.budgetAmount;
+  let budgetCurrency = state.budgetCurrency;
+  let proposedDetails = state.proposedDetails ? { ...state.proposedDetails } : null;
+  let draftItems = [...state.draftItems];
+  const touched = new Set(state.touchedFields);
+
+  for (const op of ops) {
+    if (op.kind === "set_trip_details") {
+      const conflicts: Partial<SetTripDetailsOp> = {};
+
+      if (op.title !== undefined) {
+        if (!touched.has("title") || !title.trim()) {
+          title = op.title;
+        } else if (title.trim() !== op.title) {
+          conflicts.title = op.title;
+        }
+      }
+      if (op.destination !== undefined) {
+        if (!touched.has("destination") || !destination.trim()) {
+          destination = op.destination;
+          place = null;
+        } else if (destination.trim() !== op.destination) {
+          conflicts.destination = op.destination;
+        }
+      }
+      if (op.startDate !== undefined) {
+        if (!touched.has("startDate") || !startDate) {
+          startDate = op.startDate;
+        } else if (startDate !== op.startDate) {
+          conflicts.startDate = op.startDate;
+        }
+      }
+      if (op.endDate !== undefined) {
+        if (!touched.has("endDate") || !endDate) {
+          endDate = op.endDate;
+        } else if (endDate !== op.endDate) {
+          conflicts.endDate = op.endDate;
+        }
+      }
+      if (op.timeZone !== undefined) {
+        if (!touched.has("timeZone") && !state.zoneTouched) {
+          chosenZone = op.timeZone;
+        } else if (chosenZone !== op.timeZone) {
+          conflicts.timeZone = op.timeZone;
+        }
+      }
+      if (op.budget !== undefined) {
+        if (!touched.has("budget") || !budgetAmount.trim()) {
+          if (op.budget === null) {
+            budgetAmount = "";
+          } else {
+            budgetAmount = trimAmount(op.budget.amount);
+            budgetCurrency = op.budget.currency;
+          }
+        } else {
+          const curKey = budgetAmount.trim() ? `${trimAmount(budgetAmount)}:${budgetCurrency}` : "";
+          const nextKey = op.budget ? `${trimAmount(op.budget.amount)}:${op.budget.currency}` : "";
+          if (curKey !== nextKey) conflicts.budget = op.budget;
+        }
+      }
+
+      if (Object.keys(conflicts).length > 0) {
+        proposedDetails = {
+          summary: summary.slice(0, 500),
+          title: conflicts.title !== undefined ? conflicts.title : proposedDetails?.title,
+          destination: conflicts.destination !== undefined ? conflicts.destination : proposedDetails?.destination,
+          startDate: conflicts.startDate !== undefined ? conflicts.startDate : proposedDetails?.startDate,
+          endDate: conflicts.endDate !== undefined ? conflicts.endDate : proposedDetails?.endDate,
+          timeZone: conflicts.timeZone !== undefined ? conflicts.timeZone : proposedDetails?.timeZone,
+          budget: conflicts.budget !== undefined ? conflicts.budget : proposedDetails?.budget,
+        };
+      }
+    } else if (op.kind === "add_item") {
+      const nextEntry: PersistedDraftItem = {
+        clientId: op.opId,
+        item: op.item,
+        ...(op.emailEvidence ? { emailEvidence: op.emailEvidence } : {}),
+        ...(op.emailVerifiedBooking ? { emailVerifiedBooking: op.emailVerifiedBooking } : {}),
+      };
+      const idx = draftItems.findIndex((entry) => entry.clientId === op.opId);
+      if (idx >= 0) {
+        draftItems[idx] = nextEntry;
+      } else if (draftItems.length < MAX_INITIAL_ITEMS) {
+        draftItems.push(nextEntry);
+      }
+    } else if (op.kind === "delete_item") {
+      draftItems = draftItems.filter((entry) => entry.clientId !== op.itemId);
+    }
+  }
+
+  return {
+    title,
+    destination,
+    startDate,
+    endDate,
+    chosenZone,
+    zoneTouched: state.zoneTouched,
+    ...(place !== undefined ? { place } : {}),
+    budgetAmount,
+    budgetCurrency,
+    touchedFields: [...state.touchedFields],
+    proposedDetails,
+    draftItems,
+    messages: [...state.messages],
+  };
+}
+
 export const draftChatRequestSchema = z
   .object({
     messages: z.array(chatMessageInputSchema).min(1).max(MAX_DRAFT_CHAT_MESSAGES),
@@ -686,6 +877,7 @@ export const draftChatRequestSchema = z
       )
       .max(MAX_DRAFT_ITEMS)
       .default([]),
+    draftSnapshot: persistedNewTripDraftSchema.optional(),
   })
   .strict();
 export type DraftChatRequest = z.infer<typeof draftChatRequestSchema>;
@@ -704,17 +896,26 @@ export const applyProposalOverrideSchema = z
     tripDetails: setTripDetailsOverrideSchema.optional(),
     /** GMAIL-4: allowed only when overriding an op that carries server-verified `emailEvidence`. */
     emailVerifiedBooking: emailVerifiedBookingSchema.optional(),
+    /** GMAIL-8: explicit user opt-in to record a verified quote's planned price as paid on apply. */
+    recordPaid: z.boolean().optional(),
   })
   .strict()
   .superRefine((val, ctx) => {
-    const count = [val.item !== undefined, val.patch !== undefined, val.tripDetails !== undefined].filter(
+    const payloadCount = [val.item !== undefined, val.patch !== undefined, val.tripDetails !== undefined].filter(
       Boolean,
     ).length;
-    if (count !== 1) {
+    if (payloadCount > 1) {
       ctx.addIssue({
         code: "custom",
         path: [],
-        message: "Specify exactly one of item, patch, or tripDetails in override.",
+        message: "Specify at most one of item, patch, or tripDetails in override.",
+      });
+    }
+    if (payloadCount === 0 && val.emailVerifiedBooking === undefined && val.recordPaid === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: [],
+        message: "Specify at least one override field.",
       });
     }
     if (val.patch !== undefined) {
@@ -722,7 +923,7 @@ export const applyProposalOverrideSchema = z
         val.emailVerifiedBooking?.bookingStatus !== undefined ||
         val.emailVerifiedBooking?.priceLabel !== undefined ||
         val.emailVerifiedBooking?.confirmationRef !== undefined;
-      if (Object.keys(val.patch).length === 0 && !hasVerifiedChange) {
+      if (Object.keys(val.patch).length === 0 && !hasVerifiedChange && val.recordPaid !== true) {
         ctx.addIssue({
           code: "custom",
           path: ["patch"],
@@ -730,11 +931,11 @@ export const applyProposalOverrideSchema = z
         });
       }
     }
-    if (val.tripDetails !== undefined && val.emailVerifiedBooking !== undefined) {
+    if (val.tripDetails !== undefined && (val.emailVerifiedBooking !== undefined || val.recordPaid !== undefined)) {
       ctx.addIssue({
         code: "custom",
-        path: ["emailVerifiedBooking"],
-        message: "emailVerifiedBooking cannot be used with tripDetails overrides.",
+        path: val.recordPaid !== undefined ? ["recordPaid"] : ["emailVerifiedBooking"],
+        message: "emailVerifiedBooking and recordPaid cannot be used with tripDetails overrides.",
       });
     }
   });

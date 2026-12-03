@@ -811,6 +811,219 @@ function synthesizeFallbackReply(directChanges: DirectChangeReceipt[], proposalC
   return "Let me know what you'd like to plan or adjust next.";
 }
 
+/** Validates owner role, server AI configuration, and per-user rate limit before starting a `/trips/new` draft turn. */
+export function validateDraftChatTurnStart(actor: Actor): AiConfig {
+  requireOwnerAccount(actor);
+  const config = requireAiConfigured();
+  enforceRateLimit(actor);
+  return config;
+}
+
+/**
+ * Runs the tool-calling AI loop for a `/trips/new` draft chat turn.
+ * Shared by stateless `streamDraftChatTurn` and detached background `startOrStreamDraftChatTurn` (`CHAT-10`).
+ */
+export async function* runDraftChatEngine(params: {
+  db: Kysely<DB>;
+  actor: Actor;
+  body: DraftChatRequest;
+  config: AiConfig;
+  signal?: AbortSignal;
+}): AsyncGenerator<AiStreamEvent> {
+  const { db, actor, body, config, signal } = params;
+  let assistantText = "";
+  let needStepSep = false;
+  let emittedDraftProposal = false;
+
+  const currentDraftTrip: Partial<DraftTripState> = { ...body.draftTrip };
+  const currentDraftItems: Array<{ opId: string; item: AiProposedItem }> = [...body.draftItems];
+
+  try {
+    const turnMessages: ProviderTurnMessage[] = body.messages.map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+    const gmailState: GmailConnectionState = (await getGmailStatus(db, actor.userId)).status;
+    const gmailTracker: GmailTurnTracker = {
+      connected: gmailState === "connected",
+      expired: gmailState === "expired",
+      searchCalls: 0,
+      readCalls: 0,
+      emailContentSeen: false,
+      readEmails: new Map(),
+    };
+    const tools = draftChatTools({ gmailConnected: gmailTracker.connected });
+    const maxSteps = gmailTracker.connected ? MAX_TOOL_STEPS_GMAIL : MAX_TOOL_STEPS;
+    let readStatusCount = 0;
+    const startedCallIds = new Set<string>();
+
+    for (let step = 0; step < maxSteps; step++) {
+      if (signal?.aborted) return;
+
+      const instructions = buildDraftContext({
+        draftTrip: currentDraftTrip,
+        draftItems: currentDraftItems,
+        gmailStatus: gmailTracker.expired ? "expired" : gmailState,
+      });
+
+      let stepText = "";
+      const stepToolCalls: ProviderToolCall[] = [];
+
+      for await (const chunk of streamProviderTurn({
+        config,
+        instructions,
+        messages: turnMessages,
+        tools,
+        signal,
+      })) {
+        if (signal?.aborted) return;
+        if (chunk.type === "text_delta") {
+          if (needStepSep && stepText.length === 0 && assistantText.trim().length > 0 && chunk.text.trim().length > 0) {
+            const sep = assistantText.endsWith("\n\n") ? "" : assistantText.endsWith("\n") ? "\n" : "\n\n";
+            if (sep) {
+              assistantText += sep;
+              yield { type: "token", text: sep };
+            }
+            needStepSep = false;
+          }
+          stepText += chunk.text;
+          assistantText += chunk.text;
+          yield { type: "token", text: chunk.text };
+        } else if (chunk.type === "tool_call_start") {
+          if (!startedCallIds.has(chunk.callId)) {
+            startedCallIds.add(chunk.callId);
+            const nextRead = chunk.name === "read_gmail_message" ? ++readStatusCount : undefined;
+            const statusEvent = buildToolStatusEvent(chunk.name, "draft", nextRead);
+            if (statusEvent) yield statusEvent;
+          }
+        } else if (chunk.type === "tool_call") {
+          stepToolCalls.push(chunk.call);
+        }
+      }
+
+      if (stepToolCalls.length === 0) break;
+      if (assistantText.trim().length > 0) needStepSep = true;
+
+      turnMessages.push({
+        role: "assistant",
+        content: stepText,
+        toolCalls: stepToolCalls,
+      });
+
+      for (const tc of stepToolCalls) {
+        if (signal?.aborted) return;
+
+        if (!startedCallIds.has(tc.id)) {
+          startedCallIds.add(tc.id);
+          const nextRead = tc.name === "read_gmail_message" ? ++readStatusCount : undefined;
+          const statusEvent = buildToolStatusEvent(tc.name, "draft", nextRead);
+          if (statusEvent) yield statusEvent;
+        }
+
+        const parsedJson = parseToolJson(tc.argumentsJson);
+        if (!parsedJson.ok) {
+          turnMessages.push({
+            role: "tool",
+            callId: tc.id,
+            name: tc.name,
+            output: JSON.stringify({ ok: false, errors: parsedJson.errors }),
+          });
+          continue;
+        }
+
+        if (tc.name === "search_gmail_bookings" || tc.name === "read_gmail_message") {
+          const res = await executeGmailTool(db, actor.userId, tc, parsedJson.value, gmailTracker);
+          if (res.expiredEvent) yield res.expiredEvent;
+          turnMessages.push({
+            role: "tool",
+            callId: tc.id,
+            name: tc.name,
+            output: res.output,
+          });
+          continue;
+        }
+
+        if (tc.name !== "propose_changes") {
+          turnMessages.push({
+            role: "tool",
+            callId: tc.id,
+            name: tc.name,
+            output: JSON.stringify({
+              ok: false,
+              errors: [
+                {
+                  path: "",
+                  code: "unsupported_tool",
+                  message: "Only propose_changes is available before the trip is created.",
+                },
+              ],
+            }),
+          });
+          continue;
+        }
+
+        const validated = validateDraftProposalArgs(parsedJson.value, {
+          draftTrip: currentDraftTrip,
+          draftItemCount: currentDraftItems.length,
+          readEmails: gmailTracker.readEmails,
+        });
+        if (!validated.ok) {
+          turnMessages.push({
+            role: "tool",
+            callId: tc.id,
+            name: tc.name,
+            output: JSON.stringify({ ok: false, errors: validated.errors }),
+          });
+          continue;
+        }
+
+        applyDraftOpsInMemory(currentDraftTrip, currentDraftItems, validated.data.ops);
+        emittedDraftProposal = true;
+        yield {
+          type: "draft_proposal",
+          summary: validated.data.summary,
+          ops: validated.data.ops,
+        };
+        turnMessages.push({
+          role: "tool",
+          callId: tc.id,
+          name: tc.name,
+          output: JSON.stringify({ ok: true, opCount: validated.data.ops.length }),
+        });
+      }
+    }
+
+    if (signal?.aborted) return;
+
+    if (!assistantText.trim()) {
+      const fallback = emittedDraftProposal
+        ? "I drafted a starter plan on the left — review the details and click Create trip when you're ready."
+        : "Tell me where you'd like to go, your rough dates or length, budget, and interests.";
+      assistantText = fallback;
+      yield { type: "token", text: fallback };
+    }
+
+    const clampedText =
+      assistantText.length <= MAX_CHAT_MESSAGE_CHARS
+        ? assistantText
+        : `${assistantText.slice(0, MAX_CHAT_MESSAGE_CHARS - 1)}…`;
+    yield { type: "done", message: { role: "assistant", content: clampedText } };
+  } catch (err) {
+    if (signal?.aborted) return;
+    if (err instanceof AiProviderError) {
+      if (err.code === "aborted") return;
+      yield { type: "error", code: err.code, message: err.message };
+      return;
+    }
+    console.error(`[ai-draft-chat] ${errorTag(err)}`);
+    yield {
+      type: "error",
+      code: "ai_error",
+      message: "Something went wrong talking to the AI planner. Try again.",
+    };
+  }
+}
+
 /**
  * Stateless SSE chat turn for `/trips/new` before any trip exists in PostgreSQL (CHAT-1).
  * Restricted to allowlisted owners (`requireOwnerAccount`).
@@ -821,210 +1034,8 @@ export async function streamDraftChatTurn(
   body: DraftChatRequest,
   signal?: AbortSignal,
 ): Promise<AsyncGenerator<AiStreamEvent>> {
-  requireOwnerAccount(actor);
-  const config = requireAiConfigured();
-  enforceRateLimit(actor);
-
-  async function* run(): AsyncGenerator<AiStreamEvent> {
-    let assistantText = "";
-    let needStepSep = false;
-    let emittedDraftProposal = false;
-
-    const currentDraftTrip: Partial<DraftTripState> = { ...body.draftTrip };
-    const currentDraftItems: Array<{ opId: string; item: AiProposedItem }> = [...body.draftItems];
-
-    try {
-      const turnMessages: ProviderTurnMessage[] = body.messages.map((m) => ({
-        role: m.role,
-        content: m.content,
-      }));
-      const gmailState: GmailConnectionState = (await getGmailStatus(db, actor.userId)).status;
-      const gmailTracker: GmailTurnTracker = {
-        connected: gmailState === "connected",
-        expired: gmailState === "expired",
-        searchCalls: 0,
-        readCalls: 0,
-        emailContentSeen: false,
-        readEmails: new Map(),
-      };
-      const tools = draftChatTools({ gmailConnected: gmailTracker.connected });
-      const maxSteps = gmailTracker.connected ? MAX_TOOL_STEPS_GMAIL : MAX_TOOL_STEPS;
-      let readStatusCount = 0;
-      const startedCallIds = new Set<string>();
-
-      for (let step = 0; step < maxSteps; step++) {
-        if (signal?.aborted) return;
-
-        const instructions = buildDraftContext({
-          draftTrip: currentDraftTrip,
-          draftItems: currentDraftItems,
-          gmailStatus: gmailTracker.expired ? "expired" : gmailState,
-        });
-
-        let stepText = "";
-        const stepToolCalls: ProviderToolCall[] = [];
-
-        for await (const chunk of streamProviderTurn({
-          config,
-          instructions,
-          messages: turnMessages,
-          tools,
-          signal,
-        })) {
-          if (signal?.aborted) return;
-          if (chunk.type === "text_delta") {
-            if (
-              needStepSep &&
-              stepText.length === 0 &&
-              assistantText.trim().length > 0 &&
-              chunk.text.trim().length > 0
-            ) {
-              const sep = assistantText.endsWith("\n\n") ? "" : assistantText.endsWith("\n") ? "\n" : "\n\n";
-              if (sep) {
-                assistantText += sep;
-                yield { type: "token", text: sep };
-              }
-              needStepSep = false;
-            }
-            stepText += chunk.text;
-            assistantText += chunk.text;
-            yield { type: "token", text: chunk.text };
-          } else if (chunk.type === "tool_call_start") {
-            if (!startedCallIds.has(chunk.callId)) {
-              startedCallIds.add(chunk.callId);
-              const nextRead = chunk.name === "read_gmail_message" ? ++readStatusCount : undefined;
-              const statusEvent = buildToolStatusEvent(chunk.name, "draft", nextRead);
-              if (statusEvent) yield statusEvent;
-            }
-          } else if (chunk.type === "tool_call") {
-            stepToolCalls.push(chunk.call);
-          }
-        }
-
-        if (stepToolCalls.length === 0) break;
-        if (assistantText.trim().length > 0) needStepSep = true;
-
-        turnMessages.push({
-          role: "assistant",
-          content: stepText,
-          toolCalls: stepToolCalls,
-        });
-
-        for (const tc of stepToolCalls) {
-          if (signal?.aborted) return;
-
-          if (!startedCallIds.has(tc.id)) {
-            startedCallIds.add(tc.id);
-            const nextRead = tc.name === "read_gmail_message" ? ++readStatusCount : undefined;
-            const statusEvent = buildToolStatusEvent(tc.name, "draft", nextRead);
-            if (statusEvent) yield statusEvent;
-          }
-
-          const parsedJson = parseToolJson(tc.argumentsJson);
-          if (!parsedJson.ok) {
-            turnMessages.push({
-              role: "tool",
-              callId: tc.id,
-              name: tc.name,
-              output: JSON.stringify({ ok: false, errors: parsedJson.errors }),
-            });
-            continue;
-          }
-
-          if (tc.name === "search_gmail_bookings" || tc.name === "read_gmail_message") {
-            const res = await executeGmailTool(db, actor.userId, tc, parsedJson.value, gmailTracker);
-            if (res.expiredEvent) yield res.expiredEvent;
-            turnMessages.push({
-              role: "tool",
-              callId: tc.id,
-              name: tc.name,
-              output: res.output,
-            });
-            continue;
-          }
-
-          if (tc.name !== "propose_changes") {
-            turnMessages.push({
-              role: "tool",
-              callId: tc.id,
-              name: tc.name,
-              output: JSON.stringify({
-                ok: false,
-                errors: [
-                  {
-                    path: "",
-                    code: "unsupported_tool",
-                    message: "Only propose_changes is available before the trip is created.",
-                  },
-                ],
-              }),
-            });
-            continue;
-          }
-
-          const validated = validateDraftProposalArgs(parsedJson.value, {
-            draftTrip: currentDraftTrip,
-            draftItemCount: currentDraftItems.length,
-            readEmails: gmailTracker.readEmails,
-          });
-          if (!validated.ok) {
-            turnMessages.push({
-              role: "tool",
-              callId: tc.id,
-              name: tc.name,
-              output: JSON.stringify({ ok: false, errors: validated.errors }),
-            });
-            continue;
-          }
-
-          applyDraftOpsInMemory(currentDraftTrip, currentDraftItems, validated.data.ops);
-          emittedDraftProposal = true;
-          yield {
-            type: "draft_proposal",
-            summary: validated.data.summary,
-            ops: validated.data.ops,
-          };
-          turnMessages.push({
-            role: "tool",
-            callId: tc.id,
-            name: tc.name,
-            output: JSON.stringify({ ok: true, opCount: validated.data.ops.length }),
-          });
-        }
-      }
-
-      if (signal?.aborted) return;
-
-      if (!assistantText.trim()) {
-        const fallback = emittedDraftProposal
-          ? "I drafted a starter plan on the left — review the details and click Create trip when you're ready."
-          : "Tell me where you'd like to go, your rough dates or length, budget, and interests.";
-        assistantText = fallback;
-        yield { type: "token", text: fallback };
-      }
-
-      const clampedText =
-        assistantText.length <= MAX_CHAT_MESSAGE_CHARS
-          ? assistantText
-          : `${assistantText.slice(0, MAX_CHAT_MESSAGE_CHARS - 1)}…`;
-      yield { type: "done", message: { role: "assistant", content: clampedText } };
-    } catch (err) {
-      if (signal?.aborted) return;
-      if (err instanceof AiProviderError) {
-        if (err.code === "aborted") return;
-        yield { type: "error", code: err.code, message: err.message };
-        return;
-      }
-      console.error(`[ai-draft-chat] ${errorTag(err)}`);
-      yield {
-        type: "error",
-        code: "ai_error",
-        message: "Something went wrong talking to the AI planner. Try again.",
-      };
-    }
-  }
-
-  return run();
+  const config = validateDraftChatTurnStart(actor);
+  return runDraftChatEngine({ db, actor, body, config, signal });
 }
 
 function applyDraftOpsInMemory(

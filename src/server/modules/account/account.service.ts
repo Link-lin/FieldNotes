@@ -5,6 +5,7 @@ import type { Actor } from "@/server/auth/actor";
 import { ownerEmails } from "@/server/core/env";
 import { HttpError, invalid } from "@/server/core/http/errors";
 import { mailConfigured } from "@/server/core/mail";
+import { abortLiveDraftRunsForUser } from "@/server/modules/ai/draft-run-manager";
 import { findGmailConnection } from "@/server/modules/gmail/gmail.repository";
 import { revokeGmailTokensBestEffort } from "@/server/modules/gmail/gmail.service";
 import { deleteTripRow } from "@/server/modules/trips/trips.repository";
@@ -193,6 +194,8 @@ export async function deleteAccount(db: Kysely<DB>, actor: Actor, decisions: Tri
     await tx.deleteFrom("User").where("id", "=", actor.userId).execute();
     return gmailRow ?? null;
   });
+
+  abortLiveDraftRunsForUser(actor.userId, true);
 
   // Best-effort Google grant revocation outside the DB transaction so account deletion is never blocked.
   if (gmailConnectionToRevoke) {

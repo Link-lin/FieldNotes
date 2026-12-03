@@ -20,9 +20,10 @@ import {
   refreshGmailToken,
   revokeGmailToken,
 } from "./oauth";
+import { extractPdfText, MAX_PDF_EXTRACT_BYTES, MAX_PDF_TEXT_CHARS } from "./pdf-text";
 import {
   decodeHtmlEntities,
-  extractPdfAttachments,
+  extractPdfAttachmentTargets,
   extractPlainText,
   scrubSensitiveText,
   type GmailHeader,
@@ -75,6 +76,7 @@ const MAX_SUBJECT_CHARS = 300;
 const MAX_SENDER_CHARS = 200;
 const MAX_DATE_CHARS = 100;
 const MAX_SNIPPET_CHARS = 500;
+const MAX_COMBINED_PDF_TEXT_CHARS = 6_000;
 
 function readHeader(headers: GmailHeader[] | undefined, name: string): string {
   if (!headers) return "";
@@ -357,20 +359,67 @@ export async function searchGmailBookings(
   return { messages: details };
 }
 
+function decodeBase64UrlBytes(data: string): Buffer {
+  return Buffer.from(data.replace(/-/g, "+").replace(/_/g, "/"), "base64");
+}
+
 /**
- * GMAIL-3, GMAIL-5: fetches a single Gmail message by ID, extracts plain text (ignoring attachments),
- * scrubs sensitive payment/ID PII from headers and body, caps body at 8,000 chars, and returns verified headers + scrubbed body.
+ * GMAIL-3, GMAIL-5, GMAIL-7: fetches a single Gmail message by ID, extracts plain text,
+ * fetches & extracts in-memory text from up to 3 eligible PDF attachments (<= 2 MB each),
+ * scrubs sensitive payment/ID PII from headers, body, and PDF text, and returns verified metadata + text.
  */
 export async function readGmailMessage(db: Kysely<DB>, userId: string, messageId: string): Promise<GmailMessageDetail> {
   if (!MESSAGE_ID_RE.test(messageId)) {
     throw new GmailApiError("Invalid Gmail message ID.");
   }
-  const data = await gmailApiGet<GmailFullMessageResponse>(db, userId, `/users/me/messages/${messageId}?format=full`);
+  const tokenSession = await resolveAccessToken(db, userId);
+  const data = await gmailApiGet<GmailFullMessageResponse>(
+    db,
+    userId,
+    `/users/me/messages/${messageId}?format=full`,
+    tokenSession,
+  );
   const headers = data.payload?.headers;
   const extracted = extractPlainText(data.payload);
   const rawBody = extracted || (typeof data.snippet === "string" ? decodeHtmlEntities(data.snippet).trim() : "");
   const body = scrubSensitiveText(rawBody);
-  const pdfAttachments = extractPdfAttachments(data.payload);
+  const { attachments: pdfAttachments, targets } = extractPdfAttachmentTargets(data.payload, MAX_PDF_EXTRACT_BYTES);
+
+  let remainingChars = MAX_COMBINED_PDF_TEXT_CHARS;
+  for (const target of targets) {
+    if (remainingChars <= 0) break;
+    try {
+      let pdfBytes: Buffer | null = null;
+      if (target.inlineData) {
+        pdfBytes = decodeBase64UrlBytes(target.inlineData);
+      } else if (target.attachmentId) {
+        const att = await gmailApiGet<{ data?: unknown }>(
+          db,
+          userId,
+          `/users/me/messages/${messageId}/attachments/${target.attachmentId}`,
+          tokenSession,
+        );
+        if (typeof att?.data === "string" && att.data.length > 0) {
+          pdfBytes = decodeBase64UrlBytes(att.data);
+        }
+      }
+      if (!pdfBytes || pdfBytes.byteLength === 0 || pdfBytes.byteLength > MAX_PDF_EXTRACT_BYTES) {
+        continue;
+      }
+      const rawText = extractPdfText(pdfBytes, { maxChars: MAX_PDF_TEXT_CHARS });
+      if (!rawText) continue;
+      const scrubbed = scrubSensitiveText(rawText).trim();
+      if (!scrubbed) continue;
+      const cap = Math.min(MAX_PDF_TEXT_CHARS, remainingChars);
+      const clamped = scrubbed.length <= cap ? scrubbed : scrubbed.slice(0, cap).trimEnd();
+      if (clamped) {
+        pdfAttachments[target.index]!.extractedText = clamped;
+        remainingChars -= clamped.length;
+      }
+    } catch {
+      // A failed attachment fetch/decode/parse must never fail readGmailMessage.
+    }
+  }
 
   await touchGmailLastUsed(db, userId, new Date());
   return {

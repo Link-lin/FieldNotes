@@ -1,12 +1,23 @@
 export const MAX_EMAIL_BODY_CHARS = 8_000;
 export const MAX_PDF_ATTACHMENTS = 10;
 export const MAX_PDF_FILENAME_CHARS = 120;
+export const MAX_EXTRACTED_PDFS_PER_MESSAGE = 3;
+export const ATTACHMENT_ID_RE = /^[A-Za-z0-9_-]{1,512}$/;
 
 export type GmailHeader = { name?: string; value?: string };
 
 export type GmailPdfAttachment = {
   filename: string;
   size?: number;
+  extractedText?: string;
+};
+
+export type GmailPdfAttachmentTarget = {
+  index: number;
+  filename: string;
+  size?: number;
+  inlineData?: string;
+  attachmentId?: string;
 };
 
 export type GmailMessagePart = {
@@ -168,16 +179,20 @@ function scrubPdfFilename(raw: string): string {
 }
 
 /**
- * GMAIL-6: walks MIME part metadata ONLY (never reads or decodes attachment bytes) to extract
- * up to 10 scrubbed PDF attachment filenames and optional byte sizes.
+ * GMAIL-6, GMAIL-7: walks MIME parts to collect up to 10 scrubbed PDF attachment metadata entries
+ * plus up to 3 eligible inline/attachmentId targets whose declared size is `<= maxExtractBytes`.
  */
-export function extractPdfAttachments(payload: GmailMessagePart | null | undefined): GmailPdfAttachment[] {
-  if (!payload) return [];
-  const results: GmailPdfAttachment[] = [];
+export function extractPdfAttachmentTargets(
+  payload: GmailMessagePart | null | undefined,
+  maxExtractBytes = 2 * 1024 * 1024,
+): { attachments: GmailPdfAttachment[]; targets: GmailPdfAttachmentTarget[] } {
+  if (!payload) return { attachments: [], targets: [] };
+  const attachments: GmailPdfAttachment[] = [];
+  const targets: GmailPdfAttachmentTarget[] = [];
   const seen = new Set<string>();
 
   const visit = (part: GmailMessagePart) => {
-    if (results.length >= MAX_PDF_ATTACHMENTS) return;
+    if (attachments.length >= MAX_PDF_ATTACHMENTS) return;
     const mime = (part.mimeType ?? "").toLowerCase().split(";")[0]?.trim() ?? "";
     const rawName = (part.filename ?? "").trim() || dispositionFilename(part.headers).trim();
     const isPdf = mime === "application/pdf" || /\.pdf$/i.test(rawName);
@@ -188,7 +203,25 @@ export function extractPdfAttachments(payload: GmailMessagePart | null | undefin
         seen.add(key);
         const rawSize = part.body?.size;
         const size = typeof rawSize === "number" && Number.isFinite(rawSize) && rawSize >= 0 ? rawSize : undefined;
-        results.push(size !== undefined ? { filename, size } : { filename });
+        const index = attachments.length;
+        attachments.push(size !== undefined ? { filename, size } : { filename });
+
+        if (targets.length < MAX_EXTRACTED_PDFS_PER_MESSAGE && (size === undefined || size <= maxExtractBytes)) {
+          const inlineData =
+            typeof part.body?.data === "string" && part.body.data.length > 0 ? part.body.data : undefined;
+          const rawAttachmentId = typeof part.body?.attachmentId === "string" ? part.body.attachmentId.trim() : "";
+          const attachmentId =
+            !inlineData && rawAttachmentId && ATTACHMENT_ID_RE.test(rawAttachmentId) ? rawAttachmentId : undefined;
+          if (inlineData || attachmentId) {
+            targets.push({
+              index,
+              filename,
+              ...(size !== undefined ? { size } : {}),
+              ...(inlineData ? { inlineData } : {}),
+              ...(attachmentId ? { attachmentId } : {}),
+            });
+          }
+        }
       }
     }
     if (Array.isArray(part.parts)) {
@@ -197,7 +230,15 @@ export function extractPdfAttachments(payload: GmailMessagePart | null | undefin
   };
 
   visit(payload);
-  return results;
+  return { attachments, targets };
+}
+
+/**
+ * GMAIL-6: walks MIME part metadata ONLY (never reads or decodes attachment bytes) to extract
+ * up to 10 scrubbed PDF attachment filenames and optional byte sizes.
+ */
+export function extractPdfAttachments(payload: GmailMessagePart | null | undefined): GmailPdfAttachment[] {
+  return extractPdfAttachmentTargets(payload).attachments;
 }
 
 /** Returns true when a digit-only string satisfies the Luhn checksum. */
