@@ -88,6 +88,18 @@ export function firstMapUrl(links: ReadonlyArray<{ url: string }>): string | nul
   return null;
 }
 
+/**
+ * Return the first cleaned recognized map URL that directly yields coordinates (`MAP-1`),
+ * skipping short links or Amap/Baidu links so `MAP-2` auto-pinning isn't suppressed when promoting.
+ */
+export function firstPinnableMapUrl(links: ReadonlyArray<{ url: string }>): string | null {
+  for (const link of links) {
+    const cleaned = parseMapUrl(link.url);
+    if (cleaned && coordinatesFromMapUrl(cleaned) !== null) return cleaned;
+  }
+  return null;
+}
+
 function coordinate(lat: string | undefined, lon: string | undefined): [number, number] | null {
   if (lat === undefined || lon === undefined) return null;
   const a = Number(lat);

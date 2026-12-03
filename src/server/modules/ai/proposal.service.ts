@@ -32,7 +32,7 @@ import {
   type ProposalOp,
 } from "@/shared/ai-chat";
 import { flightReadyToBook } from "@/shared/booking";
-import { firstMapUrl } from "@/shared/map-links";
+import { firstPinnableMapUrl } from "@/shared/map-links";
 import { trimAmount } from "@/shared/money";
 import { canManage } from "@/shared/roles";
 import { itemInputSchema, toFieldErrors, tripFieldsSchema } from "@/shared/schemas";
@@ -505,7 +505,7 @@ export async function applyProposal(
           location: idea.location,
           notes: idea.notes,
           links,
-          mapUrl: firstMapUrl(links),
+          mapUrl: firstPinnableMapUrl(links),
           // AI-staged promote_idea can never set `booked` (CHAT-5, IDEA-2).
           bookingStatus: op.bookingStatus,
           bookingDueDate: null,

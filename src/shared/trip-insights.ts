@@ -391,7 +391,7 @@ export function computeDayFreeWindows(dayItems: readonly PlanItemDTO[], minGapMi
     ) {
       const overlapStart = Math.max(current.endLocalMin, DAYTIME_START_MIN);
       const overlapEnd = Math.min(next.startLocalMin, DAYTIME_END_MIN);
-      if (overlapEnd > overlapStart) {
+      if (overlapEnd - overlapStart >= minGapMinutes) {
         const startLocalTime = minutesToHhmm(current.endLocalMin);
         const endLocalTime = minutesToHhmm(next.startLocalMin);
         const period = daytimePeriod((overlapStart + overlapEnd) / 2);

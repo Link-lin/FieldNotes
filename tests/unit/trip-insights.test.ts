@@ -432,7 +432,7 @@ describe("computeDayFreeWindows (IDEA-3)", () => {
     const lateNight = makeItem({
       id: "late",
       localTime: "23:00",
-      sortInstant: "2026-12-15T14:00:00.000Z", // 23:00 Tokyo (19:30 -> 23:00 is 3h 30m, overlaps 19:30-21:00)
+      sortInstant: "2026-12-15T14:00:00.000Z", // 23:00 Tokyo (19:30 -> 23:00 has only 90m in 08:00-21:00 -> excluded!)
       durationMinutes: 30,
     });
 
@@ -453,18 +453,10 @@ describe("computeDayFreeWindows (IDEA-3)", () => {
         gapMinutes: 240,
         label: "4h open afternoon",
       },
-      {
-        afterItemId: "din",
-        beforeItemId: "late",
-        startLocalTime: "19:30",
-        endLocalTime: "23:00",
-        gapMinutes: 210,
-        label: "3h 30m open evening",
-      },
     ]);
   });
 
-  it("ignores short gaps (<180m), purely overnight gaps, and caps non-lodging spans at 360m", () => {
+  it("ignores short gaps (<180m), purely overnight gaps, <3h daytime overlap, and caps non-lodging spans at 360m", () => {
     const preDawn = makeItem({
       id: "early",
       localTime: "01:00",
@@ -483,28 +475,37 @@ describe("computeDayFreeWindows (IDEA-3)", () => {
       sortInstant: "2026-12-15T00:00:00.000Z",
       durationMinutes: 600, // capped at 360m -> ends 15:00
     });
-    const evening = makeItem({
-      id: "eve",
-      localTime: "17:30",
-      sortInstant: "2026-12-15T08:30:00.000Z", // 150m gap -> ignored
+    const afternoonTea = makeItem({
+      id: "tea",
+      localTime: "16:30",
+      sortInstant: "2026-12-15T07:30:00.000Z", // 90m gap after 15:00 -> ignored; ends 17:30
       durationMinutes: 60,
     });
-    const night = makeItem({
-      id: "night",
+    const lateShow = makeItem({
+      id: "late-show",
       localTime: "21:30",
-      sortInstant: "2026-12-15T12:30:00.000Z", // 18:30 -> 21:30 = 180m, overlaps 18:30-21:00
+      sortInstant: "2026-12-15T12:30:00.000Z", // 17:30 -> 21:30 = 240m total, 210m in 08:00-21:00 (>= 180m!)
       durationMinutes: 60,
     });
 
-    expect(computeDayFreeWindows([preDawn, sunrise, allDay, evening, night])).toEqual([
+    expect(computeDayFreeWindows([preDawn, sunrise, allDay, afternoonTea, lateShow])).toEqual([
       {
-        afterItemId: "eve",
-        beforeItemId: "night",
-        startLocalTime: "18:30",
+        afterItemId: "tea",
+        beforeItemId: "late-show",
+        startLocalTime: "17:30",
         endLocalTime: "21:30",
-        gapMinutes: 180,
-        label: "3h open evening",
+        gapMinutes: 240,
+        label: "4h open evening",
       },
     ]);
+
+    // 18:30 -> 21:30 is 180m total, but only 150m inside 08:00-21:00 -> must NOT appear
+    const dinner = makeItem({
+      id: "din-1730",
+      localTime: "17:30",
+      sortInstant: "2026-12-15T08:30:00.000Z",
+      durationMinutes: 60, // ends 18:30
+    });
+    expect(computeDayFreeWindows([dinner, lateShow])).toEqual([]);
   });
 });

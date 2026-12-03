@@ -75,6 +75,7 @@
 
 @media (pointer: coarse) {
   .event[data-editable="true"] > :is(.time, .title, .flight) { margin-right: 52px; }
+  .refBadge { min-height: var(--tap); padding-inline: var(--space-3); }
 }
 
 @media print {

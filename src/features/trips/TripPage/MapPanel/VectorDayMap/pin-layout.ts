@@ -176,80 +176,187 @@ export function layoutDayPins(pts: readonly ScreenPoint[], pr: number, mapW: num
   }
 
   // 3. Separate distinct close pins deterministically while anchoring true geographic points
-  const pins: DayPin[] = groups.map((g) => ({
-    x: g.x,
-    y: g.y,
-    anchorX: g.x,
-    anchorY: g.y,
-    displaced: false,
-    together: g.together,
-    group: g.group,
-    text: g.text,
-    r: g.r,
-    label: g.label,
-    right: g.right,
-  }));
-
-  const maxOffset = 26;
+  const keepOuts = controlKeepOuts(mapW, mapH);
+  const maxOffset = 34;
   const minGap = 6;
   const minX = pr + 8;
   const maxX = Math.max(minX, mapW - pr - 8);
   const minY = pr + 8;
   const maxY = Math.max(minY, mapH - pr - 8);
 
-  const clampPin = (pin: DayPin) => {
-    const ox = pin.x - pin.anchorX;
-    const oy = pin.y - pin.anchorY;
-    const od = Math.hypot(ox, oy);
-    if (od > maxOffset) {
-      const scale = maxOffset / od;
-      pin.x = pin.anchorX + ox * scale;
-      pin.y = pin.anchorY + oy * scale;
+  type WorkingPin = DayPin & { members: number[] };
+
+  const clampPinToSafeBounds = (pin: WorkingPin, limitOffset: boolean) => {
+    if (limitOffset) {
+      const ox = pin.x - pin.anchorX;
+      const oy = pin.y - pin.anchorY;
+      const od = Math.hypot(ox, oy);
+      if (od > maxOffset) {
+        const scale = maxOffset / od;
+        pin.x = pin.anchorX + ox * scale;
+        pin.y = pin.anchorY + oy * scale;
+      }
+    }
+    pin.x = Math.max(minX, Math.min(maxX, pin.x));
+    pin.y = Math.max(minY, Math.min(maxY, pin.y));
+
+    const pad = pin.r + 6;
+    for (const box of keepOuts) {
+      const left = box.x - pad;
+      const right = box.x + box.w + pad;
+      const top = box.y - pad;
+      const bottom = box.y + box.h + pad;
+      if (pin.x > left && pin.x < right && pin.y > top && pin.y < bottom) {
+        const candidates: Array<{ x: number; y: number }> = [];
+        if (left >= minX) candidates.push({ x: left, y: pin.y });
+        if (right <= maxX) candidates.push({ x: right, y: pin.y });
+        if (top >= minY) candidates.push({ x: pin.x, y: top });
+        if (bottom <= maxY) candidates.push({ x: pin.x, y: bottom });
+        if (candidates.length > 0) {
+          let best = candidates[0]!;
+          let bestMove = Math.hypot(best.x - pin.x, best.y - pin.y);
+          for (let k = 1; k < candidates.length; k++) {
+            const c = candidates[k]!;
+            const m = Math.hypot(c.x - pin.x, c.y - pin.y);
+            if (m < bestMove) {
+              best = c;
+              bestMove = m;
+            }
+          }
+          pin.x = best.x;
+          pin.y = best.y;
+        }
+      }
     }
     pin.x = Math.max(minX, Math.min(maxX, pin.x));
     pin.y = Math.max(minY, Math.min(maxY, pin.y));
   };
 
-  for (let iter = 0; iter < 28; iter++) {
-    let moved = false;
+  const pins: WorkingPin[] = groups.map((g) => {
+    const p: WorkingPin = {
+      members: g.members,
+      x: g.x,
+      y: g.y,
+      anchorX: g.x,
+      anchorY: g.y,
+      displaced: false,
+      together: g.together,
+      group: g.group,
+      text: g.text,
+      r: g.r,
+      label: g.label,
+      right: g.right,
+    };
+    clampPinToSafeBounds(p, false);
+    return p;
+  });
+
+  const runRepulsion = (iterations: number) => {
+    for (let iter = 0; iter < iterations; iter++) {
+      let moved = false;
+      for (let i = 0; i < pins.length; i++) {
+        for (let j = i + 1; j < pins.length; j++) {
+          const a = pins[i]!;
+          const b = pins[j]!;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy);
+          const minDist = a.r + b.r + minGap;
+          if (dist >= minDist) continue;
+          moved = true;
+          let ux: number;
+          let uy: number;
+          if (dist > 1e-3) {
+            ux = dx / dist;
+            uy = dy / dist;
+          } else {
+            const angle = ((i + 1) * 2.1 + j * 0.7) % (Math.PI * 2);
+            ux = Math.cos(angle);
+            uy = Math.sin(angle);
+          }
+          const push = (minDist - dist) * 0.55;
+          a.x -= ux * push;
+          a.y -= uy * push;
+          b.x += ux * push;
+          b.y += uy * push;
+          clampPinToSafeBounds(a, true);
+          clampPinToSafeBounds(b, true);
+        }
+      }
+      if (!moved) break;
+    }
+  };
+
+  runRepulsion(28);
+
+  // Ensure displaced badges stand at least `r + 6 px` from their own anchor so the 3 px anchor dot stays clearly visible.
+  let expandedAny = false;
+  for (const pin of pins) {
+    const dx = pin.x - pin.anchorX;
+    const dy = pin.y - pin.anchorY;
+    const od = Math.hypot(dx, dy);
+    const minAnchorGap = pin.r + 6;
+    if (od > 1.5 && od < minAnchorGap) {
+      pin.x = pin.anchorX + (dx / od) * minAnchorGap;
+      pin.y = pin.anchorY + (dy / od) * minAnchorGap;
+      clampPinToSafeBounds(pin, true);
+      expandedAny = true;
+    }
+  }
+  if (expandedAny) runRepulsion(16);
+
+  // 4. Hard invariant check: if >3 dense stops still collide (< rA + rB + 4), iteratively merge closest violating pair.
+  while (pins.length > 1) {
+    let bestI = -1;
+    let bestJ = -1;
+    let bestDist = Infinity;
     for (let i = 0; i < pins.length; i++) {
       for (let j = i + 1; j < pins.length; j++) {
         const a = pins[i]!;
         const b = pins[j]!;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy);
-        const minDist = a.r + b.r + minGap;
-        if (dist >= minDist) continue;
-        moved = true;
-        let ux: number;
-        let uy: number;
-        if (dist > 1e-3) {
-          ux = dx / dist;
-          uy = dy / dist;
-        } else {
-          const angle = ((i + 1) * 2.1 + j * 0.7) % (Math.PI * 2);
-          ux = Math.cos(angle);
-          uy = Math.sin(angle);
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        if (dist < a.r + b.r + 4 && dist < bestDist) {
+          bestDist = dist;
+          bestI = i;
+          bestJ = j;
         }
-        const push = (minDist - dist) * 0.55;
-        a.x -= ux * push;
-        a.y -= uy * push;
-        b.x += ux * push;
-        b.y += uy * push;
-        clampPin(a);
-        clampPin(b);
       }
     }
-    if (!moved) break;
+    if (bestI < 0) break;
+    const mergedMembers = [...pins[bestI]!.members, ...pins[bestJ]!.members];
+    const cluster = buildCluster(pts, mergedMembers, pr, mapW);
+    const merged: WorkingPin = {
+      members: cluster.members,
+      x: cluster.x,
+      y: cluster.y,
+      anchorX: cluster.x,
+      anchorY: cluster.y,
+      displaced: false,
+      together: cluster.together,
+      group: cluster.group,
+      text: cluster.text,
+      r: cluster.r,
+      label: cluster.label,
+      right: cluster.right,
+    };
+    clampPinToSafeBounds(merged, false);
+    pins[bestI] = merged;
+    pins.splice(bestJ, 1);
   }
 
-  for (const pin of pins) {
-    pin.displaced = Math.hypot(pin.x - pin.anchorX, pin.y - pin.anchorY) > 2;
-    pin.right = pin.x < mapW * 0.62;
-  }
-
-  return pins;
+  return pins.map((pin) => ({
+    x: pin.x,
+    y: pin.y,
+    anchorX: pin.anchorX,
+    anchorY: pin.anchorY,
+    displaced: Math.hypot(pin.x - pin.anchorX, pin.y - pin.anchorY) > 1.5,
+    together: pin.together,
+    group: pin.group,
+    text: pin.text,
+    r: pin.r,
+    label: pin.label,
+    right: pin.x < mapW * 0.62,
+  }));
 }
 
 /** Keep-out regions for the 4 map corner controls (`+`/`−`, north arrow, scale bar, reset button). */
@@ -344,7 +451,7 @@ export function placePinLabels(
         by = c.y + off;
       }
 
-      if (bx < 6 || bx + w > mapW - 6 || by < 6 || by + h > mapH - 36) continue;
+      if (bx < 6 || bx + w > mapW - 6 || by < 6 || by + h > mapH - 6) continue;
       if (placed.some((q) => bx < q.x + q.w && bx + w > q.x && by < q.y + q.h && by + h > q.y)) continue;
       if (circles.some((q) => bx < q.x + q.r && bx + w > q.x - q.r && by < q.y + q.r && by + h > q.y - q.r)) continue;
 

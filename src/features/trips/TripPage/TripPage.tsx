@@ -1436,8 +1436,23 @@ export function TripPage({
 
   const onGlobalKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   useEffect(() => {
+    const isEditableElement = (el: HTMLElement | null) =>
+      Boolean(
+        el &&
+        (el.tagName === "INPUT" ||
+          el.tagName === "TEXTAREA" ||
+          el.tagName === "SELECT" ||
+          el.isContentEditable ||
+          el.closest('[contenteditable="true"]')),
+      );
+    const isMac =
+      typeof navigator !== "undefined" && /Mac|iPod|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+
     onGlobalKeyRef.current = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+        // Preserve macOS native Ctrl+K kill-to-end-of-line inside editable controls.
+        if (!e.metaKey && e.ctrlKey && isMac && isEditableElement(target)) return;
         if (!paletteOpen && document.querySelector("[data-modal]:not([data-command-palette])")) return;
         e.preventDefault();
         setPaletteOpen((open) => !open);
@@ -1447,15 +1462,7 @@ export function TripPage({
       if (e.key !== "j" && e.key !== "k") return;
       if (view !== "itinerary" || paletteOpen || eventModalOpen || shown.length === 0) return;
 
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable ||
-          target.closest('[role="dialog"], [role="menu"]'))
-      ) {
+      if (isEditableElement(target) || target?.closest('[role="dialog"], [role="menu"]')) {
         return;
       }
 

@@ -14,7 +14,7 @@ import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
 import type { UsageEvent } from "@/server/modules/usage/usage.rules";
 import { countUsage } from "@/server/modules/usage/usage.service";
 import type { PlanItemDTO, TripIdeaDTO } from "@/shared/dto";
-import { firstMapUrl } from "@/shared/map-links";
+import { firstPinnableMapUrl } from "@/shared/map-links";
 import { trimAmount } from "@/shared/money";
 import {
   itemInputSchema,
@@ -134,7 +134,7 @@ export async function promoteIdea(
       location: idea.location,
       notes: idea.notes,
       links,
-      mapUrl: firstMapUrl(links),
+      mapUrl: firstPinnableMapUrl(links),
       bookingStatus: input.bookingStatus ?? "not_required",
       bookingDueDate: null,
       plannedPrice:

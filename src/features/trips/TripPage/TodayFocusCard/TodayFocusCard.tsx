@@ -9,6 +9,7 @@ import { ButtonLink } from "@/components/ui/Button/Button";
 import { BedIcon, CopyIcon, MailIcon, PinIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { useClientValue } from "@/lib/client-value";
+import { copyToClipboard } from "@/lib/clipboard";
 import { cx } from "@/lib/cx";
 import { eventTimeText, hasTime } from "@/features/trips/trip-days";
 import styles from "./TodayFocusCard.module.css";
@@ -48,7 +49,7 @@ type Props = {
 export function TodayFocusCard({ trip, items, lodgingNights, onOpenEvent, onOpenLodging }: Props) {
   const clientNow = useClientValue<number | null>(thisMinute, null);
   const [tickNow, setTickNow] = useState<number | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copyState, setCopyState] = useState<{ key: "focus" | "stay"; status: "copied" | "error" } | null>(null);
 
   useEffect(() => {
     const id = setInterval(() => setTickNow(thisMinute()), 60_000);
@@ -56,10 +57,10 @@ export function TodayFocusCard({ trip, items, lodgingNights, onOpenEvent, onOpen
   }, []);
 
   useEffect(() => {
-    if (!copiedKey) return;
-    const t = setTimeout(() => setCopiedKey(null), 2000);
+    if (!copyState) return;
+    const t = setTimeout(() => setCopyState(null), 2200);
     return () => clearTimeout(t);
-  }, [copiedKey]);
+  }, [copyState]);
 
   const nowMs = tickNow ?? clientNow;
   const focus = useMemo<TodayFocus | null>(() => {
@@ -78,9 +79,9 @@ export function TodayFocusCard({ trip, items, lodgingNights, onOpenEvent, onOpen
     [items, primaryStay],
   );
 
-  function copyCode(key: string, code: string) {
-    if (typeof navigator === "undefined" || !navigator.clipboard) return;
-    void navigator.clipboard.writeText(code).then(() => setCopiedKey(key));
+  async function copyCode(key: "focus" | "stay", code: string) {
+    const ok = await copyToClipboard(code);
+    setCopyState({ key, status: ok ? "copied" : "error" });
   }
 
   let statusLabel = "Today";
@@ -160,10 +161,16 @@ export function TodayFocusCard({ trip, items, lodgingNights, onOpenEvent, onOpen
                   className={styles.refButton}
                   data-today-copy-ref
                   aria-label={`Copy confirmation reference ${focusItem.confirmationRef}`}
-                  onClick={() => copyCode("focus", focusItem.confirmationRef!)}
+                  onClick={() => void copyCode("focus", focusItem.confirmationRef!)}
                 >
                   <CopyIcon />
-                  <span>{copiedKey === "focus" ? "Copied" : `Ref: ${focusItem.confirmationRef}`}</span>
+                  <span>
+                    {copyState?.key === "focus"
+                      ? copyState.status === "copied"
+                        ? "Copied"
+                        : "Couldn’t copy"
+                      : `Ref: ${focusItem.confirmationRef}`}
+                  </span>
                 </button>
               ) : null}
               {focusGmailHref ? (
@@ -205,10 +212,16 @@ export function TodayFocusCard({ trip, items, lodgingNights, onOpenEvent, onOpen
                   className={styles.refButton}
                   data-today-stay-ref
                   aria-label={`Copy hotel confirmation reference ${stayItem.confirmationRef}`}
-                  onClick={() => copyCode("stay", stayItem.confirmationRef!)}
+                  onClick={() => void copyCode("stay", stayItem.confirmationRef!)}
                 >
                   <CopyIcon />
-                  <span>{copiedKey === "stay" ? "Copied" : `Ref: ${stayItem.confirmationRef}`}</span>
+                  <span>
+                    {copyState?.key === "stay"
+                      ? copyState.status === "copied"
+                        ? "Copied"
+                        : "Couldn’t copy"
+                      : `Ref: ${stayItem.confirmationRef}`}
+                  </span>
                 </button>
               ) : null}
               {stayGmailHref ? (
@@ -221,9 +234,11 @@ export function TodayFocusCard({ trip, items, lodgingNights, onOpenEvent, onOpen
         </div>
       ) : null}
 
-      <span className="visually-hidden" role="status">
-        {copiedKey ? "Confirmation reference copied." : ""}
-      </span>
+      {copyState ? (
+        <span className="visually-hidden" role="status">
+          {copyState.status === "copied" ? "Confirmation reference copied." : "Couldn’t copy confirmation reference."}
+        </span>
+      ) : null}
     </section>
   );
 }

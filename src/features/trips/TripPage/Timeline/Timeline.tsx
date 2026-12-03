@@ -226,7 +226,7 @@ export function Timeline({
                         setOpenWindowKey(popoverOpen ? null : winKey);
                       }}
                     >
-                      <PlusIcon />
+                      {popoverOpen ? null : <PlusIcon />}
                       {popoverOpen ? "Close" : "Pick from Ideas"}
                     </Button>
                   ) : null}

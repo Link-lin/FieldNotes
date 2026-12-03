@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { Tag } from "@/components/ui/Tag/Tag";
+import { copyToClipboard } from "@/lib/clipboard";
 import { fmtDay, priceText } from "@/lib/format";
 import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
 import { eventTimeText, hasTime } from "@/features/trips/trip-days";
@@ -104,13 +105,13 @@ export function EventRow({
     setPrevMenuOpen(menuOpen);
     if (!menuOpen && pickingDay) setPickingDay(false);
   }
-  const [copiedRef, setCopiedRef] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">("idle");
 
   useEffect(() => {
-    if (!copiedRef) return;
-    const t = setTimeout(() => setCopiedRef(false), 2000);
+    if (copyStatus === "idle") return;
+    const t = setTimeout(() => setCopyStatus("idle"), 2200);
     return () => clearTimeout(t);
-  }, [copiedRef]);
+  }, [copyStatus]);
 
   const f = item.flightDetails;
   const draft = isAiDraft(item);
@@ -122,11 +123,15 @@ export function EventRow({
   const canMoveToUndated = !f && item.localDate !== null;
   const showMoveToDay = !f && Boolean(onMoveToDay) && (moveDays.length > 0 || canMoveToUndated);
 
-  function copyRef(e: React.MouseEvent) {
+  async function copyRef(e: React.MouseEvent) {
     e.stopPropagation();
-    if (!item.confirmationRef || typeof navigator === "undefined" || !navigator.clipboard) return;
-    void navigator.clipboard.writeText(item.confirmationRef).then(() => setCopiedRef(true));
+    if (!item.confirmationRef) return;
+    const ok = await copyToClipboard(item.confirmationRef);
+    setCopyStatus(ok ? "copied" : "error");
   }
+
+  const refButtonLabel =
+    copyStatus === "copied" ? "Copied" : copyStatus === "error" ? "Couldn’t copy" : `Ref: ${item.confirmationRef}`;
 
   return (
     <li
@@ -302,10 +307,10 @@ export function EventRow({
               data-copy-ref={item.id}
               data-print-hide
               aria-label={`Copy confirmation reference ${item.confirmationRef}`}
-              onClick={copyRef}
+              onClick={(e) => void copyRef(e)}
             >
               <CopyIcon />
-              <span>{copiedRef ? "Copied" : `Ref: ${item.confirmationRef}`}</span>
+              <span>{refButtonLabel}</span>
             </button>
           ) : null}
           {draft ? <Tag tone="soft">AI draft, unverified</Tag> : null}
@@ -319,16 +324,18 @@ export function EventRow({
             data-copy-ref={item.id}
             data-print-hide
             aria-label={`Copy confirmation reference ${item.confirmationRef}`}
-            onClick={copyRef}
+            onClick={(e) => void copyRef(e)}
           >
             <CopyIcon />
-            <span>{copiedRef ? "Copied" : `Ref: ${item.confirmationRef}`}</span>
+            <span>{refButtonLabel}</span>
           </button>
         </span>
       ) : null}
-      <span className="visually-hidden" role="status">
-        {copiedRef ? "Confirmation reference copied." : ""}
-      </span>
+      {copyStatus !== "idle" ? (
+        <span className="visually-hidden" role="status">
+          {copyStatus === "copied" ? "Confirmation reference copied." : "Couldn’t copy confirmation reference."}
+        </span>
+      ) : null}
       {item.confirmationRef ? (
         <span className={styles.printRef} data-print-ref>
           Ref: <code>{item.confirmationRef}</code>

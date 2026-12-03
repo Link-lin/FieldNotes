@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { PlanItemDTO, TripDayNoteDTO, TripDetailDTO, TripIdeaDTO } from "@/shared/dto";
 import { cx } from "@/lib/cx";
 import { fmtShort, TYPE_LABEL } from "@/lib/format";
@@ -240,7 +241,7 @@ export function CommandPalette({
     optionRefs.current[safeIndex]?.scrollIntoView({ block: "nearest" });
   }, [safeIndex]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
   function choose(entry: PaletteEntry) {
     onClose();
@@ -275,7 +276,7 @@ export function CommandPalette({
 
   const activeEntryId = safeIndex >= 0 && filtered[safeIndex] ? `${listId}-opt-${filtered[safeIndex]!.id}` : undefined;
 
-  return (
+  return createPortal(
     <div
       className={styles.backdrop}
       data-modal
@@ -361,6 +362,7 @@ export function CommandPalette({
           <span>J / K Step events</span>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

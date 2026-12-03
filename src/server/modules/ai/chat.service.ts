@@ -470,6 +470,7 @@ export async function streamTripChatTurn(
           } else if (chunk.type === "tool_call_start") {
             if (!startedCallIds.has(chunk.callId)) {
               startedCallIds.add(chunk.callId);
+              if (chunk.name === "apply_small_change" && gmailTracker.emailContentSeen) continue;
               const nextRead = chunk.name === "read_gmail_message" ? ++readStatusCount : undefined;
               const statusEvent = buildToolStatusEvent(chunk.name, "trip", nextRead);
               if (statusEvent) yield statusEvent;
@@ -499,9 +500,11 @@ export async function streamTripChatTurn(
 
           if (!startedCallIds.has(tc.id)) {
             startedCallIds.add(tc.id);
-            const nextRead = tc.name === "read_gmail_message" ? ++readStatusCount : undefined;
-            const statusEvent = buildToolStatusEvent(tc.name, "trip", nextRead);
-            if (statusEvent) yield statusEvent;
+            if (!(tc.name === "apply_small_change" && gmailTracker.emailContentSeen)) {
+              const nextRead = tc.name === "read_gmail_message" ? ++readStatusCount : undefined;
+              const statusEvent = buildToolStatusEvent(tc.name, "trip", nextRead);
+              if (statusEvent) yield statusEvent;
+            }
           }
 
           const parsedJson = parseToolJson(tc.argumentsJson);

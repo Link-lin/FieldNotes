@@ -6,6 +6,7 @@ import {
   clusterPins,
   computeLabelVisibility,
   computeRouteChevrons,
+  controlKeepOuts,
   fitPaddingForWidth,
   layoutDayPins,
   placePinLabels,
@@ -121,9 +122,59 @@ describe("VectorDayMap pin clustering and label placement", () => {
     expect(pins[2]!.anchorX).toBe(268);
     expect(pins[2]!.anchorY).toBe(194);
 
+    // Displaced badges sit >= pr + 5 px away from their own true anchor so anchor dots stay visible.
+    for (const pin of pins.slice(1)) {
+      if (pin.displaced) {
+        expect(Math.hypot(pin.x - pin.anchorX, pin.y - pin.anchorY)).toBeGreaterThanOrEqual(pr + 5);
+      }
+    }
+
     // Multi-side label placement lets close stops pick non-overlapping sides
     const labels = placePinLabels(pins, 400, 340, []);
     expect(labels.filter((l) => l.visible).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("layoutDayPins guarantees zero overlapping pins for 4, 5, and 6 stacked downtown stops and clears controls", () => {
+    const pr = 10;
+    const mapW = 400;
+    const mapH = 340;
+    const keepOuts = controlKeepOuts(mapW, mapH);
+
+    for (const count of [4, 5, 6]) {
+      const pts = Array.from({ length: count }, (_, idx) => ({
+        s: stop(idx + 1, `Spot ${idx + 1}`, {
+          lat: 21.28 + idx * 0.002,
+          lon: -157.83 - idx * 0.002,
+        }),
+        x: 200 + (idx % 3),
+        y: 170 + Math.floor(idx / 3),
+      }));
+      const pins = layoutDayPins(pts, pr, mapW, mapH);
+      expect(pins.length).toBeGreaterThanOrEqual(1);
+      for (let i = 0; i < pins.length; i++) {
+        for (let j = i + 1; j < pins.length; j++) {
+          const dist = Math.hypot(pins[i]!.x - pins[j]!.x, pins[i]!.y - pins[j]!.y);
+          expect(dist).toBeGreaterThanOrEqual(pins[i]!.r + pins[j]!.r + 4);
+        }
+      }
+    }
+
+    // A pin anchored inside/adjacent to the top-left zoom control box (0..66, 0..116) must push clear of it.
+    const nearZoom = layoutDayPins(
+      [{ s: stop(1, "Zoom edge", { lat: 21.31, lon: -157.92 }), x: 50, y: 70 }],
+      pr,
+      mapW,
+      mapH,
+    );
+    expect(nearZoom).toHaveLength(1);
+    const p = nearZoom[0]!;
+    const zoomBox = keepOuts[0]!;
+    const overlapsZoom =
+      p.x + p.r > zoomBox.x &&
+      p.x - p.r < zoomBox.x + zoomBox.w &&
+      p.y + p.r > zoomBox.y &&
+      p.y - p.r < zoomBox.y + zoomBox.h;
+    expect(overlapsZoom).toBe(false);
   });
 
   it("layoutDayPins merges only true same-venue stops (<= 150 m)", () => {
