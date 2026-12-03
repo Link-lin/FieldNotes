@@ -445,13 +445,13 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
     );
   }
 
-  // Route lines: consecutive non-flight stops of the same day.
+  // Route lines: consecutive same-day stops; a flight arrival ends the prior run and starts a ground leg.
   const runs: Array<typeof pts> = [];
   let run: typeof pts = [];
   for (const p of pts) {
     if (p.s.flight) {
       if (run.length > 1) runs.push(run);
-      run = [];
+      run = [p];
       continue;
     }
     if (run.length && run[run.length - 1]!.s.day !== p.s.day) {

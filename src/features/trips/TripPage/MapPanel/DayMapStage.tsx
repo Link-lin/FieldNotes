@@ -62,6 +62,7 @@ class OfflineMapBoundary extends Component<{ children: ReactNode }, { failed: bo
  */
 export function DayMapStage({
   stops,
+  isSingleDay = false,
   focus,
   onPin,
   onModeChange,
@@ -69,6 +70,7 @@ export function DayMapStage({
   vectorGlyphsUrl,
 }: {
   stops: Stop[];
+  isSingleDay?: boolean;
   focus: MapFocusStore;
   onPin: (id: string) => void;
   onModeChange?: (mode: "vector" | "outline") => void;
@@ -115,6 +117,7 @@ export function DayMapStage({
   return (
     <VectorDayMap
       stops={stops}
+      isSingleDay={isSingleDay}
       focus={focus}
       onPin={onPin}
       onTileFailed={handleTileFailed}

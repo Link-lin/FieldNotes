@@ -1,24 +1,32 @@
 import { describe, expect, it } from "vitest";
 import type { Stop } from "@/features/trips/trip-days";
 import {
+  buildRouteRuns,
   clampEdgePointerPosition,
   clusterPins,
   computeLabelVisibility,
+  computeRouteChevrons,
   fitPaddingForWidth,
+  layoutDayPins,
+  placePinLabels,
 } from "@/features/trips/TripPage/MapPanel/VectorDayMap/pin-layout";
 
-function stop(n: number, name = `Stop ${n}`): Stop {
+function stop(
+  n: number,
+  name = `Stop ${n}`,
+  coords: { lat?: number; lon?: number; day?: string; flight?: boolean } = {},
+): Stop {
   return {
     id: `stop-${n}`,
     n,
     name,
-    lat: 21.3 + n * 0.001,
-    lon: -157.8 - n * 0.001,
-    day: "2026-12-23",
+    lat: coords.lat ?? 21.3 + n * 0.005,
+    lon: coords.lon ?? -157.8 - n * 0.005,
+    day: coords.day ?? "2026-12-23",
     dayLabel: "Wed 23 Dec",
     need: false,
-    flight: false,
-    airport: null,
+    flight: coords.flight ?? false,
+    airport: coords.flight ? "HNL" : null,
   };
 }
 
@@ -79,5 +87,94 @@ describe("VectorDayMap pin clustering and label placement", () => {
     // Padding clears corner controls cleanly on both mobile and desktop widths
     expect(fitPaddingForWidth(350)).toEqual({ top: 64, right: 56, bottom: 56, left: 76 });
     expect(fitPaddingForWidth(420)).toEqual({ top: 62, right: 60, bottom: 56, left: 74 });
+  });
+
+  it("layoutDayPins keeps Day 1 HNL, Outrigger Reef, and Duke's Waikiki as 3 distinct pins with leader anchors", () => {
+    const hnl = stop(1, "SFO → HNL", { lat: 21.31868, lon: -157.92242, flight: true });
+    const outrigger = stop(2, "Check in: Outrigger Reef Waikiki", { lat: 21.27825, lon: -157.83295 });
+    const dukes = stop(3, "Sunset dinner at Duke's Waikiki", { lat: 21.2767, lon: -157.8278 });
+    const pr = 10;
+
+    // Outrigger and Duke's are ~560 m apart (> 150 m) even if projected 10 px apart on screen
+    const pins = layoutDayPins(
+      [
+        { s: hnl, x: 95, y: 120 },
+        { s: outrigger, x: 260, y: 190 },
+        { s: dukes, x: 268, y: 194 },
+      ],
+      pr,
+      400,
+      340,
+    );
+
+    expect(pins).toHaveLength(3);
+    expect(pins.map((p) => p.group)).toEqual([[1], [2], [3]]);
+
+    // Minimum center-to-center distance >= 2 * pr + 6 = 26 px
+    const d23 = Math.hypot(pins[1]!.x - pins[2]!.x, pins[1]!.y - pins[2]!.y);
+    expect(d23).toBeGreaterThanOrEqual(2 * pr + 5.9);
+
+    // At least one close stop was gently nudged while keeping its geographic anchor
+    expect(pins[1]!.displaced || pins[2]!.displaced).toBe(true);
+    expect(pins[1]!.anchorX).toBe(260);
+    expect(pins[1]!.anchorY).toBe(190);
+    expect(pins[2]!.anchorX).toBe(268);
+    expect(pins[2]!.anchorY).toBe(194);
+
+    // Multi-side label placement lets close stops pick non-overlapping sides
+    const labels = placePinLabels(pins, 400, 340, []);
+    expect(labels.filter((l) => l.visible).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("layoutDayPins merges only true same-venue stops (<= 150 m)", () => {
+    const a = stop(2, "Lobby Cafe", { lat: 21.27825, lon: -157.83295 });
+    const b = stop(3, "Poolside Bar", { lat: 21.2786, lon: -157.8331 }); // ~40 m away
+    const pins = layoutDayPins(
+      [
+        { s: a, x: 200, y: 200 },
+        { s: b, x: 202, y: 201 },
+      ],
+      10,
+      400,
+      340,
+    );
+    expect(pins).toHaveLength(1);
+    expect(pins[0]!.group).toEqual([2, 3]);
+    expect(pins[0]!.displaced).toBe(false);
+  });
+
+  it("buildRouteRuns starts ground legs from flight arrivals without drawing pre-flight or flight-to-flight legs", () => {
+    const s1 = stop(1, "Coffee", { day: "2026-12-23", flight: false });
+    const f2 = stop(2, "SFO → HNL", { day: "2026-12-23", flight: true });
+    const s3 = stop(3, "Hotel", { day: "2026-12-23", flight: false });
+    const s4 = stop(4, "Dinner", { day: "2026-12-23", flight: false });
+    const f5 = stop(5, "HNL → OGG", { day: "2026-12-24", flight: true });
+    const f6 = stop(6, "OGG → KOA", { day: "2026-12-24", flight: true });
+
+    // s1 -> f2 is excluded, f2 -> s3 -> s4 is included, f5 -> f6 is excluded
+    const runs = buildRouteRuns([s1, f2, s3, s4, f5, f6]);
+    expect(runs.map((r) => r.map((s) => s.n))).toEqual([[2, 3, 4]]);
+  });
+
+  it("computeRouteChevrons computes midpoint bearings for segments >= 34 px and skips short or pin-overlapping segments", () => {
+    const chevrons = computeRouteChevrons(
+      [
+        [
+          { x: 80, y: 120 },
+          { x: 220, y: 120 }, // 140 px -> 2 chevrons at 0.34 and 0.66, angle 0 deg
+          { x: 240, y: 125 }, // ~20.6 px < 34 -> skipped
+        ],
+      ],
+      [
+        { x: 80, y: 120, r: 10 },
+        { x: 220, y: 120, r: 10 },
+      ],
+      400,
+      340,
+    );
+    expect(chevrons).toHaveLength(2);
+    expect(chevrons[0]!.angleDeg).toBeCloseTo(0, 2);
+    expect(chevrons[0]!.x).toBeCloseTo(80 + 140 * 0.34, 1);
+    expect(chevrons[1]!.x).toBeCloseTo(80 + 140 * 0.66, 1);
   });
 });
