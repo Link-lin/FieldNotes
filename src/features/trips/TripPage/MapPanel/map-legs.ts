@@ -60,8 +60,9 @@ export type MapLegPlan = {
 
 /**
  * Computes StopList, PathStrip, and VectorDayMap leg geometry. Single-day totals, PathStrip, and
- * PLAN-8 drive durations strictly evaluate same-day ground legs; Whole trip also requests and renders
- * verified same-landmass road connectors (`interDay: true`) between consecutive days.
+ * PLAN-8 drive durations strictly evaluate same-day ground legs; Whole trip routes exclusively in
+ * drive mode and folds drawn cross-day overland connectors (`interDay: true`) into distance, duration,
+ * and leg-count totals while keeping StopList and PLAN-8 drive durations strictly same-day.
  */
 export function buildMapLegPlan(
   stops: readonly Stop[],
@@ -69,6 +70,7 @@ export function buildMapLegPlan(
   travelMode: TravelMode,
   getCachedRoute: (key: string) => RouteLegResult | null,
 ): MapLegPlan {
+  const effectiveMode: TravelMode = all ? "drive" : travelMode;
   const stopListLegs: Leg[] = [];
   const pathLegs: PathStripLeg[] = [];
   const vectorRouteLegs: VectorRouteLeg[] = [];
@@ -97,7 +99,7 @@ export function buildMapLegPlan(
       straightTotalKm += straightKm;
 
       const routable = isGroundLegRoutable([prev.lat, prev.lon], [s.lat, s.lon]);
-      const key = routeLegCacheKey(travelMode, prev, s);
+      const key = routeLegCacheKey(effectiveMode, prev, s);
       const cached = routable ? getCachedRoute(key) : null;
       if (routable && !cached && !seenUncached.has(key)) {
         seenUncached.add(key);
@@ -116,9 +118,9 @@ export function buildMapLegPlan(
       else allHaveDuration = false;
       totalKm += distanceKm;
 
-      if (travelMode === "drive" && routed && durationMinutes !== null) {
+      if (effectiveMode === "drive" && routed && durationMinutes !== null) {
         driveDurations.set(`${prev.id}->${s.id}`, durationMinutes);
-      } else if (travelMode !== "drive" && routable) {
+      } else if (effectiveMode !== "drive" && routable) {
         const driveCached = getCachedRoute(routeLegCacheKey("drive", prev, s));
         if (driveCached?.routed && driveCached.durationMinutes !== null) {
           driveDurations.set(`${prev.id}->${s.id}`, driveCached.durationMinutes);
@@ -137,7 +139,7 @@ export function buildMapLegPlan(
       if (all && prev && prev.day !== s.day && !s.flight) {
         const straightKm = haversineKm([prev.lat, prev.lon], [s.lat, s.lon]);
         if (straightKm >= MIN_ROUTED_KM && straightKm <= MAX_INTERDAY_OVERLAND_KM) {
-          const key = routeLegCacheKey(travelMode, prev, s);
+          const key = routeLegCacheKey(effectiveMode, prev, s);
           const cached = getCachedRoute(key);
           if (!cached && !seenUncached.has(key)) {
             seenUncached.add(key);
@@ -148,6 +150,11 @@ export function buildMapLegPlan(
             });
           }
           if (isSafeInterDayOverlandRoute(cached, straightKm)) {
+            groundCount += 1;
+            routedCount += 1;
+            totalKm += cached.distanceKm;
+            if (cached.durationMinutes !== null) totalDurationMin += cached.durationMinutes;
+            else allHaveDuration = false;
             vectorRouteLegs.push({
               legIndex: nextLegIndex++,
               day: s.day,
@@ -177,4 +184,39 @@ export function buildMapLegPlan(
     allHaveDuration,
     dayCount,
   };
+}
+
+/** Formats the distance summary note below the map for single-day or Whole trip views. */
+export function formatMapDistanceNote(
+  legPlan: Pick<
+    MapLegPlan,
+    "groundCount" | "routedCount" | "totalKm" | "straightTotalKm" | "totalDurationMin" | "allHaveDuration"
+  >,
+  options: {
+    all: boolean;
+    mapMode: "vector" | "outline";
+    travelMode: TravelMode;
+    formatKm: (v: number) => string;
+  },
+): string | null {
+  if (legPlan.totalKm <= 0) return null;
+  const { all, mapMode, formatKm } = options;
+  const effectiveMode: TravelMode = all ? "drive" : options.travelMode;
+  const allRouted = legPlan.groundCount > 0 && legPlan.routedCount === legPlan.groundCount;
+  const someRouted = legPlan.routedCount > 0;
+
+  if (mapMode === "vector" && allRouted) {
+    const modeLabel = effectiveMode === "walk" ? "Walking" : "Driving";
+    const durationPart = legPlan.allHaveDuration ? ` · ~${legPlan.totalDurationMin} min total` : "";
+    const surface = effectiveMode === "walk" ? "footpaths & streets" : "road";
+    const scope = all ? " across overland legs" : "";
+    return `${modeLabel}: about ${formatKm(legPlan.totalKm)}${durationPart} by ${surface}${scope} (OpenStreetMap routing). Flights are not counted.`;
+  }
+  if (mapMode === "vector" && someRouted) {
+    const legLabel = all ? "overland" : "same-day ground";
+    return `About ${formatKm(legPlan.totalKm)} across ${legLabel} legs (routed where available, straight-line otherwise). Flights are not counted.`;
+  }
+  const shownKm = mapMode === "outline" ? legPlan.straightTotalKm : legPlan.totalKm;
+  if (shownKm <= 0) return null;
+  return `About ${formatKm(shownKm)} in straight lines between stops on the same day. Flights are not counted.`;
 }

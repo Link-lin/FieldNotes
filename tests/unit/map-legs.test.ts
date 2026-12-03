@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Stop } from "@/features/trips/trip-days";
 import {
   buildMapLegPlan,
+  formatMapDistanceNote,
   isSafeInterDayOverlandRoute,
   routeLegCacheKey,
 } from "@/features/trips/TripPage/MapPanel/map-legs";
@@ -49,19 +50,15 @@ describe("Whole trip same-island overland routing", () => {
     expect(plan.driveDurations.size).toBe(0);
   });
 
-  it("renders interDay Big Island road legs once routed while keeping StopList and totals same-day", () => {
+  it("includes drawn interDay Big Island road legs in Whole trip totals while keeping StopList and PLAN-8 driveDurations same-day", () => {
     const cache = new Map<string, RouteLegResult>();
     const setRouted = (from: Stop, to: Stop, distanceKm: number, durationMinutes: number) => {
       // Multi-point overland polyline with < 15 km steps
-      const midLon = (from.lon + to.lon) / 2;
-      const midLat = (from.lat + to.lat) / 2;
       const points: Array<[number, number]> = [[from.lon, from.lat]];
       for (let step = 1; step <= 10; step++) {
         const t = step / 10;
         points.push([from.lon + (to.lon - from.lon) * t, from.lat + (to.lat - from.lat) * t + (step === 5 ? 0.01 : 0)]);
       }
-      void midLon;
-      void midLat;
       cache.set(routeLegCacheKey("drive", from, to), {
         coordinates: points,
         distanceKm,
@@ -79,12 +76,30 @@ describe("Whole trip same-island overland routing", () => {
     const plan = buildMapLegPlan(stops, true, "drive", (k) => cache.get(k) ?? null);
     expect(plan.vectorRouteLegs).toHaveLength(4);
     expect(plan.vectorRouteLegs.map((l) => Boolean(l.interDay))).toEqual([true, true, false, true]);
-    expect(plan.groundCount).toBe(1);
-    expect(plan.routedCount).toBe(1);
-    expect(plan.totalKm).toBe(46);
+    expect(plan.groundCount).toBe(4);
+    expect(plan.routedCount).toBe(4);
+    expect(plan.totalKm).toBe(287);
+    expect(plan.totalDurationMin).toBe(270);
+    expect(plan.allHaveDuration).toBe(true);
     expect(plan.driveDurations.size).toBe(1);
     expect(plan.driveDurations.get(`${volcano.id}->${hilo.id}`)).toBe(48);
     expect(plan.stopListLegs.filter((l) => l.same)).toHaveLength(1);
+    expect(
+      formatMapDistanceNote(plan, {
+        all: true,
+        mapMode: "vector",
+        travelMode: "drive",
+        formatKm: (v) => `${Math.round(v)} km`,
+      }),
+    ).toBe(
+      "Driving: about 287 km · ~270 min total by road across overland legs (OpenStreetMap routing). Flights are not counted.",
+    );
+  });
+
+  it("always routes Whole trip in drive mode even if walk is passed", () => {
+    const plan = buildMapLegPlan(stops, true, "walk", () => null);
+    expect(plan.uncached.length).toBeGreaterThan(0);
+    expect(plan.uncached.every((u) => u.key.startsWith("drive:"))).toBe(true);
   });
 
   it("never renders unrouted, excessive-detour, or > 15 km water-jump inter-day legs", () => {

@@ -11,7 +11,7 @@ import { getOnlineSnapshot, subscribeOnline } from "@/lib/map-support";
 import type { Stop } from "../../trip-days";
 import { GoogleRoadMap } from "./GoogleRoadMap/GoogleRoadMap";
 import type { MapFocusStore } from "./map-focus";
-import { buildMapLegPlan } from "./map-legs";
+import { buildMapLegPlan, formatMapDistanceNote } from "./map-legs";
 import { PathStrip } from "./PathStrip/PathStrip";
 import { km, StopList } from "./StopList/StopList";
 import styles from "./MapPanel.module.css";
@@ -82,12 +82,13 @@ export function MapPanel({
   const stopListId = useId();
 
   const road = !all && showRoad && !!mapsKey && stops.length > 0;
+  const effectiveMode: TravelMode = all ? "drive" : travelMode;
 
   const legPlan = useMemo(() => {
     // Keep dependency on routeCacheTick explicit so resolved routes recompute geometries and totals.
     void routeCacheTick;
-    return buildMapLegPlan(stops, all, travelMode, getClientCachedRoute);
-  }, [stops, all, travelMode, routeCacheTick]);
+    return buildMapLegPlan(stops, all, effectiveMode, getClientCachedRoute);
+  }, [stops, all, effectiveMode, routeCacheTick]);
 
   // Fetch uncached street-routing legs in batches of 25 without touching api() write timestamps.
   useEffect(() => {
@@ -106,7 +107,7 @@ export function MapPanel({
             credentials: "same-origin",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              mode: travelMode,
+              mode: effectiveMode,
               legs: chunk.map((item) => ({ from: item.from, to: item.to })),
             }),
             signal: controller.signal,
@@ -135,7 +136,7 @@ export function MapPanel({
       active = false;
       controller.abort();
     };
-  }, [online, road, travelMode, legPlan.uncached]);
+  }, [online, road, effectiveMode, legPlan.uncached]);
 
   // Report routed driving durations up to TripPage for PLAN-8 transfer checks.
   useEffect(() => {
@@ -148,8 +149,7 @@ export function MapPanel({
     }
   }, [legPlan.driveDurations, onRoutedDriveMinutes]);
 
-  const allRouted = legPlan.groundCount > 0 && legPlan.routedCount === legPlan.groundCount;
-  const someRouted = legPlan.routedCount > 0;
+  const distanceNote = formatMapDistanceNote(legPlan, { all, mapMode, travelMode: effectiveMode, formatKm: km });
   const subtitle = road
     ? "Road map · Google"
     : !stops.length
@@ -254,26 +254,9 @@ export function MapPanel({
         ) : (
           <StopList legs={legPlan.stopListLegs} onOpen={onPin} />
         )}
-        {legPlan.totalKm > 0 ? (
+        {distanceNote ? (
           <p className="note" data-map-distance-note>
-            {mapMode === "vector" && allRouted ? (
-              <>
-                {travelMode === "walk" ? "Walking" : "Driving"}: about {km(legPlan.totalKm)}
-                {legPlan.allHaveDuration ? ` · ~${legPlan.totalDurationMin} min total` : ""} by{" "}
-                {travelMode === "walk" ? "footpaths & streets" : "road"} (OpenStreetMap routing). Flights are not
-                counted.
-              </>
-            ) : mapMode === "vector" && someRouted ? (
-              <>
-                About {km(legPlan.totalKm)} across same-day ground legs (routed where available, straight-line
-                otherwise). Flights are not counted.
-              </>
-            ) : (
-              <>
-                About {km(mapMode === "outline" ? legPlan.straightTotalKm : legPlan.totalKm)} in straight lines between
-                stops on the same day. Flights are not counted.
-              </>
-            )}
+            {distanceNote}
           </p>
         ) : null}
         {!all && stops.length ? (

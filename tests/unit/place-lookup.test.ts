@@ -212,6 +212,71 @@ describe("pin relevance and ambiguity", () => {
     });
     const parkingRes = placeMatches([akakaParking], "Akaka Falls State Park, Big Island, Hawaii", destination);
     expect(parkingRes.suggestedIndex).toBeNull();
+
+    // Bare 1-word "Akaka" with result_type: "unknown" must never auto-pin as a landmark.
+    const bareAkaka = venue("Akaka", {
+      county: "Hawaii County",
+      result_type: "unknown",
+      formatted: "Akaka, Hawaii County, HI, United States",
+    });
+    expect(
+      placeMatches([bareAkaka], "Akaka Falls State Park, Big Island, Hawaii", destination).suggestedIndex,
+    ).toBeNull();
+  });
+
+  it("rejects Big Island suburb false positives like Hawaii Kai and never auto-pins islands, suburbs, or districts", () => {
+    const hawaiiKai = venue("Kona Brewing Co", {
+      suburb: "Hawaii Kai",
+      county: "Honolulu County",
+      state: "Hawaii",
+      formatted: "Kona Brewing Co, Hawaii Kai, Honolulu County, HI, United States",
+    });
+    const kailuaKona = venue("Kona Brewing Co", {
+      city: "Kailua-Kona",
+      county: "Hawaii County",
+      state: "Hawaii",
+      formatted: "Kona Brewing Co, Kailua-Kona, Hawaii County, HI, United States",
+    });
+    const konaRes = placeMatches([hawaiiKai, kailuaKona], "Kona Brewing Co, Big Island, Hawaii", destination);
+    expect(konaRes.candidates).toHaveLength(1);
+    expect(konaRes.candidates[0]?.label).toContain("Kailua-Kona");
+    expect(konaRes.suggestedIndex).toBe(0);
+    expect(placeMatches([hawaiiKai], "Kona Brewing Co, Hawaiʻi Island, Hawaii", destination).candidates).toHaveLength(
+      0,
+    );
+
+    // Island aliases never auto-pin regardless of result_type.
+    expect(
+      placeMatches([venue("Oahu", { county: "Honolulu County", result_type: "natural" })], "Oahu, Hawaii", "Hawaii")
+        .suggestedIndex,
+    ).toBeNull();
+    expect(
+      placeMatches(
+        [venue("Big Island", { county: "Hawaii County", result_type: "natural" })],
+        "Big Island, Hawaii",
+        "Hawaii",
+      ).suggestedIndex,
+    ).toBeNull();
+
+    // Towns/suburbs/districts/unknown 1-word places never auto-pin.
+    for (const resultType of ["suburb", "district", "unknown"] as const) {
+      expect(
+        placeMatches(
+          [venue("Hilo", { county: "Hawaii County", result_type: resultType })],
+          "Hilo, Big Island, Hawaii",
+          destination,
+        ).suggestedIndex,
+      ).toBeNull();
+    }
+
+    // Suburb row for a beach query must not auto-pin.
+    expect(
+      placeMatches(
+        [venue("Lanikai", { result_type: "suburb", county: "Honolulu County" })],
+        "Lanikai Beach, Oahu, Hawaii",
+        "Oahu, Hawaii",
+      ).suggestedIndex,
+    ).toBeNull();
   });
 });
 

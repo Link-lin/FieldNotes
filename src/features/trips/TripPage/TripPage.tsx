@@ -251,11 +251,13 @@ export function TripPage({
     if (!canEdit || !placeLookup) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     const dest = trip.destination.trim();
-    const unpinnedKeys = data.items
+    const pendingKeys = data.items
       .filter((item) => item.type !== "flight" && Boolean(item.location?.trim()) && !item.mapUrl && !item.coordinates)
-      .map((item) => `${trip.id}:${item.id}:${item.location!.trim()}:${dest}`);
-    if (!unpinnedKeys.some((key) => !attemptedAutoPinRef.current.has(key))) return;
-    for (const key of unpinnedKeys) attemptedAutoPinRef.current.add(key);
+      .map((item) => `${trip.id}:${item.id}:${item.location!.trim()}:${dest}`)
+      .filter((key) => !attemptedAutoPinRef.current.has(key))
+      .slice(0, 50);
+    if (pendingKeys.length === 0) return;
+    for (const key of pendingKeys) attemptedAutoPinRef.current.add(key);
     void fetch(`/api/trips/${trip.id}/auto-pin`, {
       method: "POST",
       credentials: "same-origin",

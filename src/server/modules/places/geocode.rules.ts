@@ -64,6 +64,50 @@ const ISLAND_ALIASES: Record<string, readonly string[]> = {
   "island of kauai": ["kauai"],
 };
 
+const BIG_ISLAND_ALIASES = new Set([
+  "big island",
+  "the big island",
+  "big island of hawaii",
+  "island of hawaii",
+  "hawaii island",
+]);
+
+const NON_PINNABLE_REGION_NAMES = new Set([
+  ...Object.keys(ISLAND_ALIASES),
+  "molokai",
+  "molokai island",
+  "island of molokai",
+  "lanai",
+  "lanai island",
+  "island of lanai",
+]);
+
+const SUBSET_FEATURE_NOUNS = new Set([
+  "beach",
+  "falls",
+  "park",
+  "lookout",
+  "trail",
+  "bay",
+  "crater",
+  "valley",
+  "gardens",
+  "garden",
+  "harbor",
+  "harbour",
+  "pier",
+  "center",
+  "centre",
+  "point",
+  "cove",
+  "reef",
+  "monument",
+  "volcano",
+  "volcanoes",
+  "observatory",
+  "summit",
+]);
+
 const US_STATE_CODES: Record<string, string> = {
   alabama: "al",
   alaska: "ak",
@@ -122,7 +166,16 @@ const US_STATE_NAMES: Record<string, string> = Object.fromEntries(
   Object.entries(US_STATE_CODES).map(([name, code]) => [code, name]),
 );
 
-const NON_PINNABLE_ADMIN_KINDS = new Set(["county", "state", "country", "city", "postcode", "street"]);
+const NON_PINNABLE_ADMIN_KINDS = new Set([
+  "county",
+  "state",
+  "country",
+  "city",
+  "suburb",
+  "district",
+  "postcode",
+  "street",
+]);
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const split = (value: string) =>
@@ -206,10 +259,14 @@ function containsWords(haystack: string, needle: string): boolean {
 
 function matchesRegion(row: GeocodeRow, region: string): boolean {
   const localKeys = ["city", "suburb", "district", "county"] as const;
-  const aliasNeedles = ISLAND_ALIASES[normalized(region)];
+  const normRegion = normalized(region);
+  const aliasNeedles = ISLAND_ALIASES[normRegion];
   if (aliasNeedles) {
-    const localHay = localKeys.map((key) => text(row[key])).join(" ");
-    return aliasNeedles.some((needle) => containsWords(localHay, needle));
+    // Match Big Island / Hawaiʻi Island strictly against county so Oʻahu suburbs like "Hawaii Kai" never pass.
+    const hay = BIG_ISLAND_ALIASES.has(normRegion)
+      ? text(row.county)
+      : localKeys.map((key) => text(row[key])).join(" ");
+    return aliasNeedles.some((needle) => containsWords(hay, needle));
   }
   // An explicit island qualifier must match local geography, not just the state
   // with the same name (Hawaii Island versus the whole state of Hawaii).
@@ -270,6 +327,7 @@ export function placeMatches(rows: GeocodeRow[], location: string, destination: 
       ].includes(word),
   );
   const address = /^\d/.test(name);
+  const requestedIslandAlias = NON_PINNABLE_REGION_NAMES.has(normalized(name));
   const ranked = rows
     .flatMap((row) => {
       const lat = row.lat,
@@ -294,8 +352,12 @@ export function placeMatches(rows: GeocodeRow[], location: string, destination: 
         ? distinctive.filter((word) => returnedWords.has(word)).length / distinctive.length
         : 0;
       const returnedIsSubset = returnedWords.size > 0 && [...returnedWords].every((w) => nameWordsSet.has(w));
+      const hasFeatureNoun = [...returnedWords].some((w) => SUBSET_FEATURE_NOUNS.has(w));
+      const subsetAllowed = coverage === 1 || (returnedWords.size >= 2 && hasFeatureNoun);
       const effectiveCoverage =
-        !address && distinctive.length > 0 && distinctiveCoverage === 1 && returnedIsSubset ? 1 : coverage;
+        !address && distinctive.length > 0 && distinctiveCoverage === 1 && returnedIsSubset && subsetAllowed
+          ? 1
+          : coverage;
       if (
         effectiveCoverage < 0.6 ||
         (!address && distinctive.length > 0 && !distinctive.some((word) => returnedWords.has(word)))
@@ -310,7 +372,10 @@ export function placeMatches(rows: GeocodeRow[], location: string, destination: 
       const precise = address
         ? kind === "building"
         : ["amenity", "building"].includes(kind) ||
-          (!NON_PINNABLE_ADMIN_KINDS.has(kind) && distinctive.length > 0 && distinctiveCoverage === 1);
+          (!NON_PINNABLE_ADMIN_KINDS.has(kind) &&
+            (kind !== "unknown" || (returnedWords.size >= 2 && hasFeatureNoun)) &&
+            distinctive.length > 0 &&
+            distinctiveCoverage === 1);
       const candidate: PlaceLookupCandidate = {
         label: row.formatted.slice(0, 300),
         latitude: Math.round(lat * 1e5) / 1e5,
@@ -325,6 +390,7 @@ export function placeMatches(rows: GeocodeRow[], location: string, destination: 
           coverage: effectiveCoverage,
           exactName,
           automatic:
+            !requestedIslandAlias &&
             precise &&
             effectiveCoverage === 1 &&
             (address || distinctive.length > 0) &&
