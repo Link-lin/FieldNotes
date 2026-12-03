@@ -11,6 +11,8 @@ import {
   type AiStreamEvent,
   type DirectChangeReceipt,
   type DraftTripState,
+  type NewTripDraftStateDTO,
+  type PersistedNewTripDraft,
   type ProposalOp,
   type TripChatMessageDTO,
   type TripChatStateDTO,
@@ -76,9 +78,13 @@ export type AiChatPanelProps =
       onGmailExpired?: () => void;
       draftTrip: Partial<DraftTripState>;
       draftItems: Array<{ opId: string; item: AiProposedItem }>;
+      draftSnapshot?: PersistedNewTripDraft;
       messages: Array<{ role: "user" | "assistant"; content: string }>;
       onMessagesChange: (messages: Array<{ role: "user" | "assistant"; content: string }>) => void;
       onDraftProposal: (summary: string, ops: ProposalOp[]) => void;
+      activeRun?: ActiveAiRunDTO | null;
+      onActiveRunChange?: (run: ActiveAiRunDTO | null) => void;
+      onSyncDraftFromServer?: (state: NewTripDraftStateDTO) => void;
       onJumpToPlan?: () => void;
     };
 
@@ -289,7 +295,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
       : selfActiveRun?.tripId === tripId
         ? selfActiveRun.value
         : null
-    : null;
+    : (props.activeRun ?? null);
   const privateRun = resolvedActiveRun?.status === "running" && !resolvedActiveRun.canStream ? resolvedActiveRun : null;
   const proposalBadges = useMemo(() => {
     if (!parentPendingProposals || parentPendingProposals.length === 0) return proposalMetaById;
@@ -384,30 +390,28 @@ export function AiChatPanel(props: AiChatPanelProps) {
   }
 
   async function stopStreaming() {
-    if (!isTripMode) {
-      abortRef.current?.abort();
-      focusComposerOrClose();
-      return;
-    }
     if (cancelling) return;
     setCancelling(true);
     isCancelledRef.current = true;
-    props.onRunCancelled?.();
+    if (isTripMode) props.onRunCancelled?.();
     try {
       let targetRunId = currentRunIdRef.current ?? resolvedActiveRun?.id ?? null;
       if (!targetRunId) {
-        const stateRes = await api<TripChatStateDTO>("GET", `/api/trips/${props.tripId}/chat`);
-        if (stateRes.ok) {
-          targetRunId = stateRes.data.activeRun?.id ?? null;
+        if (isTripMode) {
+          const stateRes = await api<TripChatStateDTO>("GET", `/api/trips/${props.tripId}/chat`);
+          if (stateRes.ok) targetRunId = stateRes.data.activeRun?.id ?? null;
+        } else {
+          const stateRes = await api<NewTripDraftStateDTO>("GET", "/api/ai/draft");
+          if (stateRes.ok) targetRunId = stateRes.data.activeRun?.id ?? null;
         }
       }
       abortRef.current?.abort();
       abortRef.current = null;
       if (targetRunId) {
-        const cancelRes = await api<{ cancelled: boolean; runId: string }>(
-          "POST",
-          `/api/trips/${props.tripId}/chat/runs/${targetRunId}/cancel`,
-        );
+        const cancelUrl = isTripMode
+          ? `/api/trips/${props.tripId}/chat/runs/${encodeURIComponent(targetRunId)}/cancel`
+          : `/api/ai/chat/draft/runs/${encodeURIComponent(targetRunId)}/cancel`;
+        const cancelRes = await api<{ cancelled: boolean; runId: string }>("POST", cancelUrl);
         if (!cancelRes.ok && !unmountedRef.current) {
           setErrorState({ message: cancelRes.message });
         }
@@ -421,9 +425,13 @@ export function AiChatPanel(props: AiChatPanelProps) {
         setToolSteps([]);
         setLiveReceipts([]);
         setLiveProposal(null);
-        setSelfActiveRun({ tripId: props.tripId, value: null });
-        props.onActiveRunChange?.(null);
-        props.onRefreshTrip?.();
+        if (props.mode === "trip") {
+          setSelfActiveRun({ tripId: props.tripId, value: null });
+          props.onActiveRunChange?.(null);
+          props.onRefreshTrip?.();
+        } else {
+          props.onActiveRunChange?.(null);
+        }
       }
     } finally {
       if (!unmountedRef.current) {
@@ -680,7 +688,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
     attachToActiveRunRef.current = attachToActiveRun;
   });
 
-  // Auto-reconnect to any streamable active run when opening/mounting in trip mode.
+  // Auto-reconnect to any streamable active run when opening/mounting in trip or draft mode.
   const activeRunId = resolvedActiveRun?.id ?? null;
   const activeRunStatus = resolvedActiveRun?.status ?? null;
   const activeRunCanStream = resolvedActiveRun?.canStream ?? false;
@@ -690,6 +698,119 @@ export function AiChatPanel(props: AiChatPanelProps) {
     if (streamingRef.current || attachedRunIdRef.current === activeRunId || isCancelledRef.current) return;
     void attachToActiveRunRef.current(resolvedActiveRun!);
   }, [isTripMode, tripId, loadingHistory, activeRunId, activeRunStatus, activeRunCanStream, resolvedActiveRun]);
+
+  async function reloadDraftStateFromServer(): Promise<NewTripDraftStateDTO | null> {
+    if (props.mode !== "draft" || unmountedRef.current) return null;
+    const stateRes = await api<NewTripDraftStateDTO>("GET", "/api/ai/draft");
+    if (unmountedRef.current || !stateRes.ok) return null;
+    props.onSyncDraftFromServer?.(stateRes.data);
+    return stateRes.data;
+  }
+
+  async function attachToDraftActiveRun(run: ActiveAiRunDTO) {
+    if (props.mode !== "draft" || streamingRef.current || attachedRunIdRef.current === run.id) return;
+    if (unmountedRef.current) return;
+
+    attachedRunIdRef.current = run.id;
+    currentRunIdRef.current = run.id;
+    setErrorState(null);
+    setConfirmClear(false);
+    setStreaming(true);
+    streamingRef.current = true;
+    setStreamingText("");
+    setToolSteps([]);
+    setLiveReceipts([]);
+    setLiveProposal(null);
+    stickToBottomRef.current = true;
+
+    const draftTurn = {
+      text: "",
+      proposal: null as ProposalBadge | null,
+      gotDone: false,
+      gotCancelled: false,
+      gotError: false,
+    };
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const res = await streamAiRun(`/api/ai/chat/draft/stream?runId=${encodeURIComponent(run.id)}`, {
+      signal: controller.signal,
+      onEvent: (event) => {
+        if (props.mode !== "draft" || unmountedRef.current) return;
+        if (event.type === "run_started") {
+          currentRunIdRef.current = event.runId;
+          attachedRunIdRef.current = event.runId;
+        } else if (event.type === "token") {
+          draftTurn.text += event.text;
+          setStreamingText(draftTurn.text);
+          setToolSteps((prev) => (prev.some((s) => !s.done) ? prev.map((s) => ({ ...s, done: true })) : prev));
+        } else if (event.type === "tool_status") {
+          setToolSteps((prev) => appendToolStep(prev, event));
+        } else if (event.type === "draft_proposal") {
+          const badge: ProposalBadge = { summary: event.summary, count: event.ops.length };
+          draftTurn.proposal = badge;
+          setLiveProposal(badge);
+          props.onDraftProposal(event.summary, event.ops);
+        } else if (event.type === "done") {
+          draftTurn.gotDone = true;
+          currentRunIdRef.current = null;
+          attachedRunIdRef.current = null;
+        } else if (event.type === "gmail_expired") {
+          setExpiredMidTurn(event.message);
+          props.onGmailExpired?.();
+        } else if (event.type === "cancelled") {
+          draftTurn.gotCancelled = true;
+          currentRunIdRef.current = null;
+          attachedRunIdRef.current = null;
+          props.onActiveRunChange?.(null);
+        } else if (event.type === "error") {
+          draftTurn.gotError = true;
+          currentRunIdRef.current = null;
+          attachedRunIdRef.current = null;
+          props.onActiveRunChange?.(null);
+          setErrorState({ message: event.message });
+        }
+      },
+    });
+
+    if (unmountedRef.current) return;
+    if (abortRef.current === controller) abortRef.current = null;
+
+    if (draftTurn.gotDone || (res.ok && res.ended)) {
+      const synced = await reloadDraftStateFromServer();
+      if (unmountedRef.current) return;
+      if (!synced) props.onActiveRunChange?.(null);
+    }
+
+    streamingRef.current = false;
+    attachedRunIdRef.current = null;
+    currentRunIdRef.current = null;
+    setStreaming(false);
+    setToolSteps([]);
+    setStreamingText("");
+    setLiveProposal(null);
+
+    if (draftTurn.gotDone || (res.ok && res.ended)) {
+      return;
+    }
+    if (!res.ok && !res.aborted) {
+      props.onActiveRunChange?.(null);
+      setErrorState({ message: res.message });
+    }
+  }
+
+  const attachToDraftRunRef = useRef(attachToDraftActiveRun);
+  useEffect(() => {
+    attachToDraftRunRef.current = attachToDraftActiveRun;
+  });
+
+  useEffect(() => {
+    if (isTripMode) return;
+    if (activeRunStatus !== "running" || !activeRunId) return;
+    if (streamingRef.current || attachedRunIdRef.current === activeRunId || isCancelledRef.current) return;
+    void attachToDraftRunRef.current(resolvedActiveRun!);
+  }, [isTripMode, activeRunId, activeRunStatus, resolvedActiveRun]);
 
   async function sendPrompt(rawText: string, explicitContext?: AiChatContext | null) {
     const text = rawText.trim();
@@ -818,6 +939,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
       text: "",
       proposal: null as ProposalBadge | null,
       gotDone: false,
+      gotCancelled: false,
       gotError: false,
     };
 
@@ -829,11 +951,25 @@ export function AiChatPanel(props: AiChatPanelProps) {
           .map((m) => ({ role: m.role, content: clampChatContent(m.content) })),
         draftTrip: sanitizeDraftTrip(props.draftTrip),
         draftItems: props.draftItems.slice(0, MAX_DRAFT_ITEMS),
+        ...(props.draftSnapshot ? { draftSnapshot: props.draftSnapshot } : {}),
       },
       {
         signal: controller.signal,
         onEvent: (event) => {
-          if (event.type === "token") {
+          if (props.mode !== "draft" || unmountedRef.current) return;
+          if (event.type === "run_started") {
+            currentRunIdRef.current = event.runId;
+            attachedRunIdRef.current = event.runId;
+            props.onActiveRunChange?.({
+              id: event.runId,
+              status: "running",
+              currentStep: null,
+              currentDetail: null,
+              startedAt: nowIso(),
+              canStream: true,
+              canCancel: true,
+            });
+          } else if (event.type === "token") {
             draftTurn.text += event.text;
             setStreamingText(draftTurn.text);
             setToolSteps((prev) => (prev.some((s) => !s.done) ? prev.map((s) => ({ ...s, done: true })) : prev));
@@ -846,6 +982,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
             props.onDraftProposal(event.summary, event.ops);
           } else if (event.type === "done") {
             draftTurn.gotDone = true;
+            currentRunIdRef.current = null;
+            attachedRunIdRef.current = null;
+            props.onActiveRunChange?.(null);
             const content = clampChatContent(
               event.message.content || draftTurn.text || (draftTurn.proposal ? draftTurn.proposal.summary : ""),
             );
@@ -861,24 +1000,57 @@ export function AiChatPanel(props: AiChatPanelProps) {
           } else if (event.type === "gmail_expired") {
             setExpiredMidTurn(event.message);
             props.onGmailExpired?.();
+          } else if (event.type === "cancelled") {
+            draftTurn.gotCancelled = true;
+            currentRunIdRef.current = null;
+            attachedRunIdRef.current = null;
+            props.onActiveRunChange?.(null);
+            setStreamingText("");
+            setToolSteps([]);
+            setLiveProposal(null);
           } else if (event.type === "error") {
             draftTurn.gotError = true;
+            currentRunIdRef.current = null;
+            attachedRunIdRef.current = null;
+            props.onActiveRunChange?.(null);
             setErrorState({ message: event.message, retryPrompt: bounded });
           }
         },
       },
     );
 
+    // Unmount / navigation only detaches the browser SSE listener; never clobber server run state.
+    if (unmountedRef.current) return;
+
     if (abortRef.current === controller) abortRef.current = null;
     streamingRef.current = false;
+    currentRunIdRef.current = null;
+    attachedRunIdRef.current = null;
     setStreaming(false);
     setToolSteps([]);
+
+    if (!res.ok && !res.aborted && res.status === 409 && res.code === "ai_run_in_progress") {
+      props.onMessagesChange(previousMessages);
+      setStreamingText("");
+      setLiveProposal(null);
+      setInput((prev) => (prev.trim() ? prev : text));
+      requestAnimationFrame(() => resizeTextarea());
+      setConflictNotice("The AI Planner is already working on your draft — your message was kept in the box below.");
+      const state = await reloadDraftStateFromServer();
+      if (state?.activeRun && state.activeRun.canStream) {
+        void attachToDraftRunRef.current(state.activeRun);
+      }
+      return;
+    }
 
     const hasPartial = Boolean(draftTurn.text.trim() || draftTurn.proposal);
     if (!res.ok && !res.aborted) {
       if (!hasPartial) props.onMessagesChange(previousMessages);
+      props.onActiveRunChange?.(null);
       setErrorState({ message: res.message, retryPrompt: bounded });
-    } else if (!draftTurn.gotDone && hasPartial) {
+    } else if (draftTurn.gotCancelled || isCancelledRef.current) {
+      // Explicit Stop already handled cancel & state cleanup cleanly.
+    } else if (!draftTurn.gotDone && (res.ok || !res.aborted) && hasPartial) {
       const assistantIndex = nextMessages.length;
       if (draftTurn.proposal) {
         const savedBadge = draftTurn.proposal;
@@ -1446,9 +1618,11 @@ export function AiChatPanel(props: AiChatPanelProps) {
           </div>
         ) : null}
 
-        {streaming && isTripMode ? (
+        {streaming ? (
           <p className={styles.backgroundNote} data-ai-background-note>
-            Runs in the background — safe to close this panel.
+            {isTripMode
+              ? "Runs in the background — safe to close this panel."
+              : "Runs in the background — safe to leave this page."}
           </p>
         ) : null}
 

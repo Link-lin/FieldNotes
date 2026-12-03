@@ -3,6 +3,7 @@ import {
   aiItemPatchSchema,
   aiProposedItemSchema,
   aiStreamEventSchema,
+  applyProposalOpsToDraftState,
   applyProposalRequestSchema,
   dismissProposalRequestSchema,
   draftChatRequestSchema,
@@ -11,6 +12,7 @@ import {
   MAX_DRAFT_ITEMS,
   MAX_INITIAL_ITEMS,
   MAX_INITIAL_MESSAGES,
+  persistedNewTripDraftSchema,
   proposalOpSchema,
   proposedItemToItemInput,
   tripChatPostSchema,
@@ -375,6 +377,26 @@ describe("chat, proposal action, and SSE schemas", () => {
         override: { patch: { bookingStatus: "Booked" } },
       }).success,
     ).toBe(false);
+
+    // GMAIL-8: recordPaid boolean override allowed alone or alongside item/patch, rejected with tripDetails
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-1",
+        override: { recordPaid: true },
+      }).success,
+    ).toBe(true);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-1",
+        override: { item: validActivity, recordPaid: true },
+      }).success,
+    ).toBe(true);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-3",
+        override: { tripDetails: { title: "Kyoto" }, recordPaid: true },
+      }).success,
+    ).toBe(false);
   });
 
   it("validates every AiStreamEvent variant", () => {
@@ -491,5 +513,82 @@ describe("createTripSchema backwards compatibility & AI initial payloads (CHAT-1
         initialMessages: Array.from({ length: MAX_INITIAL_MESSAGES + 1 }, () => ({ role: "user", content: "hi" })),
       }).success,
     ).toBe(false);
+  });
+
+  it("validates persistedNewTripDraftSchema and applies staged draft ops preserving touched fields", () => {
+    const parsedActivity = aiProposedItemSchema.parse(validActivity);
+    const baseDraft = persistedNewTripDraftSchema.parse({
+      title: "My Kyoto Plan",
+      destination: "",
+      startDate: "2026-04-10",
+      endDate: "",
+      chosenZone: "UTC",
+      zoneTouched: false,
+      place: null,
+      budgetAmount: "",
+      budgetCurrency: "USD",
+      touchedFields: ["title", "startDate"],
+      proposedDetails: null,
+      draftItems: [
+        {
+          clientId: "op-existing",
+          item: parsedActivity,
+        },
+      ],
+      messages: [{ role: "user", content: "Plan Kyoto" }],
+    });
+
+    const next = applyProposalOpsToDraftState(baseDraft, "Update Kyoto draft", [
+      {
+        kind: "set_trip_details",
+        opId: "op-details",
+        status: "pending",
+        title: "Spring in Kyoto",
+        destination: "Kyoto, Japan",
+        startDate: "2026-04-12",
+        endDate: "2026-04-18",
+        timeZone: "Asia/Tokyo",
+        budget: { amount: "2500.00", currency: "USD" },
+      },
+      {
+        kind: "add_item",
+        opId: "op-existing",
+        status: "pending",
+        item: { ...parsedActivity, title: "Fushimi Inari Dawn Walk" },
+      },
+      {
+        kind: "add_item",
+        opId: "op-new",
+        status: "pending",
+        item: { ...parsedActivity, title: "Kiyomizu-dera" },
+      },
+      {
+        kind: "delete_item",
+        opId: "op-del",
+        status: "pending",
+        itemId: "op-new",
+        itemTitle: "Kiyomizu-dera",
+        baseVersion: 1,
+      },
+    ]);
+
+    // Untouched or blank fields auto-fill cleanly
+    expect(next.destination).toBe("Kyoto, Japan");
+    expect(next.endDate).toBe("2026-04-18");
+    expect(next.chosenZone).toBe("Asia/Tokyo");
+    expect(next.budgetAmount).toBe("2500");
+
+    // Touched non-empty fields stay intact and route conflicts into proposedDetails
+    expect(next.title).toBe("My Kyoto Plan");
+    expect(next.startDate).toBe("2026-04-10");
+    expect(next.proposedDetails).toEqual({
+      summary: "Update Kyoto draft",
+      title: "Spring in Kyoto",
+      startDate: "2026-04-12",
+    });
+
+    // Dedupes matching opId and honors delete_item
+    expect(next.draftItems).toHaveLength(1);
+    expect(next.draftItems[0]?.item.title).toBe("Fushimi Inari Dawn Walk");
   });
 });

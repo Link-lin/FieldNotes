@@ -131,6 +131,7 @@ export function ProposedCard({
   onDismiss,
 }: CardProps) {
   const [editing, setEditing] = useState(false);
+  const [recordPaid, setRecordPaid] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const editBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -151,11 +152,12 @@ export function ProposedCard({
     requestAnimationFrame(() => editBtnRef.current?.focus());
   }
 
-  async function saveAndApply(edited: AiProposedItem, nextVerified?: EmailVerifiedBooking) {
+  async function saveAndApply(edited: AiProposedItem, nextVerified?: EmailVerifiedBooking, nextRecordPaid?: boolean) {
     setServerError(null);
     const err = await onApply(proposalId, op.opId, {
       item: edited,
       ...(emailEvidence && nextVerified !== undefined ? { emailVerifiedBooking: nextVerified } : {}),
+      ...(emailEvidence && nextRecordPaid ? { recordPaid: true } : {}),
     });
     if (typeof err === "string" && err) {
       setServerError(err);
@@ -176,7 +178,7 @@ export function ProposedCard({
               variant="fill"
               className={styles.compactBtn}
               disabled={busy}
-              onClick={() => void onApply(proposalId, op.opId)}
+              onClick={() => void onApply(proposalId, op.opId, recordPaid ? { recordPaid: true } : undefined)}
               aria-label={`Apply proposed event ${item.title}`}
               data-proposed-apply={op.opId}
             >
@@ -219,6 +221,8 @@ export function ProposedCard({
           item={item}
           emailVerified={Boolean(emailEvidence)}
           initialEmailVerifiedBooking={emailVerifiedBooking}
+          canRecordPaid={true}
+          initialRecordPaid={recordPaid}
           recentCurrencies={recentCurrencies}
           fallbackCurrency={defaultCurrency}
           submitLabel="Save & Apply"
@@ -291,6 +295,19 @@ export function ProposedCard({
 
           {item.notes ? <p className={styles.notes}>{item.notes}</p> : null}
 
+          {isConfirmedQuote && item.plannedPrice !== null ? (
+            <label className={styles.recordPaidRow}>
+              <input
+                type="checkbox"
+                checked={recordPaid}
+                disabled={busy}
+                onChange={(e) => setRecordPaid(e.target.checked)}
+                data-proposed-record-paid={op.opId}
+              />
+              <span>Also record {formatMoney(item.plannedPrice.amount, item.plannedPrice.currency)} as paid</span>
+            </label>
+          ) : null}
+
           {isSharedTrip && emailEvidence ? (
             <p className={styles.sharedNote} data-card-shared-caution>
               <WarnIcon />
@@ -331,12 +348,14 @@ export function ProposedEditOverlay({
   onDismiss,
 }: EditOverlayProps) {
   const [editing, setEditing] = useState(false);
+  const [recordPaid, setRecordPaid] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const editBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const { emailEvidence, emailVerifiedBooking } = op;
   const isBookedFromEmail = Boolean(emailEvidence && emailVerifiedBooking?.bookingStatus === "booked");
   const isConfirmedQuote = Boolean(emailEvidence && emailVerifiedBooking?.priceLabel === "quote");
+  const effectivePrice = op.patch.plannedPrice !== undefined ? op.patch.plannedPrice : item.plannedPrice;
   const verifiedRef = emailEvidence ? (emailVerifiedBooking?.confirmationRef ?? null) : null;
   const addedLinks = op.patch.links ?? [];
 
@@ -351,7 +370,7 @@ export function ProposedEditOverlay({
     requestAnimationFrame(() => editBtnRef.current?.focus());
   }
 
-  async function saveAndApply(edited: AiProposedItem, nextVerified?: EmailVerifiedBooking) {
+  async function saveAndApply(edited: AiProposedItem, nextVerified?: EmailVerifiedBooking, nextRecordPaid?: boolean) {
     setServerError(null);
     const patch = buildPatchFromEditedItem(item, edited);
     const hasVerified = Boolean(
@@ -361,13 +380,14 @@ export function ProposedEditOverlay({
         nextVerified.priceLabel !== undefined ||
         nextVerified.confirmationRef !== undefined),
     );
-    if (Object.keys(patch).length === 0 && !hasVerified) {
+    if (Object.keys(patch).length === 0 && !hasVerified && !nextRecordPaid) {
       setServerError("Change at least one field, or click Cancel.");
       return;
     }
     const err = await onApply(proposalId, op.opId, {
-      patch,
+      ...(Object.keys(patch).length > 0 || hasVerified ? { patch } : {}),
       ...(emailEvidence && nextVerified !== undefined ? { emailVerifiedBooking: nextVerified } : {}),
+      ...(emailEvidence && nextRecordPaid ? { recordPaid: true } : {}),
     });
     if (typeof err === "string" && err) {
       setServerError(err);
@@ -389,7 +409,7 @@ export function ProposedEditOverlay({
               variant="fill"
               className={styles.compactBtn}
               disabled={busy}
-              onClick={() => void onApply(proposalId, op.opId)}
+              onClick={() => void onApply(proposalId, op.opId, recordPaid ? { recordPaid: true } : undefined)}
               aria-label={`Apply proposed edit to ${op.itemTitle}`}
               data-proposed-apply={op.opId}
             >
@@ -434,6 +454,8 @@ export function ProposedEditOverlay({
           lockType={item.type === "flight"}
           emailVerified={Boolean(emailEvidence)}
           initialEmailVerifiedBooking={emailVerifiedBooking}
+          canRecordPaid={item.paidPrice === null}
+          initialRecordPaid={recordPaid}
           recentCurrencies={recentCurrencies}
           fallbackCurrency={defaultCurrency}
           submitLabel="Save & Apply"
@@ -476,6 +498,18 @@ export function ProposedEditOverlay({
               </li>
             ))}
           </ul>
+          {isConfirmedQuote && effectivePrice !== null && item.paidPrice === null ? (
+            <label className={styles.recordPaidRow}>
+              <input
+                type="checkbox"
+                checked={recordPaid}
+                disabled={busy}
+                onChange={(e) => setRecordPaid(e.target.checked)}
+                data-proposed-record-paid={op.opId}
+              />
+              <span>Also record {formatMoney(effectivePrice.amount, effectivePrice.currency)} as paid</span>
+            </label>
+          ) : null}
           {isSharedTrip && emailEvidence ? (
             <p className={styles.sharedNote} data-card-shared-caution>
               <WarnIcon />

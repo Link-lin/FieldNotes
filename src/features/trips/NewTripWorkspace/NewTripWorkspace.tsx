@@ -7,8 +7,11 @@ import {
   MAX_CHAT_MESSAGE_CHARS,
   MAX_INITIAL_ITEMS,
   MAX_INITIAL_MESSAGES,
+  type ActiveAiRunDTO,
   type AiMoney,
   type DraftTripState,
+  type NewTripDraftStateDTO,
+  type PersistedNewTripDraft,
   type ProposalOp,
   type SetTripDetailsOp,
 } from "@/shared/ai-chat";
@@ -41,6 +44,7 @@ type Props = {
   recentCurrencies: string[];
   initialGmailStatus?: GmailConnectionState;
   initialGmailBanner?: GmailBannerStatus | null;
+  initialDraftState?: NewTripDraftStateDTO | null;
 };
 
 type MobilePane = "plan" | "chat";
@@ -85,22 +89,25 @@ function mergeProposedDetails(
 }
 
 /**
- * Unified `/trips/new` split workspace (`CHAT-1`):
+ * Unified `/trips/new` split workspace (`CHAT-1`, `CHAT-10`):
  * manual trip form + live AI-proposed itinerary preview on the left, docked AI Planner chat on the right,
  * and a top SegmentedControl switcher on tablet/phone (`<= 1060 px`).
- * Nothing is written to PostgreSQL until the owner clicks Create trip.
+ * Draft edits and background AI runs persist per-owner in `user_trip_drafts` until Create trip or Start over.
  */
 export function NewTripWorkspace({
   aiConfigured,
   recentCurrencies,
   initialGmailStatus = "disconnected",
   initialGmailBanner = null,
+  initialDraftState = null,
 }: Props) {
   const router = useRouter();
   const toast = useToast();
   const formId = useId();
   const deviceZone = useClientValue(browserZone, "UTC");
   const [gmailStatus, setGmailStatus] = useState<GmailConnectionState>(initialGmailStatus);
+
+  const initDraft = initialDraftState?.draft ?? null;
 
   const handledGmailBannerRef = useRef<string | null>(null);
   useEffect(() => {
@@ -120,30 +127,55 @@ export function NewTripWorkspace({
     }
   }, [initialGmailBanner, router, toast]);
 
-  const [title, setTitle] = useState("");
-  const [destination, setDestination] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [chosenZone, setChosenZone] = useState<string | null>(null);
-  const [zoneTouched, setZoneTouched] = useState(false);
-  const [place, setPlace] = useState<PlaceDTO | null>(null);
-  const [budgetAmount, setBudgetAmount] = useState("");
-  const [budgetCurrency, setBudgetCurrency] = useState(() => defaultCurrency(recentCurrencies));
+  const [title, setTitle] = useState(() => initDraft?.title ?? "");
+  const [destination, setDestination] = useState(() => initDraft?.destination ?? "");
+  const [startDate, setStartDate] = useState(() => initDraft?.startDate ?? "");
+  const [endDate, setEndDate] = useState(() => initDraft?.endDate ?? "");
+  const [chosenZone, setChosenZone] = useState<string | null>(() => initDraft?.chosenZone ?? null);
+  const [zoneTouched, setZoneTouched] = useState(() => initDraft?.zoneTouched ?? false);
+  const [place, setPlace] = useState<PlaceDTO | null>(() => initDraft?.place ?? null);
+  const [budgetAmount, setBudgetAmount] = useState(() => initDraft?.budgetAmount ?? "");
+  const [budgetCurrency, setBudgetCurrency] = useState(
+    () => initDraft?.budgetCurrency || defaultCurrency(recentCurrencies),
+  );
 
-  const [messages, setMessages] = useState<Array<{ role: "user" | "assistant"; content: string }>>([]);
-  const [proposedDetails, setProposedDetails] = useState<ProposedTripDetails | null>(null);
+  const [messages, setMessages] = useState<Array<{ role: "user" | "assistant"; content: string }>>(
+    () => initDraft?.messages ?? [],
+  );
+  const [proposedDetails, setProposedDetails] = useState<ProposedTripDetails | null>(
+    () => initDraft?.proposedDetails ?? null,
+  );
   const [aiFillBackup, setAiFillBackup] = useState<AiFillBackup | null>(null);
-  const [draftItems, setDraftItems] = useState<DraftItemEntry[]>([]);
+  const [draftItems, setDraftItems] = useState<DraftItemEntry[]>(
+    () => initDraft?.draftItems.map((d) => ({ opId: d.clientId, item: d.item })) ?? [],
+  );
+  const [activeDraftRun, setActiveDraftRun] = useState<ActiveAiRunDTO | null>(
+    () => initialDraftState?.activeRun ?? null,
+  );
   const [mobilePane, setMobilePane] = useState<MobilePane>("plan");
 
   const [errors, setErrors] = useState<FieldError[]>([]);
   const [formMessage, setFormMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [dirtyLocal, setDirtyLocal] = useState(false);
+  const [localEditSeq, setLocalEditSeq] = useState(0);
+  const [touchedFields, setTouchedFields] = useState<DetailField[]>(() => initDraft?.touchedFields ?? []);
 
   const submittedRef = useRef(false);
-  const keepEditingRef = useRef<HTMLButtonElement | null>(null);
-  const touchedFieldsRef = useRef<Set<DetailField>>(new Set());
+  const dirtyLocalRef = useRef(false);
+  const localEditSeqRef = useRef(0);
+  const keepDraftBtnRef = useRef<HTMLButtonElement | null>(null);
+  const resetBtnRef = useRef<HTMLButtonElement | null>(null);
+  const touchedFieldsRef = useRef<Set<DetailField>>(new Set(initDraft?.touchedFields ?? []));
+
+  const markLocalDirty = useCallback(() => {
+    dirtyLocalRef.current = true;
+    localEditSeqRef.current += 1;
+    setDirtyLocal(true);
+    setLocalEditSeq(localEditSeqRef.current);
+  }, []);
 
   const timeZone = chosenZone ?? deviceZone;
   const formStateRef = useRef({
@@ -172,7 +204,10 @@ export function NewTripWorkspace({
   });
 
   const markTouched = useCallback((field: DetailField) => {
-    touchedFieldsRef.current.add(field);
+    if (!touchedFieldsRef.current.has(field)) {
+      touchedFieldsRef.current.add(field);
+      setTouchedFields((prev) => (prev.includes(field) ? prev : [...prev, field]));
+    }
   }, []);
   const hasDraft = Boolean(
     title.trim() ||
@@ -186,20 +221,100 @@ export function NewTripWorkspace({
     messages.length > 0,
   );
 
-  // Warn on tab close or reload if the owner has unsaved trip fields, draft stops, or chat messages.
+  const currentPersistedDraft = useMemo<PersistedNewTripDraft>(
+    () => ({
+      title,
+      destination,
+      startDate,
+      endDate,
+      chosenZone,
+      zoneTouched,
+      place,
+      budgetAmount,
+      budgetCurrency,
+      touchedFields,
+      proposedDetails,
+      draftItems: draftItems.slice(0, MAX_INITIAL_ITEMS).map((d) => ({ clientId: d.opId, item: d.item })),
+      messages: messages
+        .map((m) => ({ role: m.role, content: m.content.trim().slice(0, MAX_CHAT_MESSAGE_CHARS) }))
+        .filter((m) => m.content.length > 0)
+        .slice(-MAX_INITIAL_MESSAGES),
+    }),
+    [
+      title,
+      destination,
+      startDate,
+      endDate,
+      chosenZone,
+      zoneTouched,
+      place,
+      budgetAmount,
+      budgetCurrency,
+      touchedFields,
+      proposedDetails,
+      draftItems,
+      messages,
+    ],
+  );
+
+  // Debounced auto-save of manual edits to `PUT /api/ai/draft` (`500 ms`).
+  // Server `saveNewTripDraftState` merges form edits safely with any in-flight `draft_ai_runs` messages/items.
   useEffect(() => {
-    if (!hasDraft || submitting) return;
+    if (localEditSeq === 0 || !hasDraft || submitting || submittedRef.current) return;
+    const seq = localEditSeq;
+    const timer = window.setTimeout(() => {
+      void api<NewTripDraftStateDTO>("PUT", "/api/ai/draft", currentPersistedDraft).then((res) => {
+        if (res.ok && localEditSeqRef.current === seq) {
+          dirtyLocalRef.current = false;
+          setDirtyLocal(false);
+        }
+      });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [localEditSeq, hasDraft, submitting, currentPersistedDraft]);
+
+  // Warn on tab close/reload only while local edits are still waiting to flush to `PUT /api/ai/draft`.
+  useEffect(() => {
+    if (!dirtyLocal || submitting) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (submittedRef.current) return;
+      if (submittedRef.current || !dirtyLocalRef.current) return;
       e.preventDefault();
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [hasDraft, submitting]);
+  }, [dirtyLocal, submitting]);
 
   useEffect(() => {
-    if (confirmLeave) keepEditingRef.current?.focus();
-  }, [confirmLeave]);
+    if (confirmReset) keepDraftBtnRef.current?.focus();
+  }, [confirmReset]);
+
+  const handleSyncDraftFromServer = useCallback(
+    (state: NewTripDraftStateDTO) => {
+      setActiveDraftRun(state.activeRun);
+      if (!state.draft) return;
+      const d = state.draft;
+      // Preserve unsaved local edits if the user typed while a background run sync completed.
+      if (!dirtyLocalRef.current) {
+        setTitle(d.title);
+        setDestination(d.destination);
+        setStartDate(d.startDate);
+        setEndDate(d.endDate);
+        setChosenZone(d.chosenZone);
+        setZoneTouched(d.zoneTouched);
+        setPlace(d.place ?? null);
+        setBudgetAmount(d.budgetAmount);
+        setBudgetCurrency(d.budgetCurrency || defaultCurrency(recentCurrencies));
+        touchedFieldsRef.current = new Set(d.touchedFields);
+        setTouchedFields(d.touchedFields);
+        setProposedDetails(d.proposedDetails);
+        setDraftItems(d.draftItems.map((entry) => ({ opId: entry.clientId, item: entry.item })));
+        dirtyLocalRef.current = false;
+        setDirtyLocal(false);
+      }
+      setMessages(d.messages);
+    },
+    [recentCurrencies],
+  );
 
   const draftTrip: Partial<DraftTripState> = useMemo(() => {
     const trimmedBudget = budgetAmount.trim();
@@ -360,6 +475,7 @@ export function NewTripWorkspace({
       if (aiFillBackup.budgetCurrency) setBudgetCurrency(aiFillBackup.budgetCurrency);
     }
     setAiFillBackup(null);
+    markLocalDirty();
     toast({ message: "Reverted AI-filled trip details.", quiet: true });
   }
 
@@ -387,6 +503,7 @@ export function NewTripWorkspace({
     setProposedDetails(null);
     setErrors([]);
     setFormMessage(null);
+    markLocalDirty();
     toast({ message: "Applied AI trip details.", quiet: true });
   }
 
@@ -413,6 +530,7 @@ export function NewTripWorkspace({
       budget: budgetAmount.trim() ? { amount: budgetAmount.trim(), currency: budgetCurrency } : null,
       ...(draftItems.length > 0 ? { initialItems: draftItems.slice(0, MAX_INITIAL_ITEMS).map((d) => d.item) } : {}),
       ...(cleanedMessages.length > 0 ? { initialMessages: cleanedMessages } : {}),
+      clearSavedDraft: true,
     };
 
     const parsed = createTripSchema.safeParse(payload);
@@ -446,10 +564,49 @@ export function NewTripWorkspace({
     requestAnimationFrame(() => document.getElementById(first ? `ntw-${first}` : "ntw-form-error")?.focus());
   }
 
-  function handleBackClick(e: React.MouseEvent<HTMLAnchorElement>) {
-    if (!hasDraft || submitting) return;
+  async function handleBackClick(e: React.MouseEvent<HTMLAnchorElement>) {
+    if (submitting || !dirtyLocalRef.current || !hasDraft) return;
     e.preventDefault();
-    setConfirmLeave(true);
+    await api<NewTripDraftStateDTO>("PUT", "/api/ai/draft", currentPersistedDraft);
+    dirtyLocalRef.current = false;
+    setDirtyLocal(false);
+    router.push("/");
+  }
+
+  async function handleConfirmReset() {
+    if (resetting || submitting) return;
+    setResetting(true);
+    const res = await api<void>("DELETE", "/api/ai/draft");
+    setResetting(false);
+    if (!res.ok) {
+      toast({ message: res.message });
+      return;
+    }
+    setConfirmReset(false);
+    setTitle("");
+    setDestination("");
+    setStartDate("");
+    setEndDate("");
+    setChosenZone(null);
+    setZoneTouched(false);
+    setPlace(null);
+    setBudgetAmount("");
+    setBudgetCurrency(defaultCurrency(recentCurrencies));
+    touchedFieldsRef.current = new Set();
+    setTouchedFields([]);
+    setProposedDetails(null);
+    setAiFillBackup(null);
+    setDraftItems([]);
+    setMessages([]);
+    setActiveDraftRun(null);
+    setErrors([]);
+    setFormMessage(null);
+    dirtyLocalRef.current = false;
+    localEditSeqRef.current = 0;
+    setDirtyLocal(false);
+    setLocalEditSeq(0);
+    toast({ message: "Cleared new trip draft.", quiet: true });
+    requestAnimationFrame(() => document.getElementById("ntw-title")?.focus());
   }
 
   const handleJumpToPlan = useCallback(() => {
@@ -502,7 +659,15 @@ export function NewTripWorkspace({
                 </span>
               ),
             },
-            { value: "chat", label: "AI Chat" },
+            {
+              value: "chat",
+              label: (
+                <span className={styles.tabLabel}>
+                  <span>AI Chat</span>
+                  {activeDraftRun ? <span className={styles.tabRunningDot} aria-label="AI running" /> : null}
+                </span>
+              ),
+            },
           ]}
         />
       </div>
@@ -511,35 +676,69 @@ export function NewTripWorkspace({
         <div className={styles.planScroll}>
           <div className={styles.planInner}>
             <header className={styles.head}>
-              <Link className={cx("mono", styles.back)} href="/" onClick={handleBackClick}>
-                ← All trips
-              </Link>
-              <h1 tabIndex={-1} className={styles.title}>
-                New trip
-              </h1>
+              <div className={styles.headTop}>
+                <Link className={cx("mono", styles.back)} href="/" onClick={(e) => void handleBackClick(e)}>
+                  ← All trips
+                </Link>
+                {hasDraft || activeDraftRun ? (
+                  <Button
+                    ref={resetBtnRef}
+                    variant="quiet"
+                    className={styles.resetBtn}
+                    disabled={submitting || resetting}
+                    aria-expanded={confirmReset}
+                    onClick={() => setConfirmReset((v) => !v)}
+                    data-new-trip-reset
+                  >
+                    <ResetIcon /> Start over
+                  </Button>
+                ) : null}
+              </div>
+              <div className={styles.titleRow}>
+                <h1 tabIndex={-1} className={styles.title}>
+                  New trip
+                </h1>
+                {activeDraftRun ? (
+                  <span className={styles.runningPill} role="status" data-draft-ai-running>
+                    <span className={styles.runningDot} aria-hidden="true" />
+                    <span>Running</span>
+                  </span>
+                ) : null}
+              </div>
               <p className={styles.subtitle}>
-                Fill in the details yourself or brainstorm with AI Planner on the right. Nothing is saved until you
-                create the trip.
+                Fill in the details yourself or brainstorm with AI Planner on the right. Your draft saves automatically
+                until you create the trip.
               </p>
             </header>
 
-            {confirmLeave ? (
-              <div className={styles.leaveNotice} role="region" aria-label="Unsaved trip draft">
-                <p className={styles.leaveText}>
-                  Leave without creating this trip? Your draft details, proposed stops, and chat will be discarded.
-                </p>
+            {confirmReset ? (
+              <div
+                className={styles.leaveNotice}
+                role="region"
+                aria-label="Reset new trip draft"
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.stopPropagation();
+                    setConfirmReset(false);
+                    requestAnimationFrame(() => resetBtnRef.current?.focus());
+                  }
+                }}
+              >
+                <p className={styles.leaveText}>Clear this draft and start fresh?</p>
                 <div className="cluster">
-                  <Button ref={keepEditingRef} variant="quiet" onClick={() => setConfirmLeave(false)}>
-                    Keep editing
-                  </Button>
                   <Button
-                    variant="danger"
+                    ref={keepDraftBtnRef}
+                    variant="quiet"
+                    disabled={resetting}
                     onClick={() => {
-                      submittedRef.current = true;
-                      router.push("/");
+                      setConfirmReset(false);
+                      requestAnimationFrame(() => resetBtnRef.current?.focus());
                     }}
                   >
-                    Leave without creating
+                    Keep draft
+                  </Button>
+                  <Button variant="danger" disabled={resetting} onClick={() => void handleConfirmReset()}>
+                    {resetting ? "Clearing…" : "Start over"}
                   </Button>
                 </div>
               </div>
@@ -650,7 +849,14 @@ export function NewTripWorkspace({
                   <Button variant="fill" onClick={applyProposedDetails}>
                     Apply details
                   </Button>
-                  <Button variant="quiet" className={styles.proposedDismiss} onClick={() => setProposedDetails(null)}>
+                  <Button
+                    variant="quiet"
+                    className={styles.proposedDismiss}
+                    onClick={() => {
+                      setProposedDetails(null);
+                      markLocalDirty();
+                    }}
+                  >
                     Dismiss
                   </Button>
                 </div>
@@ -673,6 +879,7 @@ export function NewTripWorkspace({
                       onChange={(e) => {
                         markTouched("title");
                         setTitle(e.target.value);
+                        markLocalDirty();
                       }}
                       maxLength={120}
                       placeholder="Kyoto in spring"
@@ -695,12 +902,14 @@ export function NewTripWorkspace({
                         markTouched("destination");
                         setDestination(d);
                         if (place && d !== place.label) setPlace(null);
+                        markLocalDirty();
                       }}
                       onPick={(p) => {
                         markTouched("destination");
                         setPlace(p);
                         const z = p.timeZones[0];
                         if (!zoneTouched && z) setChosenZone(z);
+                        markLocalDirty();
                       }}
                       invalid={!!err("destination")}
                       describedBy={err("destination") ? "ntw-destination-err" : "ntw-destination-hint"}
@@ -727,6 +936,7 @@ export function NewTripWorkspace({
                           if (start && (!endDate || endDate < start)) {
                             setEndDate(start);
                           }
+                          markLocalDirty();
                         }}
                         {...aria("startDate")}
                       />
@@ -740,6 +950,7 @@ export function NewTripWorkspace({
                         onChange={(e) => {
                           markTouched("endDate");
                           setEndDate(e.target.value);
+                          markLocalDirty();
                         }}
                         {...aria("endDate")}
                       />
@@ -755,6 +966,7 @@ export function NewTripWorkspace({
                       markTouched("timeZone");
                       setChosenZone(z);
                       setZoneTouched(true);
+                      markLocalDirty();
                     }}
                     place={place}
                     currentZone={null}
@@ -783,10 +995,12 @@ export function NewTripWorkspace({
                       onAmount={(v) => {
                         markTouched("budget");
                         setBudgetAmount(v);
+                        markLocalDirty();
                       }}
                       onCurrency={(c) => {
                         markTouched("budget");
                         setBudgetCurrency(c);
+                        markLocalDirty();
                       }}
                       recent={recentCurrencies}
                       currencyLabel="Budget currency"
@@ -807,11 +1021,18 @@ export function NewTripWorkspace({
               endDate={endDate}
               recentCurrencies={recentCurrencies}
               fallbackCurrency={budgetCurrency}
-              onUpdate={(opId, edited) =>
-                setDraftItems((prev) => prev.map((d) => (d.opId === opId ? { ...d, item: edited } : d)))
-              }
-              onRemove={(opId) => setDraftItems((prev) => prev.filter((d) => d.opId !== opId))}
-              onClearAll={() => setDraftItems([])}
+              onUpdate={(opId, edited) => {
+                setDraftItems((prev) => prev.map((d) => (d.opId === opId ? { ...d, item: edited } : d)));
+                markLocalDirty();
+              }}
+              onRemove={(opId) => {
+                setDraftItems((prev) => prev.filter((d) => d.opId !== opId));
+                markLocalDirty();
+              }}
+              onClearAll={() => {
+                setDraftItems([]);
+                markLocalDirty();
+              }}
             />
           </div>
         </div>
@@ -838,9 +1059,13 @@ export function NewTripWorkspace({
           onGmailExpired={() => setGmailStatus("expired")}
           draftTrip={draftTrip}
           draftItems={draftItems}
+          draftSnapshot={currentPersistedDraft}
           messages={messages}
           onMessagesChange={setMessages}
           onDraftProposal={handleDraftProposal}
+          activeRun={activeDraftRun}
+          onActiveRunChange={setActiveDraftRun}
+          onSyncDraftFromServer={handleSyncDraftFromServer}
           onJumpToPlan={handleJumpToPlan}
         />
       </aside>

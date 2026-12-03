@@ -7,6 +7,7 @@ import { useToast } from "@/components/ui/Toast/Toast";
 import { lastWriteAt } from "@/lib/api";
 import { useLiveRevision } from "@/lib/use-live-revision";
 import { rememberReturn, innerScroller, takeReturn } from "@/lib/dashboard-return";
+import { DraftResumeCard } from "./DraftResumeCard/DraftResumeCard";
 import { GlobeLoading } from "./GlobeLoading/GlobeLoading";
 import { Hero } from "./Hero/Hero";
 import { RecordedSpending } from "./RecordedSpending/RecordedSpending";
@@ -140,6 +141,9 @@ export function Dashboard({
           )}
         </div>
         <div className={styles.panel} id="dashboard-trip-pane" data-dash-scroll>
+          {hasTrips && data.canCreateTrips && data.activeNewTripDraft ? (
+            <DraftResumeCard className={styles.draftCard} draft={data.activeNewTripDraft} />
+          ) : null}
           <TripList
             className={styles.trips}
             trips={data.trips}
