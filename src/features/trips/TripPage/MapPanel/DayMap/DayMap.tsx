@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { cx as cn } from "@/lib/cx";
 import { haversineKm } from "@/shared/map-links";
@@ -49,6 +49,10 @@ const farKm = (v: number) => (v >= 1000 ? `${Math.round(v).toLocaleString("en-US
  * (`camera-director.ts`); Reset view flies back to the whole trip.
  */
 export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocusStore; onPin: (id: string) => void }) {
+  const uid = useId();
+  const gridId = `${uid}-grid`;
+  const dotsId = `${uid}-dots`;
+  const wavesId = `${uid}-waves`;
   const svg = useRef<SVGSVGElement>(null);
   const [vb, setVb] = useState<View>({ x: 0, y: 0, w: W0, h: H0 });
   const vbRef = useRef(vb);
@@ -483,15 +487,37 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
         }}
       >
         <defs>
-          <pattern className={styles.grid} id="map-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+          <pattern className={styles.grid} id={gridId} width="40" height="40" patternUnits="userSpaceOnUse">
             <path d="M40 0H0V40" />
           </pattern>
+          <pattern id={dotsId} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform={`scale(${1 / z})`}>
+            <circle className={styles.dotPattern} cx="4" cy="4" r="1.2" />
+          </pattern>
+          <pattern
+            id={wavesId}
+            width="34"
+            height="18"
+            patternUnits="userSpaceOnUse"
+            patternTransform={`scale(${1 / z})`}
+          >
+            <path className={styles.wavePattern} d="M3 10q7-4.5 14 0t14 0" />
+          </pattern>
         </defs>
-        {z < 16 ? <rect x={-2000} y={-2000} width={4400} height={4340} fill="url(#map-grid)" /> : null}
+        <rect className={styles.landGround} x={vb.x} y={vb.y} width={vb.w} height={vb.h} />
+        <rect className={styles.landDots} x={vb.x} y={vb.y} width={vb.w} height={vb.h} fill={`url(#${dotsId})`} />
+        <path className={styles.landCoastOuter} d={outline.land} />
+        <path className={styles.landCoastGap} d={outline.land} />
         <path className={styles.land} d={outline.land} />
+        <path className={styles.landWaves} d={outline.land} fill={`url(#${wavesId})`} />
+        {z < 16 ? (
+          <rect className={styles.gridLayer} x={-2000} y={-2000} width={4400} height={4340} fill={`url(#${gridId})`} />
+        ) : null}
         <path className={styles.borders} d={outline.borders} />
         {runs.map((r, i) => (
-          <polyline key={i} className={styles.route} points={r.map((p) => `${u(p.x)},${u(p.y)}`).join(" ")} />
+          <g key={i}>
+            <polyline className={styles.routeUnder} points={r.map((p) => `${u(p.x)},${u(p.y)}`).join(" ")} />
+            <polyline className={styles.route} points={r.map((p) => `${u(p.x)},${u(p.y)}`).join(" ")} />
+          </g>
         ))}
         {cityLabels.map((city) => (
           <g

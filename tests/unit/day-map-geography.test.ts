@@ -1,7 +1,18 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { outlinePaths, outlinePathsFull, outlineProjection } from "@/features/trips/TripPage/MapPanel/DayMap/geography";
 
 describe("day map's bundled geographic outline", () => {
+  it("derives land from countries-10m without importing duplicate land-10m.json", () => {
+    const src = readFileSync(
+      resolve(process.cwd(), "src/features/trips/TripPage/MapPanel/DayMap/geography.ts"),
+      "utf8",
+    );
+    expect(src).not.toMatch(/from\s+["']world-atlas\/land-10m\.json["']/);
+    expect(src).toContain("countries-10m.json");
+  });
+
   it("keeps Hawaiian places aligned with their pins and draws nearby land", () => {
     const lon = -157.86;
     const lat = 21.31;
@@ -45,7 +56,11 @@ describe("day map's bundled geographic outline", () => {
     const cases = [
       { name: "Honolulu", lon: -157.86, lat: 21.31, fitScale: 45 },
       { name: "Maui", lon: -156.5, lat: 20.8, fitScale: 50 },
+      { name: "Tokyo", lon: 139.69, lat: 35.69, fitScale: 50 },
       { name: "Kyoto", lon: 135.77, lat: 35.01, fitScale: 80 },
+      { name: "London", lon: -0.12, lat: 51.5, fitScale: 50 },
+      { name: "NYC", lon: -74.0, lat: 40.71, fitScale: 50 },
+      { name: "Sydney", lon: 151.21, lat: -33.87, fitScale: 50 },
       { name: "Lisbon", lon: -9.14, lat: 38.72, fitScale: 90 },
       { name: "Central Europe borders", lon: 7.5, lat: 47.5, fitScale: 35 },
       { name: "Fiji antimeridian", lon: -179.9, lat: -16.8, fitScale: 40 },
@@ -67,6 +82,10 @@ describe("day map's bundled geographic outline", () => {
       const full = outlinePathsFull(proj);
       expect(culled.land, `${c.name} land`).toBe(full.land);
       expect(culled.borders, `${c.name} borders`).toBe(full.borders);
+      expect(culled.land.length, `${c.name} non-empty land`).toBeGreaterThan(20);
+      if (c.name === "Central Europe borders") {
+        expect(culled.borders.length, `${c.name} non-empty borders`).toBeGreaterThan(20);
+      }
       // Repeated call with identical projection parameters hits module cache and returns same object.
       const proj2 = outlineProjection({
         medianLon: c.lon,
