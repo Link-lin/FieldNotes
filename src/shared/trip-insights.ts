@@ -8,6 +8,17 @@ import { addDays, dateRange, isDate, resolveLocal } from "./time";
  */
 
 export const MAX_LODGING_NIGHTS = 60;
+
+/** Timeline order (PLAN-1): by date, timed items by instant, then untimed; creation order breaks ties. */
+export function comparePlanItems(a: PlanItemDTO, b: PlanItemDTO): number {
+  const da = a.timelineDate ?? "9999-99-99";
+  const dbb = b.timelineDate ?? "9999-99-99";
+  if (da !== dbb) return da < dbb ? -1 : 1;
+  if (a.sortInstant && b.sortInstant && a.sortInstant !== b.sortInstant) return a.sortInstant < b.sortInstant ? -1 : 1;
+  if (a.sortInstant && !b.sortInstant) return -1;
+  if (!a.sortInstant && b.sortInstant) return 1;
+  return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
+}
 const TIGHT_TRANSFER_MAX_GAP_MS = 45 * 60_000;
 const TIGHT_TRANSFER_MIN_KM = 25;
 

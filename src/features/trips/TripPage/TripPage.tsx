@@ -21,9 +21,11 @@ import { clearEventReturn } from "@/lib/event-return";
 import { fmtDay } from "@/lib/format";
 import { useLiveRevision } from "@/lib/use-live-revision";
 import { isAiDraft } from "@/shared/drafts";
+import { budgetComparisonOf, paidTotalsOf, plannedTotalsOf } from "@/shared/money";
 import { tripRevision } from "@/shared/revision";
 import { canEdit as mayEdit, canManage as mayManage } from "@/shared/roles";
 import {
+  comparePlanItems,
   computeLodgingByNight,
   computeTripSanityChecks,
   continuingLodgingForDate,
@@ -67,6 +69,60 @@ const OWN_CHANGE_MS = 2500;
 /** How long rows changed elsewhere stay lit. */
 const FRESH_MS = 2400;
 const VALID_ITEM_FIELDS = new Set<string>(ITEM_FIELDS);
+
+type OptimisticDelete = { item: PlanItemDTO; version: number; inFlight: boolean };
+type OptimisticUpsert = { item: PlanItemDTO; minVersion: number; inFlight: boolean };
+type OptimisticState = {
+  deletes: Record<string, OptimisticDelete>;
+  upserts: Record<string, OptimisticUpsert>;
+};
+
+const EMPTY_OPTIMISTIC: OptimisticState = { deletes: {}, upserts: {} };
+
+function hasOptimisticEntries(state: OptimisticState): boolean {
+  return Object.keys(state.deletes).length > 0 || Object.keys(state.upserts).length > 0;
+}
+
+function pruneResolvedOptimistic(state: OptimisticState, serverItems: readonly PlanItemDTO[]): OptimisticState {
+  if (!hasOptimisticEntries(state)) return state;
+  const serverById = new Map(serverItems.map((i) => [i.id, i]));
+  let changed = false;
+  const nextDeletes: Record<string, OptimisticDelete> = {};
+  for (const [id, del] of Object.entries(state.deletes)) {
+    const srv = serverById.get(id);
+    if (del.inFlight || (srv && srv.version <= del.version)) {
+      nextDeletes[id] = del;
+    } else {
+      changed = true;
+    }
+  }
+  const nextUpserts: Record<string, OptimisticUpsert> = {};
+  for (const [id, opt] of Object.entries(state.upserts)) {
+    const srv = serverById.get(id);
+    if (opt.inFlight || !srv || srv.version < opt.minVersion) {
+      nextUpserts[id] = opt;
+    } else {
+      changed = true;
+    }
+  }
+  return changed ? { deletes: nextDeletes, upserts: nextUpserts } : state;
+}
+
+function mergeOptimisticItems(serverItems: PlanItemDTO[], state: OptimisticState): PlanItemDTO[] {
+  if (!hasOptimisticEntries(state)) return serverItems;
+  const merged = new Map<string, PlanItemDTO>();
+  for (const srv of serverItems) {
+    if (!(srv.id in state.deletes)) merged.set(srv.id, srv);
+  }
+  for (const [id, opt] of Object.entries(state.upserts)) {
+    if (id in state.deletes) continue;
+    const existing = merged.get(id);
+    if (!existing || opt.inFlight || opt.item.version >= existing.version) {
+      merged.set(id, opt.item);
+    }
+  }
+  return [...merged.values()].sort(comparePlanItems);
+}
 
 const DESKTOP_QUERY = "(min-width: 1061px)";
 const WIDE_DESKTOP_QUERY = "(min-width: 1320px)";
@@ -122,11 +178,45 @@ export function TripPage({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { trip, items, dayNotes, checklist, ideas } = data;
+  const { trip, dayNotes, checklist, ideas } = data;
   const packedCount = checklist.filter((c) => c.packed).length;
   const totalChecklist = checklist.length;
   const canEdit = mayEdit(trip.role); // events, bookings, notes and AI chat
   const canManage = mayManage(trip.role); // the trip itself, sharing and deletion
+
+  // Optimistic local timeline state (Milestone 4): instant UI updates while router.refresh() reconciles totals/version.
+  const [prevDataItems, setPrevDataItems] = useState(data.items);
+  const [optimistic, setOptimistic] = useState<OptimisticState>(EMPTY_OPTIMISTIC);
+  if (data.items !== prevDataItems) {
+    setPrevDataItems(data.items);
+    if (hasOptimisticEntries(optimistic)) {
+      setOptimistic((prev) => pruneResolvedOptimistic(prev, data.items));
+    }
+  }
+
+  const items = useMemo(() => mergeOptimisticItems(data.items, optimistic), [data.items, optimistic]);
+  const liveData = useMemo<TripDetailDTO>(() => {
+    if (items === data.items) return data;
+    const plannedTotals = plannedTotalsOf(items);
+    return {
+      ...data,
+      items,
+      plannedTotals,
+      paidTotals: paidTotalsOf(items),
+      budgetComparison: budgetComparisonOf(trip.budget, plannedTotals),
+    };
+  }, [data, items, trip.budget]);
+
+  function applySavedItem(saved: PlanItemDTO) {
+    setOptimistic((prev) => {
+      const nextDeletes = { ...prev.deletes };
+      delete nextDeletes[saved.id];
+      return {
+        deletes: nextDeletes,
+        upserts: { ...prev.upserts, [saved.id]: { item: saved, minVersion: saved.version, inFlight: false } },
+      };
+    });
+  }
 
   // Keep latest live items accessible inside async handlers (e.g., direct-change Undo).
   const itemsRef = useRef(items);
@@ -137,10 +227,18 @@ export function TripPage({
   // TRIP-11: the page follows changes made elsewhere (the AI planner, another tab, people it is shared with) on its own.
   useLiveRevision(`/api/trips/${trip.id}/revision`, tripRevision(trip));
 
-  // CHAT-2 & CHAT-4: AI chat dock state and pending on-trip proposals.
+  // CHAT-2 & CHAT-4: AI chat dock state and pending on-trip proposals (preloaded from SSR for zero-jump first paint).
   const [chatOpen, setChatOpen] = useState(canEdit && initialChatOpen);
   const [chatMessages, setChatMessages] = useState<TripChatMessageDTO[]>([]);
-  const [pendingProposals, setPendingProposals] = useState<TripProposalDTO[]>([]);
+  const [prevServerProposals, setPrevServerProposals] = useState(data.pendingProposals);
+  const [pendingProposalsState, setPendingProposals] = useState<TripProposalDTO[]>(() =>
+    canEdit ? data.pendingProposals : [],
+  );
+  if (data.pendingProposals !== prevServerProposals) {
+    setPrevServerProposals(data.pendingProposals);
+    setPendingProposals(canEdit ? data.pendingProposals : []);
+  }
+  const pendingProposals = useMemo(() => (canEdit ? pendingProposalsState : []), [canEdit, pendingProposalsState]);
   const [chatConfigured, setChatConfigured] = useState(aiConfigured);
   const [gmailStatus, setGmailStatus] = useState<GmailConnectionState>(initialGmailStatus);
   const [chatLoaded, setChatLoaded] = useState(false);
@@ -162,9 +260,9 @@ export function TripPage({
   }, [effectiveChatOpen]);
   const chatLoading = effectiveChatOpen && !chatLoaded;
 
-  // Load persisted chat history and pending proposals on mount (and whenever chat opens) for owners/editors.
+  // Defer GET /api/trips/[tripId]/chat until the AI chat dock is actually opened.
   useEffect(() => {
-    if (!canEdit) return;
+    if (!canEdit || !effectiveChatOpen) return;
     let cancelled = false;
     void api<TripChatStateDTO>("GET", `/api/trips/${trip.id}/chat`).then((res) => {
       if (cancelled) return;
@@ -196,9 +294,9 @@ export function TripPage({
     const url = new URL(window.location.href);
     if (url.searchParams.has("gmail")) {
       url.searchParams.delete("gmail");
-      router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
     }
-  }, [initialGmailBanner, router, toast]);
+  }, [initialGmailBanner, toast]);
 
   function setChatState(next: boolean) {
     if (!canEdit) return;
@@ -206,7 +304,7 @@ export function TripPage({
     const url = new URL(window.location.href);
     if (next) url.searchParams.set("chat", "1");
     else url.searchParams.delete("chat");
-    router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }
 
   const { byDate, inRange, days: liveDays } = useMemo(() => tripDays(trip, items), [trip, items]);
@@ -274,7 +372,7 @@ export function TripPage({
     const url = new URL(window.location.href);
     if (d === "all") url.searchParams.delete("day");
     else url.searchParams.set("day", d);
-    router.replace(`${url.pathname}${url.search}`, { scroll: false });
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
     if (focus) requestAnimationFrame(() => document.getElementById(`tab-${d}`)?.focus());
   }
 
@@ -283,7 +381,7 @@ export function TripPage({
     const url = new URL(window.location.href);
     if (next === "itinerary") url.searchParams.delete("view");
     else url.searchParams.set("view", next);
-    router.replace(`${url.pathname}${url.search}`, { scroll: false });
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }
 
   // Linked highlight: hovering or focusing a row, a stop line or a pin lights all three (MAP-5). The same events,
@@ -359,12 +457,34 @@ export function TripPage({
   }, [items]);
 
   async function restoreEvent(item: PlanItemDTO) {
-    const back = await api<PlanItemDTO>("POST", `/api/trips/${trip.id}/items/${item.id}/restore`);
+    const optimisticRestored: PlanItemDTO = { ...item, version: item.version + 1 };
+    setOptimistic((prev) => {
+      const nextDeletes = { ...prev.deletes };
+      delete nextDeletes[item.id];
+      return {
+        deletes: nextDeletes,
+        upserts: {
+          ...prev.upserts,
+          [item.id]: { item: optimisticRestored, minVersion: optimisticRestored.version, inFlight: true },
+        },
+      };
+    });
     setRecentlyDeleted((l) => l.filter((x) => x.id !== item.id));
+
+    const back = await api<PlanItemDTO>("POST", `/api/trips/${trip.id}/items/${item.id}/restore`);
     if (!back.ok) {
+      setOptimistic((prev) => {
+        const nextUpserts = { ...prev.upserts };
+        delete nextUpserts[item.id];
+        return { ...prev, upserts: nextUpserts };
+      });
+      if (back.status !== 410) {
+        setRecentlyDeleted((l) => [item, ...l.filter((x) => x.id !== item.id)].slice(0, 10));
+      }
       toast({ message: back.status === 410 ? `"${item.title}" can no longer be restored.` : back.message });
       return;
     }
+    applySavedItem(back.data);
     pendingRestoreFocusRef.current = item.id;
     // Drop the pending focus if the person clicks or tabs away, or if refresh never returns the item.
     const cancel = () => {
@@ -375,6 +495,7 @@ export function TripPage({
     window.addEventListener("pointerdown", cancel, { capture: true, once: true });
     window.addEventListener("keydown", cancel, { capture: true, once: true });
     setTimeout(cancel, 5000);
+    markOwnWrite();
     router.refresh();
     toast({ message: "Event restored." });
   }
@@ -382,13 +503,34 @@ export function TripPage({
   async function deleteEvent(item: PlanItemDTO) {
     setMenuFor(null);
     const after = nextFocusAfter(item.id);
+    setOptimistic((prev) => {
+      const nextUpserts = { ...prev.upserts };
+      delete nextUpserts[item.id];
+      return {
+        deletes: { ...prev.deletes, [item.id]: { item, version: item.version, inFlight: true } },
+        upserts: nextUpserts,
+      };
+    });
+    setRecentlyDeleted((l) => [item, ...l.filter((x) => x.id !== item.id)].slice(0, 10));
+
     const r = await api<void>("DELETE", `/api/trips/${trip.id}/items/${item.id}`, { expectedVersion: item.version });
     if (!r.ok) {
+      setOptimistic((prev) => {
+        const nextDeletes = { ...prev.deletes };
+        delete nextDeletes[item.id];
+        return { ...prev, deletes: nextDeletes };
+      });
+      setRecentlyDeleted((l) => l.filter((x) => x.id !== item.id));
       toast({ message: r.message });
       return;
     }
+    setOptimistic((prev) => {
+      const cur = prev.deletes[item.id];
+      if (!cur) return prev;
+      return { ...prev, deletes: { ...prev.deletes, [item.id]: { ...cur, inFlight: false } } };
+    });
+    markOwnWrite();
     router.refresh();
-    setRecentlyDeleted((l) => [item, ...l.filter((x) => x.id !== item.id)].slice(0, 10));
     toast({ message: "Event deleted.", actionLabel: "Undo", afterFocus: after, onAction: () => restoreEvent(item) });
   }
 
@@ -396,13 +538,43 @@ export function TripPage({
   const drafts = items.filter(isAiDraft);
   const [reviewing, setReviewing] = useState(false);
   async function review(list: PlanItemDTO[], reviewed: boolean): Promise<PlanItemDTO[] | null> {
+    const optimisticAt = reviewed ? "1970-01-01T00:00:00.000Z" : null;
+    setOptimistic((prev) => {
+      const nextUpserts = { ...prev.upserts };
+      for (const item of list) {
+        const willChange = (item.reviewedAt !== null) !== reviewed;
+        const nextItem: PlanItemDTO = {
+          ...item,
+          reviewedAt: optimisticAt,
+          version: willChange ? item.version + 1 : item.version,
+        };
+        nextUpserts[item.id] = { item: nextItem, minVersion: nextItem.version, inFlight: true };
+      }
+      return { ...prev, upserts: nextUpserts };
+    });
+
     const r = await sendReview(trip.id, list, reviewed);
-    router.refresh();
     if (!r.ok) {
+      setOptimistic((prev) => {
+        const nextUpserts = { ...prev.upserts };
+        for (const item of list) delete nextUpserts[item.id];
+        return { ...prev, upserts: nextUpserts };
+      });
+      list.forEach((orig) => panels.acceptSaved(orig));
+      router.refresh();
       toast({ message: r.status === 409 ? REVIEW_CHANGED : r.message });
       return null;
     }
+    setOptimistic((prev) => {
+      const nextUpserts = { ...prev.upserts };
+      for (const saved of r.data) {
+        nextUpserts[saved.id] = { item: saved, minVersion: saved.version, inFlight: false };
+      }
+      return { ...prev, upserts: nextUpserts };
+    });
     r.data.forEach((saved) => panels.acceptSaved(saved));
+    markOwnWrite();
+    router.refresh();
     return r.data;
   }
   async function reviewEvents(list: PlanItemDTO[], afterFocus?: string) {
@@ -433,9 +605,11 @@ export function TripPage({
       toast({ message: r.message });
       return;
     }
+    applySavedItem(r.data);
     // From the event view, the copy opens there, ready to change; from a row, focus stays on its menu. The address
     // changes before the refresh starts, so the refresh doesn't undo it.
     if (fromPanel) panels.go(r.data, true);
+    markOwnWrite();
     router.refresh();
     if (fromPanel) toast({ message: "Event duplicated. You're looking at the copy.", quiet: true });
     else {
@@ -470,6 +644,19 @@ export function TripPage({
       want.kind === "trip" || want.kind === "share" ? canManage : want.kind === "add" ? canEdit : true,
     closeMenu: () => setMenuFor(null),
   });
+
+  // Sync client-only day, view, and AI dock state if browser history moves (registered after useTripPanels so panel guards run first).
+  useEffect(() => {
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      setDay(params.get("day") ?? "all");
+      const rawView = params.get("view");
+      setView(rawView === "bookings" || rawView === "ideas" || rawView === "prep" ? rawView : "itinerary");
+      setChatOpen(canEdit && params.get("chat") === "1");
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [canEdit]);
 
   // Move focus cleanly after a proposal card/overlay/bar disappears so keyboard focus never drops to body.
   function focusAfterProposalAction(affectedItemId?: string, fallbackSelector?: string) {
@@ -676,6 +863,18 @@ export function TripPage({
         });
         return false;
       }
+      setOptimistic((prev) => {
+        const nextUpserts = { ...prev.upserts };
+        delete nextUpserts[receipt.itemId];
+        return {
+          deletes: {
+            ...prev.deletes,
+            [receipt.itemId]: { item: live ?? itemsRef.current[0]!, version: receipt.itemVersion, inFlight: false },
+          },
+          upserts: nextUpserts,
+        };
+      });
+      markOwnWrite();
       router.refresh();
       toast({ message: `Undid "${receipt.title}".`, quiet: true });
       return true;
@@ -719,7 +918,9 @@ export function TripPage({
       toast({ message: res.message });
       return false;
     }
+    applySavedItem(res.data);
     panels.acceptSaved(res.data);
+    markOwnWrite();
     router.refresh();
     toast({ message: `Undid change to "${receipt.title}".`, quiet: true });
     return true;
@@ -826,6 +1027,8 @@ export function TripPage({
   }
 
   function handleIdeaPromoted(item: PlanItemDTO) {
+    applySavedItem(item);
+    markOwnWrite();
     router.refresh();
     toast({
       message: `Added "${item.title}" to itinerary.`,
@@ -936,7 +1139,7 @@ export function TripPage({
       urlChanged = true;
     }
     if (urlChanged) {
-      router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
     }
     const focusTarget = (attempts = 0) => {
       const appRoot = document.getElementById("app-root");
@@ -1071,7 +1274,7 @@ export function TripPage({
                 totalChecklist={totalChecklist}
                 onSelect={selectView}
               />
-              {view === "itinerary" ? <TripHighlights data={data} /> : null}
+              {view === "itinerary" ? <TripHighlights data={liveData} /> : null}
             </div>
             {view === "itinerary" && sanityWarnings.length > 0 ? (
               <SanityChecks
@@ -1268,7 +1471,7 @@ export function TripPage({
                     ) : null}
                   </div>
                   <CostsSection
-                    data={data}
+                    data={liveData}
                     canManage={canManage}
                     onSetBudget={() => panels.openTrip("budget", "[data-set-budget]")}
                   />
@@ -1304,11 +1507,15 @@ export function TripPage({
           onClose={() => void panels.close()}
           onExited={panels.exited}
           onSaved={(saved) => {
+            applySavedItem(saved);
             panels.acceptSaved(saved);
+            markOwnWrite();
             router.refresh();
           }}
           onCreated={(saved) => {
+            applySavedItem(saved);
             panels.created(saved);
+            markOwnWrite();
             router.refresh();
             toast({
               message: `Event added${saved.coordinates?.source === "map_link" ? " and pinned on the map" : saved.mapUrl && !saved.coordinates ? ". The map link has no coordinates the app can read, so it is not on the map" : ""}.`,
@@ -1316,7 +1523,9 @@ export function TripPage({
             });
           }}
           onNotesSaved={(saved) => {
+            applySavedItem(saved);
             panels.acceptSaved(saved);
+            markOwnWrite();
             router.refresh();
           }}
           onDuplicate={(i) => void duplicateEvent(i, true)}
