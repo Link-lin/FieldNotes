@@ -367,6 +367,24 @@ export async function applyProposal(
           values.price_source = "ai";
         }
         if (override?.recordPaid === true) {
+          if (row.paid_amount !== null) {
+            throw invalid([
+              {
+                path: "override.recordPaid",
+                code: "invalid",
+                message: "This item already has a recorded payment.",
+              },
+            ]);
+          }
+          if (effectivePatch.plannedPrice === null || effectivePatch.plannedPrice === undefined) {
+            throw invalid([
+              {
+                path: "override.recordPaid",
+                code: "invalid",
+                message: "Recording as paid requires a confirmed quote price in the email proposal.",
+              },
+            ]);
+          }
           if (!confirmQuote || !parsed.data.plannedPrice) {
             throw invalid([
               {

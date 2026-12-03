@@ -1,5 +1,5 @@
 import "server-only";
-import { inflateRawSync, inflateSync } from "node:zlib";
+import { constants as zlibConstants, inflateRawSync, inflateSync } from "node:zlib";
 
 export const MAX_PDF_EXTRACT_BYTES = 2 * 1024 * 1024;
 export const MAX_PDF_TEXT_CHARS = 4_000;
@@ -9,6 +9,7 @@ const MAX_PDF_OBJECTS = 2_000;
 const MAX_PDF_PAGES = 15;
 const DEFAULT_DEADLINE_MS = 500;
 const MAX_BFRANGE_SPAN = 4_096;
+const MAX_CMAP_MAPPINGS = 16_384;
 
 type PdfRef = { kind: "ref"; num: number; gen: number };
 type PdfName = { kind: "name"; value: string };
@@ -38,6 +39,7 @@ type ParseCtx = {
   objects: Map<number, PdfObj>;
   trailers: PdfDict[];
   totalDecompressed: number;
+  totalCmapEntries: number;
   deadline: number;
   cmaps: Map<string, CMap | null>;
 };
@@ -535,9 +537,17 @@ function decodeStream(ctx: ParseCtx, obj: PdfObj): Buffer | null {
       data = inflateSync(raw, { maxOutputLength });
     } catch {
       try {
-        data = inflateRawSync(raw, { maxOutputLength });
+        data = inflateSync(raw, { maxOutputLength, finishFlush: zlibConstants.Z_SYNC_FLUSH });
       } catch {
-        return null;
+        try {
+          data = inflateRawSync(raw, { maxOutputLength });
+        } catch {
+          try {
+            data = inflateRawSync(raw, { maxOutputLength, finishFlush: zlibConstants.Z_SYNC_FLUSH });
+          } catch {
+            return null;
+          }
+        }
       }
     }
     ctx.totalDecompressed += data.byteLength;
@@ -640,19 +650,31 @@ function incrementHexCode(hex: string, delta: number): string {
   return prefix + val.toString(16).padStart(4, "0");
 }
 
-function parseToUnicodeCMap(raw: Buffer): CMap {
+function parseToUnicodeCMap(ctx: ParseCtx, raw: Buffer): CMap {
   const text = raw.toString("latin1");
   const oneByte = new Map<number, string>();
   const twoByte = new Map<number, string>();
   const widthSet = new Set<number>();
+  let localEntries = 0;
+
+  const canAdd = () => localEntries < MAX_CMAP_MAPPINGS && ctx.totalCmapEntries < MAX_CMAP_MAPPINGS && !timedOut(ctx);
 
   const setMapping = (srcHex: string, dst: string) => {
+    if (!canAdd()) return;
     const code = Number.parseInt(srcHex, 16);
     if (!Number.isFinite(code)) return;
     if (srcHex.length <= 2) {
+      if (!oneByte.has(code)) {
+        localEntries += 1;
+        ctx.totalCmapEntries += 1;
+      }
       oneByte.set(code, dst);
       widthSet.add(1);
     } else {
+      if (!twoByte.has(code)) {
+        localEntries += 1;
+        ctx.totalCmapEntries += 1;
+      }
       twoByte.set(code, dst);
       widthSet.add(2);
     }
@@ -661,6 +683,7 @@ function parseToUnicodeCMap(raw: Buffer): CMap {
   // codespacerange
   const csMatches = text.matchAll(/begincodespacerange\b([\s\S]*?)endcodespacerange/g);
   for (const m of csMatches) {
+    if (timedOut(ctx)) break;
     const tokens = [...m[1]!.matchAll(/<([0-9a-fA-F]+)>/g)].map((t) => t[1]!);
     for (let i = 0; i + 1 < tokens.length; i += 2) {
       const len = Math.max(1, Math.ceil(tokens[i]!.length / 2));
@@ -671,8 +694,10 @@ function parseToUnicodeCMap(raw: Buffer): CMap {
   // bfchar
   const bfCharMatches = text.matchAll(/beginbfchar\b([\s\S]*?)endbfchar/g);
   for (const m of bfCharMatches) {
+    if (!canAdd()) break;
     const pairMatches = m[1]!.matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g);
     for (const p of pairMatches) {
+      if (!canAdd()) break;
       setMapping(p[1]!, decodeUtf16BeHex(p[2]!));
     }
   }
@@ -680,9 +705,11 @@ function parseToUnicodeCMap(raw: Buffer): CMap {
   // bfrange
   const bfRangeMatches = text.matchAll(/beginbfrange\b([\s\S]*?)endbfrange/g);
   for (const m of bfRangeMatches) {
+    if (!canAdd()) break;
     const block = m[1]!;
     const rangeRe = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*(?:<([0-9a-fA-F]+)>|\[([^\]]*)\])/g;
     for (const r of block.matchAll(rangeRe)) {
+      if (!canAdd()) break;
       const startHex = r[1]!;
       const endHex = r[2]!;
       const startCode = Number.parseInt(startHex, 16);
@@ -692,12 +719,14 @@ function parseToUnicodeCMap(raw: Buffer): CMap {
       if (r[3] !== undefined) {
         const dstStartHex = r[3];
         for (let i = 0; i < span; i++) {
+          if (!canAdd()) break;
           const srcHex = (startCode + i).toString(16).padStart(startHex.length, "0");
           setMapping(srcHex, decodeUtf16BeHex(incrementHexCode(dstStartHex, i)));
         }
       } else if (r[4] !== undefined) {
         const arrHex = [...r[4].matchAll(/<([0-9a-fA-F]+)>/g)].map((x) => x[1]!);
         for (let i = 0; i < span && i < arrHex.length; i++) {
+          if (!canAdd()) break;
           const srcHex = (startCode + i).toString(16).padStart(startHex.length, "0");
           setMapping(srcHex, decodeUtf16BeHex(arrHex[i]!));
         }
@@ -831,7 +860,7 @@ function resolveFontsFromResources(ctx: ParseCtx, resources: PdfDict | null): Ma
     const streamObj = derefObj(ctx, toUnicodeRef);
     if (!streamObj) continue;
     const decoded = decodeStream(ctx, streamObj);
-    const cmap = decoded ? parseToUnicodeCMap(decoded) : null;
+    const cmap = decoded ? parseToUnicodeCMap(ctx, decoded) : null;
     if (cacheKey) ctx.cmaps.set(cacheKey, cmap);
     fonts.set(fontName, cmap);
   }
@@ -1136,6 +1165,7 @@ export function extractPdfText(pdfBytes: Buffer, options: { maxChars?: number; d
       objects: new Map(),
       trailers: [],
       totalDecompressed: 0,
+      totalCmapEntries: 0,
       deadline: Date.now() + deadlineMs,
       cmaps: new Map(),
     };

@@ -241,4 +241,58 @@ describe("in-memory PDF text extractor (GMAIL-7)", () => {
     );
     expect(extractPdfText(bombPdf)).toBe("");
   });
+
+  it("caps giant bfrange CMap bombs and honors deadlineMs cleanly under 400ms", () => {
+    const hugeCmapLines = Array.from({ length: 150_000 }, () => "<0000> <FFFF> <0041>").join("\n");
+    const cmapText = [
+      "/CIDInit /ProcSet findresource begin",
+      "12 dict begin begincmap",
+      "1 begincodespacerange <0000> <FFFF> endcodespacerange",
+      `100 beginbfrange\n${hugeCmapLines}\nendbfrange`,
+      "endcmap",
+    ].join("\n");
+    const cmapCompressed = deflateSync(Buffer.from(cmapText, "latin1"));
+    expect(cmapCompressed.byteLength).toBeLessThan(12_000);
+    const contentCompressed = deflateSync(Buffer.from("BT /F1 12 Tf 72 720 Td (OK) Tj ET", "latin1"));
+
+    const pdf = buildPdf(
+      [
+        { num: 1, body: "<< /Type /Catalog /Pages 2 0 R >>" },
+        { num: 2, body: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
+        {
+          num: 3,
+          body: "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>",
+        },
+        { num: 4, body: "<< /Type /Font /Subtype /Type0 /ToUnicode 5 0 R >>" },
+        { num: 5, body: `<< /Length ${cmapCompressed.length} /Filter /FlateDecode >>`, stream: cmapCompressed },
+        { num: 6, body: `<< /Length ${contentCompressed.length} /Filter /FlateDecode >>`, stream: contentCompressed },
+      ],
+      1,
+    );
+
+    const start = performance.now();
+    const out = extractPdfText(pdf, { deadlineMs: 200 });
+    const elapsedMs = performance.now() - start;
+    expect(typeof out).toBe("string");
+    expect(elapsedMs).toBeLessThan(400);
+  });
+
+  it("recovers partial text cleanly from truncated FlateDecode streams", () => {
+    const content = Buffer.from(
+      `BT /F1 12 Tf 72 720 Td (ANA NH7 Tokyo Confirmed) Tj ET\nBT /F1 12 Tf 0 -18 Td (${"Extra line ".repeat(20)}) Tj ET`,
+      "latin1",
+    );
+    const fullCompressed = deflateSync(content);
+    const truncated = fullCompressed.subarray(0, fullCompressed.byteLength - 6);
+    const pdf = buildPdf(
+      [
+        { num: 1, body: "<< /Type /Catalog /Pages 2 0 R >>" },
+        { num: 2, body: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
+        { num: 3, body: "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>" },
+        { num: 4, body: `<< /Length ${truncated.length} /Filter /FlateDecode >>`, stream: truncated },
+      ],
+      1,
+    );
+    expect(extractPdfText(pdf)).toContain("ANA NH7 Tokyo Confirmed");
+  });
 });

@@ -1656,17 +1656,24 @@ export function AiChatPanel(props: AiChatPanelProps) {
           />
           {streaming ? (
             <Button
+              key="stop"
+              type="button"
               variant="outline"
               className={styles.sendBtn}
               disabled={cancelling}
               aria-label="Stop generating"
               data-chat-stop
-              onClick={() => void stopStreaming()}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                void stopStreaming();
+              }}
             >
               {cancelling ? "Stopping…" : "Stop"}
             </Button>
           ) : (
             <Button
+              key="send"
               type="submit"
               variant="fill"
               className={styles.sendBtn}

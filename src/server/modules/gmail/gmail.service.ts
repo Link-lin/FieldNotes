@@ -406,7 +406,7 @@ export async function readGmailMessage(db: Kysely<DB>, userId: string, messageId
       if (!pdfBytes || pdfBytes.byteLength === 0 || pdfBytes.byteLength > MAX_PDF_EXTRACT_BYTES) {
         continue;
       }
-      const rawText = extractPdfText(pdfBytes, { maxChars: MAX_PDF_TEXT_CHARS });
+      const rawText = extractPdfText(pdfBytes, { maxChars: MAX_PDF_TEXT_CHARS + 200 });
       if (!rawText) continue;
       const scrubbed = scrubSensitiveText(rawText).trim();
       if (!scrubbed) continue;

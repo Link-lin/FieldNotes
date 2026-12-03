@@ -258,10 +258,13 @@ export function passesLuhn(digits: string): boolean {
   return sum % 10 === 0;
 }
 
-// Matches contiguous 13-19 digit card numbers or standard 4-4-4-4 / 4-6-5 / 4-6-4 space/hyphen/dot groups,
-// avoiding false matches on date-plus-number sequences.
-const CARD_CANDIDATE_RE =
-  /(?<!\d)(?:\d{13,19}|\d{4}(?:[ .-]\d{4}){2,3}(?:[ .-]\d{1,3})?|\d{4}[ .-]\d{6}[ .-]\d{4,5})(?!\d)/g;
+// Matches contiguous 13-19 digit card numbers or standard 4-4-4-4 / 4-6-5 / 4-6-4 groups
+// separated by space, hyphen, dot, or a single line wrap (e.g. wrapped PDF text).
+const CARD_SEP = String.raw`(?:[ .-]|(?:\r?\n)[ \t]*)`;
+const CARD_CANDIDATE_RE = new RegExp(
+  `(?<!\\d)(?:\\d{13,19}|\\d{4}(?:${CARD_SEP}\\d{4}){2,3}(?:${CARD_SEP}\\d{1,3})?|\\d{4}${CARD_SEP}\\d{6}${CARD_SEP}\\d{4,5})(?!\\d)`,
+  "g",
+);
 const SSN_RE = /\b\d{3}-\d{2}-\d{4}\b/g;
 // Requires at least one digit in the passport identifier so ordinary phrases like "Passport required" stay intact.
 const PASSPORT_RE = /\bpassport(?:\s*(?:no\.?|number|#))?\s*[:#]?\s*(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{6,12}\b/gi;

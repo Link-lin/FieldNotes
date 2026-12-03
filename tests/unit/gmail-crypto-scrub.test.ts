@@ -229,4 +229,19 @@ describe("gmail PII scrubbing and length clamping (GMAIL-5)", () => {
     expect(scrubbed.length).toBeLessThanOrEqual(MAX_EMAIL_BODY_CHARS);
     expect(scrubbed.endsWith("…[truncated]")).toBe(true);
   });
+
+  it("redacts Luhn-valid payment cards wrapped across a single newline in PDF text", () => {
+    const wrapped = [
+      "Card ending: 4111 1111\n1111 1111",
+      "Backup Visa: 4532-0151\r\n  1283-0366",
+      "Amex: 3782 822463\n10005",
+      "Booking refs: 2026\n1115",
+    ].join("\n\n");
+    const scrubbed = scrubSensitiveText(wrapped);
+    expect(scrubbed).not.toContain("4111 1111");
+    expect(scrubbed).not.toContain("4532-0151");
+    expect(scrubbed).not.toContain("3782 822463");
+    expect(scrubbed).toContain("Booking refs: 2026\n1115");
+    expect(scrubbed.match(/\[redacted card\]/g)).toHaveLength(3);
+  });
 });

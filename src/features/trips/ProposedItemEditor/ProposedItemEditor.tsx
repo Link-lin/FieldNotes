@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { aiProposedItemSchema, type AiProposedItem, type EmailVerifiedBooking } from "@/shared/ai-chat";
 import { flightReadyToBook } from "@/shared/booking";
 import type { FieldError } from "@/shared/dto";
-import { trimAmount } from "@/shared/money";
+import { formatMoney, trimAmount } from "@/shared/money";
 import { toFieldErrors } from "@/shared/schemas";
 import { Banner } from "@/components/ui/Banner/Banner";
 import { Button } from "@/components/ui/Button/Button";
@@ -535,7 +535,13 @@ export function ProposedItemEditor({
             onChange={(e) => setRecordPaid(e.target.checked)}
             data-editor-record-paid
           />
-          <span>Also record as paid</span>
+          <span>
+            Also record{" "}
+            {/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(trimAmount(priceAmount))
+              ? formatMoney(trimAmount(priceAmount), priceCurrency)
+              : "quote"}{" "}
+            as paid
+          </span>
         </label>
       ) : null}
 

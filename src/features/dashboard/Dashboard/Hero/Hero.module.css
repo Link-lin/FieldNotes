@@ -10,7 +10,9 @@
   font-size: clamp(calc(34px * var(--display-scale)), calc(4.2vw * var(--display-scale)), calc(58px * var(--display-scale)));
 }
 .lede { color: var(--ink-2); max-width: 46ch; font-size: var(--text-lg); }
-.draftCard { max-width: 440px; }
+.draftCard {
+  max-width: 440px;
+}
 
 @media (max-width: 1060px) {
   .hero { padding: var(--space-4) 0; }

@@ -355,7 +355,6 @@ export function ProposedEditOverlay({
   const { emailEvidence, emailVerifiedBooking } = op;
   const isBookedFromEmail = Boolean(emailEvidence && emailVerifiedBooking?.bookingStatus === "booked");
   const isConfirmedQuote = Boolean(emailEvidence && emailVerifiedBooking?.priceLabel === "quote");
-  const effectivePrice = op.patch.plannedPrice !== undefined ? op.patch.plannedPrice : item.plannedPrice;
   const verifiedRef = emailEvidence ? (emailVerifiedBooking?.confirmationRef ?? null) : null;
   const addedLinks = op.patch.links ?? [];
 
@@ -498,7 +497,10 @@ export function ProposedEditOverlay({
               </li>
             ))}
           </ul>
-          {isConfirmedQuote && effectivePrice !== null && item.paidPrice === null ? (
+          {isConfirmedQuote &&
+          op.patch.plannedPrice !== null &&
+          op.patch.plannedPrice !== undefined &&
+          item.paidPrice === null ? (
             <label className={styles.recordPaidRow}>
               <input
                 type="checkbox"
@@ -507,7 +509,9 @@ export function ProposedEditOverlay({
                 onChange={(e) => setRecordPaid(e.target.checked)}
                 data-proposed-record-paid={op.opId}
               />
-              <span>Also record {formatMoney(effectivePrice.amount, effectivePrice.currency)} as paid</span>
+              <span>
+                Also record {formatMoney(op.patch.plannedPrice.amount, op.patch.plannedPrice.currency)} as paid
+              </span>
             </label>
           ) : null}
           {isSharedTrip && emailEvidence ? (

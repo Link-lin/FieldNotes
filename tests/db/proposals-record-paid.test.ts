@@ -531,4 +531,91 @@ describe("1-click recordPaid rules on verified quote proposals & PDF tool output
     );
     expect(rDetails.status).toBe(422);
   });
+
+  it("rejects recordPaid on update_item when already paid or when patch omits plannedPrice (GMAIL-8)", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    const alreadyPaid = await createItem(
+      testDb(),
+      owner,
+      trip.id,
+      event({
+        type: "lodging",
+        title: "Prepaid Boutique Stay",
+        localDate: "2026-11-16",
+        plannedPrice: { amount: "80", currency: "EUR", label: "quote" },
+        paidPrice: { amount: "80", currency: "EUR", paidDate: "2026-11-01" },
+      }),
+      NOW,
+    );
+    const unpaidItem = await createItem(
+      testDb(),
+      owner,
+      trip.id,
+      event({
+        title: "Museum Entry",
+        localDate: "2026-11-17",
+        plannedPrice: { amount: "45", currency: "EUR", label: "estimate" },
+      }),
+      NOW,
+    );
+
+    const propId = await insertProposal(trip.id, owner.userId, [
+      {
+        opId: "op-upd-paid",
+        kind: "update_item",
+        status: "pending",
+        itemId: alreadyPaid.id,
+        itemTitle: alreadyPaid.title,
+        baseVersion: alreadyPaid.version,
+        changes: [],
+        patch: {
+          plannedPrice: { amount: "120", currency: "EUR" },
+        },
+        emailEvidence: evidence,
+        emailVerifiedBooking: { priceLabel: "quote", confirmationRef: "PAID-OVR" },
+      },
+      {
+        opId: "op-upd-noprice",
+        kind: "update_item",
+        status: "pending",
+        itemId: unpaidItem.id,
+        itemTitle: unpaidItem.title,
+        baseVersion: unpaidItem.version,
+        changes: [],
+        patch: {
+          notes: "Confirmation code updated",
+        },
+        emailEvidence: evidence,
+        emailVerifiedBooking: { priceLabel: "quote", confirmationRef: "MUS-441" },
+      },
+    ]);
+
+    session.actor = owner;
+
+    // 1. Existing paidPrice (80 EUR) cannot be overwritten on apply -> 422 and stays 80 EUR
+    const resPaidConflict = await applyRoute.POST(
+      jsonReq("POST", `/api/trips/${trip.id}/proposals/${propId}/apply`, {
+        opId: "op-upd-paid",
+        override: { recordPaid: true },
+      }),
+      ctx({ tripId: trip.id, proposalId: propId }),
+    );
+    expect(resPaidConflict.status).toBe(422);
+
+    // 2. Patch without plannedPrice cannot record a pre-existing item price as paid -> 422
+    const resMissingPrice = await applyRoute.POST(
+      jsonReq("POST", `/api/trips/${trip.id}/proposals/${propId}/apply`, {
+        opId: "op-upd-noprice",
+        override: { recordPaid: true },
+      }),
+      ctx({ tripId: trip.id, proposalId: propId }),
+    );
+    expect(resMissingPrice.status).toBe(422);
+
+    const detail = await getTripDetail(testDb(), owner, trip.id, NOW);
+    const savedPaid = detail.items.find((i) => i.id === alreadyPaid.id);
+    expect(savedPaid?.paidPrice).toEqual({ amount: "80", currency: "EUR", paidDate: "2026-11-01" });
+    const savedUnpaid = detail.items.find((i) => i.id === unpaidItem.id);
+    expect(savedUnpaid?.paidPrice).toBeNull();
+  });
 });

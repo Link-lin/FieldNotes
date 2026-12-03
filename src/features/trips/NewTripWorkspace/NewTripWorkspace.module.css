@@ -70,8 +70,8 @@
 }
 
 .resetBtn {
-  min-height: 32px;
-  padding: 4px 10px;
+  min-height: var(--space-8);
+  padding: var(--space-1) var(--space-3);
   font-size: var(--text-sm);
 }
 
@@ -85,8 +85,8 @@
 .runningPill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
   border: var(--stroke) solid var(--accent-ink);
   background: color-mix(in srgb, var(--accent-soft) 58%, var(--surface-raised));
