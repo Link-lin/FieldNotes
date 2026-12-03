@@ -45,14 +45,18 @@ export function ProposalOverview({
                 ) : null}
               </div>
               <div className={styles.groupActions}>
-                <Button
-                  variant="outline"
-                  disabled={busy || group.applicableItems.length === 0}
-                  onClick={() => onApplyGroup(group)}
-                  data-proposal-group-apply={group.id}
-                >
-                  Apply {group.shortLabel}
-                </Button>
+                {group.applicableItems.length > 0 ? (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => onApplyGroup(group)}
+                    data-proposal-group-apply={group.id}
+                  >
+                    Apply {group.shortLabel}
+                  </Button>
+                ) : (
+                  <span className={cx("mono", styles.ownerOnlyBadge)}>Owner only</span>
+                )}
                 <Button
                   variant="quiet"
                   disabled={busy}
@@ -64,19 +68,30 @@ export function ProposalOverview({
               </div>
             </div>
             <div className={styles.chips}>
-              {group.items.map((item) => (
-                <button
-                  key={`${item.proposalId}:${item.opId}`}
-                  type="button"
-                  className={styles.chip}
-                  data-destructive={item.destructive ? "true" : undefined}
-                  data-proposal-jump={item.opId}
-                  onClick={() => onJump(item)}
-                >
-                  <span className={cx("mono", styles.chipBadge)}>{item.badge}</span>
-                  <span className={styles.chipLabel}>{item.label}</span>
-                </button>
-              ))}
+              {group.items.map((item) =>
+                item.ownerOnly && group.applicableItems.length === 0 ? (
+                  <span
+                    key={`${item.proposalId}:${item.opId}`}
+                    className={styles.chipStatic}
+                    data-proposal-owner-only={item.opId}
+                  >
+                    <span className={cx("mono", styles.chipBadge)}>{item.badge}</span>
+                    <span className={styles.chipLabel}>{item.label}</span>
+                  </span>
+                ) : (
+                  <button
+                    key={`${item.proposalId}:${item.opId}`}
+                    type="button"
+                    className={styles.chip}
+                    data-destructive={item.destructive ? "true" : undefined}
+                    data-proposal-jump={item.opId}
+                    onClick={() => onJump(item)}
+                  >
+                    <span className={cx("mono", styles.chipBadge)}>{item.badge}</span>
+                    <span className={styles.chipLabel}>{item.label}</span>
+                  </button>
+                ),
+              )}
             </div>
           </li>
         ))}

@@ -62,7 +62,12 @@ import {
 import { dateInZone, isDate } from "@/shared/time";
 import { recentCurrencies } from "./budget.repository";
 import { deleteDayNoteRow, listDayNotes, upsertDayNoteRow } from "./day-notes.repository";
-import { deleteExchangeRate, listExchangeRates, upsertExchangeRates } from "./exchange-rates.repository";
+import {
+  deleteExchangeRate,
+  listExchangeRates,
+  pruneStaleExchangeRatesForBudget,
+  upsertExchangeRates,
+} from "./exchange-rates.repository";
 import { fetchReferenceRates } from "./fx.service";
 import { applyTimeZoneChange } from "./time-zone.service";
 import { countUsage } from "@/server/modules/usage/usage.service";
@@ -347,6 +352,7 @@ async function writeTrip(
     [lat, lon, src] = p ? [String(p.latitude), String(p.longitude), "catalog"] : [null, null, null];
   }
 
+  const nextBudgetCurrency = next.budget?.currency ?? null;
   const row = await updateTripRow(tx, trip.id, trip.version, {
     title: next.title,
     destination: next.destination,
@@ -354,12 +360,15 @@ async function writeTrip(
     end_date: next.endDate,
     time_zone: next.timeZone,
     budget_amount: next.budget?.amount ?? null,
-    budget_currency: next.budget?.currency ?? null,
+    budget_currency: nextBudgetCurrency,
     atlas_latitude: lat,
     atlas_longitude: lon,
     atlas_source: src,
   });
   if (!row) throw conflict();
+  if (nextBudgetCurrency !== trip.budget_currency) {
+    await pruneStaleExchangeRatesForBudget(tx, trip.id, nextBudgetCurrency);
+  }
   return tripSummary({ ...row, owner_name: trip.owner_name }, access, now);
 }
 
@@ -641,19 +650,20 @@ export async function setTripExchangeRates(
 ): Promise<ExchangeRatesResult> {
   return db.transaction().execute(async (tx) => {
     const { trip } = await requireTripOwner(tx, actor, tripId, true);
-    if (trip.budget_currency) {
-      const errors: FieldError[] = [];
-      for (let i = 0; i < body.rates.length; i++) {
-        if (body.rates[i]!.toCurrency !== trip.budget_currency) {
-          errors.push({
-            path: `rates[${i}].toCurrency`,
-            code: "invalid",
-            message: `Exchange rates must convert to the trip budget currency (${trip.budget_currency}).`,
-          });
-        }
-      }
-      if (errors.length > 0) throw invalid(errors);
+    if (!trip.budget_currency || trip.budget_amount === null) {
+      throw invalid([{ path: "rates", code: "invalid", message: "Set a trip budget before adding exchange rates." }]);
     }
+    const errors: FieldError[] = [];
+    for (let i = 0; i < body.rates.length; i++) {
+      if (body.rates[i]!.toCurrency !== trip.budget_currency) {
+        errors.push({
+          path: `rates[${i}].toCurrency`,
+          code: "invalid",
+          message: `Exchange rates must convert to the trip budget currency (${trip.budget_currency}).`,
+        });
+      }
+    }
+    if (errors.length > 0) throw invalid(errors);
 
     await upsertExchangeRates(
       tx,
@@ -685,7 +695,7 @@ export async function deleteTripExchangeRate(
     if (!isCurrencyCode(fromCurrency)) {
       throw invalid([{ path: "fromCurrency", code: "invalid", message: "Choose a real currency code, like USD." }]);
     }
-    const deleted = await deleteExchangeRate(tx, trip.id, fromCurrency, trip.budget_currency ?? undefined);
+    const deleted = await deleteExchangeRate(tx, trip.id, fromCurrency);
     if (deleted > 0) {
       await bumpTripVersion(tx, trip.id);
     }

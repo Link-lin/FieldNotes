@@ -1578,6 +1578,11 @@ export function TripPage({
     }
 
     const highlightTarget = (attempts = 0) => {
+      const bar = root.current?.querySelector<HTMLElement>("[data-proposal-bar]");
+      if (focusAction && bar?.querySelector("[data-proposal-overview]") && attempts < 4) {
+        requestAnimationFrame(() => highlightTarget(attempts + 1));
+        return;
+      }
       const el = root.current?.querySelector<HTMLElement>(target.selector);
       if (!el) {
         if (attempts < 4) requestAnimationFrame(() => highlightTarget(attempts + 1));
@@ -1588,7 +1593,20 @@ export function TripPage({
       }
       if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+      const barIsStickyAbove =
+        Boolean(bar) &&
+        getComputedStyle(bar!).position === "sticky" &&
+        Boolean(bar!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+      if (barIsStickyAbove && bar) {
+        const barHeight = bar.getBoundingClientRect().height;
+        const barClearance = barHeight + 24;
+        const elRect = el.getBoundingClientRect();
+        const idealTop = Math.max(barClearance, (window.innerHeight - elRect.height) / 2);
+        const targetScrollY = Math.max(0, window.scrollY + elRect.top - idealTop);
+        window.scrollTo({ top: targetScrollY, behavior: reduce ? "auto" : "smooth" });
+      } else {
+        el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+      }
       el.setAttribute("data-proposal-focus", "true");
       pulsedElRef.current = el;
       pulseTimerRef.current = setTimeout(() => {

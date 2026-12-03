@@ -559,7 +559,7 @@ export const exchangeRatesPutSchema = z
           .object({
             fromCurrency: currency,
             toCurrency: currency,
-            rate: z.string().trim().refine(isPositiveRate, "Enter a positive rate with up to 8 decimal places."),
+            rate: z.string().trim().refine(isPositiveRate, "Enter a positive rate with up to 10 decimal places."),
           })
           .strict(),
       )

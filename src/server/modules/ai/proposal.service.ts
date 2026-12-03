@@ -19,6 +19,7 @@ import { ITEM_CAP } from "@/server/modules/items/items.service";
 import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
 import { matchDestination } from "@/server/modules/places/catalog";
 import { applyTimeZoneChange } from "@/server/modules/trips/time-zone.service";
+import { pruneStaleExchangeRatesForBudget } from "@/server/modules/trips/exchange-rates.repository";
 import { bumpTripVersion, updateTripRow } from "@/server/modules/trips/trips.repository";
 import { countUsage } from "@/server/modules/usage/usage.service";
 import {
@@ -237,6 +238,8 @@ export async function applyProposal(
             : [null, null, null];
         }
 
+        const prevBudgetCurrency = currentTrip.budget_currency;
+        const nextBudgetCurrency = parsed.data.budget?.currency ?? null;
         const updatedTrip = await updateTripRow(tx, currentTrip.id, currentTrip.version, {
           title: parsed.data.title,
           destination: parsed.data.destination,
@@ -244,7 +247,7 @@ export async function applyProposal(
           end_date: parsed.data.endDate,
           time_zone: parsed.data.timeZone,
           budget_amount: parsed.data.budget?.amount ?? null,
-          budget_currency: parsed.data.budget?.currency ?? null,
+          budget_currency: nextBudgetCurrency,
           atlas_latitude: lat,
           atlas_longitude: lon,
           atlas_source: src,
@@ -252,6 +255,9 @@ export async function applyProposal(
         if (!updatedTrip) {
           conflicts.push({ opId: op.opId, message: "Trip details changed elsewhere. Reload and try again." });
           continue;
+        }
+        if (nextBudgetCurrency !== prevBudgetCurrency) {
+          await pruneStaleExchangeRatesForBudget(tx, currentTrip.id, nextBudgetCurrency);
         }
         currentTrip = { ...updatedTrip, owner_name: currentTrip.owner_name };
         if (override?.tripDetails) {

@@ -16,8 +16,8 @@ export const AMOUNT_PATTERN = /^(0|[1-9]\d{0,13})(\.\d{1,4})?$/;
 /** Nonnegative decimal string for NUMERIC(14,2) columns (paid_amount, estimated_amount): up to 12 integer and 2 fractional digits. */
 export const PAID_AMOUNT_PATTERN = /^(0|[1-9]\d{0,11})(\.\d{1,2})?$/;
 
-/** Positive decimal exchange rate for NUMERIC(18,8): up to 10 integer and 8 fractional digits. */
-export const RATE_PATTERN = /^(0|[1-9]\d{0,9})(\.\d{1,8})?$/;
+/** Positive decimal exchange rate for NUMERIC(20,10): up to 10 integer and 10 fractional digits. */
+export const RATE_PATTERN = /^(0|[1-9]\d{0,9})(\.\d{1,10})?$/;
 
 export type Money = { amount: string; currency: string };
 
@@ -224,7 +224,8 @@ export function convertExactDecimal(amount: string, rate: string, targetFraction
 
 /**
  * BUDGET-10: display-only converted budget comparison using per-trip rates into `budget.currency`.
- * Returns `null` when `!budget` or when no foreign currency appears in `plannedTotals` or `paidTotals`.
+ * Returns `null` when `!budget` or when no foreign currency appears in `plannedTotals`, `paidTotals`,
+ * or `exchangeRates` targeting `budget.currency`.
  */
 export function convertedBudgetComparisonOf(
   budget: MoneyDTO | null,
@@ -235,7 +236,9 @@ export function convertedBudgetComparisonOf(
   if (!budget) return null;
 
   const hasForeign =
-    plannedTotals.some((p) => p.currency !== budget.currency) || paidTotals.some((p) => p.currency !== budget.currency);
+    plannedTotals.some((p) => p.currency !== budget.currency) ||
+    paidTotals.some((p) => p.currency !== budget.currency) ||
+    exchangeRates.some((r) => r.toCurrency === budget.currency && r.fromCurrency !== budget.currency);
   if (!hasForeign) return null;
 
   const rateMap = new Map<string, string>();

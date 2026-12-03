@@ -8,7 +8,7 @@ import type {
   TripDetailDTO,
   TripExchangeRateDTO,
 } from "@/shared/dto";
-import { formatMoney, isPositiveRate } from "@/shared/money";
+import { formatMoney, isPositiveRate, trimAmount } from "@/shared/money";
 import { Button } from "@/components/ui/Button/Button";
 import { Card } from "@/components/ui/Card/Card";
 import { useToast } from "@/components/ui/Toast/Toast";
@@ -164,7 +164,7 @@ export function ExchangeRatesCard({
         continue;
       }
       if (!isPositiveRate(raw)) {
-        nextErrors[cur] = "Enter a positive rate with up to 8 decimal places.";
+        nextErrors[cur] = "Enter a positive rate with up to 10 decimal places.";
         continue;
       }
       toPut.push({ fromCurrency: cur, toCurrency: budgetCurrency, rate: raw });
@@ -185,12 +185,29 @@ export function ExchangeRatesCard({
     setErrors({});
     setFormError(null);
 
+    const prevRates = [...exchangeRates];
+    const replacedSet = new Set([...toDelete, ...toPut.map((p) => p.fromCurrency)]);
+    const nowIso = new Date().toISOString();
+    const optimisticRates: TripExchangeRateDTO[] = [
+      ...prevRates.filter((r) => !(r.toCurrency === budgetCurrency && replacedSet.has(r.fromCurrency))),
+      ...toPut.map((p) => ({
+        fromCurrency: p.fromCurrency,
+        toCurrency: p.toCurrency,
+        rate: trimAmount(p.rate),
+        source: "manual" as const,
+        fetchedAt: null,
+        updatedAt: nowIso,
+      })),
+    ].sort((a, b) => (a.fromCurrency < b.fromCurrency ? -1 : a.fromCurrency > b.fromCurrency ? 1 : 0));
+    onExchangeRatesChanged(optimisticRates);
+
     let latestRates: TripExchangeRateDTO[] | null = null;
 
     if (toPut.length > 0) {
       const putRes = await api<SaveResponse>("PUT", `/api/trips/${trip.id}/exchange-rates`, { rates: toPut });
       if (!putRes.ok) {
         setSaving(false);
+        onExchangeRatesChanged(prevRates);
         setFormError(putRes.message);
         return;
       }
@@ -204,7 +221,7 @@ export function ExchangeRatesCard({
       );
       if (!delRes.ok) {
         setSaving(false);
-        if (latestRates) onExchangeRatesChanged(latestRates);
+        onExchangeRatesChanged(latestRates ?? prevRates);
         setFormError(delRes.message);
         return;
       }

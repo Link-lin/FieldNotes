@@ -15,17 +15,17 @@ function rateRow(fromCurrency: string, toCurrency: string, rate: string): TripEx
 }
 
 describe("FX rate validation and minor digits", () => {
-  it("validates positive rates up to 10 integer and 8 decimal digits", () => {
+  it("validates positive rates up to 10 integer and 10 decimal digits", () => {
     expect(isPositiveRate("1")).toBe(true);
-    expect(isPositiveRate("0.00666667")).toBe(true);
-    expect(isPositiveRate("0.00000001")).toBe(true);
-    expect(isPositiveRate("9999999999.99999999")).toBe(true);
+    expect(isPositiveRate("0.0066666667")).toBe(true);
+    expect(isPositiveRate("0.0000000001")).toBe(true);
+    expect(isPositiveRate("9999999999.9999999999")).toBe(true);
 
     expect(isPositiveRate("0")).toBe(false);
-    expect(isPositiveRate("0.00000000")).toBe(false);
+    expect(isPositiveRate("0.0000000000")).toBe(false);
     expect(isPositiveRate("01.5")).toBe(false);
     expect(isPositiveRate("-1")).toBe(false);
-    expect(isPositiveRate("1.123456789")).toBe(false);
+    expect(isPositiveRate("1.12345678901")).toBe(false);
     expect(isPositiveRate("10000000000")).toBe(false);
     expect(isPositiveRate(1.5)).toBe(false);
   });
@@ -131,17 +131,45 @@ describe("convertedBudgetComparisonOf", () => {
     { currency: "USD", total: "1200.5", paidCount: 1 },
   ];
 
-  it("returns null when budget is null or no foreign currency is present", () => {
+  it("returns null when budget is null or neither foreign items nor foreign rates for the budget currency exist", () => {
     expect(convertedBudgetComparisonOf(null, plannedBase, paidBase, [rateRow("JPY", "USD", "0.0067")])).toBeNull();
     expect(
       convertedBudgetComparisonOf(
         { amount: "3500", currency: "USD" },
         [{ currency: "USD", total: "1200", priceCount: 1, unverifiedCount: 0, byType: [] }],
         [{ currency: "USD", total: "600", paidCount: 1 }],
-        [rateRow("JPY", "USD", "0.0067")],
+        [rateRow("GBP", "EUR", "1.17")],
       ),
     ).toBeNull();
     expect(convertedBudgetComparisonOf({ amount: "3500", currency: "USD" }, [], [], [])).toBeNull();
+  });
+
+  it("activates when only saved rates targeting budget.currency exist even if all items use budget.currency", () => {
+    const cmp = convertedBudgetComparisonOf(
+      { amount: "3500", currency: "USD" },
+      [
+        {
+          currency: "USD",
+          total: "600",
+          priceCount: 1,
+          unverifiedCount: 0,
+          byType: [{ type: "lodging", amount: "600" }],
+        },
+      ],
+      [],
+      [rateRow("JPY", "USD", "0.0066666667")],
+    );
+    expect(cmp).toEqual({
+      currency: "USD",
+      budget: "3500",
+      convertedPlanned: "600",
+      convertedPaid: "0",
+      remaining: "2900",
+      over: false,
+      unverifiedCount: 0,
+      convertedCurrencies: [],
+      missingCurrencies: [],
+    });
   });
 
   it("computes complete multi-currency conversion and over/under state", () => {

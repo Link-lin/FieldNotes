@@ -235,7 +235,8 @@ export function TripDetails({
         <SectionFrame title="Budget">
           <BudgetField trip={trip} recentCurrencies={recentCurrencies} startOpen={focus === "budget"} />
           <p className="note">
-            Planned prices are compared with the budget only in its currency; other currencies are never converted.
+            Individual item prices stay exact in their own currency; you can add display-only exchange rates under
+            Planned costs.
           </p>
         </SectionFrame>
 

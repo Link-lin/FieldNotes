@@ -1,10 +1,12 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql, type Kysely } from "kysely";
 import * as m0022 from "../../db/migrations/0022_trip_fx_rates";
 import type { Actor } from "@/server/auth/actor";
 import { resetRateLimits } from "@/server/core/rate-limit";
+import { applyProposal } from "@/server/modules/ai/proposal.service";
 import { createItem } from "@/server/modules/items/items.service";
 import { clearFxCacheForTests } from "@/server/modules/trips/fx.service";
 import { createTrip, getTripDetail, updateTrip } from "@/server/modules/trips/trips.service";
@@ -411,11 +413,11 @@ describe("trip exchange rates API, role matrix, privacy, and money invariants", 
     expect(refreshPreserveBody.exchangeRates.find((r) => r.fromCurrency === "JPY")?.rate).toBe("0.007");
     expect(refreshPreserveBody.exchangeRates.find((r) => r.fromCurrency === "JPY")?.source).toBe("manual");
     expect(refreshPreserveBody.exchangeRates.find((r) => r.fromCurrency === "EUR")).toMatchObject({
-      rate: "1.08695652",
+      rate: "1.0869565217",
       source: "reference",
     });
 
-    // Default refresh (no body -> overwriteManual defaults true) updates JPY to reference 0.00666667
+    // Default refresh (no body -> overwriteManual defaults true) updates JPY to reference 0.0066666667
     const refreshAllRes = await refreshRatesRoute.POST(
       jsonReq("POST", `/api/trips/${trip.id}/exchange-rates/refresh`),
       ctx({ tripId: trip.id }),
@@ -428,7 +430,7 @@ describe("trip exchange rates API, role matrix, privacy, and money invariants", 
     };
     expect(refreshAllBody.updatedCurrencies).toEqual(["EUR", "JPY"]);
     expect(refreshAllBody.exchangeRates.find((r) => r.fromCurrency === "JPY")).toMatchObject({
-      rate: "0.00666667",
+      rate: "0.0066666667",
       source: "reference",
     });
 
@@ -478,9 +480,17 @@ describe("trip exchange rates API, role matrix, privacy, and money invariants", 
     expect(badDel.status).toBe(422);
   });
 
-  it("returns 422 when refreshing without a budget and enforces 20/min rate limit", async () => {
+  it("returns 422 on PUT and refresh without a budget and enforces 20/min rate limit", async () => {
     const noBudgetTrip = await createTrip(testDb(), owner, { ...tripInput, budget: null }, NOW);
     session.actor = owner;
+
+    const noBudgetPutRes = await putRatesRoute.PUT(
+      jsonReq("PUT", `/api/trips/${noBudgetTrip.id}/exchange-rates`, {
+        rates: [{ fromCurrency: "JPY", toCurrency: "USD", rate: "0.0067" }],
+      }),
+      ctx({ tripId: noBudgetTrip.id }),
+    );
+    expect(noBudgetPutRes.status).toBe(422);
 
     const noBudgetRes = await refreshRatesRoute.POST(
       jsonReq("POST", `/api/trips/${noBudgetTrip.id}/exchange-rates/refresh`, {}),
@@ -510,5 +520,82 @@ describe("trip exchange rates API, role matrix, privacy, and money invariants", 
     );
     expect(limited.status).toBe(429);
     expect(limited.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("prunes stale trip_exchange_rates on budget currency change or clear (updateTrip and AI set_trip_details)", async () => {
+    const trip = await createTrip(testDb(), owner, { ...tripInput, budget: { amount: "3500", currency: "USD" } }, NOW);
+    session.actor = owner;
+
+    await putRatesRoute.PUT(
+      jsonReq("PUT", `/api/trips/${trip.id}/exchange-rates`, {
+        rates: [
+          { fromCurrency: "EUR", toCurrency: "USD", rate: "1.085" },
+          { fromCurrency: "JPY", toCurrency: "USD", rate: "0.0067" },
+        ],
+      }),
+      ctx({ tripId: trip.id }),
+    );
+    expect((await getTripDetail(testDb(), owner, trip.id, NOW)).exchangeRates).toHaveLength(2);
+
+    // Changing budget USD -> EUR via updateTrip prunes all USD-targeted / EUR-sourced rates
+    await updateTrip(
+      testDb(),
+      owner,
+      trip.id,
+      { ...tripInput, expectedVersion: 2, budget: { amount: "3200", currency: "EUR" } },
+      NOW,
+    );
+    const afterChange = await getTripDetail(testDb(), owner, trip.id, NOW);
+    expect(afterChange.trip.budget).toEqual({ amount: "3200", currency: "EUR" });
+    expect(afterChange.exchangeRates).toEqual([]);
+
+    // Re-add USD -> EUR and GBP -> EUR, then change to GBP via AI set_trip_details:
+    // GBP -> GBP wouldn't exist, USD -> EUR gets pruned; seed USD -> GBP to confirm matching target stays
+    await putRatesRoute.PUT(
+      jsonReq("PUT", `/api/trips/${trip.id}/exchange-rates`, {
+        rates: [{ fromCurrency: "USD", toCurrency: "EUR", rate: "0.92" }],
+      }),
+      ctx({ tripId: trip.id }),
+    );
+    await testDb()
+      .insertInto("trip_exchange_rates")
+      .values({ trip_id: trip.id, from_currency: "EUR", to_currency: "GBP", rate: "0.85", source: "manual" })
+      .execute();
+
+    const proposalId = randomUUID();
+    await testDb()
+      .insertInto("trip_proposals")
+      .values({
+        id: proposalId,
+        trip_id: trip.id,
+        created_by_user_id: owner.userId,
+        message_id: null,
+        status: "pending",
+        summary: "Switch trip budget to GBP",
+        ops_json: JSON.stringify([
+          {
+            opId: "op-gbp-budget",
+            kind: "set_trip_details",
+            status: "pending",
+            budget: { amount: "2800", currency: "GBP" },
+          },
+        ]),
+      })
+      .execute();
+
+    await applyProposal(testDb(), owner, trip.id, proposalId, { opId: "op-gbp-budget" }, NOW);
+    const afterAiChange = await getTripDetail(testDb(), owner, trip.id, NOW);
+    expect(afterAiChange.trip.budget).toEqual({ amount: "2800", currency: "GBP" });
+    expect(afterAiChange.exchangeRates.map((r) => `${r.fromCurrency}->${r.toCurrency}`)).toEqual(["EUR->GBP"]);
+
+    // Clearing budget (GBP -> null) via updateTrip deletes all remaining rates
+    await updateTrip(
+      testDb(),
+      owner,
+      trip.id,
+      { ...tripInput, expectedVersion: afterAiChange.trip.version, budget: null },
+      NOW,
+    );
+    expect((await getTripDetail(testDb(), owner, trip.id, NOW)).exchangeRates).toEqual([]);
   });
 });

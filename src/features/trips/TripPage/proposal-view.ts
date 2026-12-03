@@ -290,15 +290,17 @@ export function buildProposalView(
   const orderedTargets: ProposalTarget[] = [];
   const overviewGroups: ProposalOverviewGroup[] = [];
 
-  if (tripDetailOp && includeTripDetails) {
-    orderedTargets.push({
-      opId: tripDetailOp.op.opId,
-      kind: "set_trip_details",
-      date: null,
-      view: "itinerary",
-      selector: `[data-trip-proposal-banner="${tripDetailOp.op.opId}"]`,
-      label: "Trip detail updates",
-    });
+  if (tripDetailOp) {
+    if (includeTripDetails) {
+      orderedTargets.push({
+        opId: tripDetailOp.op.opId,
+        kind: "set_trip_details",
+        date: null,
+        view: "itinerary",
+        selector: `[data-trip-proposal-banner="${tripDetailOp.op.opId}"]`,
+        label: "Trip detail updates",
+      });
+    }
 
     const changed: string[] = [];
     if (tripDetailOp.op.title !== undefined) changed.push("title");
@@ -325,7 +327,7 @@ export function buildProposalView(
       shortLabel: "Trip details",
       subtitle: changed.length > 0 ? changed.join(" · ") : "Trip settings",
       items: [tdItem],
-      applicableItems: [tdItem],
+      applicableItems: includeTripDetails ? [tdItem] : [],
       hasDestructive: false,
     });
   }

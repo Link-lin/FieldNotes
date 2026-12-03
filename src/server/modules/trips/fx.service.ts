@@ -3,6 +3,7 @@ import { isCurrencyCode } from "@/shared/currencies";
 import { isPositiveRate, trimAmount } from "@/shared/money";
 
 const MAX_FX_CACHE = 500;
+const MAX_FX_BODY_BYTES = 262_144;
 const FX_CACHE_TTL_MS = 60 * 60 * 1000;
 const UPSTREAM_TIMEOUT_MS = 5000;
 const PUBLIC_FX_MIN_INTERVAL_MS = 1000;
@@ -118,9 +119,9 @@ function numberToDecimalString(n: number): string | null {
 
 /**
  * Inverts a positive `1 toCurrency = X fromCurrency` quote into `1 fromCurrency = rate toCurrency`
- * using scaled `BigInt` division (`10^(8 + fracLen) / scaledX`) rounded half-up to 8 decimal places.
+ * using scaled `BigInt` division (`10^(10 + fracLen) / scaledX`) rounded half-up to 10 decimal places.
  */
-export function invertRateTo8Decimals(value: unknown): string | null {
+export function invertRateTo10Decimals(value: unknown): string | null {
   if (typeof value !== "number") return null;
   const dec = numberToDecimalString(value);
   if (!dec) return null;
@@ -132,18 +133,46 @@ export function invertRateTo8Decimals(value: unknown): string | null {
   const denominator = BigInt(`${intPart}${fracPart}`);
   if (denominator <= 0n) return null;
 
-  const numerator = 10n ** BigInt(8 + fracPart.length);
+  const numerator = 10n ** BigInt(10 + fracPart.length);
   let quotient = numerator / denominator;
   const remainder = numerator % denominator;
   if (remainder * 2n >= denominator) {
     quotient += 1n;
   }
 
-  const padded = quotient.toString().padStart(9, "0");
-  const outInt = padded.slice(0, padded.length - 8);
-  const outFrac = padded.slice(padded.length - 8);
+  const padded = quotient.toString().padStart(11, "0");
+  const outInt = padded.slice(0, padded.length - 10);
+  const outFrac = padded.slice(padded.length - 10);
   const normalized = trimAmount(`${outInt}.${outFrac}`);
   return isPositiveRate(normalized) ? normalized : null;
+}
+
+async function readBoundedText(res: Response, maxBytes = MAX_FX_BODY_BYTES): Promise<string | null> {
+  if (!res.body) {
+    const text = await res.text();
+    return Buffer.byteLength(text, "utf8") <= maxBytes ? text : null;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    return text;
+  } catch {
+    return null;
+  }
 }
 
 async function fetchRatesFromEndpoint(url: string, currencies: readonly string[]): Promise<Map<string, string>> {
@@ -160,9 +189,12 @@ async function fetchRatesFromEndpoint(url: string, currencies: readonly string[]
   }
   if (!res.ok) return found;
 
+  const rawBody = await readBoundedText(res);
+  if (rawBody === null) return found;
+
   let data: unknown;
   try {
-    data = await res.json();
+    data = JSON.parse(rawBody);
   } catch {
     return found;
   }
@@ -173,12 +205,19 @@ async function fetchRatesFromEndpoint(url: string, currencies: readonly string[]
 
   const ratesObj = body.rates as Record<string, unknown>;
   for (const from of currencies) {
-    const inverted = invertRateTo8Decimals(ratesObj[from]);
+    const inverted = invertRateTo10Decimals(ratesObj[from]);
     if (inverted) {
       found.set(from, inverted);
     }
   }
   return found;
+}
+
+function buildRatesQueryUrl(baseUrl: string, toCurrency: string, currencies: readonly string[]): string {
+  const url = new URL(baseUrl);
+  url.searchParams.set("base", toCurrency);
+  url.searchParams.set("symbols", currencies.join(","));
+  return url.toString();
 }
 
 /**
@@ -210,7 +249,7 @@ export async function fetchReferenceRates(
   if (upstream.kind === "disabled") return result;
 
   if (upstream.kind === "custom") {
-    const url = `${upstream.baseUrl}?base=${encodeURIComponent(toCurrency)}&symbols=${encodeURIComponent(missing.join(","))}`;
+    const url = buildRatesQueryUrl(upstream.baseUrl, toCurrency, missing);
     const customFound = await fetchRatesFromEndpoint(url, missing);
     for (const [from, rate] of customFound) {
       setCachedRate(`${from}->${toCurrency}`, rate);
@@ -220,7 +259,7 @@ export async function fetchReferenceRates(
   }
 
   await waitForPublicFxSlot();
-  const frankfurterUrl = `${FRANKFURTER_BASE_URL}?base=${toCurrency}&symbols=${missing.join(",")}`;
+  const frankfurterUrl = buildRatesQueryUrl(FRANKFURTER_BASE_URL, toCurrency, missing);
   const primaryFound = await fetchRatesFromEndpoint(frankfurterUrl, missing);
   for (const [from, rate] of primaryFound) {
     setCachedRate(`${from}->${toCurrency}`, rate);
@@ -230,8 +269,9 @@ export async function fetchReferenceRates(
   const stillMissing = missing.filter((c) => !result.has(c));
   if (stillMissing.length > 0) {
     await waitForPublicFxSlot();
-    const fallbackUrl = `${OPEN_ER_API_BASE_URL}/${toCurrency}`;
-    const fallbackFound = await fetchRatesFromEndpoint(fallbackUrl, stillMissing);
+    const fallbackUrl = new URL(OPEN_ER_API_BASE_URL);
+    fallbackUrl.pathname = `${fallbackUrl.pathname.replace(/\/+$/, "")}/${encodeURIComponent(toCurrency)}`;
+    const fallbackFound = await fetchRatesFromEndpoint(fallbackUrl.toString(), stillMissing);
     for (const [from, rate] of fallbackFound) {
       setCachedRate(`${from}->${toCurrency}`, rate);
       result.set(from, rate);

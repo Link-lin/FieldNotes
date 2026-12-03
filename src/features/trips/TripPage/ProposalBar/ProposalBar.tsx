@@ -102,7 +102,7 @@ export function ProposalBar({
             {ownerOnlyCount > 0 ? (
               <p className={styles.ownerNote}>
                 {applicableCount > 0
-                  ? `${plural(ownerOnlyCount, "trip-detail change")} require a trip owner and will stay pending.`
+                  ? `${plural(ownerOnlyCount, "trip-detail change")} ${ownerOnlyCount === 1 ? "requires" : "require"} a trip owner and will stay pending.`
                   : "Trip-detail proposals can only be applied by a trip owner."}
               </p>
             ) : null}
@@ -174,7 +174,10 @@ export function ProposalBar({
           id={overviewId}
           groups={overviewGroups}
           busy={busy}
-          onJump={onJumpToTarget}
+          onJump={(item) => {
+            setOverviewOpen(false);
+            onJumpToTarget(item);
+          }}
           onApplyGroup={onApplyGroup}
           onDismissGroup={onDismissGroup}
         />

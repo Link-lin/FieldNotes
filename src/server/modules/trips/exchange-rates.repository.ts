@@ -71,3 +71,22 @@ export async function deleteExchangeRate(
   const deleted = await query.returning("from_currency").execute();
   return deleted.length;
 }
+
+/**
+ * Removes saved rates that no longer target `nextBudgetCurrency` (or invert it) when a trip's
+ * budget currency changes or its budget is cleared.
+ */
+export async function pruneStaleExchangeRatesForBudget(
+  tx: Tx,
+  tripId: string,
+  nextBudgetCurrency: string | null,
+): Promise<number> {
+  let query = tx.deleteFrom("trip_exchange_rates").where("trip_id", "=", tripId);
+  if (nextBudgetCurrency !== null) {
+    query = query.where((eb) =>
+      eb.or([eb("to_currency", "!=", nextBudgetCurrency), eb("from_currency", "=", nextBudgetCurrency)]),
+    );
+  }
+  const deleted = await query.returning("from_currency").execute();
+  return deleted.length;
+}

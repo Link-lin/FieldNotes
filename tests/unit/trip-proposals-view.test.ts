@@ -544,10 +544,14 @@ describe("proposal-view helpers (CHAT-4)", () => {
       selector: '[data-proposed-checklist="chk-1"]',
     });
 
-    // Non-owner editor omits trip-details group while preserving all Day/Undated/Ideas/Prep groups
+    // Non-owner editor keeps trip-details group with empty applicableItems so Overview count matches header breakdown
     const editorView = buildProposalView([p1], ["2026-10-20", "2026-10-21"], itemDates, false);
-    expect(editorView.overviewGroups.some((g) => g.id === "trip-details")).toBe(false);
+    const editorTdGroup = editorView.overviewGroups.find((g) => g.id === "trip-details");
+    expect(editorTdGroup).toBeDefined();
+    expect(editorTdGroup?.applicableItems).toEqual([]);
+    expect(editorTdGroup?.items.every((i) => i.ownerOnly)).toBe(true);
     expect(editorView.overviewGroups.map((g) => g.id)).toEqual([
+      "trip-details",
       "day:2026-10-20",
       "day:2026-10-21",
       "undated",

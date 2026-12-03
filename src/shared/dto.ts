@@ -269,7 +269,7 @@ export type TripDetailDTO = {
   paidTotals: PaidTotalDTO[];
   budgetComparison: BudgetComparisonDTO | null;
   exchangeRates: TripExchangeRateDTO[];
-  convertedBudgetComparison?: ConvertedBudgetComparisonDTO | null;
+  convertedBudgetComparison: ConvertedBudgetComparisonDTO | null;
   /** As in DashboardDTO; empty for viewers. */
   recentCurrencies: string[];
   /** Pending AI proposals visible to the current user (empty for viewers; email-backed ops scoped to creator). */
