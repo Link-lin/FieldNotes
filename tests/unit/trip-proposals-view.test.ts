@@ -437,4 +437,126 @@ describe("proposal-view helpers (CHAT-4)", () => {
       { opId: "chk-1", view: "prep" },
     ]);
   });
+
+  it("builds grouped overviewGroups in visual order with jump refs, counts, removal flags, and editor role filtering", () => {
+    const p1 = proposal(
+      PROP_1,
+      [
+        {
+          opId: "td-1",
+          kind: "set_trip_details",
+          status: "pending",
+          title: "Kyoto Autumn",
+          budget: { amount: "4000", currency: "USD" },
+        },
+        {
+          opId: "d1-add",
+          kind: "add_item",
+          status: "pending",
+          item: activity({ title: "Day 1 Shrine", localDate: "2026-10-20", localTime: "08:30" }),
+        },
+        {
+          opId: "d1-upd",
+          kind: "update_item",
+          status: "pending",
+          itemId: ITEM_A,
+          itemTitle: "Day 1 Lunch",
+          baseVersion: 1,
+          patch: { localTime: "12:30" },
+          changes: [],
+        },
+        {
+          opId: "d1-del",
+          kind: "delete_item",
+          status: "pending",
+          itemId: ITEM_B,
+          itemTitle: "Day 1 Old Stop",
+          baseVersion: 1,
+          reason: "Skip",
+        },
+        {
+          opId: "d2-add",
+          kind: "add_item",
+          status: "pending",
+          item: activity({ title: "Day 2 Market", localDate: "2026-10-21", localTime: "10:00" }),
+        },
+        {
+          opId: "undated-add",
+          kind: "add_item",
+          status: "pending",
+          item: activity({ title: "Flexible Walk", localDate: null, localTime: null }),
+        },
+        {
+          opId: "idea-1",
+          kind: "add_ideas",
+          status: "pending",
+          items: [{ type: "meal", title: "Udon Shop", location: "Kyoto", notes: null, estimatedPrice: null }],
+        },
+        {
+          opId: "chk-1",
+          kind: "add_checklist_items",
+          status: "pending",
+          items: [{ category: "tech", label: "Power bank", note: null }],
+        },
+      ],
+      { summary: "Full refresh" },
+    );
+    const itemDates = new Map<string, string | null>([
+      [ITEM_A, "2026-10-20"],
+      [ITEM_B, "2026-10-20"],
+    ]);
+
+    const ownerView = buildProposalView([p1], ["2026-10-20", "2026-10-21"], itemDates, true, (d) => ({
+      title: d === "2026-10-20" ? "Day 01 · Tue 20 Oct" : "Day 02 · Wed 21 Oct",
+      shortLabel: d === "2026-10-20" ? "Day 1" : "Day 2",
+    }));
+    expect(ownerView.overviewGroups.map((g) => g.id)).toEqual([
+      "trip-details",
+      "day:2026-10-20",
+      "day:2026-10-21",
+      "undated",
+      "ideas",
+      "prep",
+    ]);
+
+    const day1 = ownerView.overviewGroups.find((g) => g.id === "day:2026-10-20")!;
+    expect(day1.title).toBe("Day 01 · Tue 20 Oct");
+    expect(day1.shortLabel).toBe("Day 1");
+    expect(day1.subtitle).toBe("+1 new · 1 edit · 1 delete");
+    expect(day1.hasDestructive).toBe(true);
+    expect(day1.items.map((i) => ({ opId: i.opId, badge: i.badge, destructive: i.destructive }))).toEqual([
+      { opId: "d1-add", badge: "New", destructive: false },
+      { opId: "d1-upd", badge: "Edit", destructive: false },
+      { opId: "d1-del", badge: "Remove", destructive: true },
+    ]);
+    expect(day1.applicableItems.map((i) => i.opId)).toEqual(["d1-add", "d1-upd", "d1-del"]);
+
+    const ideasGroup = ownerView.overviewGroups.find((g) => g.id === "ideas")!;
+    expect(ideasGroup.items[0]).toMatchObject({
+      opId: "idea-1",
+      view: "ideas",
+      selector: '[data-proposed-ideas="idea-1"]',
+    });
+    const prepGroup = ownerView.overviewGroups.find((g) => g.id === "prep")!;
+    expect(prepGroup.items[0]).toMatchObject({
+      opId: "chk-1",
+      view: "prep",
+      selector: '[data-proposed-checklist="chk-1"]',
+    });
+
+    // Non-owner editor keeps trip-details group with empty applicableItems so Overview count matches header breakdown
+    const editorView = buildProposalView([p1], ["2026-10-20", "2026-10-21"], itemDates, false);
+    const editorTdGroup = editorView.overviewGroups.find((g) => g.id === "trip-details");
+    expect(editorTdGroup).toBeDefined();
+    expect(editorTdGroup?.applicableItems).toEqual([]);
+    expect(editorTdGroup?.items.every((i) => i.ownerOnly)).toBe(true);
+    expect(editorView.overviewGroups.map((g) => g.id)).toEqual([
+      "trip-details",
+      "day:2026-10-20",
+      "day:2026-10-21",
+      "undated",
+      "ideas",
+      "prep",
+    ]);
+  });
 });

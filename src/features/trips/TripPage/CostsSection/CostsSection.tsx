@@ -1,10 +1,11 @@
-import type { PaidTotalDTO, PlannedTotalDTO, TripDetailDTO } from "@/shared/dto";
+import type { PaidTotalDTO, PlannedTotalDTO, TripDetailDTO, TripExchangeRateDTO } from "@/shared/dto";
 import { formatMoney } from "@/shared/money";
 import { Button } from "@/components/ui/Button/Button";
 import { Card } from "@/components/ui/Card/Card";
 import { Section } from "@/components/ui/Section/Section";
 import { cx } from "@/lib/cx";
 import { plural, TYPE_LABEL } from "@/lib/format";
+import { ExchangeRatesCard } from "./ExchangeRatesCard/ExchangeRatesCard";
 import styles from "./CostsSection.module.css";
 
 type CurrencyCard = {
@@ -14,20 +15,29 @@ type CurrencyCard = {
 };
 
 /**
- * BUDGET-6, BUDGET-7, BUDGET-8: one card per currency (never added or converted), the budget bar in the
- * budget's currency only, recorded Paid so far alongside Planned per currency (including paid-only currencies),
- * a breakdown by type, and a note while AI estimates remain.
+ * BUDGET-6, BUDGET-7, BUDGET-8, BUDGET-10: one exact card per currency (never added or converted),
+ * plus an optional display-only converted budget overview above when a budget and foreign currencies
+ * coexist, recorded Paid so far alongside Planned per currency, a breakdown by type, and AI estimate notes.
  */
 export function CostsSection({
   data,
   canManage,
   onSetBudget,
+  onExchangeRatesChanged,
 }: {
   data: TripDetailDTO;
   canManage: boolean;
   onSetBudget: () => void;
+  onExchangeRatesChanged?: (nextRates: TripExchangeRateDTO[]) => void;
 }) {
-  const { trip, plannedTotals: totals, paidTotals, budgetComparison: cmp } = data;
+  const {
+    trip,
+    plannedTotals: totals,
+    paidTotals,
+    budgetComparison: cmp,
+    exchangeRates,
+    convertedBudgetComparison = null,
+  } = data;
   const plannedByCurrency = new Map(totals.map((t) => [t.currency, t]));
   const paidByCurrency = new Map(paidTotals.map((p) => [p.currency, p]));
 
@@ -67,6 +77,15 @@ export function CostsSection({
         </Card>
       ) : (
         <>
+          <ExchangeRatesCard
+            trip={trip}
+            plannedTotals={totals}
+            paidTotals={paidTotals}
+            exchangeRates={exchangeRates}
+            comparison={convertedBudgetComparison}
+            canManage={canManage}
+            onExchangeRatesChanged={(nextRates) => onExchangeRatesChanged?.(nextRates)}
+          />
           <div className={styles.costs} data-costs-grid>
             {cards.map(({ currency, planned, paid }) => {
               const plannedTotal = planned?.total ?? "0";
@@ -177,8 +196,8 @@ export function CostsSection({
           </div>
           {cards.length > 1 ? (
             <p className="note">
-              Different currencies are never added together or converted.
-              {trip.budget ? ` Only ${trip.budget.currency} costs count toward the budget.` : ""}
+              Individual currency cards stay exact in their original currency; any converted budget total above uses
+              this trip&apos;s display-only exchange rates.
             </p>
           ) : null}
           {canManage ? (

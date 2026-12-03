@@ -327,8 +327,17 @@ describe("chat, proposal action, and SSE schemas", () => {
   it("validates apply and dismiss proposal requests including edit-before-apply overrides", () => {
     expect(applyProposalRequestSchema.parse({})).toEqual({});
     expect(applyProposalRequestSchema.parse({ opId: "op-1" })).toEqual({ opId: "op-1" });
+    expect(applyProposalRequestSchema.parse({ opIds: ["op-1", "op-2"] })).toEqual({ opIds: ["op-1", "op-2"] });
     expect(applyProposalRequestSchema.safeParse({ opId: "" }).success).toBe(false);
+    expect(applyProposalRequestSchema.safeParse({ opIds: [] }).success).toBe(false);
+    expect(applyProposalRequestSchema.safeParse({ opId: "op-1", opIds: ["op-2"] }).success).toBe(false);
+    expect(applyProposalRequestSchema.safeParse({ opIds: ["op-1"], override: { item: validActivity } }).success).toBe(
+      false,
+    );
     expect(dismissProposalRequestSchema.parse({ opId: "op-2" })).toEqual({ opId: "op-2" });
+    expect(dismissProposalRequestSchema.parse({ opIds: ["op-1", "op-2"] })).toEqual({ opIds: ["op-1", "op-2"] });
+    expect(dismissProposalRequestSchema.safeParse({ opIds: [] }).success).toBe(false);
+    expect(dismissProposalRequestSchema.safeParse({ opId: "op-1", opIds: ["op-2"] }).success).toBe(false);
 
     // Valid overrides paired with opId
     expect(

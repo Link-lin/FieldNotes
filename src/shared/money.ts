@@ -1,5 +1,14 @@
 import { isCurrencyCode } from "./currencies";
-import type { BudgetComparisonDTO, ItemType, MoneyDTO, PaidTotalDTO, PlannedTotalDTO, PlanItemDTO } from "./dto";
+import type {
+  BudgetComparisonDTO,
+  ConvertedBudgetComparisonDTO,
+  ItemType,
+  MoneyDTO,
+  PaidTotalDTO,
+  PlannedTotalDTO,
+  PlanItemDTO,
+  TripExchangeRateDTO,
+} from "./dto";
 
 /** Nonnegative decimal string: at most 14 integer digits and 4 fractional digits. */
 export const AMOUNT_PATTERN = /^(0|[1-9]\d{0,13})(\.\d{1,4})?$/;
@@ -7,10 +16,17 @@ export const AMOUNT_PATTERN = /^(0|[1-9]\d{0,13})(\.\d{1,4})?$/;
 /** Nonnegative decimal string for NUMERIC(14,2) columns (paid_amount, estimated_amount): up to 12 integer and 2 fractional digits. */
 export const PAID_AMOUNT_PATTERN = /^(0|[1-9]\d{0,11})(\.\d{1,2})?$/;
 
+/** Positive decimal exchange rate for NUMERIC(20,10): up to 10 integer and 10 fractional digits. */
+export const RATE_PATTERN = /^(0|[1-9]\d{0,9})(\.\d{1,10})?$/;
+
 export type Money = { amount: string; currency: string };
 
 export function isAmount(value: unknown): value is string {
   return typeof value === "string" && AMOUNT_PATTERN.test(value);
+}
+
+export function isPositiveRate(value: unknown): value is string {
+  return typeof value === "string" && RATE_PATTERN.test(value) && /[1-9]/.test(value);
 }
 
 export function isMoney(value: unknown): value is Money {
@@ -166,4 +182,122 @@ export function paidTotalsOf(items: readonly PlanItemDTO[]): PaidTotalDTO[] {
   return [...byCurrency.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([currency, v]) => ({ currency, total: v.total, paidCount: v.paidCount }));
+}
+
+/** Standard minor fractional digits for `currency` (clamped to `0..4`). */
+export function currencyMinorDigits(currency: string): number {
+  try {
+    const digits = new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions()
+      .maximumFractionDigits;
+    if (typeof digits !== "number" || !Number.isFinite(digits)) return 2;
+    return Math.min(4, Math.max(0, Math.trunc(digits)));
+  } catch {
+    return 2;
+  }
+}
+
+/**
+ * Exact BigInt scaled multiplication of nonnegative decimals `amount * rate`,
+ * rounded half-up (`remainder * 2n >= divisor`) to `targetFractionDigits` and normalized.
+ */
+export function convertExactDecimal(amount: string, rate: string, targetFractionDigits: number): string {
+  const digits = Math.max(0, Math.trunc(targetFractionDigits));
+  const pa = splitDecimal(amount);
+  const pr = splitDecimal(rate);
+  const va = BigInt(`${pa.int}${pa.frac}`);
+  const vr = BigInt(`${pr.int}${pr.frac}`);
+  const product = va * vr;
+  const totalScale = pa.frac.length + pr.frac.length;
+
+  if (totalScale <= digits) {
+    return formatScaled(product, totalScale);
+  }
+
+  const divisor = 10n ** BigInt(totalScale - digits);
+  let quotient = product / divisor;
+  const remainder = product % divisor;
+  if (remainder * 2n >= divisor) {
+    quotient += 1n;
+  }
+  return formatScaled(quotient, digits);
+}
+
+/**
+ * BUDGET-10: display-only converted budget comparison using per-trip rates into `budget.currency`.
+ * Returns `null` when `!budget` or when no foreign currency appears in `plannedTotals`, `paidTotals`,
+ * or `exchangeRates` targeting `budget.currency`.
+ */
+export function convertedBudgetComparisonOf(
+  budget: MoneyDTO | null,
+  plannedTotals: readonly PlannedTotalDTO[],
+  paidTotals: readonly PaidTotalDTO[],
+  exchangeRates: readonly TripExchangeRateDTO[],
+): ConvertedBudgetComparisonDTO | null {
+  if (!budget) return null;
+
+  const hasForeign =
+    plannedTotals.some((p) => p.currency !== budget.currency) ||
+    paidTotals.some((p) => p.currency !== budget.currency) ||
+    exchangeRates.some((r) => r.toCurrency === budget.currency && r.fromCurrency !== budget.currency);
+  if (!hasForeign) return null;
+
+  const rateMap = new Map<string, string>();
+  for (const r of exchangeRates) {
+    if (r.toCurrency === budget.currency) {
+      rateMap.set(r.fromCurrency, r.rate);
+    }
+  }
+
+  const minorDigits = currencyMinorDigits(budget.currency);
+  let convertedPlanned = "0";
+  let convertedPaid = "0";
+  let unverifiedCount = 0;
+  const convertedSet = new Set<string>();
+  const missingSet = new Set<string>();
+
+  for (const p of plannedTotals) {
+    if (p.currency === budget.currency) {
+      convertedPlanned = addExactDecimals(convertedPlanned, p.total);
+      unverifiedCount += p.unverifiedCount;
+    } else {
+      const rate = rateMap.get(p.currency);
+      if (rate !== undefined) {
+        convertedPlanned = addExactDecimals(convertedPlanned, convertExactDecimal(p.total, rate, minorDigits));
+        unverifiedCount += p.unverifiedCount;
+        convertedSet.add(p.currency);
+      } else {
+        missingSet.add(p.currency);
+      }
+    }
+  }
+
+  for (const p of paidTotals) {
+    if (p.currency === budget.currency) {
+      convertedPaid = addExactDecimals(convertedPaid, p.total);
+    } else {
+      const rate = rateMap.get(p.currency);
+      if (rate !== undefined) {
+        convertedPaid = addExactDecimals(convertedPaid, convertExactDecimal(p.total, rate, minorDigits));
+        convertedSet.add(p.currency);
+      } else {
+        missingSet.add(p.currency);
+      }
+    }
+  }
+
+  const budgetAmount = trimAmount(budget.amount);
+  const { diff, cmp } = absDiffExactDecimals(convertedPlanned, budgetAmount);
+  const sortAscii = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+  return {
+    currency: budget.currency,
+    budget: budgetAmount,
+    convertedPlanned,
+    convertedPaid,
+    remaining: diff,
+    over: cmp > 0,
+    unverifiedCount,
+    convertedCurrencies: [...convertedSet].sort(sortAscii),
+    missingCurrencies: [...missingSet].sort(sortAscii),
+  };
 }

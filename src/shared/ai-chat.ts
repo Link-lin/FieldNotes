@@ -944,10 +944,18 @@ export type ApplyProposalOverride = z.infer<typeof applyProposalOverrideSchema>;
 export const applyProposalRequestSchema = z
   .object({
     opId: opIdSchema.optional(),
+    opIds: z.array(opIdSchema).min(1).max(100).optional(),
     override: applyProposalOverrideSchema.optional(),
   })
   .strict()
   .superRefine((val, ctx) => {
+    if (val.opId !== undefined && val.opIds !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["opIds"],
+        message: "Specify either opId or opIds, not both.",
+      });
+    }
     if (val.override !== undefined && val.opId === undefined) {
       ctx.addIssue({
         code: "custom",
@@ -972,8 +980,18 @@ export type ApplyProposalResponse = {
 export const dismissProposalRequestSchema = z
   .object({
     opId: opIdSchema.optional(),
+    opIds: z.array(opIdSchema).min(1).max(100).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((val, ctx) => {
+    if (val.opId !== undefined && val.opIds !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["opIds"],
+        message: "Specify either opId or opIds, not both.",
+      });
+    }
+  });
 export type DismissProposalRequest = z.infer<typeof dismissProposalRequestSchema>;
 
 export type DismissProposalResponse = {

@@ -13,7 +13,14 @@ import type {
   TripChatStateDTO,
   TripProposalDTO,
 } from "@/shared/ai-chat";
-import type { GmailBannerStatus, GmailConnectionState, PlanItemDTO, TripDetailDTO, TripIdeaDTO } from "@/shared/dto";
+import type {
+  GmailBannerStatus,
+  GmailConnectionState,
+  PlanItemDTO,
+  TripDetailDTO,
+  TripExchangeRateDTO,
+  TripIdeaDTO,
+} from "@/shared/dto";
 import { ITEM_FIELDS, itemInputOf } from "@/shared/fields";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { TripDetails } from "@/features/trips/TripDetails/TripDetails";
@@ -23,7 +30,6 @@ import { clearEventReturn } from "@/lib/event-return";
 import { fmtDay, fmtShort, plural } from "@/lib/format";
 import { useLiveRevision } from "@/lib/use-live-revision";
 import { isAiDraft } from "@/shared/drafts";
-import { budgetComparisonOf, paidTotalsOf, plannedTotalsOf } from "@/shared/money";
 import { shiftLocalTime } from "@/shared/quick-add";
 import { formatCleanRecommendations } from "@/shared/recommendations";
 import { tripRevision } from "@/shared/revision";
@@ -65,10 +71,16 @@ import { TripHeader } from "./TripHeader/TripHeader";
 import { TripHighlights } from "./TripHighlights/TripHighlights";
 import { TripProposalBanner } from "./TripProposalBanner/TripProposalBanner";
 import { TripViewNav, type TripView } from "./TripViewNav/TripViewNav";
-import { dayNumber, fallbackPinCenter, isOutside, pad2, tripDays, tripStops } from "../trip-days";
+import { dayNumber, dayTag, fallbackPinCenter, isOutside, pad2, tripDays, tripStops } from "../trip-days";
 import { useLiveTripToday } from "../use-live-trip-today";
 import { changesMessage, liveChanges } from "./live-changes";
-import { buildProposalView, splitProposedAdditions, type ProposedAddition } from "./proposal-view";
+import {
+  buildProposalView,
+  splitProposedAdditions,
+  type ProposalOverviewGroup,
+  type ProposalOverviewItem,
+  type ProposedAddition,
+} from "./proposal-view";
 import { REVIEW_CHANGED, sendReview } from "./review-events";
 import styles from "./TripPage.module.css";
 import { animateDayEnter } from "./day-motion";
@@ -81,6 +93,7 @@ import {
   opSettlementKey,
   pruneResolvedOptimistic,
   rollbackReviewUpserts,
+  withLiveTripData,
   type OptimisticState,
 } from "./trip-page-state";
 import { useTripPanels } from "./useTripPanels";
@@ -181,18 +194,18 @@ export function TripPage({
     [ideas, promotedIdeaIds],
   );
 
+  const [prevDataRates, setPrevDataRates] = useState(data.exchangeRates);
+  const [exchangeRates, setExchangeRates] = useState<TripExchangeRateDTO[]>(data.exchangeRates);
+  if (data.exchangeRates !== prevDataRates) {
+    setPrevDataRates(data.exchangeRates);
+    setExchangeRates(data.exchangeRates);
+  }
+
   const items = useMemo(() => mergeOptimisticItems(data.items, optimistic), [data.items, optimistic]);
-  const liveData = useMemo<TripDetailDTO>(() => {
-    if (items === data.items) return data;
-    const plannedTotals = plannedTotalsOf(items);
-    return {
-      ...data,
-      items,
-      plannedTotals,
-      paidTotals: paidTotalsOf(items),
-      budgetComparison: budgetComparisonOf(trip.budget, plannedTotals),
-    };
-  }, [data, items, trip.budget]);
+  const liveData = useMemo<TripDetailDTO>(
+    () => withLiveTripData(data, items, exchangeRates),
+    [data, items, exchangeRates],
+  );
 
   async function handleCopyRecommendations() {
     const text = formatCleanRecommendations(trip, items, liveIdeas);
@@ -430,9 +443,12 @@ export function TripPage({
   const proposalView = useMemo(
     () =>
       canEdit
-        ? buildProposalView(pendingProposals, liveDays, itemDateById, canManage)
+        ? buildProposalView(pendingProposals, liveDays, itemDateById, canManage, (d) => ({
+            title: `${dayTag(trip, d)} · ${fmtDay(d)}`,
+            shortLabel: isOutside(trip, d) ? fmtShort(d) : `Day ${dayNumber(trip, d)}`,
+          }))
         : buildProposalView([], liveDays),
-    [canEdit, canManage, pendingProposals, liveDays, itemDateById],
+    [canEdit, canManage, pendingProposals, liveDays, itemDateById, trip],
   );
 
   const days = useMemo(
@@ -874,6 +890,7 @@ export function TripPage({
       setProposalConflicts((prev) => prev.filter((c) => c.opId !== opId));
     }
     if (res.data.appliedItemIds.length > 0 || res.data.conflicts.length === 0) {
+      markOwnWrite();
       router.refresh();
       toast({
         message:
@@ -911,6 +928,7 @@ export function TripPage({
       const opIds = new Set(res.data.proposal.ops.map((o) => o.opId));
       setProposalConflicts((prev) => prev.filter((c) => !opIds.has(c.opId)));
     }
+    markOwnWrite();
     toast({ message: opId ? "Proposal dismissed." : "Proposal discarded.", quiet: true });
     focusAfterProposalAction(targetItemId);
   }
@@ -925,38 +943,38 @@ export function TripPage({
 
     for (const prop of active) {
       const hasOwnerOnly = !canManage && prop.ops.some((o) => o.status === "pending" && o.kind === "set_trip_details");
-      if (hasOwnerOnly) {
-        const editableOps = prop.ops.filter((o) => o.status === "pending" && o.kind !== "set_trip_details");
-        for (const op of editableOps) {
-          const res = await api<ApplyProposalResponse>("POST", `/api/trips/${trip.id}/proposals/${prop.id}/apply`, {
-            opId: op.opId,
-          });
-          if (!res.ok) {
-            errorMessage = res.message;
-            continue;
-          }
-          setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
-          if (res.data.proposal.status !== "pending") markProposalSettled(prop.id);
-          else if (!res.data.conflicts.some((c) => c.opId === op.opId)) markProposalSettled(prop.id, op.opId, false);
-          if (res.data.conflicts.length > 0) allConflicts.push(...res.data.conflicts);
-          if (res.data.appliedItemIds.length > 0 || res.data.conflicts.length === 0) appliedAny = true;
-        }
-      } else {
-        const res = await api<ApplyProposalResponse>("POST", `/api/trips/${trip.id}/proposals/${prop.id}/apply`, {});
-        if (!res.ok) {
-          errorMessage = res.message;
-          continue;
-        }
-        setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
-        if (res.data.proposal.status !== "pending") markProposalSettled(prop.id);
-        if (res.data.conflicts.length > 0) allConflicts.push(...res.data.conflicts);
-        if (res.data.appliedItemIds.length > 0 || res.data.conflicts.length === 0) appliedAny = true;
+      const editableOpIds = hasOwnerOnly
+        ? prop.ops.filter((o) => o.status === "pending" && o.kind !== "set_trip_details").map((o) => o.opId)
+        : null;
+      if (editableOpIds && editableOpIds.length === 0) continue;
+
+      const res = await api<ApplyProposalResponse>(
+        "POST",
+        `/api/trips/${trip.id}/proposals/${prop.id}/apply`,
+        editableOpIds ? { opIds: editableOpIds } : {},
+      );
+      if (!res.ok) {
+        errorMessage = res.message;
+        continue;
       }
+      setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
+      if (res.data.proposal.status !== "pending") {
+        markProposalSettled(prop.id);
+      } else if (editableOpIds) {
+        for (const id of editableOpIds) {
+          if (!res.data.conflicts.some((c) => c.opId === id)) markProposalSettled(prop.id, id, false);
+        }
+      }
+      if (res.data.conflicts.length > 0) allConflicts.push(...res.data.conflicts);
+      if (res.data.appliedItemIds.length > 0 || res.data.conflicts.length === 0) appliedAny = true;
     }
 
     setProposalBusy(false);
     setProposalConflicts(allConflicts);
-    if (appliedAny) router.refresh();
+    if (appliedAny) {
+      markOwnWrite();
+      router.refresh();
+    }
     if (errorMessage) {
       toast({ message: errorMessage });
     } else if (allConflicts.length > 0) {
@@ -968,6 +986,106 @@ export function TripPage({
     } else if (appliedAny) {
       toast({ message: "All proposed changes applied.", quiet: true });
     }
+    focusAfterProposalAction();
+  }
+
+  /** CHAT-11: Apply all applicable ops in one overview group atomically per proposal using `{ opIds }`. */
+  async function applyProposalGroup(group: ProposalOverviewGroup) {
+    if (group.applicableItems.length === 0) return;
+    const byProposal = new Map<string, string[]>();
+    for (const item of group.applicableItems) {
+      const list = byProposal.get(item.proposalId);
+      if (list) list.push(item.opId);
+      else byProposal.set(item.proposalId, [item.opId]);
+    }
+    const groupOpIds = new Set(group.applicableItems.map((i) => i.opId));
+
+    setProposalBusy(true);
+    const groupConflicts: ApplyProposalConflict[] = [];
+    let appliedAny = false;
+    let errorMessage: string | null = null;
+
+    for (const [proposalId, opIds] of byProposal) {
+      const res = await api<ApplyProposalResponse>("POST", `/api/trips/${trip.id}/proposals/${proposalId}/apply`, {
+        opIds,
+      });
+      if (!res.ok) {
+        errorMessage = res.message;
+        continue;
+      }
+      setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
+      if (res.data.proposal.status !== "pending") {
+        markProposalSettled(proposalId);
+      } else {
+        for (const id of opIds) {
+          if (!res.data.conflicts.some((c) => c.opId === id)) markProposalSettled(proposalId, id, false);
+        }
+      }
+      if (res.data.conflicts.length > 0) groupConflicts.push(...res.data.conflicts);
+      if (res.data.appliedItemIds.length > 0 || res.data.conflicts.length === 0) appliedAny = true;
+    }
+
+    setProposalBusy(false);
+    setProposalConflicts((prev) => {
+      const remaining = prev.filter((c) => !groupOpIds.has(c.opId));
+      return groupConflicts.length > 0 ? [...remaining, ...groupConflicts] : remaining;
+    });
+    if (appliedAny) {
+      markOwnWrite();
+      router.refresh();
+    }
+    if (errorMessage) {
+      toast({ message: errorMessage });
+    } else if (groupConflicts.length > 0) {
+      toast({
+        message: appliedAny
+          ? `Applied available ${group.shortLabel} changes; ${groupConflicts.length} had conflicts.`
+          : "Proposed changes conflicted with manual edits.",
+      });
+    } else if (appliedAny) {
+      toast({ message: `Applied ${group.shortLabel} changes.`, quiet: true });
+    }
+    focusAfterProposalAction();
+  }
+
+  /** CHAT-11: Dismiss all ops in one overview group atomically per proposal using `{ opIds }`. */
+  async function dismissProposalGroup(group: ProposalOverviewGroup) {
+    if (group.items.length === 0) return;
+    const byProposal = new Map<string, string[]>();
+    for (const item of group.items) {
+      const list = byProposal.get(item.proposalId);
+      if (list) list.push(item.opId);
+      else byProposal.set(item.proposalId, [item.opId]);
+    }
+    const groupOpIds = new Set(group.items.map((i) => i.opId));
+
+    setProposalBusy(true);
+    let dismissedAny = false;
+    let errorMessage: string | null = null;
+    for (const [proposalId, opIds] of byProposal) {
+      const res = await api<DismissProposalResponse>("POST", `/api/trips/${trip.id}/proposals/${proposalId}/dismiss`, {
+        opIds,
+      });
+      if (!res.ok) {
+        errorMessage = res.message;
+        continue;
+      }
+      dismissedAny = true;
+      setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
+      if (res.data.proposal.status !== "pending") {
+        markProposalSettled(proposalId);
+      } else {
+        for (const id of opIds) markProposalSettled(proposalId, id, false);
+      }
+    }
+
+    setProposalBusy(false);
+    if (dismissedAny) {
+      setProposalConflicts((prev) => prev.filter((c) => !groupOpIds.has(c.opId)));
+      markOwnWrite();
+      router.refresh();
+    }
+    toast({ message: errorMessage ?? `Dismissed ${group.shortLabel} proposals.`, quiet: !errorMessage });
     focusAfterProposalAction();
   }
 
@@ -987,6 +1105,7 @@ export function TripPage({
     }
     setProposalBusy(false);
     setProposalConflicts([]);
+    markOwnWrite();
     toast({ message: errorMessage ?? "All proposed changes discarded.", quiet: !errorMessage });
     focusAfterProposalAction();
   }
@@ -1441,13 +1560,10 @@ export function TripPage({
     setProposalConflicts([]);
   }
 
-  function stepToProposal(nextIndex: number) {
-    const targets = proposalView.orderedTargets;
-    if (targets.length === 0) return;
-    const normalized = ((nextIndex % targets.length) + targets.length) % targets.length;
-    setProposalStepIndex(normalized);
-    const target = targets[normalized]!;
-
+  function navigateToProposalTarget(
+    target: { selector: string; date: string | null; view?: TripView; kind?: string },
+    focusAction: boolean,
+  ) {
     let switchedTab = false;
     const targetView: TripView = target.view ?? "itinerary";
     if (view !== targetView) {
@@ -1462,6 +1578,11 @@ export function TripPage({
     }
 
     const highlightTarget = (attempts = 0) => {
+      const bar = root.current?.querySelector<HTMLElement>("[data-proposal-bar]");
+      if (focusAction && bar?.querySelector("[data-proposal-overview]") && attempts < 4) {
+        requestAnimationFrame(() => highlightTarget(attempts + 1));
+        return;
+      }
       const el = root.current?.querySelector<HTMLElement>(target.selector);
       if (!el) {
         if (attempts < 4) requestAnimationFrame(() => highlightTarget(attempts + 1));
@@ -1472,19 +1593,51 @@ export function TripPage({
       }
       if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+      const barIsStickyAbove =
+        Boolean(bar) &&
+        getComputedStyle(bar!).position === "sticky" &&
+        Boolean(bar!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+      if (barIsStickyAbove && bar) {
+        const barHeight = bar.getBoundingClientRect().height;
+        const barClearance = barHeight + 24;
+        const elRect = el.getBoundingClientRect();
+        const idealTop = Math.max(barClearance, (window.innerHeight - elRect.height) / 2);
+        const targetScrollY = Math.max(0, window.scrollY + elRect.top - idealTop);
+        window.scrollTo({ top: targetScrollY, behavior: reduce ? "auto" : "smooth" });
+      } else {
+        el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+      }
       el.setAttribute("data-proposal-focus", "true");
       pulsedElRef.current = el;
       pulseTimerRef.current = setTimeout(() => {
         el.removeAttribute("data-proposal-focus");
         if (pulsedElRef.current === el) pulsedElRef.current = null;
       }, 1500);
+      if (focusAction) {
+        const actionEl =
+          el.querySelector<HTMLElement>("[data-proposed-apply]:not([disabled]), button:not([disabled])") ?? el;
+        actionEl.focus({ preventScroll: true });
+      }
     };
     if (switchedTab) {
       requestAnimationFrame(() => requestAnimationFrame(() => highlightTarget()));
     } else {
       requestAnimationFrame(() => highlightTarget());
     }
+  }
+
+  function stepToProposal(nextIndex: number) {
+    const targets = proposalView.orderedTargets;
+    if (targets.length === 0) return;
+    const normalized = ((nextIndex % targets.length) + targets.length) % targets.length;
+    setProposalStepIndex(normalized);
+    navigateToProposalTarget(targets[normalized]!, false);
+  }
+
+  function jumpToProposalTarget(item: ProposalOverviewItem) {
+    const idx = proposalView.orderedTargets.findIndex((t) => t.opId === item.opId);
+    if (idx >= 0) setProposalStepIndex(idx);
+    navigateToProposalTarget(item, true);
   }
 
   useEffect(() => {
@@ -1658,6 +1811,7 @@ export function TripPage({
       <ProposalBar
         pendingCount={proposalView.pendingCount}
         counts={proposalView.counts}
+        overviewGroups={proposalView.overviewGroups}
         summaries={proposalView.summaries}
         busy={proposalBusy}
         conflicts={proposalConflicts}
@@ -1668,6 +1822,9 @@ export function TripPage({
         stepTotal={proposalView.orderedTargets.length}
         onStepPrev={() => stepToProposal(proposalStepIndex - 1)}
         onStepNext={() => stepToProposal(proposalStepIndex + 1)}
+        onJumpToTarget={jumpToProposalTarget}
+        onApplyGroup={(group) => void applyProposalGroup(group)}
+        onDismissGroup={(group) => void dismissProposalGroup(group)}
         onApplyAll={() => void applyAllProposals()}
         onDiscardAll={() => void discardAllProposals()}
         onDismissConflicts={() => setProposalConflicts([])}
@@ -1958,6 +2115,11 @@ export function TripPage({
                     data={liveData}
                     canManage={canManage}
                     onSetBudget={() => panels.openTrip("budget", "[data-set-budget]")}
+                    onExchangeRatesChanged={(nextRates) => {
+                      setExchangeRates(nextRates);
+                      markOwnWrite();
+                      router.refresh();
+                    }}
                   />
                 </div>
                 <MapPanel

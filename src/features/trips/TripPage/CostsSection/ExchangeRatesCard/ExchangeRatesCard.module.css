@@ -1,0 +1,224 @@
+.card {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.topRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.eyebrow {
+  color: var(--ink-3);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.headlineSub {
+  color: var(--ink-3);
+  font-size: var(--text-2xs);
+}
+
+.total {
+  font-family: var(--font-display);
+  font-size: calc(34px * var(--display-scale));
+  line-height: 1.1;
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  font-variant-numeric: tabular-nums;
+}
+
+.budgetBar {
+  height: 8px;
+  border-radius: var(--radius-xs);
+  background: var(--rule);
+  overflow: hidden;
+}
+
+.budgetBar i {
+  display: block;
+  height: 100%;
+  background: var(--positive);
+  border-radius: var(--radius-xs);
+  transform-origin: left center;
+  animation: var(--kf-grow) 1.1s 0.2s var(--ease-out) both;
+}
+
+.budgetBar[data-over="true"] i {
+  background: var(--danger-line);
+}
+
+.budgetText {
+  font-size: var(--text-md);
+  color: var(--ink-2);
+  font-variant-numeric: var(--body-numeric);
+}
+
+.budgetText[data-over="true"] {
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.paidRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: var(--stroke) solid var(--rule);
+  background: var(--surface-inset);
+}
+
+.paidLabel {
+  color: var(--ink-3);
+  font-size: var(--text-2xs);
+}
+
+.paidAmount {
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: var(--positive-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.rateList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.ratePill {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: var(--stroke) solid var(--rule);
+  border-radius: var(--radius-pill);
+  background: var(--surface-inset);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.rateValue {
+  font-weight: 600;
+}
+
+.rateMeta {
+  color: var(--ink-3);
+  font-size: var(--text-2xs);
+}
+
+.missingNote {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--stroke) solid var(--caution-ink);
+  border-radius: var(--radius-md);
+  background: var(--caution-soft);
+  color: var(--caution-ink);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.editor {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--stroke) solid var(--rule);
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+}
+
+.editorRows {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.editorItem {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.editorRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.editorPrefix {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.input {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 220px;
+  min-height: var(--control-h);
+  padding: var(--space-2) var(--space-3);
+  border: var(--stroke) solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--danger-ink);
+  box-shadow: 0 0 0 1px var(--danger-ink);
+}
+
+.editorSuffix {
+  color: var(--ink-3);
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--danger-ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.editorActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+@media (pointer: coarse) {
+  .controls button,
+  .editorActions button,
+  .editorRow button {
+    min-height: 44px;
+  }
+}

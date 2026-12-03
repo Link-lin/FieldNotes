@@ -5,10 +5,12 @@ import type {
   AiProposedItem,
   DeleteItemOp,
   PromoteIdeaOp,
+  ProposalOp,
   SetTripDetailsOp,
   TripProposalDTO,
   UpdateItemOp,
 } from "@/shared/ai-chat";
+import { fmtDay, fmtShort, plural } from "@/lib/format";
 import type { TripView } from "./TripViewNav/TripViewNav";
 
 export type ProposedTripDetails = {
@@ -72,6 +74,31 @@ export type ProposalCounts = {
   promotions: number;
 };
 
+export type ProposalOverviewItem = {
+  proposalId: string;
+  opId: string;
+  kind: ProposalOp["kind"];
+  label: string;
+  badge: string;
+  destructive: boolean;
+  ownerOnly: boolean;
+  selector: string;
+  date: string | null;
+  view: TripView;
+};
+
+export type ProposalOverviewGroup = {
+  id: string;
+  title: string;
+  shortLabel: string;
+  subtitle: string;
+  items: ProposalOverviewItem[];
+  applicableItems: ProposalOverviewItem[];
+  hasDestructive: boolean;
+};
+
+export type DateGroupLabel = string | { title: string; shortLabel?: string };
+
 export type ProposalView = {
   /** Latest pending `set_trip_details` op across pending proposals, if any. */
   tripDetailOp: ProposedTripDetails | null;
@@ -99,6 +126,8 @@ export type ProposalView = {
   counts: ProposalCounts;
   /** Ordered list of visible pending op targets on the page for the ProposalBar stepper. */
   orderedTargets: ProposalTarget[];
+  /** CHAT-11: Grouped pending ops for the ProposalBar Overview drawer. */
+  overviewGroups: ProposalOverviewGroup[];
   /** Sorted unique dates introduced by pending `add_item` ops that are not in `existingDays`. */
   extraDates: string[];
   /** Pending op count per YYYY-MM-DD date (additions on that date plus edits/deletes of items on that date). */
@@ -140,8 +169,18 @@ export function splitProposedAdditions(additions: readonly ProposedAddition[]): 
   return { timed, unscheduled };
 }
 
+function formatItineraryGroupSub(addCount: number, editCount: number, deleteCount: number): string {
+  return [
+    addCount > 0 ? `+${addCount} new` : null,
+    editCount > 0 ? plural(editCount, "edit") : null,
+    deleteCount > 0 ? plural(deleteCount, "delete") : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /**
- * Extracts all pending AI proposal operations grouped for in-place rendering on the trip page (CHAT-4, PREP-3, IDEA-2).
+ * Extracts all pending AI proposal operations grouped for in-place rendering on the trip page (CHAT-4, PREP-3, IDEA-2, CHAT-11).
  * Ignores non-pending proposals and non-pending ops. When multiple proposals target the same trip
  * details or item id, the latest proposal (by `createdAt`, then array order) wins.
  */
@@ -150,6 +189,7 @@ export function buildProposalView(
   existingDays: readonly string[] = [],
   itemDateById?: ReadonlyMap<string, string | null>,
   includeTripDetails = true,
+  formatDateLabel: (date: string) => DateGroupLabel = fmtDay,
 ): ProposalView {
   const ordered = pendingProposals
     .filter((p) => p.status === "pending")
@@ -246,16 +286,49 @@ export function buildProposalView(
     promotions: promoteIdeaOps.length,
   };
 
-  // Build visual-order stepper targets: trip details -> dated ops -> undated ops -> ideas/promotions -> checklist.
+  // Build visual-order stepper targets and grouped overview items: trip details -> dated ops -> undated ops -> ideas/promotions -> checklist.
   const orderedTargets: ProposalTarget[] = [];
-  if (tripDetailOp && includeTripDetails) {
-    orderedTargets.push({
+  const overviewGroups: ProposalOverviewGroup[] = [];
+
+  if (tripDetailOp) {
+    if (includeTripDetails) {
+      orderedTargets.push({
+        opId: tripDetailOp.op.opId,
+        kind: "set_trip_details",
+        date: null,
+        view: "itinerary",
+        selector: `[data-trip-proposal-banner="${tripDetailOp.op.opId}"]`,
+        label: "Trip detail updates",
+      });
+    }
+
+    const changed: string[] = [];
+    if (tripDetailOp.op.title !== undefined) changed.push("title");
+    if (tripDetailOp.op.destination !== undefined) changed.push("destination");
+    if (tripDetailOp.op.startDate !== undefined || tripDetailOp.op.endDate !== undefined) changed.push("dates");
+    if (tripDetailOp.op.timeZone !== undefined) changed.push("time zone");
+    if (tripDetailOp.op.budget !== undefined) changed.push("budget");
+
+    const tdItem: ProposalOverviewItem = {
+      proposalId: tripDetailOp.proposalId,
       opId: tripDetailOp.op.opId,
       kind: "set_trip_details",
+      label: "Trip detail updates",
+      badge: "Trip",
+      destructive: false,
+      ownerOnly: true,
+      selector: `[data-trip-proposal-banner="${tripDetailOp.op.opId}"]`,
       date: null,
       view: "itinerary",
-      selector: `[data-trip-proposal-banner="${tripDetailOp.op.opId}"]`,
-      label: "Trip detail updates",
+    };
+    overviewGroups.push({
+      id: "trip-details",
+      title: "Trip details",
+      shortLabel: "Trip details",
+      subtitle: changed.length > 0 ? changed.join(" · ") : "Trip settings",
+      items: [tdItem],
+      applicableItems: includeTripDetails ? [tdItem] : [],
+      hasDestructive: false,
     });
   }
 
@@ -270,104 +343,300 @@ export function buildProposalView(
   }
 
   for (const date of [...allDates].sort()) {
+    const dayOverviewItems: ProposalOverviewItem[] = [];
+    let addCount = 0;
+    let editCount = 0;
+    let deleteCount = 0;
+
     for (const add of additionsByDate.get(date) ?? []) {
+      const selector = `[data-proposed-card="${add.op.opId}"]`;
       orderedTargets.push({
         opId: add.op.opId,
         kind: "add_item",
         date,
         view: "itinerary",
-        selector: `[data-proposed-card="${add.op.opId}"]`,
+        selector,
         label: add.op.item.title,
       });
+      dayOverviewItems.push({
+        proposalId: add.proposalId,
+        opId: add.op.opId,
+        kind: "add_item",
+        label: add.op.item.title,
+        badge: "New",
+        destructive: false,
+        ownerOnly: false,
+        selector,
+        date,
+        view: "itinerary",
+      });
+      addCount += 1;
     }
     for (const edit of editsByItemId.values()) {
       if (itemDateById?.get(edit.op.itemId) === date) {
+        const selector = `[data-proposed-edit-overlay="${edit.op.opId}"]`;
         orderedTargets.push({
           opId: edit.op.opId,
           kind: "update_item",
           date,
           view: "itinerary",
-          selector: `[data-proposed-edit-overlay="${edit.op.opId}"]`,
+          selector,
           label: edit.op.itemTitle,
         });
+        dayOverviewItems.push({
+          proposalId: edit.proposalId,
+          opId: edit.op.opId,
+          kind: "update_item",
+          label: edit.op.itemTitle,
+          badge: "Edit",
+          destructive: false,
+          ownerOnly: false,
+          selector,
+          date,
+          view: "itinerary",
+        });
+        editCount += 1;
       }
     }
     for (const del of deletesByItemId.values()) {
       if (itemDateById?.get(del.op.itemId) === date) {
+        const selector = `[data-proposed-delete-overlay="${del.op.opId}"]`;
         orderedTargets.push({
           opId: del.op.opId,
           kind: "delete_item",
           date,
           view: "itinerary",
-          selector: `[data-proposed-delete-overlay="${del.op.opId}"]`,
+          selector,
           label: del.op.itemTitle,
         });
+        dayOverviewItems.push({
+          proposalId: del.proposalId,
+          opId: del.op.opId,
+          kind: "delete_item",
+          label: del.op.itemTitle,
+          badge: "Remove",
+          destructive: true,
+          ownerOnly: false,
+          selector,
+          date,
+          view: "itinerary",
+        });
+        deleteCount += 1;
       }
+    }
+
+    if (dayOverviewItems.length > 0) {
+      const formatted = formatDateLabel(date);
+      const title = typeof formatted === "string" ? formatted : formatted.title;
+      const shortLabel = typeof formatted === "string" ? fmtShort(date) : (formatted.shortLabel ?? fmtShort(date));
+      overviewGroups.push({
+        id: `day:${date}`,
+        title,
+        shortLabel,
+        subtitle: formatItineraryGroupSub(addCount, editCount, deleteCount),
+        items: dayOverviewItems,
+        applicableItems: dayOverviewItems,
+        hasDestructive: deleteCount > 0,
+      });
     }
   }
 
+  const undatedOverviewItems: ProposalOverviewItem[] = [];
+  let undatedAddCount = 0;
+  let undatedEditCount = 0;
+  let undatedDeleteCount = 0;
+
   for (const edit of editsByItemId.values()) {
     if (!itemDateById?.get(edit.op.itemId)) {
+      const selector = `[data-proposed-edit-overlay="${edit.op.opId}"]`;
       orderedTargets.push({
         opId: edit.op.opId,
         kind: "update_item",
         date: null,
         view: "itinerary",
-        selector: `[data-proposed-edit-overlay="${edit.op.opId}"]`,
+        selector,
         label: edit.op.itemTitle,
       });
+      undatedOverviewItems.push({
+        proposalId: edit.proposalId,
+        opId: edit.op.opId,
+        kind: "update_item",
+        label: edit.op.itemTitle,
+        badge: "Edit",
+        destructive: false,
+        ownerOnly: false,
+        selector,
+        date: null,
+        view: "itinerary",
+      });
+      undatedEditCount += 1;
     }
   }
   for (const del of deletesByItemId.values()) {
     if (!itemDateById?.get(del.op.itemId)) {
+      const selector = `[data-proposed-delete-overlay="${del.op.opId}"]`;
       orderedTargets.push({
         opId: del.op.opId,
         kind: "delete_item",
         date: null,
         view: "itinerary",
-        selector: `[data-proposed-delete-overlay="${del.op.opId}"]`,
+        selector,
         label: del.op.itemTitle,
       });
+      undatedOverviewItems.push({
+        proposalId: del.proposalId,
+        opId: del.op.opId,
+        kind: "delete_item",
+        label: del.op.itemTitle,
+        badge: "Remove",
+        destructive: true,
+        ownerOnly: false,
+        selector,
+        date: null,
+        view: "itinerary",
+      });
+      undatedDeleteCount += 1;
     }
   }
   for (const add of [...undatedFlightAdditions, ...undatedOtherAdditions]) {
+    const selector = `[data-proposed-card="${add.op.opId}"]`;
     orderedTargets.push({
       opId: add.op.opId,
       kind: "add_item",
       date: null,
       view: "itinerary",
-      selector: `[data-proposed-card="${add.op.opId}"]`,
+      selector,
       label: add.op.item.title,
     });
+    undatedOverviewItems.push({
+      proposalId: add.proposalId,
+      opId: add.op.opId,
+      kind: "add_item",
+      label: add.op.item.title,
+      badge: "New",
+      destructive: false,
+      ownerOnly: false,
+      selector,
+      date: null,
+      view: "itinerary",
+    });
+    undatedAddCount += 1;
   }
+  if (undatedOverviewItems.length > 0) {
+    overviewGroups.push({
+      id: "undated",
+      title: "Undated",
+      shortLabel: "Undated",
+      subtitle: formatItineraryGroupSub(undatedAddCount, undatedEditCount, undatedDeleteCount),
+      items: undatedOverviewItems,
+      applicableItems: undatedOverviewItems,
+      hasDestructive: undatedDeleteCount > 0,
+    });
+  }
+
+  const ideasOverviewItems: ProposalOverviewItem[] = [];
+  let ideaItemCount = 0;
   for (const entry of ideaOps) {
+    const selector = `[data-proposed-ideas="${entry.op.opId}"]`;
+    const label = `Proposed ideas (${entry.op.items.length})`;
     orderedTargets.push({
       opId: entry.op.opId,
       kind: "add_ideas",
       date: null,
       view: "ideas",
-      selector: `[data-proposed-ideas="${entry.op.opId}"]`,
-      label: `Proposed ideas (${entry.op.items.length})`,
+      selector,
+      label,
     });
+    ideasOverviewItems.push({
+      proposalId: entry.proposalId,
+      opId: entry.op.opId,
+      kind: "add_ideas",
+      label: `+${plural(entry.op.items.length, "idea")}`,
+      badge: "Ideas",
+      destructive: false,
+      ownerOnly: false,
+      selector,
+      date: null,
+      view: "ideas",
+    });
+    ideaItemCount += entry.op.items.length;
   }
   for (const entry of promoteIdeaOps) {
+    const selector = `[data-proposed-promote="${entry.op.opId}"]`;
     orderedTargets.push({
       opId: entry.op.opId,
       kind: "promote_idea",
       date: entry.op.localDate,
       view: "ideas",
-      selector: `[data-proposed-promote="${entry.op.opId}"]`,
+      selector,
       label: `Promote ${entry.op.ideaTitle}`,
     });
+    ideasOverviewItems.push({
+      proposalId: entry.proposalId,
+      opId: entry.op.opId,
+      kind: "promote_idea",
+      label: entry.op.ideaTitle,
+      badge: "Promote",
+      destructive: false,
+      ownerOnly: false,
+      selector,
+      date: entry.op.localDate,
+      view: "ideas",
+    });
   }
+  if (ideasOverviewItems.length > 0) {
+    overviewGroups.push({
+      id: "ideas",
+      title: "Ideas",
+      shortLabel: "Ideas",
+      subtitle: [
+        ideaItemCount > 0 ? `+${plural(ideaItemCount, "idea")}` : null,
+        promoteIdeaOps.length > 0 ? plural(promoteIdeaOps.length, "promotion") : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      items: ideasOverviewItems,
+      applicableItems: ideasOverviewItems,
+      hasDestructive: false,
+    });
+  }
+
+  const prepOverviewItems: ProposalOverviewItem[] = [];
+  let prepItemCount = 0;
   for (const entry of checklistOps) {
+    const selector = `[data-proposed-checklist="${entry.op.opId}"]`;
+    const label = `Proposed packing items (${entry.op.items.length})`;
     orderedTargets.push({
       opId: entry.op.opId,
       kind: "add_checklist_items",
       date: null,
       view: "prep",
-      selector: `[data-proposed-checklist="${entry.op.opId}"]`,
-      label: `Proposed packing items (${entry.op.items.length})`,
+      selector,
+      label,
+    });
+    prepOverviewItems.push({
+      proposalId: entry.proposalId,
+      opId: entry.op.opId,
+      kind: "add_checklist_items",
+      label: `+${plural(entry.op.items.length, "packing item")}`,
+      badge: "Prep",
+      destructive: false,
+      ownerOnly: false,
+      selector,
+      date: null,
+      view: "prep",
+    });
+    prepItemCount += entry.op.items.length;
+  }
+  if (prepOverviewItems.length > 0) {
+    overviewGroups.push({
+      id: "prep",
+      title: "Prep checklist",
+      shortLabel: "Prep",
+      subtitle: `+${plural(prepItemCount, "packing item")}`,
+      items: prepOverviewItems,
+      applicableItems: prepOverviewItems,
+      hasDestructive: false,
     });
   }
 
@@ -385,6 +654,7 @@ export function buildProposalView(
     pendingCount,
     counts,
     orderedTargets,
+    overviewGroups,
     extraDates,
     pendingCountByDate,
     summaries: [...summarySet],

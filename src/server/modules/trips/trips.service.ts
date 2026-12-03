@@ -31,7 +31,16 @@ import { ITEM_CAP } from "@/server/modules/items/items.service";
 import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
 import { matchDestination } from "@/server/modules/places/catalog";
 import { proposedItemToItemInput } from "@/shared/ai-chat";
-import type { FieldError, IdeaType, TripDayNoteDTO, TripDetailDTO, TripSummaryDTO } from "@/shared/dto";
+import { isCurrencyCode } from "@/shared/currencies";
+import type {
+  ConvertedBudgetComparisonDTO,
+  FieldError,
+  IdeaType,
+  TripDayNoteDTO,
+  TripDetailDTO,
+  TripExchangeRateDTO,
+  TripSummaryDTO,
+} from "@/shared/dto";
 import { buildTripIcs, icsFilename } from "@/shared/ics";
 import { coordinatesFromMapUrl, firstMapUrl, firstPinnableMapUrl, parseMapUrl } from "@/shared/map-links";
 import { trimAmount } from "@/shared/money";
@@ -44,6 +53,8 @@ import {
   tripFieldsSchema,
   type DayNoteInput,
   type DuplicatePlacesInput,
+  type ExchangeRatesPutInput,
+  type ExchangeRatesRefreshInput,
   type TripFieldsPatch,
   type TripInput,
   type TripPatch,
@@ -51,9 +62,24 @@ import {
 import { dateInZone, isDate } from "@/shared/time";
 import { recentCurrencies } from "./budget.repository";
 import { deleteDayNoteRow, listDayNotes, upsertDayNoteRow } from "./day-notes.repository";
+import {
+  deleteExchangeRate,
+  listExchangeRates,
+  pruneStaleExchangeRatesForBudget,
+  upsertExchangeRates,
+} from "./exchange-rates.repository";
+import { fetchReferenceRates } from "./fx.service";
 import { applyTimeZoneChange } from "./time-zone.service";
 import { countUsage } from "@/server/modules/usage/usage.service";
-import { budgetComparisonOf, dayNotesDto, paidTotalsOf, plannedTotalsOf, tripSummary } from "./trips.mapper";
+import {
+  budgetComparisonOf,
+  convertedBudgetComparisonOf,
+  dayNotesDto,
+  exchangeRateDto,
+  paidTotalsOf,
+  plannedTotalsOf,
+  tripSummary,
+} from "./trips.mapper";
 import { bumpTripVersion, deleteTripRow, insertTrip, updateTripRow } from "./trips.repository";
 
 /** A trip page: the trip, its live items in timeline order, day notes, checklist, ideas, money totals, and pending proposals. */
@@ -71,21 +97,25 @@ export async function getTripDetail(
   const { trip, role } = access;
   const editorRole: "owner" | "editor" = role === "owner" ? "owner" : "editor";
   const today = dateInZone(trip.time_zone, now.getTime());
-  const [itemRows, dayNoteRows, checklistRows, ideaRows, recentCur, pendingProposals, activeAiRun] = await Promise.all([
-    liveItems(db, trip.id),
-    listDayNotes(db, trip.id),
-    listChecklistItems(db, trip.id),
-    listIdeas(db, trip.id, actor.userId),
-    role === "owner" ? recentCurrencies(db, actor.userId) : Promise.resolve([]),
-    canEdit ? getAccessiblePendingProposals(db, trip.id, actor.userId) : Promise.resolve([]),
-    canEdit ? getActiveAiRunForTrip(db, trip.id, actor.userId, editorRole) : Promise.resolve(null),
-  ]);
+  const [itemRows, dayNoteRows, checklistRows, ideaRows, exchangeRateRows, recentCur, pendingProposals, activeAiRun] =
+    await Promise.all([
+      liveItems(db, trip.id),
+      listDayNotes(db, trip.id),
+      listChecklistItems(db, trip.id),
+      listIdeas(db, trip.id, actor.userId),
+      listExchangeRates(db, trip.id),
+      role === "owner" ? recentCurrencies(db, actor.userId) : Promise.resolve([]),
+      canEdit ? getAccessiblePendingProposals(db, trip.id, actor.userId) : Promise.resolve([]),
+      canEdit ? getActiveAiRunForTrip(db, trip.id, actor.userId, editorRole) : Promise.resolve(null),
+    ]);
   const items = itemRows.map((r) => itemDto(r, trip.time_zone, today)).sort(compareItems);
   const budget =
     trip.budget_amount !== null && trip.budget_currency
       ? { amount: trimAmount(trip.budget_amount), currency: trip.budget_currency }
       : null;
   const planned = plannedTotalsOf(items);
+  const paid = paidTotalsOf(items);
+  const exchangeRates = exchangeRateRows.map(exchangeRateDto);
   return {
     trip: {
       ...tripSummary(trip, access, now),
@@ -98,8 +128,10 @@ export async function getTripDetail(
     checklist: checklistRows.map(checklistItemDto),
     ideas: ideaRows.map(ideaDto),
     plannedTotals: planned,
-    paidTotals: paidTotalsOf(items),
+    paidTotals: paid,
     budgetComparison: budgetComparisonOf(budget, planned),
+    exchangeRates,
+    convertedBudgetComparison: convertedBudgetComparisonOf(budget, planned, paid, exchangeRates),
     recentCurrencies: recentCur,
     pendingProposals,
     activeAiRun,
@@ -320,6 +352,7 @@ async function writeTrip(
     [lat, lon, src] = p ? [String(p.latitude), String(p.longitude), "catalog"] : [null, null, null];
   }
 
+  const nextBudgetCurrency = next.budget?.currency ?? null;
   const row = await updateTripRow(tx, trip.id, trip.version, {
     title: next.title,
     destination: next.destination,
@@ -327,12 +360,15 @@ async function writeTrip(
     end_date: next.endDate,
     time_zone: next.timeZone,
     budget_amount: next.budget?.amount ?? null,
-    budget_currency: next.budget?.currency ?? null,
+    budget_currency: nextBudgetCurrency,
     atlas_latitude: lat,
     atlas_longitude: lon,
     atlas_source: src,
   });
   if (!row) throw conflict();
+  if (nextBudgetCurrency !== trip.budget_currency) {
+    await pruneStaleExchangeRatesForBudget(tx, trip.id, nextBudgetCurrency);
+  }
   return tripSummary({ ...row, owner_name: trip.owner_name }, access, now);
 }
 
@@ -572,4 +608,188 @@ export async function duplicateTripPlaces(
   ]);
 
   return result;
+}
+
+export type ExchangeRatesResult = {
+  exchangeRates: TripExchangeRateDTO[];
+  convertedBudgetComparison: ConvertedBudgetComparisonDTO | null;
+};
+
+export type ExchangeRatesRefreshResult = ExchangeRatesResult & {
+  updatedCurrencies: string[];
+  unavailableCurrencies: string[];
+};
+
+async function exchangeRatesSnapshot(tx: Tx, trip: TripRow, now: Date): Promise<ExchangeRatesResult> {
+  const today = dateInZone(trip.time_zone, now.getTime());
+  const [rateRows, itemRows] = await Promise.all([listExchangeRates(tx, trip.id), liveItems(tx, trip.id)]);
+  const items = itemRows.map((r) => itemDto(r, trip.time_zone, today));
+  const budget =
+    trip.budget_amount !== null && trip.budget_currency
+      ? { amount: trimAmount(trip.budget_amount), currency: trip.budget_currency }
+      : null;
+  const exchangeRates = rateRows.map(exchangeRateDto);
+  return {
+    exchangeRates,
+    convertedBudgetComparison: convertedBudgetComparisonOf(
+      budget,
+      plannedTotalsOf(items),
+      paidTotalsOf(items),
+      exchangeRates,
+    ),
+  };
+}
+
+/** BUDGET-10: owner-only upsert of manual display-only exchange rates (`1 fromCurrency = rate toCurrency`). */
+export async function setTripExchangeRates(
+  db: Kysely<DB>,
+  actor: Actor,
+  tripId: string,
+  body: ExchangeRatesPutInput,
+  now = new Date(),
+): Promise<ExchangeRatesResult> {
+  return db.transaction().execute(async (tx) => {
+    const { trip } = await requireTripOwner(tx, actor, tripId, true);
+    if (!trip.budget_currency || trip.budget_amount === null) {
+      throw invalid([{ path: "rates", code: "invalid", message: "Set a trip budget before adding exchange rates." }]);
+    }
+    const errors: FieldError[] = [];
+    for (let i = 0; i < body.rates.length; i++) {
+      if (body.rates[i]!.toCurrency !== trip.budget_currency) {
+        errors.push({
+          path: `rates[${i}].toCurrency`,
+          code: "invalid",
+          message: `Exchange rates must convert to the trip budget currency (${trip.budget_currency}).`,
+        });
+      }
+    }
+    if (errors.length > 0) throw invalid(errors);
+
+    await upsertExchangeRates(
+      tx,
+      trip.id,
+      body.rates.map((r) => ({
+        fromCurrency: r.fromCurrency,
+        toCurrency: r.toCurrency,
+        rate: trimAmount(r.rate),
+        source: "manual",
+        fetchedAt: null,
+      })),
+      now,
+    );
+    await bumpTripVersion(tx, trip.id);
+    return exchangeRatesSnapshot(tx, trip, now);
+  });
+}
+
+/** BUDGET-10: owner-only removal of a saved display-only exchange rate for `fromCurrency`. */
+export async function deleteTripExchangeRate(
+  db: Kysely<DB>,
+  actor: Actor,
+  tripId: string,
+  fromCurrency: string,
+  now = new Date(),
+): Promise<ExchangeRatesResult> {
+  return db.transaction().execute(async (tx) => {
+    const { trip } = await requireTripOwner(tx, actor, tripId, true);
+    if (!isCurrencyCode(fromCurrency)) {
+      throw invalid([{ path: "fromCurrency", code: "invalid", message: "Choose a real currency code, like USD." }]);
+    }
+    const deleted = await deleteExchangeRate(tx, trip.id, fromCurrency);
+    if (deleted > 0) {
+      await bumpTripVersion(tx, trip.id);
+    }
+    return exchangeRatesSnapshot(tx, trip, now);
+  });
+}
+
+/**
+ * BUDGET-10: owner-only privacy-safe fetch and upsert of reference exchange rates into `trip.budget_currency`.
+ * Fetches external rates outside any database lock, then persists under row lock.
+ */
+export async function refreshTripExchangeRates(
+  db: Kysely<DB>,
+  actor: Actor,
+  tripId: string,
+  body: ExchangeRatesRefreshInput = {},
+  now = new Date(),
+): Promise<ExchangeRatesRefreshResult> {
+  const { trip } = await requireTripOwner(db, actor, tripId);
+  if (!trip.budget_currency || trip.budget_amount === null) {
+    throw invalid([
+      { path: "budget", code: "no_budget", message: "Set a trip budget before fetching reference exchange rates." },
+    ]);
+  }
+  const targetCurrency = trip.budget_currency;
+  const overwriteManual = body.overwriteManual ?? true;
+
+  const candidateSet = new Set<string>();
+  if (body.currencies !== undefined) {
+    for (const c of body.currencies) {
+      if (isCurrencyCode(c) && c !== targetCurrency) candidateSet.add(c);
+    }
+  } else {
+    const itemRows = await liveItems(db, trip.id);
+    for (const item of itemRows) {
+      if (item.planned_currency && item.planned_currency !== targetCurrency && isCurrencyCode(item.planned_currency)) {
+        candidateSet.add(item.planned_currency);
+      }
+      if (item.paid_currency && item.paid_currency !== targetCurrency && isCurrencyCode(item.paid_currency)) {
+        candidateSet.add(item.paid_currency);
+      }
+    }
+  }
+
+  let toFetch = [...candidateSet].sort();
+  if (!overwriteManual && toFetch.length > 0) {
+    const existing = await listExchangeRates(db, trip.id);
+    const manualSet = new Set(
+      existing.filter((r) => r.to_currency === targetCurrency && r.source === "manual").map((r) => r.from_currency),
+    );
+    toFetch = toFetch.filter((c) => !manualSet.has(c));
+  }
+
+  const fetched = toFetch.length > 0 ? await fetchReferenceRates(toFetch, targetCurrency) : new Map<string, string>();
+
+  return db.transaction().execute(async (tx) => {
+    const { trip: lockedTrip } = await requireTripOwner(tx, actor, tripId, true);
+    if (!lockedTrip.budget_currency || lockedTrip.budget_amount === null) {
+      throw invalid([
+        { path: "budget", code: "no_budget", message: "Set a trip budget before fetching reference exchange rates." },
+      ]);
+    }
+    const lockedTarget = lockedTrip.budget_currency;
+    if (lockedTarget !== targetCurrency) {
+      const snapshot = await exchangeRatesSnapshot(tx, lockedTrip, now);
+      return { ...snapshot, updatedCurrencies: [], unavailableCurrencies: toFetch };
+    }
+
+    let finalFetch = toFetch;
+    if (!overwriteManual && finalFetch.length > 0) {
+      const existing = await listExchangeRates(tx, lockedTrip.id);
+      const manualSet = new Set(
+        existing.filter((r) => r.to_currency === lockedTarget && r.source === "manual").map((r) => r.from_currency),
+      );
+      finalFetch = finalFetch.filter((c) => !manualSet.has(c));
+    }
+
+    const entries = finalFetch.flatMap((fromCurrency) => {
+      const rate = fetched.get(fromCurrency);
+      return rate
+        ? [{ fromCurrency, toCurrency: lockedTarget, rate, source: "reference" as const, fetchedAt: now }]
+        : [];
+    });
+
+    if (entries.length > 0) {
+      await upsertExchangeRates(tx, lockedTrip.id, entries, now);
+      await bumpTripVersion(tx, lockedTrip.id);
+    }
+
+    const snapshot = await exchangeRatesSnapshot(tx, lockedTrip, now);
+    return {
+      ...snapshot,
+      updatedCurrencies: entries.map((e) => e.fromCurrency).sort(),
+      unavailableCurrencies: finalFetch.filter((c) => !fetched.has(c)).sort(),
+    };
+  });
 }

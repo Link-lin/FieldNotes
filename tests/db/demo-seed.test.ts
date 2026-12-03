@@ -121,6 +121,18 @@ describe("test trips seed", () => {
     expect(detail.paidTotals.find((t) => t.currency === "USD")).toMatchObject({ total: "2385.68", paidCount: 2 });
     expect(detail.paidTotals.find((t) => t.currency === "EUR")).toMatchObject({ total: "14.5", paidCount: 1 });
     expect(detail.budgetComparison).toMatchObject({ currency: "USD", over: false });
+    expect(detail.exchangeRates).toHaveLength(1);
+    expect(detail.exchangeRates[0]).toMatchObject({
+      fromCurrency: "EUR",
+      toCurrency: "USD",
+      rate: "1.085",
+      source: "reference",
+    });
+    expect(detail.convertedBudgetComparison).toMatchObject({
+      currency: "USD",
+      convertedCurrencies: ["EUR"],
+      missingCurrencies: [],
+    });
     expect(detail.plannedTotals.find((t) => t.currency === "USD")!.unverifiedCount).toBeGreaterThan(0);
 
     // Confirmation references & Gmail deep link (BUDGET-8, GMAIL-6).

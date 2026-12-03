@@ -1,10 +1,30 @@
 import "server-only";
-import type { TripDayNoteRow, TripRow } from "@/server/core/db/schema";
-import type { Role, TripCoverDTO, TripDayNoteDTO, TripSummaryDTO } from "@/shared/dto";
-import { budgetComparisonOf, paidTotalsOf, plannedTotalsOf } from "@/shared/money";
+import type { TripDayNoteRow, TripExchangeRateRow, TripRow } from "@/server/core/db/schema";
+import type { Role, TripCoverDTO, TripDayNoteDTO, TripExchangeRateDTO, TripSummaryDTO } from "@/shared/dto";
+import {
+  budgetComparisonOf,
+  convertedBudgetComparisonOf,
+  paidTotalsOf,
+  plannedTotalsOf,
+  trimAmount,
+} from "@/shared/money";
 import { dateInZone, daysBetween, tripStatus } from "@/shared/time";
 
-export { budgetComparisonOf, paidTotalsOf, plannedTotalsOf };
+export { budgetComparisonOf, convertedBudgetComparisonOf, paidTotalsOf, plannedTotalsOf };
+
+const iso = (v: Date | string) => (v instanceof Date ? v.toISOString() : new Date(v).toISOString());
+
+/** BUDGET-10: maps a trip exchange rate row to its DTO with trimmed decimal rate string. */
+export function exchangeRateDto(row: TripExchangeRateRow): TripExchangeRateDTO {
+  return {
+    fromCurrency: row.from_currency,
+    toCurrency: row.to_currency,
+    rate: trimAmount(row.rate),
+    source: row.source,
+    fetchedAt: row.fetched_at ? iso(row.fetched_at) : null,
+    updatedAt: iso(row.updated_at),
+  };
+}
 
 /** PLAN-7: maps day note rows to a date-keyed DTO record. */
 export function dayNotesDto(rows: readonly TripDayNoteRow[]): Record<string, TripDayNoteDTO> {
