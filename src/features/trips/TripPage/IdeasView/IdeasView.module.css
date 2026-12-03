@@ -40,6 +40,12 @@
   padding-top: var(--space-2);
 }
 
+.sortWrap {
+  padding-top: var(--space-2);
+  justify-self: start;
+  max-width: 100%;
+}
+
 .content {
   display: grid;
   gap: var(--space-5);
@@ -187,6 +193,79 @@
   font-size: var(--text-sm);
 }
 
+.starBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 34px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: var(--stroke) solid var(--control-border);
+  background: var(--surface-inset);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color var(--dur-fast),
+    border-color var(--dur-fast),
+    color var(--dur-fast),
+    transform var(--button-press-dur) var(--ease-out);
+}
+
+.starBtn svg,
+.starPill svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.starBtn:hover:not(:disabled) {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.starBtn:active:not(:disabled) {
+  transform: var(--button-press);
+}
+
+.starBtn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-ink);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.starBtn[aria-pressed="true"]:hover:not(:disabled) {
+  border-color: var(--accent-ink);
+  color: var(--accent-ink);
+}
+
+.starBtn:disabled {
+  cursor: not-allowed;
+}
+
+.starPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  border: var(--stroke) solid var(--accent-ink);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.starCount {
+  line-height: 1;
+}
+
 .ideaTitle {
   margin: 0;
   font-size: var(--text-lg);
@@ -305,6 +384,11 @@
 
 @media (pointer: coarse) {
   .compactBtn {
+    min-height: var(--tap);
+  }
+
+  .starBtn {
+    min-width: var(--tap);
     min-height: var(--tap);
   }
 }

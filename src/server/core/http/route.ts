@@ -16,6 +16,8 @@ type Options<S extends z.ZodType | undefined> = {
   editorAccount?: boolean;
   /** JSON body schema: the body is size-limited, parsed and validated before the handler runs. */
   body?: S;
+  /** Treat an empty request body as `{}` before running `body` schema validation. */
+  optionalBody?: boolean;
   /** Status for a successful response with data (default 200). */
   status?: number;
 };
@@ -44,7 +46,9 @@ export function route<
       const actor = await requireActor();
       if (options.ownerAccount) requireOwnerAccount(actor);
       if (options.editorAccount) await requireEditorAccount(getDb(), actor);
-      const body = (options.body ? await readJson(req, options.body) : undefined) as Context<P, S>["body"];
+      const body = (
+        options.body ? await readJson(req, options.body, { allowEmpty: options.optionalBody }) : undefined
+      ) as Context<P, S>["body"];
       const params = (ctx ? await ctx.params : {}) as P;
       const result = await handler({ actor, db: getDb(), params, body, req });
       if (result instanceof Response) return result;

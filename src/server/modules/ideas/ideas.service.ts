@@ -13,7 +13,7 @@ import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service"
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
 import type { UsageEvent } from "@/server/modules/usage/usage.rules";
 import { countUsage } from "@/server/modules/usage/usage.service";
-import type { PlanItemDTO, TripIdeaDTO } from "@/shared/dto";
+import type { IdeaStarResultDTO, PlanItemDTO, TripIdeaDTO } from "@/shared/dto";
 import { firstPinnableMapUrl } from "@/shared/map-links";
 import { trimAmount } from "@/shared/money";
 import {
@@ -88,8 +88,40 @@ export async function updateIdea(
         : {}),
     });
     if (!row) throw notFound();
+    const stats = await repo.getIdeaStarStats(tx, trip.id, row.id, actor.userId);
     await bumpTripVersion(tx, trip.id);
-    return ideaDto(row);
+    return ideaDto({ ...row, ...stats });
+  });
+}
+
+/** IDEA-4: toggle or set a trip editor/owner's star on a saved idea under the trip lock. */
+export async function toggleIdeaStar(
+  db: Kysely<DB>,
+  actor: Actor,
+  tripId: string,
+  ideaId: string,
+  desired?: boolean,
+): Promise<IdeaStarResultDTO> {
+  return db.transaction().execute(async (tx) => {
+    const { trip } = await requireTripEditor(tx, actor, tripId, true);
+    const idea = await repo.loadIdeaForUpdate(tx, trip.id, ideaId);
+    const before = await repo.getIdeaStarStats(tx, trip.id, idea.id, actor.userId);
+    const target = desired ?? !before.starred_by_me;
+    let changed = false;
+    if (target && !before.starred_by_me) {
+      changed = await repo.insertIdeaStar(tx, idea.id, actor.userId);
+    } else if (!target && before.starred_by_me) {
+      changed = await repo.deleteIdeaStar(tx, idea.id, actor.userId);
+    }
+    if (changed) {
+      await bumpTripVersion(tx, trip.id);
+    }
+    const after = changed ? await repo.getIdeaStarStats(tx, trip.id, idea.id, actor.userId) : before;
+    return {
+      ideaId: idea.id,
+      starCount: after.star_count,
+      starredByMe: after.starred_by_me,
+    };
   });
 }
 

@@ -74,6 +74,7 @@ export default async function TripRoute({ params, searchParams }: Props) {
       initialGmailStatus={gmailStatus.status}
       initialGmailBanner={parseGmailBanner(gmail)}
       isSharedTrip={isSharedTrip}
+      canCreateTrips={actor.isOwner}
     />
   );
 }

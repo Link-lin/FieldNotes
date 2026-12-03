@@ -163,8 +163,8 @@
   left: 0;
   right: auto;
   top: calc(100% + 6px);
-  width: 224px;
-  min-width: 224px;
+  width: 248px;
+  min-width: 248px;
   max-width: calc(100vw - 32px);
 }
 
@@ -689,7 +689,7 @@
   .actions:has(> :nth-child(4):last-child) > .exportMenu:nth-child(3) .exportPopup {
     left: 50%;
     right: auto;
-    margin-left: -112px;
+    margin-left: -124px;
   }
 
   /* Instrument: round keys in neat balanced rows (1-4 on one row, 5-6 in two 3-column rows so labels never crowd). */
@@ -736,7 +736,7 @@
   :global([data-theme="instrument"]) .actions:has(> :nth-child(6):last-child) > .exportMenu .exportPopup {
     left: 50%;
     right: auto;
-    margin-left: -112px;
+    margin-left: -124px;
   }
 
   /* Instrument Editor with globe (4 items, Export in col 3 of 4): align right edge to col 3 so popup stays in [60, 284]. */

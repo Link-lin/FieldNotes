@@ -103,6 +103,74 @@ export async function insertItem(
     .executeTakeFirstOrThrow();
 }
 
+export type UndatedCleanItemValues = {
+  type: "lodging" | "transport" | "meal" | "activity" | "other";
+  title: string;
+  location: string | null;
+  notes: string | null;
+  links: Array<{ label: string; url: string }>;
+  map_url: string | null;
+  latitude: string | null;
+  longitude: string | null;
+  pin_source: "lookup" | null;
+};
+
+/** DASH-9: batch-inserts sanitized undated manual items into a newly duplicated trip. */
+export async function insertUndatedCleanItems(
+  tx: Tx,
+  tripId: string,
+  items: readonly UndatedCleanItemValues[],
+): Promise<void> {
+  if (items.length === 0) return;
+  await tx
+    .insertInto("plan_items")
+    .values(
+      items.map((item) => ({
+        trip_id: tripId,
+        type: item.type,
+        title: item.title,
+        location: item.location,
+        notes: item.notes,
+        links: JSON.stringify(item.links),
+        map_url: item.map_url,
+        latitude: item.latitude,
+        longitude: item.longitude,
+        pin_source: item.pin_source,
+        source: "manual" as const,
+        reviewed_at: null,
+        person_edited_at: null,
+        is_copy: false,
+        local_date: null,
+        local_time: null,
+        time_zone: null,
+        time_disambiguation: null,
+        duration_minutes: null,
+        planned_departure_date: null,
+        airline: null,
+        flight_number: null,
+        departure_airport_code: null,
+        departure_local_datetime: null,
+        departure_time_zone: null,
+        departure_disambiguation: null,
+        arrival_airport_code: null,
+        arrival_local_datetime: null,
+        arrival_time_zone: null,
+        arrival_disambiguation: null,
+        booking_status: "not_required" as const,
+        booking_due_date: null,
+        planned_amount: null,
+        planned_currency: null,
+        price_label: null,
+        price_source: null,
+        paid_amount: null,
+        paid_currency: null,
+        paid_date: null,
+        confirmation_ref: null,
+      })),
+    )
+    .execute();
+}
+
 /** Updates when the version still matches; undefined means someone else changed it first. */
 export async function updateItemRow(
   tx: Tx,

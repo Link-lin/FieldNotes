@@ -308,7 +308,7 @@ async function loadTripSnapshot(db: Kysely<DB>, actor: Actor, tripId: string, no
     itemsRepo.liveItems(db, access.trip.id),
     listDayNotes(db, access.trip.id),
     listChecklistItems(db, access.trip.id),
-    listIdeas(db, access.trip.id),
+    listIdeas(db, access.trip.id, actor.userId),
     getAccessiblePendingProposals(db, access.trip.id, actor.userId),
   ]);
   const itemsById = new Map<string, { dto: PlanItemDTO; row: PlanItemRow }>();

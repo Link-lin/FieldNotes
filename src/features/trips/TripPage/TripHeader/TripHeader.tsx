@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
 import {
   CalendarIcon,
+  CopyIcon,
   DownloadIcon,
   EditIcon,
   GlobeIcon,
@@ -33,6 +34,8 @@ type Props = {
   canEdit: boolean;
   /** May edit the trip and share it (owners). */
   canManage: boolean;
+  /** Allowlisted owner account may create new trips from this trip's places (DASH-9). */
+  canCreateTrips?: boolean;
   compact?: boolean;
   /** Currently selected day tab ("all" or "YYYY-MM-DD"), used for single-day .ics export (TRIP-12). */
   activeDay?: string;
@@ -42,6 +45,8 @@ type Props = {
   onAdd: () => void;
   onEdit: () => void;
   onShare: () => void;
+  onCopyRecommendations?: () => void;
+  onDuplicatePlaces?: () => void;
   /** Whether the right-hand AI Planner chat dock is open (CHAT-2). */
   chatOpen?: boolean;
   /** Number of pending AI proposal ops to badge on the AI Planner toggle (CHAT-4). */
@@ -65,6 +70,18 @@ const SparkleIcon = () => (
   </svg>
 );
 
+function subscribeOnline(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("online", cb);
+  window.addEventListener("offline", cb);
+  return () => {
+    window.removeEventListener("online", cb);
+    window.removeEventListener("offline", cb);
+  };
+}
+
+const isOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
+
 /**
  * One-band trip header (trip-page-v1 item 1): All trips, title (owner in-place rename), one facts
  * line and role actions on the left; Up next card and stamp or cover (DASH-8) on the right.
@@ -73,6 +90,7 @@ export function TripHeader({
   trip,
   canEdit,
   canManage,
+  canCreateTrips = false,
   compact = false,
   activeDay = "all",
   items,
@@ -80,12 +98,15 @@ export function TripHeader({
   onAdd,
   onEdit,
   onShare,
+  onCopyRecommendations,
+  onDuplicatePlaces,
   chatOpen = false,
   pendingProposalCount = 0,
   onToggleChat,
   onOpenPalette,
 }: Props) {
   const router = useRouter();
+  const offline = useSyncExternalStore(subscribeOnline, isOffline, () => false);
   // The cover open at full size, by version: one replaced or removed elsewhere closes it.
   const [viewing, setViewing] = useState<string | null>(null);
   const [failedCoverVersion, setFailedCoverVersion] = useState<string | null>(null);
@@ -249,6 +270,31 @@ export function TripHeader({
             >
               Print / Save PDF
             </MenuItem>
+            {onCopyRecommendations ? (
+              <MenuItem
+                icon={<CopyIcon />}
+                data-copy-recommendations
+                onClick={() => {
+                  setExportOpen(false);
+                  onCopyRecommendations();
+                }}
+              >
+                Copy recommendations
+              </MenuItem>
+            ) : null}
+            {canCreateTrips && onDuplicatePlaces ? (
+              <MenuItem
+                icon={<PlusIcon />}
+                disabled={offline}
+                data-reuse-places
+                onClick={() => {
+                  setExportOpen(false);
+                  onDuplicatePlaces();
+                }}
+              >
+                Reuse places in new trip…
+              </MenuItem>
+            ) : null}
           </Menu>
           {trip.atlasLocation ? (
             <ButtonLink className={styles.action} variant={canEdit ? "quiet" : "outline"} href={`/?focus=${trip.id}`}>

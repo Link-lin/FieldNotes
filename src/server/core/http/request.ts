@@ -14,13 +14,22 @@ export function assertSameOrigin(req: Request): void {
 export const MAX_BODY_BYTES = 1024 * 1024;
 
 /** Read and validate a JSON body, enforcing the 1 MiB limit on the actual bytes. */
-export async function readJson<S extends z.ZodType>(req: Request, schema: S): Promise<z.infer<S>> {
+export async function readJson<S extends z.ZodType>(
+  req: Request,
+  schema: S,
+  options?: { allowEmpty?: boolean },
+): Promise<z.infer<S>> {
+  const raw = (await readBytes(req)).toString("utf8");
   let body: unknown;
-  try {
-    body = JSON.parse((await readBytes(req)).toString("utf8"));
-  } catch (err) {
-    if (err instanceof HttpError) throw err;
-    throw new HttpError(400, "bad_request", "The request body must be JSON.");
+  if (options?.allowEmpty && raw.trim().length === 0) {
+    body = {};
+  } else {
+    try {
+      body = JSON.parse(raw);
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw new HttpError(400, "bad_request", "The request body must be JSON.");
+    }
   }
   const parsed = schema.safeParse(body);
   if (!parsed.success) throw invalid(toFieldErrors(parsed.error));

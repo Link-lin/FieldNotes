@@ -19,17 +19,20 @@ import { getAccessiblePendingProposals } from "@/server/modules/ai/chat.service"
 import { checklistItemDto } from "@/server/modules/checklist/checklist.mapper";
 import { listChecklistItems } from "@/server/modules/checklist/checklist.repository";
 import { ideaDto } from "@/server/modules/ideas/ideas.mapper";
-import { listIdeas } from "@/server/modules/ideas/ideas.repository";
+import { insertIdeas, listIdeas } from "@/server/modules/ideas/ideas.repository";
+import { MAX_TRIP_IDEAS } from "@/server/modules/ideas/ideas.service";
 import { compareItems, itemDto } from "@/server/modules/items/items.mapper";
-import { insertItem, liveItems } from "@/server/modules/items/items.repository";
+import { insertItem, insertUndatedCleanItems, liveItems } from "@/server/modules/items/items.repository";
 import { scheduleErrors, toValues, type Values } from "@/server/modules/items/items.rules";
 import { ITEM_CAP } from "@/server/modules/items/items.service";
 import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
 import { matchDestination } from "@/server/modules/places/catalog";
 import { proposedItemToItemInput } from "@/shared/ai-chat";
-import type { FieldError, TripDayNoteDTO, TripDetailDTO, TripSummaryDTO } from "@/shared/dto";
+import type { FieldError, IdeaType, TripDayNoteDTO, TripDetailDTO, TripSummaryDTO } from "@/shared/dto";
 import { buildTripIcs, icsFilename } from "@/shared/ics";
+import { coordinatesFromMapUrl, firstMapUrl, firstPinnableMapUrl, parseMapUrl } from "@/shared/map-links";
 import { trimAmount } from "@/shared/money";
+import { isPrivateGmailLink, normalizePlaceTitle, sanitizePublicLinks } from "@/shared/recommendations";
 import { tripRevision } from "@/shared/revision";
 import { mergeFields, tripFieldsOf, type TripFields } from "@/shared/fields";
 import {
@@ -37,6 +40,7 @@ import {
   toFieldErrors,
   tripFieldsSchema,
   type DayNoteInput,
+  type DuplicatePlacesInput,
   type TripFieldsPatch,
   type TripInput,
   type TripPatch,
@@ -64,7 +68,7 @@ export async function getTripDetail(
     liveItems(db, trip.id),
     listDayNotes(db, trip.id),
     listChecklistItems(db, trip.id),
-    listIdeas(db, trip.id),
+    listIdeas(db, trip.id, actor.userId),
     role === "owner" ? recentCurrencies(db, actor.userId) : Promise.resolve([]),
     canEdit ? getAccessiblePendingProposals(db, trip.id, actor.userId) : Promise.resolve([]),
   ]);
@@ -379,4 +383,169 @@ export async function exportTripCalendar(
   const summary = tripSummary(trip, access, now);
   const ics = buildTripIcs(summary, items, dayNotesDto(dayNoteRows), { day: trimmedDay, now });
   return { ics, filename: icsFilename(trip.title, trimmedDay) };
+}
+
+type CleanPlaceCandidate = {
+  type: IdeaType;
+  title: string;
+  location: string | null;
+  notes: string | null;
+  links: Array<{ label: string; url: string }>;
+  mapUrl: string | null;
+  latitude: string | null;
+  longitude: string | null;
+  pinSource: "lookup" | null;
+};
+
+/**
+ * DASH-9: create a clean new trip pre-populated with sanitized non-flight places from a trip
+ * the allowlisted owner can read (own or shared). Strips dates, flights, prices, paid spend,
+ * booking states/due dates, confirmation refs, Gmail links, covers, shares, day notes, and chat.
+ */
+export async function duplicateTripPlaces(
+  db: Kysely<DB>,
+  actor: Actor,
+  sourceTripId: string,
+  input: DuplicatePlacesInput,
+  now = new Date(),
+): Promise<{ trip: TripSummaryDTO; copiedCount: number; destinationMode: "ideas" | "itinerary" }> {
+  requireOwnerAccount(actor);
+
+  const result = await db.transaction().execute(async (tx) => {
+    const access = await requireTripRead(tx, actor, sourceTripId);
+    const today = dateInZone(access.trip.time_zone, now.getTime());
+
+    const [itemRows, ideaRows] = await Promise.all([
+      liveItems(tx, access.trip.id),
+      input.includeIdeas ? listIdeas(tx, access.trip.id, actor.userId) : Promise.resolve([]),
+    ]);
+
+    const sortedItems = itemRows
+      .map((row) => ({ row, dto: itemDto(row, access.trip.time_zone, today) }))
+      .sort((a, b) => compareItems(a.dto, b.dto));
+
+    const candidates: CleanPlaceCandidate[] = [];
+    const seen = new Set<string>();
+
+    for (const { row } of sortedItems) {
+      if (row.type === "flight") continue;
+      const title = row.title.trim();
+      const norm = normalizePlaceTitle(title);
+      if (!title || !norm) continue;
+      const key = `${row.type}\u0000${norm}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const safeMapUrl = row.map_url && !isPrivateGmailLink(row.map_url) ? parseMapUrl(row.map_url) : null;
+      const hasCoords = safeMapUrl !== null && row.latitude !== null && row.longitude !== null;
+
+      candidates.push({
+        type: row.type,
+        title,
+        location: row.location,
+        notes: input.includeNotes ? row.notes?.trim() || null : null,
+        links: row.links ?? [],
+        mapUrl: safeMapUrl,
+        latitude: hasCoords ? row.latitude : null,
+        longitude: hasCoords ? row.longitude : null,
+        pinSource: hasCoords ? row.pin_source : null,
+      });
+    }
+
+    for (const idea of ideaRows) {
+      const title = idea.title.trim();
+      const norm = normalizePlaceTitle(title);
+      if (!title || !norm) continue;
+      const key = `${idea.type}\u0000${norm}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const publicIdeaLinks = sanitizePublicLinks(idea.links ?? [], null, { includeMapUrlAsLink: false });
+      const ideaMapUrl = firstPinnableMapUrl(publicIdeaLinks) ?? firstMapUrl(publicIdeaLinks);
+      const coords = ideaMapUrl ? coordinatesFromMapUrl(ideaMapUrl) : null;
+
+      candidates.push({
+        type: idea.type,
+        title,
+        location: idea.location,
+        notes: input.includeNotes ? idea.notes?.trim() || null : null,
+        links: publicIdeaLinks,
+        mapUrl: ideaMapUrl,
+        latitude: coords ? String(coords[0]) : null,
+        longitude: coords ? String(coords[1]) : null,
+        pinSource: null,
+      });
+    }
+
+    const point = matchDestination(input.destination);
+    const newTrip = await insertTrip(tx, actor.userId, {
+      title: input.title,
+      destination: input.destination,
+      start_date: input.startDate,
+      end_date: input.endDate,
+      time_zone: input.timeZone,
+      budget_amount: null,
+      budget_currency: null,
+      atlas_latitude: point ? String(point.latitude) : null,
+      atlas_longitude: point ? String(point.longitude) : null,
+      atlas_source: point ? "catalog" : null,
+    });
+
+    let copiedCount = 0;
+    if (input.destinationMode === "ideas") {
+      const selected = candidates.slice(0, MAX_TRIP_IDEAS);
+      if (selected.length > 0) {
+        await insertIdeas(
+          tx,
+          newTrip.id,
+          selected.map((place) => ({
+            type: place.type,
+            title: place.title,
+            location: place.location,
+            notes: place.notes,
+            links: sanitizePublicLinks(place.links, place.mapUrl, { includeMapUrlAsLink: true }),
+            estimated_amount: null,
+            estimated_currency: null,
+            source: "manual" as const,
+          })),
+        );
+      }
+      copiedCount = selected.length;
+    } else {
+      const selected = candidates.slice(0, ITEM_CAP);
+      if (selected.length > 0) {
+        await insertUndatedCleanItems(
+          tx,
+          newTrip.id,
+          selected.map((place) => ({
+            type: place.type,
+            title: place.title,
+            location: place.location,
+            notes: place.notes,
+            links: sanitizePublicLinks(place.links, null, { includeMapUrlAsLink: false }),
+            map_url: place.mapUrl,
+            latitude: place.latitude,
+            longitude: place.longitude,
+            pin_source: place.pinSource,
+          })),
+        );
+      }
+      copiedCount = selected.length;
+    }
+
+    return {
+      trip: tripSummary(newTrip, { role: "owner", primaryOwner: true }, now),
+      copiedCount,
+      destinationMode: input.destinationMode,
+    };
+  });
+
+  await countUsage(db, [
+    { name: "manual_trip_created" },
+    ...(result.destinationMode === "itinerary" && result.copiedCount > 0
+      ? [{ name: "manual_item_created" as const, count: result.copiedCount }]
+      : []),
+  ]);
+
+  return result;
 }

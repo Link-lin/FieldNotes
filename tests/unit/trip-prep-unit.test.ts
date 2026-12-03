@@ -847,6 +847,8 @@ describe("AI tool validation (GMAIL-6, PREP-3, IDEA-2, paidPrice forbidden)", ()
       links: [],
       estimatedPrice: null,
       source: "manual",
+      starCount: 0,
+      starredByMe: false,
       createdAt: "2026-09-01T00:00:00.000Z",
       updatedAt: "2026-09-01T00:00:00.000Z",
     }));

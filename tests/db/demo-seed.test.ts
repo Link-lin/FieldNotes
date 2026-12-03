@@ -129,7 +129,7 @@ describe("test trips seed", () => {
     expect(hnlFlight?.links.some((l) => l.url.startsWith("https://mail.google.com/mail/"))).toBe(true);
     expect(items.filter((i) => i.confirmationRef !== null).length).toBeGreaterThanOrEqual(3);
 
-    // Packing checklist (PREP-1) and Ideas shortlist (IDEA-1).
+    // Packing checklist (PREP-1) and Ideas shortlist with collaborative stars (IDEA-1, IDEA-4).
     expect(detail.checklist.length).toBeGreaterThanOrEqual(8);
     expect(detail.checklist.some((c) => c.packed)).toBe(true);
     expect(detail.checklist.some((c) => !c.packed)).toBe(true);
@@ -139,6 +139,18 @@ describe("test trips seed", () => {
     expect(detail.ideas.length).toBeGreaterThanOrEqual(4);
     expect(detail.ideas.some((i) => i.source === "ai")).toBe(true);
     expect(detail.ideas.some((i) => i.source === "manual")).toBe(true);
+    expect(detail.ideas.find((i) => i.title === "Matsumoto Shave Ice")).toMatchObject({
+      starCount: 2,
+      starredByMe: true,
+    });
+    expect(detail.ideas.find((i) => i.title === "Leonard's Bakery malasadas")).toMatchObject({
+      starCount: 1,
+      starredByMe: false,
+    });
+    expect(detail.ideas.find((i) => i.title === "Manta ray night snorkel in Kona")).toMatchObject({
+      starCount: 0,
+      starredByMe: false,
+    });
 
     // On-the-road essentials: day titles/notes (PLAN-7), multi-night continuing stays (PLAN-6), and sanity checks (PLAN-8).
     expect(Object.keys(detail.dayNotes).length).toBeGreaterThanOrEqual(3);

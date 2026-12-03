@@ -54,6 +54,7 @@ type IdeaSpec = {
   links?: Array<{ label: string; url: string }>;
   estimatedPrice?: Money;
   ai?: boolean;
+  starredBy?: Array<"owner" | "friend">;
 };
 
 type Common = {
@@ -193,6 +194,7 @@ export function demoTrips(today: string): TripSpec[] {
         location: "933 Kapahulu Ave, Honolulu",
         estimatedPrice: { amount: "18.00", currency: "USD" },
         notes: "Original custard and haupia malasadas; easiest right after landing at HNL.",
+        starredBy: ["friend"],
       },
       {
         type: "activity",
@@ -201,6 +203,7 @@ export function demoTrips(today: string): TripSpec[] {
         estimatedPrice: { amount: "145.00", currency: "USD" },
         notes: "Good rainy-day or swap option if North Shore surf is too rough.",
         ai: true,
+        starredBy: ["owner"],
       },
       {
         type: "meal",
@@ -209,6 +212,7 @@ export function demoTrips(today: string): TripSpec[] {
         estimatedPrice: { amount: "12.00", currency: "USD" },
         notes: "Add condensed milk and azuki beans on the way back from Laniākea Beach.",
         ai: true,
+        starredBy: ["owner", "friend"],
       },
       {
         type: "activity",
@@ -1020,7 +1024,7 @@ export async function seedDemoTrips(
 
       if (spec.ideas && spec.ideas.length > 0) {
         for (const idea of spec.ideas) {
-          await tx
+          const insertedIdea = await tx
             .insertInto("trip_ideas")
             .values({
               trip_id: trip.id,
@@ -1033,7 +1037,17 @@ export async function seedDemoTrips(
               estimated_currency: idea.estimatedPrice?.currency ?? null,
               source: idea.ai ? "ai" : "manual",
             })
-            .execute();
+            .returning("id")
+            .executeTakeFirstOrThrow();
+
+          if (idea.starredBy && idea.starredBy.length > 0) {
+            const starUserIds = idea.starredBy.map((who) => (who === "friend" ? friend.id : you.id));
+            await tx
+              .insertInto("trip_idea_stars")
+              .values(starUserIds.map((userId) => ({ idea_id: insertedIdea.id, user_id: userId })))
+              .onConflict((oc) => oc.columns(["idea_id", "user_id"]).doNothing())
+              .execute();
+          }
         }
       }
 
