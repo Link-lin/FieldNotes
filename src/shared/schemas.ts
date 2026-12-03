@@ -514,6 +514,27 @@ export const ideaPromoteSchema = z
   });
 export type IdeaPromoteInput = z.infer<typeof ideaPromoteSchema>;
 
+/** IDEA-4: POST /api/trips/{tripId}/ideas/{ideaId}/star toggles or sets a member's star on a saved idea. */
+export const ideaStarSchema = z.object({ starred: z.boolean().optional() }).strict();
+export type IdeaStarInput = z.infer<typeof ideaStarSchema>;
+
+/** DASH-9: POST /api/trips/{tripId}/duplicate-places creates a clean new trip from non-flight places. */
+export const duplicatePlacesInputSchema = z
+  .object({
+    title: requiredNoNulText(120, "Give the trip a name."),
+    destination: requiredNoNulText(160, "Add a main destination."),
+    startDate: dateStr,
+    endDate: dateStr,
+    timeZone: zone,
+    destinationMode: z.enum(["ideas", "itinerary"]).default("ideas"),
+    includeIdeas: z.boolean().default(true),
+    includeNotes: z.boolean().default(false),
+  })
+  .strict()
+  .refine(startsBeforeEnd, startsBeforeEndIssue)
+  .refine(tripLengthOk, tripLengthIssue);
+export type DuplicatePlacesInput = z.infer<typeof duplicatePlacesInputSchema>;
+
 /** BOOK-5: PATCH /api/account/preferences updates opt-in booking reminders. */
 export const accountPreferencesPatchSchema = z
   .object({

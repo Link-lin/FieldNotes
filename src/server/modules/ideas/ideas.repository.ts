@@ -6,10 +6,44 @@ import { notFound } from "@/server/core/http/errors";
 import { isUuid } from "@/server/core/http/request";
 import type { IdeaType } from "@/shared/dto";
 
-/** SQL for per-trip candidate shortlist ideas (IDEA-1, IDEA-2). Services enforce access checks first. */
+/** SQL for per-trip candidate shortlist ideas (IDEA-1, IDEA-2, IDEA-4). Services enforce access checks first. */
 
-export async function listIdeas(db: Conn, tripId: string): Promise<TripIdeaRow[]> {
-  return db.selectFrom("trip_ideas").selectAll().where("trip_id", "=", tripId).orderBy("created_at", "asc").execute();
+export type TripIdeaWithStarsRow = TripIdeaRow & {
+  star_count: number;
+  starred_by_me: boolean;
+};
+
+export async function listIdeas(db: Conn, tripId: string, viewerUserId?: string): Promise<TripIdeaWithStarsRow[]> {
+  const rows = await db
+    .selectFrom("trip_ideas")
+    .selectAll("trip_ideas")
+    .select((eb) => [
+      eb
+        .selectFrom("trip_idea_stars")
+        .select((s) => s.fn.countAll<string>().as("c"))
+        .whereRef("trip_idea_stars.idea_id", "=", "trip_ideas.id")
+        .as("raw_star_count"),
+      viewerUserId
+        ? eb
+            .exists(
+              eb
+                .selectFrom("trip_idea_stars")
+                .select("trip_idea_stars.idea_id")
+                .whereRef("trip_idea_stars.idea_id", "=", "trip_ideas.id")
+                .where("trip_idea_stars.user_id", "=", viewerUserId),
+            )
+            .as("raw_starred_by_me")
+        : sql<boolean>`false`.as("raw_starred_by_me"),
+    ])
+    .where("trip_id", "=", tripId)
+    .orderBy("created_at", "asc")
+    .execute();
+
+  return rows.map(({ raw_star_count, raw_starred_by_me, ...rest }) => ({
+    ...rest,
+    star_count: Number(raw_star_count ?? 0),
+    starred_by_me: Boolean(raw_starred_by_me),
+  }));
 }
 
 export async function countIdeas(db: Conn, tripId: string): Promise<number> {
@@ -118,6 +152,45 @@ export async function deleteIdeaRow(tx: Tx, tripId: string, ideaId: string): Pro
     .where("id", "=", ideaId)
     .where("trip_id", "=", tripId)
     .returning("id")
+    .executeTakeFirst();
+  return Boolean(deleted);
+}
+
+export async function getIdeaStarStats(
+  db: Conn,
+  ideaId: string,
+  viewerUserId: string,
+): Promise<{ star_count: number; starred_by_me: boolean }> {
+  const row = await db
+    .selectFrom("trip_idea_stars")
+    .select((eb) => [
+      eb.fn.countAll<string>().as("star_count"),
+      sql<boolean>`coalesce(bool_or(user_id = ${viewerUserId}), false)`.as("starred_by_me"),
+    ])
+    .where("idea_id", "=", ideaId)
+    .executeTakeFirst();
+  return {
+    star_count: Number(row?.star_count ?? 0),
+    starred_by_me: Boolean(row?.starred_by_me),
+  };
+}
+
+export async function insertIdeaStar(tx: Tx, ideaId: string, userId: string): Promise<boolean> {
+  const inserted = await tx
+    .insertInto("trip_idea_stars")
+    .values({ idea_id: ideaId, user_id: userId })
+    .onConflict((oc) => oc.columns(["idea_id", "user_id"]).doNothing())
+    .returning("idea_id")
+    .executeTakeFirst();
+  return Boolean(inserted);
+}
+
+export async function deleteIdeaStar(tx: Tx, ideaId: string, userId: string): Promise<boolean> {
+  const deleted = await tx
+    .deleteFrom("trip_idea_stars")
+    .where("idea_id", "=", ideaId)
+    .where("user_id", "=", userId)
+    .returning("idea_id")
     .executeTakeFirst();
   return Boolean(deleted);
 }

@@ -121,6 +121,13 @@ export interface TripIdeasTable {
   updated_at: Stamp;
 }
 
+/** IDEA-4: collaborative per-user stars on candidate trip ideas. */
+export interface TripIdeaStarsTable {
+  idea_id: string;
+  user_id: string;
+  created_at: Stamp;
+}
+
 export type ReminderKind = "upcoming" | "due_today" | "overdue";
 
 /** BOOK-6: idempotency log for sent booking-due email reminders. */
@@ -275,6 +282,7 @@ export interface DB {
   trip_day_notes: TripDayNotesTable;
   trip_checklist_items: TripChecklistItemsTable;
   trip_ideas: TripIdeasTable;
+  trip_idea_stars: TripIdeaStarsTable;
   booking_reminder_log: BookingReminderLogTable;
   trip_viewers: TripViewersTable;
   import_receipts: ImportReceiptsTable;
@@ -289,6 +297,7 @@ export type TripRow = Selectable<TripsTable>;
 export type TripDayNoteRow = Selectable<TripDayNotesTable>;
 export type TripChecklistItemRow = Selectable<TripChecklistItemsTable>;
 export type TripIdeaRow = Selectable<TripIdeasTable>;
+export type TripIdeaStarRow = Selectable<TripIdeaStarsTable>;
 export type BookingReminderLogRow = Selectable<BookingReminderLogTable>;
 export type PlanItemRow = Selectable<PlanItemsTable>;
 export type TripChatMessageRow = Selectable<TripChatMessagesTable>;

@@ -166,6 +166,7 @@ function serializeIdeas(ideas: readonly TripIdeaDTO[] | undefined): Array<Record
     title: idea.title,
     ...(idea.location ? { location: idea.location } : {}),
     ...(idea.estimatedPrice ? { estimatedPrice: idea.estimatedPrice } : {}),
+    ...(idea.starCount > 0 ? { stars: idea.starCount } : {}),
     ...(idea.notes ? { notes: truncateNotes(idea.notes) } : {}),
   }));
 }

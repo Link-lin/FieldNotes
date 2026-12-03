@@ -36,8 +36,16 @@ export type TripIdeaDTO = {
   links: Array<{ label: string; url: string }>;
   estimatedPrice: MoneyDTO | null;
   source: "manual" | "ai";
+  starCount: number;
+  starredByMe: boolean;
   createdAt: string;
   updatedAt: string;
+};
+
+export type IdeaStarResultDTO = {
+  ideaId: string;
+  starCount: number;
+  starredByMe: boolean;
 };
 
 /** BUDGET-8: recorded actual payment on an itinerary item. */
