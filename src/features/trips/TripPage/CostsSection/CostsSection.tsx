@@ -71,6 +71,7 @@ export function CostsSection({
             {cards.map(({ currency, planned, paid }) => {
               const plannedTotal = planned?.total ?? "0";
               const priceCount = planned?.priceCount ?? 0;
+              const isPaidOnly = priceCount === 0 && Boolean(paid && paid.paidCount > 0) && cmp?.currency !== currency;
               const paidDenominator =
                 planned && Number(planned.total) > 0
                   ? Number(planned.total)
@@ -94,45 +95,57 @@ export function CostsSection({
                           : "0 prices"}
                     </span>
                   </div>
-                  <div className={styles.headline}>
-                    <b className={styles.total}>{formatMoney(plannedTotal, currency)}</b>
-                    <span className={cx("mono", styles.headlineSub)}>Planned</span>
-                  </div>
-                  {cmp && cmp.currency === currency ? (
+                  {isPaidOnly && paid ? (
                     <>
-                      <div className={styles.budgetBar} data-over={cmp.over} aria-hidden="true">
-                        <i
-                          style={{
-                            width: `${Math.min(100, Number(cmp.budget) > 0 ? (Number(cmp.planned) / Number(cmp.budget)) * 100 : 100)}%`,
-                          }}
-                        />
+                      <div className={styles.headline} data-paid-only-hero={currency}>
+                        <b className={styles.total}>{formatMoney(paid.total, currency)}</b>
+                        <span className={cx("mono", styles.headlineSub)}>Paid</span>
                       </div>
-                      <span className={styles.budgetText} data-over={cmp.over}>
-                        {cmp.over
-                          ? `Over budget by ${formatMoney(cmp.remaining, cmp.currency)} (budget ${formatMoney(cmp.budget, cmp.currency)})`
-                          : `${formatMoney(cmp.remaining, cmp.currency)} left of your ${formatMoney(cmp.budget, cmp.currency)} budget`}
-                      </span>
+                      <p className="note">No planned prices in this currency.</p>
                     </>
-                  ) : null}
-                  {paid ? (
-                    <div className={styles.paidBlock} data-paid-summary={currency}>
-                      <div className={styles.paidRow}>
-                        <span className={cx("mono", styles.paidLabel)}>Paid so far</span>
-                        <b className={styles.paidAmount}>{formatMoney(paid.total, currency)}</b>
+                  ) : (
+                    <>
+                      <div className={styles.headline}>
+                        <b className={styles.total}>{formatMoney(plannedTotal, currency)}</b>
+                        <span className={cx("mono", styles.headlineSub)}>Planned</span>
                       </div>
-                      {paidDenominator > 0 ? (
-                        <div className={styles.paidBar} aria-hidden="true">
-                          <i style={{ width: `${paidPct}%` }} />
+                      {cmp && cmp.currency === currency ? (
+                        <>
+                          <div className={styles.budgetBar} data-over={cmp.over} aria-hidden="true">
+                            <i
+                              style={{
+                                width: `${Math.min(100, Number(cmp.budget) > 0 ? (Number(cmp.planned) / Number(cmp.budget)) * 100 : 100)}%`,
+                              }}
+                            />
+                          </div>
+                          <span className={styles.budgetText} data-over={cmp.over}>
+                            {cmp.over
+                              ? `Over budget by ${formatMoney(cmp.remaining, cmp.currency)} (budget ${formatMoney(cmp.budget, cmp.currency)})`
+                              : `${formatMoney(cmp.remaining, cmp.currency)} left of your ${formatMoney(cmp.budget, cmp.currency)} budget`}
+                          </span>
+                        </>
+                      ) : null}
+                      {paid ? (
+                        <div className={styles.paidBlock} data-paid-summary={currency}>
+                          <div className={styles.paidRow}>
+                            <span className={cx("mono", styles.paidLabel)}>Paid so far</span>
+                            <b className={styles.paidAmount}>{formatMoney(paid.total, currency)}</b>
+                          </div>
+                          {paidDenominator > 0 ? (
+                            <div className={styles.paidBar} aria-hidden="true">
+                              <i style={{ width: `${paidPct}%` }} />
+                            </div>
+                          ) : null}
+                          <span className={styles.paidMeta}>
+                            {plural(paid.paidCount, "paid item")}
+                            {paidDenominator > 0
+                              ? ` · ${paidPct}% of ${planned && Number(planned.total) > 0 ? "planned" : "budget"}`
+                              : ""}
+                          </span>
                         </div>
                       ) : null}
-                      <span className={styles.paidMeta}>
-                        {plural(paid.paidCount, "paid item")}
-                        {paidDenominator > 0
-                          ? ` · ${paidPct}% of ${planned && Number(planned.total) > 0 ? "planned" : "budget"}`
-                          : ""}
-                      </span>
-                    </div>
-                  ) : null}
+                    </>
+                  )}
                   {planned && planned.byType.length > 0 ? (
                     <>
                       <div className={styles.stack} aria-hidden="true">

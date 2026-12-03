@@ -15,7 +15,7 @@
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   border: var(--stroke) solid var(--rule);
-  background: var(--surface-sunk);
+  background: var(--surface-inset);
 }
 .paidRow {
   display: flex;
@@ -43,7 +43,7 @@
 .paidBar i {
   display: block;
   height: 100%;
-  background: var(--positive);
+  background: var(--positive-ink);
   border-radius: var(--radius-pill);
 }
 .paidMeta {

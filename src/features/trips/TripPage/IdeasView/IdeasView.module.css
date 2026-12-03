@@ -182,7 +182,7 @@
   padding: var(--space-3) var(--space-4);
   border: var(--stroke) solid var(--control-border);
   border-radius: var(--radius-md);
-  background: var(--surface-sunk);
+  background: var(--surface-inset);
 }
 
 .promoteHeading {

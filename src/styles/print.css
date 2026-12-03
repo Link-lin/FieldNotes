@@ -113,7 +113,8 @@
     color: #222 !important;
   }
 
-  [data-print-ref] {
+  [data-print-ref],
+  [data-confirmation-ref] {
     color: #111 !important;
   }
 

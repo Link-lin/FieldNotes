@@ -4,6 +4,7 @@
   display: inline-grid;
   place-items: center;
   min-width: var(--space-6);
+  width: auto;
   height: var(--space-6);
   padding: 0 6px;
   border-radius: var(--radius-pill);
@@ -24,18 +25,23 @@
 
 @media (max-width: 600px) {
   .nav { margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter); width: auto; }
-  .control { width: 100%; }
-  .control > button,
-  .control > [data-seg-overlay="true"] > span {
+  .nav .control,
+  .nav .control > [data-seg-overlay="true"] {
+    width: 100%;
+  }
+  /* Beat SegmentedControl's .stretchMobile .item (flex: 1) so tabs size proportionally to their content without clipping. */
+  .nav .control > button,
+  .nav .control > [data-seg-overlay="true"] > span {
     flex: 1 1 auto;
-    min-width: 0;
+    min-width: auto;
     gap: 4px;
-    padding-inline: var(--space-1);
+    padding-inline: 6px;
     font-size: var(--text-xs);
   }
   .count {
-    min-width: 20px;
-    height: 20px;
+    min-width: 18px;
+    width: auto;
+    height: 18px;
     padding: 0 5px;
     line-height: 1;
     font-size: var(--text-2xs);

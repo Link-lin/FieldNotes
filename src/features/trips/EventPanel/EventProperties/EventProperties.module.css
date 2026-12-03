@@ -19,7 +19,7 @@
   color: var(--ink);
   padding: 2px 8px;
   border-radius: var(--radius-xs);
-  background: var(--surface-sunk);
+  background: var(--surface-inset);
   border: var(--stroke) solid var(--rule);
   white-space: nowrap;
 }

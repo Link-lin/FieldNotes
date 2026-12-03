@@ -26,7 +26,7 @@ Read this first, then [AGENTS.md](../AGENTS.md). Keep this file to about one pag
 2. Sign in once, then run `npm run db:seed:hawaii` in another terminal to load the six demo trips. Run it again to reset them.
 3. Before every commit, run `npm run format`, `npm run lint`, `npm run typecheck`, `npm test` and `npm run build`.
 
-`.env.local` needs `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `TRIP_OWNER_EMAILS`, plus optional `GOOGLE_MAPS_EMBED_API_KEY`, `GEOAPIFY_API_KEY`, `SMTP_URL`/`MAIL_FROM`, Apple/WeChat credentials, and `AI_BASE_URL`/`AI_API_KEY`/`AI_MODEL`/`AI_API_MODE` (see `.env.example` and the README). Never commit `.env.local`.
+`.env.local` needs `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `TRIP_OWNER_EMAILS`, plus optional `GOOGLE_MAPS_EMBED_API_KEY`, `GEOAPIFY_API_KEY`, `SMTP_URL`/`MAIL_FROM`/`REMINDER_CRON_SECRET`, Apple/WeChat credentials, and `AI_BASE_URL`/`AI_API_KEY`/`AI_MODEL`/`AI_API_MODE` (see `.env.example` and the README). In production, trigger the daily booking-due reminder sweep via a host cron calling `POST https://<APP_ORIGIN>/api/internal/reminders/run` with `Authorization: Bearer $REMINDER_CRON_SECRET` or `docker compose exec -T app npm run reminders:send`. Never commit `.env.local`.
 
 ## Next steps
 

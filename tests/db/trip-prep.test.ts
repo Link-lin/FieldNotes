@@ -1117,4 +1117,75 @@ describe("Opt-in Booking-Due Email Reminders (BOOK-5..6)", () => {
     expect(okRes.headers.get("cache-control")).toBe("private, no-store");
     expect(await okRes.json()).toEqual({ usersEmailed: 0, itemsReminded: 0, failed: 0 });
   });
+
+  it("prevents overlapping reminder sweeps via PostgreSQL advisory lock and unlocks cleanly", async () => {
+    const owner = await makeActor("owner@example.com", "Link");
+    await testDb()
+      .updateTable("User")
+      .set({ booking_reminders_enabled: true, reminder_lead_days: 3 })
+      .where("id", "=", owner.userId)
+      .execute();
+
+    const trip = await createTrip(testDb(), owner, { ...tripInput, timeZone: "Asia/Tokyo" }, NOW);
+    await createItem(
+      testDb(),
+      owner,
+      trip.id,
+      event({ title: "Overlap Guard Item", bookingStatus: "needs_booking", bookingDueDate: "2026-10-01" }),
+      NOW,
+    );
+
+    const sweepNow = new Date("2026-10-01T16:00:00Z");
+    let releaseFirst!: () => void;
+    let enteredFirst!: () => void;
+    const firstEntered = new Promise<void>((r) => {
+      enteredFirst = r;
+    });
+    const gate = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
+
+    const sent: MailMessage[] = [];
+    const firstPromise = runBookingReminderSweep(testDb(), {
+      now: sweepNow,
+      send: async (msg) => {
+        enteredFirst();
+        await gate;
+        sent.push(msg);
+      },
+    });
+
+    await firstEntered;
+
+    // Concurrent second sweep skips immediately while first holds the advisory lock
+    const overlapping = await runBookingReminderSweep(testDb(), {
+      now: sweepNow,
+      send: async (msg) => {
+        sent.push(msg);
+      },
+    });
+    expect(overlapping).toEqual({ usersEmailed: 0, itemsReminded: 0, failed: 0 });
+
+    releaseFirst();
+    const firstResult = await firstPromise;
+    expect(firstResult).toEqual({ usersEmailed: 1, itemsReminded: 1, failed: 0 });
+    expect(sent).toHaveLength(1);
+
+    // Lock is released: a subsequent sweep with a new due item acquires the lock and succeeds
+    await createItem(
+      testDb(),
+      owner,
+      trip.id,
+      event({ title: "After Unlock Item", bookingStatus: "needs_booking", bookingDueDate: "2026-10-01" }),
+      NOW,
+    );
+    const afterUnlock = await runBookingReminderSweep(testDb(), {
+      now: sweepNow,
+      send: async (msg) => {
+        sent.push(msg);
+      },
+    });
+    expect(afterUnlock).toEqual({ usersEmailed: 1, itemsReminded: 1, failed: 0 });
+    expect(sent).toHaveLength(2);
+  });
 });

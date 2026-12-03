@@ -39,18 +39,18 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* >= 3:1 contrast against surface via --control-border and --positive fill across all 3 themes. */
+/* >= 3:1 contrast against opaque --surface-inset track via --control-border and --positive-ink fill across all 3 themes. */
 .progressTrack {
   height: 10px;
   border-radius: var(--radius-pill);
-  background: var(--surface-sunk);
+  background: var(--surface-inset);
   border: var(--stroke) solid var(--control-border);
   overflow: hidden;
 }
 
 .progressFill {
   height: 100%;
-  background: var(--positive);
+  background: var(--positive-ink);
   border-radius: var(--radius-pill);
   transition: width var(--dur-base) var(--ease-out);
 }

@@ -28,7 +28,7 @@ export const KAUAI_TITLE = "Kauaʻi long weekend (test, happening now)";
 export const KYOTO_TITLE = "Kyoto long weekend (test, shared with you)";
 export const OSAKA_TITLE = "Osaka street food (test, you can edit)";
 export const SEOUL_TITLE = "Seoul weekend (test, you co-own)";
-/** A made-up person who owns the shared Kyoto trip and is an accepted viewer of Hawaii. */
+/** A made-up person who owns the shared Kyoto trip and is an accepted editor of Hawaii. */
 export const TEST_FRIEND = { email: "sam.rivera@example.com", name: "Sam Rivera (test)" };
 
 const HAWAII_ZONE = "Pacific/Honolulu";
