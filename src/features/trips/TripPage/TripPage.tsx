@@ -347,7 +347,7 @@ export function TripPage({
 
   // Stop numbers run across the whole trip; a day tab shows the same numbers (TRIP-2).
   const allStops = useMemo(() => tripStops(trip, byDate, liveDays), [trip, byDate, liveDays]);
-  const stops = all ? allStops : allStops.filter((s) => s.day === day);
+  const stops = useMemo(() => (all ? allStops : allStops.filter((s) => s.day === day)), [all, allStops, day]);
   const numbers = new Map(allStops.map((s) => [s.id, { n: s.n, need: s.need }]));
   const toBook = items.filter((i) => i.bookingStatus === "needs_booking");
   const overdueCount = toBook.filter((i) => i.bookingDueState === "overdue").length;

@@ -5,7 +5,8 @@ import { proxy } from "@/proxy";
 afterEach(() => vi.unstubAllEnvs());
 
 const csp = () => proxy(new NextRequest("http://localhost:3000/sign-in")).headers.get("content-security-policy")!;
-const formAction = () => /form-action ([^;]+)/.exec(csp())![1]!.split(" ");
+const directive = (name: string) => new RegExp(`${name} ([^;]+)`).exec(csp())![1]!.split(" ");
+const formAction = () => directive("form-action");
 
 describe("the content security policy's form-action", () => {
   it("lets a sign-in form redirect to Google, Apple and WeChat at their own hosts, and nowhere else", () => {
@@ -39,5 +40,21 @@ describe("the content security policy's form-action", () => {
       "https://appleid.apple.com",
       "https://open.weixin.qq.com",
     ]);
+  });
+});
+
+describe("the content security policy for vector map tiles and workers", () => {
+  it("allows OpenFreeMap by default and deduplicates identical tile and glyph origins", () => {
+    vi.stubEnv("NEXT_PUBLIC_VECTOR_TILE_URL", "");
+    vi.stubEnv("NEXT_PUBLIC_VECTOR_GLYPHS_URL", "");
+    expect(directive("connect-src")).toEqual(["'self'", "https://tiles.openfreemap.org"]);
+    expect(directive("worker-src")).toEqual(["'self'", "blob:"]);
+    expect(directive("child-src")).toEqual(["'self'", "blob:"]);
+  });
+
+  it("adds custom http/https vector tile and glyph origins and rejects non-http protocols", () => {
+    vi.stubEnv("NEXT_PUBLIC_VECTOR_TILE_URL", "https://tiles.example.com/planet");
+    vi.stubEnv("NEXT_PUBLIC_VECTOR_GLYPHS_URL", "javascript:alert(1)");
+    expect(directive("connect-src")).toEqual(["'self'", "https://tiles.example.com", "https://tiles.openfreemap.org"]);
   });
 });
