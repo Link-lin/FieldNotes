@@ -36,6 +36,19 @@ export const SparkleIcon = () => (
     <path d="M8 1.5l1.6 4.4L14 7.5l-4.4 1.6L8 13.5l-1.6-4.4L2 7.5l4.4-1.6L8 1.5z" />
   </svg>
 );
+export const StarIcon = ({ filled = false }: { filled?: boolean }) => (
+  <svg
+    viewBox="0 0 16 16"
+    fill={filled ? "currentColor" : "none"}
+    stroke="currentColor"
+    strokeWidth={1.5}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M8 1.6l1.95 3.95 4.35.63-3.15 3.07.74 4.34L8 11.54l-3.89 2.05.74-4.34L1.7 6.18l4.35-.63L8 1.6z" />
+  </svg>
+);
 export const MailIcon = () => (
   <svg viewBox="0 0 16 16" strokeWidth={1.5} {...s} aria-hidden="true">
     <rect x="2" y="3.5" width="12" height="9" rx="1.5" />

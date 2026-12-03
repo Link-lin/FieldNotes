@@ -1,8 +1,15 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { IDEA_TYPES, type IdeaType, type PlanItemDTO, type TripDetailDTO, type TripIdeaDTO } from "@/shared/dto";
+import {
+  IDEA_TYPES,
+  type IdeaStarResultDTO,
+  type IdeaType,
+  type PlanItemDTO,
+  type TripDetailDTO,
+  type TripIdeaDTO,
+} from "@/shared/dto";
 import { providerLabel } from "@/shared/map-links";
 import { formatMoney, PAID_AMOUNT_PATTERN, trimAmount } from "@/shared/money";
 import { parsePastedIdeaLink } from "@/shared/quick-add";
@@ -11,8 +18,9 @@ import { Banner } from "@/components/ui/Banner/Banner";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
 import { Card } from "@/components/ui/Card/Card";
 import { Field } from "@/components/ui/Field/Field";
-import { CheckIcon, EditIcon, PinIcon, PlusIcon, SparkleIcon, TrashIcon } from "@/components/ui/Icon/icons";
+import { CheckIcon, EditIcon, PinIcon, PlusIcon, SparkleIcon, StarIcon, TrashIcon } from "@/components/ui/Icon/icons";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
+import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { api } from "@/lib/api";
@@ -46,10 +54,30 @@ type EditDraft = {
   notes: string;
 };
 
+type StarOverride = {
+  starCount: number;
+  starredByMe: boolean;
+  inFlight: boolean;
+};
+
+type IdeaSortMode = "starred" | "added";
+
+function subscribeOnline(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("online", cb);
+  window.addEventListener("offline", cb);
+  return () => {
+    window.removeEventListener("online", cb);
+    window.removeEventListener("offline", cb);
+  };
+}
+
+const isOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
+
 /**
- * IDEA-1, IDEA-2: Unscheduled shortlist of candidate places, restaurants, stays, and activities.
- * Owners and editors can add, edit, delete, brainstorm via AI Planner, and promote ideas atomically
- * onto any trip day (or Undated) on the live itinerary. Viewers see the shortlist read-only.
+ * IDEA-1, IDEA-2, IDEA-4: Unscheduled shortlist of candidate places, restaurants, stays, and activities.
+ * Owners and editors can add, edit, star, delete, brainstorm via AI Planner, and promote ideas atomically
+ * onto any trip day (or Undated) on the live itinerary. Viewers see the shortlist and star counts read-only.
  */
 export function IdeasView({
   trip,
@@ -64,7 +92,39 @@ export function IdeasView({
   const router = useRouter();
   const toast = useToast();
   const idPrefix = useId();
+  const offline = useSyncExternalStore(subscribeOnline, isOffline, () => false);
   const tripDates = useMemo(() => dateRange(trip.startDate, trip.endDate), [trip.startDate, trip.endDate]);
+
+  // Sort & optimistic collaborative starring state (IDEA-4)
+  const [sortMode, setSortMode] = useState<IdeaSortMode>("starred");
+  const [prevServerIdeas, setPrevServerIdeas] = useState(ideas);
+  const [starOverrides, setStarOverrides] = useState<Record<string, StarOverride>>({});
+  if (ideas !== prevServerIdeas) {
+    setPrevServerIdeas(ideas);
+    if (Object.keys(starOverrides).length > 0) {
+      setStarOverrides((prev) => {
+        const next: Record<string, StarOverride> = {};
+        for (const [id, entry] of Object.entries(prev)) {
+          if (entry.inFlight) next[id] = entry;
+        }
+        return next;
+      });
+    }
+  }
+
+  const orderedIdeas = useMemo(() => {
+    const merged = ideas.map((idea, index) => {
+      const over = starOverrides[idea.id];
+      return {
+        idea: over ? { ...idea, starCount: over.starCount, starredByMe: over.starredByMe } : idea,
+        index,
+      };
+    });
+    if (sortMode === "starred") {
+      merged.sort((a, b) => b.idea.starCount - a.idea.starCount || a.index - b.index);
+    }
+    return merged.map((entry) => entry.idea);
+  }, [ideas, sortMode, starOverrides]);
 
   // Quick-add form state
   const [title, setTitle] = useState("");
@@ -331,6 +391,38 @@ export function IdeasView({
     toast({ message: `Removed "${idea.title}".`, quiet: true });
   }
 
+  async function handleToggleStar(idea: TripIdeaDTO) {
+    if (!canEdit || offline || starOverrides[idea.id]?.inFlight) return;
+    const prev = { starCount: idea.starCount, starredByMe: idea.starredByMe };
+    const nextStarred = !prev.starredByMe;
+    const nextCount = Math.max(0, prev.starCount + (nextStarred ? 1 : -1));
+
+    setStarOverrides((curr) => ({
+      ...curr,
+      [idea.id]: { starCount: nextCount, starredByMe: nextStarred, inFlight: true },
+    }));
+
+    const res = await api<IdeaStarResultDTO>("POST", `/api/trips/${trip.id}/ideas/${idea.id}/star`, {
+      starred: nextStarred,
+    });
+
+    if (!res.ok) {
+      setStarOverrides((curr) => {
+        const next = { ...curr };
+        delete next[idea.id];
+        return next;
+      });
+      toast({ message: res.message });
+      return;
+    }
+
+    setStarOverrides((curr) => ({
+      ...curr,
+      [idea.id]: { starCount: res.data.starCount, starredByMe: res.data.starredByMe, inFlight: false },
+    }));
+    router.refresh();
+  }
+
   return (
     <section className={styles.overview} id="ideas" aria-labelledby="ideas-title" data-ideas-view>
       <div className={styles.intro}>
@@ -343,6 +435,22 @@ export function IdeasView({
             ? `${plural(ideas.length, "saved idea")} off the schedule. Promote any candidate to a day when you are ready.`
             : "Save restaurants, sights, and backup spots here before committing them to a day."}
         </p>
+        {ideas.length > 1 ? (
+          <div className={styles.sortWrap}>
+            <SegmentedControl
+              mode="group"
+              size="sm"
+              aria-label="Sort ideas"
+              data-ideas-sort
+              value={sortMode}
+              onChange={setSortMode}
+              options={[
+                { value: "starred", label: "Top starred" },
+                { value: "added", label: "Order added" },
+              ]}
+            />
+          </div>
+        ) : null}
         {canEdit && aiConfigured && onBrainstormWithAi ? (
           <div className={styles.introActions}>
             <Button variant="outline" data-idea-write data-ideas-ai onClick={onBrainstormWithAi}>
@@ -486,7 +594,7 @@ export function IdeasView({
           </Card>
         ) : null}
 
-        {ideas.length === 0 ? (
+        {orderedIdeas.length === 0 ? (
           <Card className={styles.emptyCard}>
             <p className="note">
               No saved ideas yet.
@@ -499,10 +607,11 @@ export function IdeasView({
           </Card>
         ) : (
           <ul className={styles.list}>
-            {ideas.map((idea) => {
+            {orderedIdeas.map((idea) => {
               const isPromoting = promotingId === idea.id;
               const isEditing = editingId === idea.id;
               const isDeleting = deletingId === idea.id;
+              const starBusy = Boolean(starOverrides[idea.id]?.inFlight);
               return (
                 <li key={idea.id} className={styles.listItem} data-idea-card={idea.id}>
                   <Card className={styles.ideaCard}>
@@ -610,9 +719,32 @@ export function IdeasView({
                                 {formatMoney(idea.estimatedPrice.amount, idea.estimatedPrice.currency)} · est.
                               </Tag>
                             ) : null}
+                            {!canEdit && idea.starCount > 0 ? (
+                              <span
+                                className={styles.starPill}
+                                data-idea-star-pill={idea.id}
+                                aria-label={plural(idea.starCount, "star")}
+                              >
+                                <StarIcon filled />
+                                <span className={styles.starCount}>{idea.starCount}</span>
+                              </span>
+                            ) : null}
                           </div>
                           {canEdit ? (
                             <div className={styles.cardActions}>
+                              <button
+                                type="button"
+                                className={styles.starBtn}
+                                aria-pressed={idea.starredByMe}
+                                aria-label={idea.starredByMe ? `Remove star from ${idea.title}` : `Star ${idea.title}`}
+                                disabled={offline || starBusy}
+                                onClick={() => void handleToggleStar(idea)}
+                                data-idea-write
+                                data-idea-star-btn={idea.id}
+                              >
+                                <StarIcon filled={idea.starredByMe} />
+                                {idea.starCount > 0 ? <span className={styles.starCount}>{idea.starCount}</span> : null}
+                              </button>
                               <Button
                                 variant={isPromoting ? "quiet" : "outline"}
                                 className={styles.compactBtn}

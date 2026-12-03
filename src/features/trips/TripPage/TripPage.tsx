@@ -17,12 +17,14 @@ import { ITEM_FIELDS, itemInputOf } from "@/shared/fields";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { TripDetails } from "@/features/trips/TripDetails/TripDetails";
 import { api, lastWriteAt, markOwnWrite } from "@/lib/api";
+import { copyToClipboard } from "@/lib/clipboard";
 import { clearEventReturn } from "@/lib/event-return";
 import { fmtDay, fmtShort } from "@/lib/format";
 import { useLiveRevision } from "@/lib/use-live-revision";
 import { isAiDraft } from "@/shared/drafts";
 import { budgetComparisonOf, paidTotalsOf, plannedTotalsOf } from "@/shared/money";
 import { shiftLocalTime } from "@/shared/quick-add";
+import { formatCleanRecommendations } from "@/shared/recommendations";
 import { tripRevision } from "@/shared/revision";
 import { canEdit as mayEdit, canManage as mayManage } from "@/shared/roles";
 import { resolveLocal } from "@/shared/time";
@@ -42,6 +44,7 @@ import { CommandPalette } from "./CommandPalette/CommandPalette";
 import { CostsSection } from "./CostsSection/CostsSection";
 import { DaySection, SubHeading, TodayMark } from "./DaySection/DaySection";
 import { DraftsNote } from "./DraftsNote/DraftsNote";
+import { DuplicatePlacesDialog } from "./DuplicatePlacesDialog/DuplicatePlacesDialog";
 import { EventPanel } from "../EventPanel/EventPanel";
 import { DayKeys } from "./DayKeys/DayKeys";
 import { IdeasView } from "./IdeasView/IdeasView";
@@ -128,6 +131,7 @@ export function TripPage({
   initialGmailStatus = "disconnected",
   initialGmailBanner = null,
   isSharedTrip = false,
+  canCreateTrips = false,
 }: {
   data: TripDetailDTO;
   initialDay: string | null;
@@ -142,6 +146,7 @@ export function TripPage({
   initialGmailStatus?: GmailConnectionState;
   initialGmailBanner?: GmailBannerStatus | null;
   isSharedTrip?: boolean;
+  canCreateTrips?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -150,6 +155,7 @@ export function TripPage({
   const totalChecklist = checklist.length;
   const canEdit = mayEdit(trip.role); // events, bookings, notes and AI chat
   const canManage = mayManage(trip.role); // the trip itself, sharing and deletion
+  const [duplicateOpen, setDuplicateOpen] = useState(false);
 
   // Optimistic local timeline state (Milestone 4): instant UI updates while router.refresh() reconciles totals/version.
   const [prevDataItems, setPrevDataItems] = useState(data.items);
@@ -184,6 +190,16 @@ export function TripPage({
       budgetComparison: budgetComparisonOf(trip.budget, plannedTotals),
     };
   }, [data, items, trip.budget]);
+
+  async function handleCopyRecommendations() {
+    const text = formatCleanRecommendations(trip, items, liveIdeas);
+    const copied = await copyToClipboard(text);
+    if (copied) {
+      toast({ message: "Copied clean recommendations (no dates, prices, or booking refs).", quiet: true });
+    } else {
+      toast({ message: "Couldn’t access the clipboard. Try Print / Save PDF instead." });
+    }
+  }
 
   function applySavedItem(saved: PlanItemDTO, created = false) {
     setOptimistic((prev) => {
@@ -1568,6 +1584,7 @@ export function TripPage({
                 trip={trip}
                 canEdit={canEdit}
                 canManage={canManage}
+                canCreateTrips={canCreateTrips}
                 compact={view !== "itinerary"}
                 activeDay={day}
                 items={items}
@@ -1575,6 +1592,8 @@ export function TripPage({
                 onAdd={() => panels.openAdd(all ? "" : day, "[data-add-top]")}
                 onEdit={() => panels.openTrip("details", "[data-edit-trip]")}
                 onShare={() => panels.openShare("[data-share-trip]")}
+                onCopyRecommendations={() => void handleCopyRecommendations()}
+                onDuplicatePlaces={canCreateTrips ? () => setDuplicateOpen(true) : undefined}
                 chatOpen={effectiveChatOpen}
                 pendingProposalCount={canEdit ? proposalView.pendingCount : 0}
                 onToggleChat={canEdit ? () => setChatState(!effectiveChatOpen) : undefined}
@@ -1963,6 +1982,7 @@ export function TripPage({
         items={items}
         ideas={liveIdeas}
         canEdit={canEdit}
+        canCreateTrips={canCreateTrips}
         aiConfigured={chatConfigured}
         onClose={() => setPaletteOpen(false)}
         onSelectView={selectView}
@@ -1970,7 +1990,18 @@ export function TripPage({
         onOpenEvent={(i) => panels.openEvent(i)}
         onAddEvent={() => panels.openAdd(all ? "" : day, "[data-add-top]")}
         onToggleChat={() => setChatState(!effectiveChatOpen)}
+        onCopyRecommendations={() => void handleCopyRecommendations()}
+        onDuplicatePlaces={canCreateTrips ? () => setDuplicateOpen(true) : undefined}
       />
+      {canCreateTrips && duplicateOpen ? (
+        <DuplicatePlacesDialog
+          trip={trip}
+          items={items}
+          ideas={liveIdeas}
+          triggerSelector="[data-export-trip]"
+          onClose={() => setDuplicateOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

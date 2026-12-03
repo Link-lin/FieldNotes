@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { PlanItemDTO, TripDayNoteDTO, TripDetailDTO, TripIdeaDTO } from "@/shared/dto";
 import { cx } from "@/lib/cx";
@@ -30,6 +30,7 @@ type Props = {
   items: PlanItemDTO[];
   ideas: TripIdeaDTO[];
   canEdit: boolean;
+  canCreateTrips?: boolean;
   aiConfigured: boolean;
   onClose: () => void;
   onSelectView: (view: TripView) => void;
@@ -37,9 +38,23 @@ type Props = {
   onOpenEvent: (item: PlanItemDTO) => void;
   onAddEvent: () => void;
   onToggleChat: () => void;
+  onCopyRecommendations?: () => void;
+  onDuplicatePlaces?: () => void;
 };
 
 const GROUP_ORDER: PaletteGroup[] = ["Views", "Days", "Events", "Ideas", "Actions"];
+
+function subscribeOnline(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("online", cb);
+  window.addEventListener("offline", cb);
+  return () => {
+    window.removeEventListener("online", cb);
+    window.removeEventListener("offline", cb);
+  };
+}
+
+const isOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
 
 /**
  * TRIP-15: Quick-jump command palette (`⌘K` / `Ctrl+K`) covering trip views, day tabs (with day-note
@@ -53,6 +68,7 @@ export function CommandPalette({
   items,
   ideas,
   canEdit,
+  canCreateTrips = false,
   aiConfigured,
   onClose,
   onSelectView,
@@ -60,7 +76,10 @@ export function CommandPalette({
   onOpenEvent,
   onAddEvent,
   onToggleChat,
+  onCopyRecommendations,
+  onDuplicatePlaces,
 }: Props) {
+  const offline = useSyncExternalStore(subscribeOnline, isOffline, () => false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [prevOpen, setPrevOpen] = useState(open);
@@ -200,6 +219,28 @@ export function CommandPalette({
       }
     }
 
+    if (onCopyRecommendations) {
+      out.push({
+        id: "action-copy-recommendations",
+        group: "Actions",
+        title: "Copy clean recommendations",
+        subtitle: "Places and public links only (no dates or prices)",
+        keywords: "copy recommendations share export places markdown",
+        run: () => onCopyRecommendations(),
+      });
+    }
+
+    if (canCreateTrips && onDuplicatePlaces && !offline) {
+      out.push({
+        id: "action-duplicate-places",
+        group: "Actions",
+        title: "Reuse places in new trip…",
+        subtitle: "Copy non-flight stops into a fresh trip",
+        keywords: "duplicate reuse template copy places new trip",
+        run: () => onDuplicatePlaces(),
+      });
+    }
+
     out.push({
       id: "action-print",
       group: "Actions",
@@ -212,12 +253,16 @@ export function CommandPalette({
     return out;
   }, [
     aiConfigured,
+    canCreateTrips,
     canEdit,
     dayNotes,
     days,
     ideas,
     items,
+    offline,
     onAddEvent,
+    onCopyRecommendations,
+    onDuplicatePlaces,
     onOpenEvent,
     onSelectDay,
     onSelectView,
