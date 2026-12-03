@@ -370,6 +370,23 @@ export function draftChatTools(options: { gmailConnected?: boolean } = {}): Prov
   ];
 }
 
+/**
+ * `propose_changes` shares one `items` array schema between add_checklist_items and add_ideas, so models
+ * often fill the sibling kind's fields too (a checklist item with `title`/`notes`, an idea with `label`).
+ * Keep only the keys that belong to the op's kind before strict validation, as the other op kinds do.
+ */
+const CHECKLIST_ITEM_KEYS = ["category", "label", "note"] as const;
+const IDEA_ITEM_KEYS = ["type", "title", "location", "notes", "estimatedPrice"] as const;
+
+function pickItemKeys(items: unknown, keys: readonly string[]): unknown {
+  if (!Array.isArray(items)) return items;
+  return items.map((item) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return item;
+    const record = item as Record<string, unknown>;
+    return Object.fromEntries(keys.filter((key) => key in record).map((key) => [key, record[key]]));
+  });
+}
+
 const gmailSearchArgsSchema = z
   .object({
     query: z.string().trim().min(1, { message: "Provide a Gmail search query." }).max(300),
@@ -425,6 +442,41 @@ function normalizePatchBookingStatus(raw: unknown): unknown {
 }
 
 /** Normalizes non-booked bookingStatus casing in a proposed item while still rejecting Booked. */
+const FLIGHT_ONLY_ITEM_KEYS = ["plannedDepartureDate", "airline", "flightNumber", "departure", "arrival"] as const;
+const NON_FLIGHT_ONLY_ITEM_KEYS = ["localDate", "localTime", "timeZone", "durationMinutes"] as const;
+
+function isEmptyToolValue(value: unknown): boolean {
+  if (value === null || value === undefined || value === "") return true;
+  if (typeof value === "object" && !Array.isArray(value)) return Object.values(value).every(isEmptyToolValue);
+  return false;
+}
+
+/**
+ * The proposed-item tool schema lists flight and non-flight fields together, and models often send the other
+ * variant's fields as nulls (a meal with `airline: null, departure: {…all null}`). Drop the other variant's
+ * fields only when they are empty, so strict validation still rejects real contradictory data.
+ */
+function dropEmptyVariantFields(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.type !== "string") return raw;
+  const otherVariantKeys: readonly string[] = obj.type === "flight" ? NON_FLIGHT_ONLY_ITEM_KEYS : FLIGHT_ONLY_ITEM_KEYS;
+  return Object.fromEntries(
+    Object.entries(obj).filter(([key, value]) => !(otherVariantKeys.includes(key) && isEmptyToolValue(value))),
+  );
+}
+
+/** Same as `dropEmptyVariantFields` for a patch, whose flight fields sit under `flightDetails`. */
+function dropEmptyPatchVariantFields(raw: unknown, isFlight: boolean): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const otherVariantKeys: readonly string[] = isFlight ? NON_FLIGHT_ONLY_ITEM_KEYS : ["flightDetails"];
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).filter(
+      ([key, value]) => !(otherVariantKeys.includes(key) && isEmptyToolValue(value)),
+    ),
+  );
+}
+
 function normalizeProposedBookingStatus(raw: unknown): unknown {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
   const obj = raw as Record<string, unknown>;
@@ -665,7 +717,7 @@ function validateProposedItemForTrip(
   pathPrefix: string,
   emailVerified?: EmailVerifiedBooking,
 ): ValidationOutcome<{ item: AiProposedItem; input: ItemInput }> {
-  const normalized = normalizeProposedBookingStatus(rawItem);
+  const normalized = normalizeProposedBookingStatus(dropEmptyVariantFields(rawItem));
   const parsed = aiProposedItemSchema.safeParse(normalized);
   if (!parsed.success) {
     return { ok: false, errors: prefixErrors(pathPrefix, toFieldErrors(parsed.error)) };
@@ -714,7 +766,7 @@ function validateItemPatchForTrip(
   pathPrefix: string,
   emailVerified?: EmailVerifiedBooking,
 ): ValidationOutcome<{ patch: AiItemPatchDTO; mergedInput: ItemInput; changes: ProposalFieldChange[] }> {
-  const normalized = normalizePatchBookingStatus(rawPatch);
+  const normalized = normalizePatchBookingStatus(dropEmptyPatchVariantFields(rawPatch, currentDto.type === "flight"));
   const parsedPatch = aiItemPatchSchema.safeParse(normalized);
   if (!parsedPatch.success) {
     return { ok: false, errors: prefixErrors(pathPrefix, toFieldErrors(parsedPatch.error)) };
@@ -1068,7 +1120,7 @@ export function validateTripProposalArgs(
         opId,
         kind: "add_checklist_items",
         status: "pending",
-        items: op.items,
+        items: pickItemKeys(op.items, CHECKLIST_ITEM_KEYS),
       });
       if (!parsed.success) {
         errors.push(...prefixErrors(path, toFieldErrors(parsed.error)));
@@ -1083,7 +1135,7 @@ export function validateTripProposalArgs(
         opId,
         kind: "add_ideas",
         status: "pending",
-        items: op.items,
+        items: pickItemKeys(op.items, IDEA_ITEM_KEYS),
       });
       if (!parsed.success) {
         errors.push(...prefixErrors(path, toFieldErrors(parsed.error)));

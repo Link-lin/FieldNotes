@@ -13,6 +13,7 @@ import type {
 import type { PlanItemDTO } from "@/shared/dto";
 import { providerLabel } from "@/shared/map-links";
 import { formatMoney } from "@/shared/money";
+import { durationText } from "@/shared/trip-insights";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
 import { CheckIcon, EditIcon, MailIcon, PinIcon, PlaneIcon, TrashIcon, WarnIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
@@ -57,7 +58,8 @@ function proposedTimeLine(item: AiProposedItem, tripZone: string): string | null
   }
   if (!item.localTime) return null;
   const zoneSuffix = item.timeZone && item.timeZone !== tripZone ? ` (${item.timeZone})` : "";
-  const durSuffix = item.durationMinutes ? ` · ${item.durationMinutes} min` : "";
+  const length = durationText(item.type, item.durationMinutes ?? null);
+  const durSuffix = length ? ` · ${length}` : "";
   return `${item.localTime}${zoneSuffix}${durSuffix}`;
 }
 

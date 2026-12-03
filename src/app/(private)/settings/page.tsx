@@ -11,6 +11,8 @@ import type { GmailBannerStatus } from "@/shared/dto";
 
 export const dynamic = "force-dynamic";
 
+export const metadata = { title: "Settings | Field Notes" };
+
 function parseGmailBanner(raw: string | string[] | undefined): GmailBannerStatus | null {
   const val = Array.isArray(raw) ? raw[0] : raw;
   if (val === "connected" || val === "cancelled" || val === "error") return val;
