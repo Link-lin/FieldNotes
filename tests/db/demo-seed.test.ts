@@ -7,7 +7,12 @@ import { getTripDetail } from "@/server/modules/trips/trips.service";
 import { actorFor } from "@/server/auth/actor";
 import { flightReadyToBook } from "@/shared/booking";
 import { addDays } from "@/shared/time";
-import { computeLodgingByNight, computeTripSanityChecks, continuingLodgingForDate } from "@/shared/trip-insights";
+import {
+  computeDayFreeWindows,
+  computeLodgingByNight,
+  computeTripSanityChecks,
+  continuingLodgingForDate,
+} from "@/shared/trip-insights";
 import { upNext } from "@/features/trips/trip-days";
 import {
   HAWAII_TITLE,
@@ -233,6 +238,11 @@ describe("test trips seed", () => {
       item: { title: "Dinner at Hanalei Dolphin" },
       label: "Today",
     });
+    expect(kauai.ideas.length).toBeGreaterThanOrEqual(2);
+    expect(computeLodgingByNight(kauai.items).get(kauai.trip.today)?.[0]).toMatchObject({
+      title: "1 Hotel Hanalei Bay",
+    });
+    expect(computeDayFreeWindows(kauai.items.filter((i) => i.timelineDate === kauai.trip.today))).toHaveLength(1);
 
     const friend = await testDb()
       .selectFrom("User")
