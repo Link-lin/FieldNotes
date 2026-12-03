@@ -63,6 +63,8 @@ export type VectorRouteLeg = {
   day: string;
   /** GeoJSON `[longitude, latitude]` coordinate pairs along the leg. */
   coordinates: Array<[number, number]>;
+  /** True when this leg connects consecutive days on the same drivable landmass (`Whole trip`). */
+  interDay?: boolean;
 };
 
 function buildRouteGeoJson(
@@ -88,6 +90,7 @@ function buildRouteGeoJson(
           legIndex: leg.legIndex,
           highlighted: highlightedLegIndex === leg.legIndex,
           dimmed: highlightedLegIndex !== null && highlightedLegIndex !== leg.legIndex,
+          interDay: Boolean(leg.interDay),
         },
         geometry: { type: "LineString", coordinates: coords },
       });
@@ -105,7 +108,7 @@ function buildRouteGeoJson(
     }
     features.push({
       type: "Feature",
-      properties: { day: run[0]!.day, legIndex: -1, highlighted: false, dimmed: false },
+      properties: { day: run[0]!.day, legIndex: -1, highlighted: false, dimmed: false, interDay: false },
       geometry: { type: "LineString", coordinates: coords },
     });
   }

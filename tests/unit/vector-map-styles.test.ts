@@ -91,6 +91,8 @@ describe("VectorDayMap theme styles and privacy transform", () => {
     expect(paintOf(instrument, "route-casing")?.["line-color"]).toBe("#161614");
     expect(paintOf(archipelago, "route-line")?.["line-color"]).toBe("#FF7A5C");
     expect(paintOf(archipelago, "route-casing")?.["line-color"]).toBe("#1F2340");
+    expect(paintOf(paper, "route-line")?.["line-opacity"]).toContain(0.78);
+    expect(paintOf(instrument, "route-casing")?.["line-opacity"]).toContain(0.78);
 
     const minZoomOf = (style: ReturnType<typeof buildThemeMapStyle>, id: string) =>
       (style.layers.find((l) => l.id === id) as { minzoom?: number } | undefined)?.minzoom;
