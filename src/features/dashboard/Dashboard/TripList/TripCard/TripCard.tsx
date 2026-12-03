@@ -97,6 +97,14 @@ export function TripCard({
           <TripCover cover={trip.cover} size="small" />
         </Link>
       ) : null}
+      {trip.aiRunning ? (
+        <div className={styles.aiRunningRow}>
+          <span className={styles.aiRunningPill} role="status" data-ai-running-pill>
+            <span className={styles.aiRunningDot} aria-hidden="true" />
+            <span>AI planning…</span>
+          </span>
+        </div>
+      ) : null}
       <div className={styles.actions}>
         <ButtonLink variant="link" href={`/trips/${trip.id}`} data-open={trip.id} data-trip-link={trip.id}>
           Open trip

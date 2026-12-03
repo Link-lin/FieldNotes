@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import type { DirectChangeReceipt, TripChatMessageDTO, TripProposalDTO } from "@/shared/ai-chat";
+import type { ActiveAiRunDTO, DirectChangeReceipt, TripChatMessageDTO, TripProposalDTO } from "@/shared/ai-chat";
 import type { GmailConnectionState } from "@/shared/dto";
 import { AiChatPanel, type AiAutoPrompt, type AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { useDialog } from "@/lib/use-dialog";
@@ -81,6 +81,10 @@ export type TripChatDockProps = {
   hasItems: boolean;
   pendingProposalCount: number;
   loading?: boolean;
+  activeRun?: ActiveAiRunDTO | null;
+  onActiveRunChange?: (run: ActiveAiRunDTO | null) => void;
+  onRunCancelled?: () => void;
+  onRefreshTrip?: () => void;
   /** True when desktop EventPanel is also docked beside the itinerary (clamps max width cleanly). */
   hasEventDock?: boolean;
   chatContext?: AiChatContext | null;
@@ -134,6 +138,10 @@ export function TripChatDock({
   hasItems,
   pendingProposalCount,
   loading = false,
+  activeRun = null,
+  onActiveRunChange,
+  onRunCancelled,
+  onRefreshTrip,
   hasEventDock = false,
   chatContext = null,
   onClearContext,
@@ -262,6 +270,10 @@ export function TripChatDock({
         liveItemVersions={liveItemVersions}
         pendingProposalCount={pendingProposalCount}
         loading={loading}
+        activeRun={activeRun}
+        onActiveRunChange={onActiveRunChange}
+        onRunCancelled={onRunCancelled}
+        onRefreshTrip={onRefreshTrip}
         showJumpStrip={isSheet}
         chatContext={chatContext}
         onClearContext={onClearContext}
