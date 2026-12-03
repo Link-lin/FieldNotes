@@ -14,8 +14,8 @@ import {
 import type { Stop } from "@/features/trips/trip-days";
 import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
 import { cx as cn } from "@/lib/cx";
+import { readActiveTheme } from "@/lib/map-support";
 import { haversineKm } from "@/shared/map-links";
-import { parseTheme, type Theme } from "@/shared/theme";
 import { prefersReducedMotion } from "../../day-motion";
 import { compass, edgePointers, framedStops, projectionFor } from "../DayMap/framing";
 import type { MapFocusStore } from "../map-focus";
@@ -25,6 +25,7 @@ import {
   buildRouteRuns,
   clampEdgePointerPosition,
   clusterPins,
+  computePolylineChevrons,
   computeRouteChevrons,
   fitPaddingForWidth,
   layoutDayPins,
@@ -50,11 +51,6 @@ const NICE = [
 const short = (s: string, n = 22) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const farKm = (v: number) => (v >= 1000 ? `${Math.round(v).toLocaleString("en-US")} km` : km(v));
 
-function readActiveTheme(): Theme {
-  if (typeof document === "undefined") return "instrument";
-  return parseTheme(document.documentElement.getAttribute("data-theme")) ?? "instrument";
-}
-
 function unwrapLon(lon: number, refLon: number): number {
   let d = lon - refLon;
   while (d > 180) d -= 360;
@@ -62,8 +58,43 @@ function unwrapLon(lon: number, refLon: number): number {
   return refLon + d;
 }
 
-function buildRouteGeoJson(stops: readonly Stop[]): GeoJSON.FeatureCollection<GeoJSON.LineString> {
+export type VectorRouteLeg = {
+  legIndex: number;
+  day: string;
+  /** GeoJSON `[longitude, latitude]` coordinate pairs along the leg. */
+  coordinates: Array<[number, number]>;
+};
+
+function buildRouteGeoJson(
+  stops: readonly Stop[],
+  routeLegs: readonly VectorRouteLeg[] | undefined,
+  highlightedLegIndex: number | null,
+): GeoJSON.FeatureCollection<GeoJSON.LineString> {
   const features: GeoJSON.Feature<GeoJSON.LineString>[] = [];
+  if (routeLegs && routeLegs.length > 0) {
+    for (const leg of routeLegs) {
+      if (leg.coordinates.length < 2) continue;
+      const coords: [number, number][] = [];
+      let prevLon = leg.coordinates[0]![0];
+      for (const [rawLon, lat] of leg.coordinates) {
+        const lon = unwrapLon(rawLon, prevLon);
+        coords.push([lon, lat]);
+        prevLon = lon;
+      }
+      features.push({
+        type: "Feature",
+        properties: {
+          day: leg.day,
+          legIndex: leg.legIndex,
+          highlighted: highlightedLegIndex === leg.legIndex,
+          dimmed: highlightedLegIndex !== null && highlightedLegIndex !== leg.legIndex,
+        },
+        geometry: { type: "LineString", coordinates: coords },
+      });
+    }
+    return { type: "FeatureCollection", features };
+  }
+
   for (const run of buildRouteRuns(stops)) {
     const coords: [number, number][] = [];
     let prevLon = run[0]!.lon;
@@ -74,7 +105,7 @@ function buildRouteGeoJson(stops: readonly Stop[]): GeoJSON.FeatureCollection<Ge
     }
     features.push({
       type: "Feature",
-      properties: { day: run[0]!.day },
+      properties: { day: run[0]!.day, legIndex: -1, highlighted: false, dimmed: false },
       geometry: { type: "LineString", coordinates: coords },
     });
   }
@@ -118,6 +149,8 @@ function initialCameraFor(
  */
 export function VectorDayMap({
   stops,
+  routeLegs,
+  highlightedLegIndex = null,
   isSingleDay = false,
   focus,
   onPin,
@@ -126,6 +159,8 @@ export function VectorDayMap({
   vectorGlyphsUrl,
 }: {
   stops: Stop[];
+  routeLegs?: readonly VectorRouteLeg[];
+  highlightedLegIndex?: number | null;
   isSingleDay?: boolean;
   focus: MapFocusStore;
   onPin: (id: string) => void;
@@ -150,7 +185,10 @@ export function VectorDayMap({
   const coreIndices = useMemo(() => framedStops(stops), [stops]);
   const coreIdSet = useMemo(() => new Set(coreIndices.map((i) => stops[i]!.id)), [coreIndices, stops]);
   const medianLon = useMemo(() => projectionFor(stops, coreIndices).medianLon, [stops, coreIndices]);
-  const routeGeoJson = useMemo(() => buildRouteGeoJson(stops), [stops]);
+  const routeGeoJson = useMemo(
+    () => buildRouteGeoJson(stops, routeLegs, highlightedLegIndex),
+    [stops, routeLegs, highlightedLegIndex],
+  );
   const stopsLayoutKey = useMemo(
     () => stops.map((s) => `${s.id}:${s.n}:${s.lat}:${s.lon}:${s.day}:${s.flight ? 1 : 0}`).join("|"),
     [stops],
@@ -158,15 +196,17 @@ export function VectorDayMap({
   const hasStops = stops.length > 0;
 
   const stopsRef = useRef(stops);
+  const routeLegsRef = useRef(routeLegs);
   const coreIndicesRef = useRef(coreIndices);
   const medianLonRef = useRef(medianLon);
   const routeGeoJsonRef = useRef(routeGeoJson);
   useEffect(() => {
     stopsRef.current = stops;
+    routeLegsRef.current = routeLegs;
     coreIndicesRef.current = coreIndices;
     medianLonRef.current = medianLon;
     routeGeoJsonRef.current = routeGeoJson;
-  }, [stops, coreIndices, medianLon, routeGeoJson]);
+  }, [stops, routeLegs, coreIndices, medianLon, routeGeoJson]);
 
   const [viewport, setViewport] = useState<{
     w: number;
@@ -176,6 +216,7 @@ export function VectorDayMap({
     lng: number;
     home: HomeCamera;
     projected: Array<{ s: Stop; x: number; y: number }>;
+    projectedLegs: Array<{ legIndex: number; points: Array<{ x: number; y: number }> }>;
   }>({
     w: 0,
     h: 0,
@@ -184,6 +225,7 @@ export function VectorDayMap({
     lng: 0,
     home: { center: [0, 0], zoom: SINGLE_STOP_ZOOM },
     projected: [],
+    projectedLegs: [],
   });
   const [openLead, setOpenLead] = useState<string | null>(null);
   const homeRef = useRef<HomeCamera>({ center: [0, 0], zoom: SINGLE_STOP_ZOOM });
@@ -204,6 +246,13 @@ export function VectorDayMap({
       const pt = map.project([unwrapLon(s.lon, medianLonRef.current), s.lat]);
       return { s, x: pt.x, y: pt.y };
     });
+    const projectedLegs = (routeLegsRef.current ?? []).map((leg) => ({
+      legIndex: leg.legIndex,
+      points: leg.coordinates.map(([lon, lat]) => {
+        const pt = map.project([unwrapLon(lon, medianLonRef.current), lat]);
+        return { x: pt.x, y: pt.y };
+      }),
+    }));
     setViewport({
       w: rect.width,
       h: rect.height,
@@ -212,6 +261,7 @@ export function VectorDayMap({
       lng: center.lng,
       home: homeRef.current,
       projected,
+      projectedLegs,
     });
   }, []);
 
@@ -315,7 +365,19 @@ export function VectorDayMap({
     };
   }, [hasStops, vectorTileUrl, vectorGlyphsUrl, syncViewport]);
 
-  // Update GeoJSON route, home bounds, and markers in place without tearing down the WebGL context.
+  // Update GeoJSON route immediately whenever routed legs or highlighted leg change.
+  useEffect(() => {
+    routeGeoJsonRef.current = routeGeoJson;
+    routeLegsRef.current = routeLegs;
+    const map = mapRef.current;
+    if (!map) return;
+    const src = map.getSource("route") as GeoJSONSource | undefined;
+    if (src) src.setData(routeGeoJson);
+    const raf = requestAnimationFrame(syncViewport);
+    return () => cancelAnimationFrame(raf);
+  }, [routeGeoJson, routeLegs, syncViewport]);
+
+  // Update home bounds and markers in place without tearing down the WebGL context.
   useEffect(() => {
     const map = mapRef.current;
     const el = containerRef.current;
@@ -465,7 +527,17 @@ export function VectorDayMap({
   const projectedRuns = buildRouteRuns(stops).map((run) =>
     run.map((s) => projectedById.get(s.id)).filter((pt): pt is { x: number; y: number } => pt !== undefined),
   );
-  const chevrons = viewport.w > 0 ? computeRouteChevrons(projectedRuns, shown, mapW, mapH) : [];
+  const chevrons =
+    viewport.w > 0
+      ? viewport.projectedLegs.length > 0
+        ? computePolylineChevrons(
+            viewport.projectedLegs.map((l) => l.points),
+            shown,
+            mapW,
+            mapH,
+          )
+        : computeRouteChevrons(projectedRuns, shown, mapW, mapH)
+      : [];
 
   const nearestKm = (s: Stop) => {
     const refList = pts.length ? pts : projected;

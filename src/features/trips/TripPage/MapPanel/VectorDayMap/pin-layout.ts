@@ -532,3 +532,56 @@ export function computeRouteChevrons(
 
   return chevrons;
 }
+
+/**
+ * Samples directional chevrons along multi-point screen-projected leg polylines (e.g. street-routed roads),
+ * placing chevrons by cumulative arc length while avoiding corner controls and displayed pin circles.
+ */
+export function computePolylineChevrons(
+  polylines: ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>,
+  pins: ReadonlyArray<{ x: number; y: number; r: number }>,
+  mapW: number,
+  mapH: number,
+): RouteChevron[] {
+  const chevrons: RouteChevron[] = [];
+  const keepOuts = controlKeepOuts(mapW, mapH);
+
+  for (const pts of polylines) {
+    if (pts.length < 2) continue;
+    const cum: number[] = [0];
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1]!;
+      const b = pts[i]!;
+      total += Math.hypot(b.x - a.x, b.y - a.y);
+      cum.push(total);
+    }
+    if (total < MIN_CHEVRON_SEGMENT_PX) continue;
+
+    const fractions = total >= 160 ? [0.34, 0.66] : [0.5];
+    for (const frac of fractions) {
+      const target = frac * total;
+      let segIdx = 0;
+      while (segIdx < pts.length - 2 && cum[segIdx + 1]! < target) segIdx += 1;
+      const a = pts[segIdx]!;
+      const b = pts[segIdx + 1]!;
+      const segStart = cum[segIdx]!;
+      const segLen = cum[segIdx + 1]! - segStart;
+      if (segLen <= 0.001) continue;
+      const t = Math.max(0, Math.min(1, (target - segStart) / segLen));
+      const x = a.x + (b.x - a.x) * t;
+      const y = a.y + (b.y - a.y) * t;
+      if (x < 12 || x > mapW - 12 || y < 12 || y > mapH - 12) continue;
+      if (keepOuts.some((q) => x >= q.x - 6 && x <= q.x + q.w + 6 && y >= q.y - 6 && y <= q.y + q.h + 6)) {
+        continue;
+      }
+      if (pins.some((p) => Math.hypot(x - p.x, y - p.y) < p.r + 7)) {
+        continue;
+      }
+      const angleDeg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+      chevrons.push({ x, y, angleDeg });
+    }
+  }
+
+  return chevrons;
+}

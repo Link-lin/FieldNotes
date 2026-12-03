@@ -436,8 +436,20 @@ export function buildThemeMapStyle(
             layout: { "line-cap": "round", "line-join": "round" },
             paint: {
               "line-color": p.routeCasing,
-              "line-width": p.routeCasingWidth ?? p.routeWidth + 2,
-              "line-opacity": 0.9,
+              "line-width": [
+                "case",
+                ["boolean", ["get", "highlighted"], false],
+                (p.routeCasingWidth ?? p.routeWidth + 2) + 2.5,
+                p.routeCasingWidth ?? p.routeWidth + 2,
+              ],
+              "line-opacity": [
+                "case",
+                ["boolean", ["get", "highlighted"], false],
+                1,
+                ["boolean", ["get", "dimmed"], false],
+                0.35,
+                0.9,
+              ],
             },
           } satisfies LayerSpecification,
         ]
@@ -449,9 +461,16 @@ export function buildThemeMapStyle(
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": p.routeLine,
-        "line-width": p.routeWidth,
+        "line-width": ["case", ["boolean", ["get", "highlighted"], false], p.routeWidth + 2.2, p.routeWidth],
         ...(p.routeDash ? { "line-dasharray": p.routeDash } : {}),
-        "line-opacity": 0.95,
+        "line-opacity": [
+          "case",
+          ["boolean", ["get", "highlighted"], false],
+          1,
+          ["boolean", ["get", "dimmed"], false],
+          0.4,
+          0.95,
+        ],
       },
     },
     {
