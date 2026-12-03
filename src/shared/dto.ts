@@ -1,4 +1,4 @@
-import type { TripProposalDTO } from "./ai-chat";
+import type { ActiveAiRunDTO, TripProposalDTO } from "./ai-chat";
 import type { TripStatus, DueState, Disambiguation } from "./time";
 
 export type Role = "owner" | "editor" | "viewer";
@@ -98,6 +98,8 @@ export type TripSummaryDTO = {
   creatorGone: boolean; // the creator deleted their account, so the trip belongs to its owners
   atlasLocation: (LatLon & { source: "catalog" | "owner" }) | null;
   cover: TripCoverDTO | null;
+  /** CHAT-9: true only for trips where caller can edit and a live AI planner run is active. */
+  aiRunning?: boolean;
 };
 
 /** DASH-8: a trip's cover: its version, the addresses of its small and full images, and the full one's size in pixels. */
@@ -235,6 +237,8 @@ export type TripDetailDTO = {
   recentCurrencies: string[];
   /** Pending AI proposals visible to the current user (empty for viewers; email-backed ops scoped to creator). */
   pendingProposals: TripProposalDTO[];
+  /** CHAT-9: active background AI planner run on this trip (always null for viewers). */
+  activeAiRun: ActiveAiRunDTO | null;
 };
 
 export type FieldError = { path: string; code: string; message: string };

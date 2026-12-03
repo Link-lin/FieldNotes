@@ -16,6 +16,7 @@ import {
 } from "@/server/auth/access";
 import { insertInitialMessages } from "@/server/modules/ai/chat.repository";
 import { getAccessiblePendingProposals } from "@/server/modules/ai/chat.service";
+import { abortLiveRunsForTrip, getActiveAiRunForTrip, reconcileOrphanedAiRuns } from "@/server/modules/ai/run-manager";
 import { checklistItemDto } from "@/server/modules/checklist/checklist.mapper";
 import { listChecklistItems } from "@/server/modules/checklist/checklist.repository";
 import { ideaDto } from "@/server/modules/ideas/ideas.mapper";
@@ -60,17 +61,22 @@ export async function getTripDetail(
   tripId: string,
   now = new Date(),
 ): Promise<TripDetailDTO> {
-  const access = await requireTripRead(db, actor, tripId);
+  let access = await requireTripRead(db, actor, tripId);
+  const canEdit = access.role === "owner" || access.role === "editor";
+  if (canEdit && (await reconcileOrphanedAiRuns(db, access.trip.id))) {
+    access = await requireTripRead(db, actor, tripId);
+  }
   const { trip, role } = access;
+  const editorRole: "owner" | "editor" = role === "owner" ? "owner" : "editor";
   const today = dateInZone(trip.time_zone, now.getTime());
-  const canEdit = role === "owner" || role === "editor";
-  const [itemRows, dayNoteRows, checklistRows, ideaRows, recentCur, pendingProposals] = await Promise.all([
+  const [itemRows, dayNoteRows, checklistRows, ideaRows, recentCur, pendingProposals, activeAiRun] = await Promise.all([
     liveItems(db, trip.id),
     listDayNotes(db, trip.id),
     listChecklistItems(db, trip.id),
     listIdeas(db, trip.id, actor.userId),
     role === "owner" ? recentCurrencies(db, actor.userId) : Promise.resolve([]),
     canEdit ? getAccessiblePendingProposals(db, trip.id, actor.userId) : Promise.resolve([]),
+    canEdit ? getActiveAiRunForTrip(db, trip.id, actor.userId, editorRole) : Promise.resolve(null),
   ]);
   const items = itemRows.map((r) => itemDto(r, trip.time_zone, today)).sort(compareItems);
   const budget =
@@ -94,6 +100,7 @@ export async function getTripDetail(
     budgetComparison: budgetComparisonOf(budget, planned),
     recentCurrencies: recentCur,
     pendingProposals,
+    activeAiRun,
   };
 }
 
@@ -320,6 +327,7 @@ export async function deleteTrip(db: Kysely<DB>, actor: Actor, tripId: string, e
     if (trip.version !== expectedVersion) throw conflict();
     await deleteTripRow(tx, trip.id);
   });
+  abortLiveRunsForTrip(tripId, true);
 }
 
 /**
