@@ -147,7 +147,13 @@ export function NewTripWorkspace({
   );
   const [aiFillBackup, setAiFillBackup] = useState<AiFillBackup | null>(null);
   const [draftItems, setDraftItems] = useState<DraftItemEntry[]>(
-    () => initDraft?.draftItems.map((d) => ({ opId: d.clientId, item: d.item })) ?? [],
+    () =>
+      initDraft?.draftItems.map((d) => ({
+        opId: d.clientId,
+        item: d.item,
+        ...(d.emailEvidence ? { emailEvidence: d.emailEvidence } : {}),
+        ...(d.uploadEvidence ? { uploadEvidence: d.uploadEvidence } : {}),
+      })) ?? [],
   );
   const [activeDraftRun, setActiveDraftRun] = useState<ActiveAiRunDTO | null>(
     () => initialDraftState?.activeRun ?? null,
@@ -234,7 +240,12 @@ export function NewTripWorkspace({
       budgetCurrency,
       touchedFields,
       proposedDetails,
-      draftItems: draftItems.slice(0, MAX_INITIAL_ITEMS).map((d) => ({ clientId: d.opId, item: d.item })),
+      draftItems: draftItems.slice(0, MAX_INITIAL_ITEMS).map((d) => ({
+        clientId: d.opId,
+        item: d.item,
+        ...(d.emailEvidence ? { emailEvidence: d.emailEvidence } : {}),
+        ...(d.uploadEvidence ? { uploadEvidence: d.uploadEvidence } : {}),
+      })),
       messages: messages
         .map((m) => ({ role: m.role, content: m.content.trim().slice(0, MAX_CHAT_MESSAGE_CHARS) }))
         .filter((m) => m.content.length > 0)
@@ -307,7 +318,14 @@ export function NewTripWorkspace({
         touchedFieldsRef.current = new Set(d.touchedFields);
         setTouchedFields(d.touchedFields);
         setProposedDetails(d.proposedDetails);
-        setDraftItems(d.draftItems.map((entry) => ({ opId: entry.clientId, item: entry.item })));
+        setDraftItems(
+          d.draftItems.map((entry) => ({
+            opId: entry.clientId,
+            item: entry.item,
+            ...(entry.emailEvidence ? { emailEvidence: entry.emailEvidence } : {}),
+            ...(entry.uploadEvidence ? { uploadEvidence: entry.uploadEvidence } : {}),
+          })),
+        );
         dirtyLocalRef.current = false;
         setDirtyLocal(false);
       }
@@ -429,14 +447,20 @@ export function NewTripWorkspace({
         } else if (op.kind === "add_item") {
           addedCount += 1;
           setDraftItems((prev) => {
+            const nextEntry: DraftItemEntry = {
+              opId: op.opId,
+              item: op.item,
+              ...(op.emailEvidence ? { emailEvidence: op.emailEvidence } : {}),
+              ...(op.uploadEvidence ? { uploadEvidence: op.uploadEvidence } : {}),
+            };
             const idx = prev.findIndex((entry) => entry.opId === op.opId);
             if (idx >= 0) {
               const next = [...prev];
-              next[idx] = { opId: op.opId, item: op.item };
+              next[idx] = nextEntry;
               return next;
             }
             if (prev.length >= MAX_INITIAL_ITEMS) return prev;
-            return [...prev, { opId: op.opId, item: op.item }];
+            return [...prev, nextEntry];
           });
         }
       }

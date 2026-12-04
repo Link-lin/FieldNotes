@@ -1,9 +1,18 @@
 .overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-7); }
-.intro { display: grid; gap: var(--space-2); }
+.intro { display: grid; gap: var(--space-3); }
 .intro > p { margin: 0; color: var(--ink-2); }
 .intro > :global(.mono) { color: var(--ink-3); font-size: var(--text-xs); }
 .intro h2 { font-family: var(--font-display); font-size: clamp(calc(32px * var(--display-scale)), calc(4vw * var(--display-scale)), calc(44px * var(--display-scale))); line-height: 1.1; font-weight: var(--display-weight); font-stretch: var(--display-stretch); text-wrap: var(--heading-wrap); }
 .intro h2:focus { outline: none; }
+.filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.filterPill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px; border: var(--stroke) solid var(--control-border); border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--ink); font-size: var(--text-sm); font-weight: 500; cursor: pointer; box-shadow: var(--button-shadow); transition: border-color var(--dur-fast), background var(--dur-fast), color var(--dur-fast); }
+.filterPill:hover { border-color: var(--ink); background: var(--surface-inset); }
+.filterPill[data-selected="true"] { border-color: var(--ink); background: var(--ink); color: var(--on-ink); font-weight: 600; }
+.filterCount { font-size: var(--text-xs); opacity: 0.85; font-variant-numeric: var(--body-numeric); }
+.bulkBar { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.bulkBtn { font-size: var(--text-sm); }
+.filteredEmpty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.filteredEmpty p { margin: 0; color: var(--ink-2); }
 .groups { display: grid; gap: var(--space-7); min-width: 0; }
 .group { display: grid; gap: var(--space-2); }
 .groupHead { display: flex; align-items: baseline; gap: var(--space-2); }
@@ -25,4 +34,10 @@
 @media (max-width: 600px) {
   .overview { gap: var(--space-6); }
   .card { padding: var(--space-4); }
+}
+@media (pointer: coarse) {
+  .filterPill, .bulkBtn { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .filterPill { transition: none; }
 }

@@ -11,6 +11,22 @@ button.title { padding: 0; border: 0; background: none; font: inherit; font-weig
 .editor > .save { padding: 6px 14px; min-height: 30px; font-size: var(--text-sm); }
 .hint { font-size: var(--text-sm); color: var(--ink-3); }
 .error { margin: var(--space-1) 0 0; color: var(--danger-ink); font-size: var(--text-sm); font-weight: 600; }
+.quickConfirm { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin-top: var(--space-2); padding: var(--space-3); min-width: 0; max-width: 100%; box-sizing: border-box; border: var(--stroke) solid var(--card-outline); border-radius: var(--radius-md); background: var(--surface-inset); }
+.confirmGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; max-width: 100%; box-sizing: border-box; }
+.confirmField { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); min-width: 0; max-width: 100%; box-sizing: border-box; }
+.confirmField label { font-size: var(--text-xs); font-weight: 600; color: var(--ink-2); }
+.quickConfirm .confirmField input,
+.quickConfirm .confirmField select { min-height: var(--control-h); padding: 6px 10px; border: var(--stroke) solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--ink); font-size: var(--text-md); min-width: 0; max-width: 100%; box-sizing: border-box; }
+.quickConfirm .confirmField > input { width: 100%; }
+.quickConfirm .confirmField > div { min-width: 0; max-width: 100%; }
+.quickConfirm .confirmField > div > input { flex: 1 1 0%; width: 0; min-width: 0; border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.quickConfirm .confirmField > div > select { flex: 0 1 clamp(92px, 44%, 150px); width: clamp(92px, 44%, 150px); min-width: 0; max-width: 55%; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; border-left: 0; background-color: var(--surface-raised); text-overflow: ellipsis; }
+.codeInput { font-family: var(--font-code); }
+.paidRow { display: inline-flex; align-items: center; gap: var(--space-2); width: fit-content; max-width: 100%; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); color: var(--ink); font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
+.confirmActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+@container (min-width: 560px) {
+  .confirmGrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); }
+}
 @media (pointer: coarse) {
-  .editor input, .editor > .save { min-height: 44px; }
+  .editor input, .editor > .save, .quickConfirm .confirmField input, .quickConfirm .confirmField select, .paidRow, .confirmActions > button { min-height: 44px; }
 }

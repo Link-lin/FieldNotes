@@ -16,6 +16,11 @@ import { CHECKLIST_CATEGORIES, IDEA_TYPES, type FieldError } from "./dto";
 import { ITEM_FIELDS, TRIP_FIELDS } from "./fields";
 import { THEMES } from "./theme";
 
+// Disable Zod JIT `new Function` compilation in browsers so production CSP without `'unsafe-eval'` never throws EvalError.
+if (typeof window !== "undefined") {
+  z.config({ jitless: true });
+}
+
 const noNul = (v: string) => !v.includes("\u0000");
 const NO_NUL_MSG = { message: "Remove unsupported control characters." };
 
@@ -303,18 +308,84 @@ export const itemReviewSchema = z
   })
   .strict();
 export type ItemReview = z.infer<typeof itemReviewSchema>;
-/** BOOK-3, BOOK-4: a booking-list action. Booked clears the book-by date; the service checks FLIGHT-2. */
+const bookingQuickPriceSchema = z
+  .object({
+    amount,
+    currency,
+    label: z.enum(["estimate", "quote"]).optional(),
+  })
+  .strict()
+  .nullable();
+
+const bookingConfirmationRefSchema = z
+  .string()
+  .refine(noNul, NO_NUL_MSG)
+  .trim()
+  .max(80, { message: "Keep it to 80 characters or fewer." })
+  .nullable()
+  .transform((v) => (v === null || v === "" ? null : v))
+  .optional();
+
+const bookingRestoreSnapshotSchema = z
+  .object({
+    confirmationRef: bookingConfirmationRefSchema,
+    plannedPrice: priceSchema,
+    priceSource: z.enum(["ai", "owner"]).nullable().optional(),
+    paidPrice: paidPriceSchema,
+  })
+  .strict();
+
+/** BOOK-3, BOOK-4, BOOK-8: a booking-list action with optional quick-confirm details when Booked, or Undo snapshot. */
 export const itemBookingSchema = z
   .object({
     bookingStatus: z.enum(["needs_booking", "booked"]),
     bookingDueDate: dateStr.nullable(),
     expectedVersion: z.number().int().min(1),
+    confirmationRef: bookingConfirmationRefSchema,
+    plannedPrice: bookingQuickPriceSchema.optional(),
+    recordPaid: z.boolean().optional(),
+    restoreSnapshot: bookingRestoreSnapshotSchema.optional(),
   })
   .strict()
-  .refine((b) => !b.bookingDueDate || b.bookingStatus === "needs_booking", {
-    path: ["bookingDueDate"],
-    message: "A book-by date is only for events that need booking.",
+  .superRefine((b, ctx) => {
+    if (b.bookingDueDate && b.bookingStatus !== "needs_booking") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["bookingDueDate"],
+        message: "A book-by date is only for events that need booking.",
+      });
+    }
+    if (b.bookingStatus !== "booked") {
+      if (b.confirmationRef !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["confirmationRef"],
+          message: "Confirmation number can only be set when marking an event booked.",
+        });
+      }
+      if (b.plannedPrice !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["plannedPrice"],
+          message: "Price can only be confirmed when marking an event booked.",
+        });
+      }
+      if (b.recordPaid !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["recordPaid"],
+          message: "Payment can only be recorded when marking an event booked.",
+        });
+      }
+    } else if (b.restoreSnapshot !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["restoreSnapshot"],
+        message: "restoreSnapshot is only valid when restoring to needs_booking.",
+      });
+    }
   });
+export type ItemBookingInput = z.infer<typeof itemBookingSchema>;
 
 /** Convert zod issues into stable, path-addressed field errors. */
 export function toFieldErrors(error: z.ZodError): FieldError[] {

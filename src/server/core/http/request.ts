@@ -36,12 +36,12 @@ export async function readJson<S extends z.ZodType>(
   return parsed.data;
 }
 
-/** Read a `multipart/form-data` body (the trip cover's upload, DASH-8) under the same 1 MiB limit. */
-export async function readForm(req: Request): Promise<FormData> {
+/** Read a `multipart/form-data` body (the trip cover's upload, DASH-8, or booking PDF parse) under a configurable byte limit. */
+export async function readForm(req: Request, options?: { maxBytes?: number }): Promise<FormData> {
   const type = req.headers.get("content-type") ?? "";
   const notForm = () => new HttpError(400, "bad_request", "The request body must be a form.");
   if (!/^multipart\/form-data;/i.test(type)) throw notForm();
-  const bytes = await readBytes(req);
+  const bytes = await readBytes(req, options?.maxBytes);
   try {
     return await new Response(new Uint8Array(bytes), { headers: { "content-type": type } }).formData();
   } catch {
@@ -49,8 +49,8 @@ export async function readForm(req: Request): Promise<FormData> {
   }
 }
 
-/** The body's bytes; 413 as soon as they pass 1 MiB, whatever `Content-Length` says. */
-async function readBytes(req: Request): Promise<Buffer> {
+/** The body's bytes; 413 as soon as they pass `maxBytes`, whatever `Content-Length` says. */
+async function readBytes(req: Request, maxBytes = MAX_BODY_BYTES): Promise<Buffer> {
   const reader = req.body?.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -59,7 +59,7 @@ async function readBytes(req: Request): Promise<Buffer> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_BODY_BYTES) {
+      if (size > maxBytes) {
         await reader.cancel();
         throw new HttpError(413, "too_large", "That request is too large.");
       }

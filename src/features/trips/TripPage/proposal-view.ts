@@ -234,7 +234,7 @@ export function buildProposalView(
       if (op.kind === "set_trip_details") {
         tripDetailOp = { proposalId: proposal.id, op };
       } else if (op.kind === "add_item") {
-        if (op.emailEvidence) hasEmailEvidence = true;
+        if (op.emailEvidence || op.uploadEvidence) hasEmailEvidence = true;
         const entry: ProposedAddition = { proposalId: proposal.id, op };
         const date = proposedItemDate(op.item);
         if (date) {
@@ -248,7 +248,7 @@ export function buildProposalView(
           else undatedOtherAdditions.push(entry);
         }
       } else if (op.kind === "update_item") {
-        if (op.emailEvidence) hasEmailEvidence = true;
+        if (op.emailEvidence || op.uploadEvidence) hasEmailEvidence = true;
         editsByItemId.set(op.itemId, { proposalId: proposal.id, op });
         bumpDate(itemDateById?.get(op.itemId));
       } else if (op.kind === "delete_item") {

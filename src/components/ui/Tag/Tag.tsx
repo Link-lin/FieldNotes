@@ -8,13 +8,14 @@ export function Tag({
   tone = "plain",
   className,
   children,
-}: {
+  ...rest
+}: React.HTMLAttributes<HTMLSpanElement> & {
   tone?: TagTone;
   className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <span className={cx(styles.tag, styles[tone], className)} data-tag={tone}>
+    <span {...rest} className={cx(styles.tag, styles[tone], className)} data-tag={tone}>
       {children}
     </span>
   );

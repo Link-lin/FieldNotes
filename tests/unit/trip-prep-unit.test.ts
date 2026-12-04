@@ -538,6 +538,62 @@ describe("AI tool validation (GMAIL-6, PREP-3, IDEA-2, paidPrice forbidden)", ()
       }
     }
 
+    // Spoofing uploaded-booking without uploadEvidence on the turn is rejected
+    const spoofedUpload = validateTripProposalArgs(
+      {
+        summary: "Spoof upload",
+        ops: [
+          {
+            kind: "add_item",
+            sourceMessageId: "uploaded-booking",
+            verifiedBookingStatus: "booked",
+            item: { type: "lodging", title: "Hotel", localDate: "2026-11-15" },
+          },
+        ],
+      },
+      { trip: BASE_TRIP, role: "owner", itemsById, liveItemCount: 1 },
+    );
+    expect(spoofedUpload.ok).toBe(false);
+
+    // Valid uploadEvidence attaches uploadEvidence + emailVerifiedBooking without any Gmail deep link
+    const uploadEvidence = { kind: "pdf" as const, label: "Okura_Voucher.pdf" };
+    const verifiedUpload = validateTripProposalArgs(
+      {
+        summary: "Import uploaded voucher",
+        ops: [
+          {
+            kind: "add_item",
+            sourceMessageId: "uploaded-booking",
+            verifiedBookingStatus: "booked",
+            verifiedPriceLabel: "quote",
+            confirmationRef: "UP-123",
+            item: {
+              type: "lodging",
+              title: "Hotel Okura",
+              localDate: "2026-11-16",
+              plannedPrice: { amount: "380", currency: "USD" },
+            },
+          },
+        ],
+      },
+      { trip: BASE_TRIP, role: "owner", itemsById, liveItemCount: 1, uploadEvidence },
+    );
+    expect(verifiedUpload.ok).toBe(true);
+    if (verifiedUpload.ok) {
+      const addOp = verifiedUpload.data.ops[0]!;
+      expect(addOp.kind).toBe("add_item");
+      if (addOp.kind === "add_item") {
+        expect(addOp.uploadEvidence).toEqual(uploadEvidence);
+        expect(addOp.emailEvidence).toBeUndefined();
+        expect(addOp.item.links).toEqual([]);
+        expect(addOp.emailVerifiedBooking).toEqual({
+          bookingStatus: "booked",
+          priceLabel: "quote",
+          confirmationRef: "UP-123",
+        });
+      }
+    }
+
     // Draft mode rejects confirmationRef flag (drafts stay unbooked suggestions)
     const draftWithRef = validateDraftProposalArgs(
       {

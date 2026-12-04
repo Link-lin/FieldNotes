@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { AiProposedItem } from "@/shared/ai-chat";
+import type { AiProposedItem, EmailEvidence, UploadEvidence } from "@/shared/ai-chat";
 import { formatMoney } from "@/shared/money";
 import { daysBetween, isDate } from "@/shared/time";
 import { Button } from "@/components/ui/Button/Button";
@@ -15,6 +15,8 @@ import styles from "./ProposedItinerary.module.css";
 export type DraftItemEntry = {
   opId: string;
   item: AiProposedItem;
+  emailEvidence?: EmailEvidence;
+  uploadEvidence?: UploadEvidence;
 };
 
 type Props = {
@@ -149,7 +151,7 @@ export function ProposedItinerary({
             </div>
 
             <ul className={styles.list}>
-              {section.entries.map(({ opId, item }) => {
+              {section.entries.map(({ opId, item, uploadEvidence, emailEvidence }) => {
                 const timing = itemTimingLabel(item);
                 const isEditing = editingOpId === opId;
                 return (
@@ -159,6 +161,17 @@ export function ProposedItinerary({
                         <Tag tone="need">Proposed</Tag>
                         <Tag tone="soft">{TYPE_LABEL[item.type]}</Tag>
                         {item.bookingStatus === "needs_booking" ? <Tag tone="soft">Needs booking</Tag> : null}
+                        {uploadEvidence ? (
+                          <Tag tone="soft" data-upload-source>
+                            {uploadEvidence.kind === "pdf"
+                              ? `From uploaded PDF · ${uploadEvidence.label}`
+                              : "From pasted confirmation"}
+                          </Tag>
+                        ) : emailEvidence ? (
+                          <Tag tone="soft" data-email-source>
+                            From email
+                          </Tag>
+                        ) : null}
                       </div>
                       {!isEditing ? (
                         <div className={styles.cardActions}>

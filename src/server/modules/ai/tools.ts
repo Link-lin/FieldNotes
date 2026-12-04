@@ -24,6 +24,7 @@ import {
   type EmailVerifiedBooking,
   type ProposalFieldChange,
   type ProposalOp,
+  type UploadEvidence,
 } from "@/shared/ai-chat";
 import { flightReadyToBook } from "@/shared/booking";
 import { CHECKLIST_CATEGORIES, IDEA_TYPES, type FieldError, type PlanItemDTO, type TripIdeaDTO } from "@/shared/dto";
@@ -185,35 +186,52 @@ const GMAIL_READ_TOOL: ProviderToolDefinition = {
   },
 };
 
+const VERIFIED_BOOKING_OP_PROPERTIES = {
+  verifiedBookingStatus: {
+    type: "string",
+    enum: ["booked"],
+    description:
+      "Optional, ONLY when backed by a read Gmail confirmation or an attached booking document in this turn (flights still require both airports, local date-times, and time zones).",
+  },
+  verifiedPriceLabel: {
+    type: "string",
+    enum: ["quote"],
+    description:
+      "Optional, ONLY when backed by a read Gmail confirmation or attached booking document with a confirmed price.",
+  },
+  confirmationRef: {
+    type: "string",
+    maxLength: 80,
+    description:
+      "Optional short booking confirmation code (<= 80 chars), ONLY when backed by a read Gmail confirmation or attached booking document.",
+  },
+};
+
 const GMAIL_OP_PROPERTIES = {
   emailMessageId: {
     type: "string",
     maxLength: 128,
     description: "Exact messageId read via read_gmail_message in this turn when this op is backed by a booking email.",
   },
-  verifiedBookingStatus: {
+  ...VERIFIED_BOOKING_OP_PROPERTIES,
+};
+
+const UPLOAD_OP_PROPERTIES = {
+  sourceMessageId: {
     type: "string",
-    enum: ["booked"],
-    description:
-      "Optional, ONLY when emailMessageId cites a read booking confirmation email (flights still require both airports, local date-times, and time zones).",
+    maxLength: 128,
+    description: "Set to 'uploaded-booking' when this op is extracted from the user's attached booking document.",
   },
-  verifiedPriceLabel: {
-    type: "string",
-    enum: ["quote"],
-    description: "Optional, ONLY when emailMessageId cites a read booking confirmation email with a confirmed price.",
-  },
-  confirmationRef: {
-    type: "string",
-    maxLength: 80,
-    description:
-      "Optional short booking confirmation code (<= 80 chars), ONLY when emailMessageId cites a read booking confirmation email.",
+  fromUploadedBooking: {
+    type: "boolean",
+    description: "Set true when this op is extracted from the user's attached booking document.",
   },
 };
 
 /** Tool definitions for an existing trip (`apply_small_change`, `propose_changes`, plus Gmail tools when connected). */
 export function tripChatTools(
   role: "owner" | "editor",
-  options: { gmailConnected?: boolean } = {},
+  options: { gmailConnected?: boolean; hasBookingAttachment?: boolean } = {},
 ): ProviderToolDefinition[] {
   const opKinds =
     role === "owner"
@@ -229,6 +247,7 @@ export function tripChatTools(
       : ["add_item", "update_item", "delete_item", "add_checklist_items", "add_ideas", "promote_idea"];
 
   const gmailConnected = options.gmailConnected === true;
+  const hasBookingAttachment = options.hasBookingAttachment === true;
 
   return [
     {
@@ -321,7 +340,8 @@ export function tripChatTools(
                   enum: ["not_required", "needs_booking"],
                   description: "For promote_idea only; never 'booked'.",
                 },
-                ...(gmailConnected ? GMAIL_OP_PROPERTIES : {}),
+                ...(gmailConnected ? GMAIL_OP_PROPERTIES : hasBookingAttachment ? VERIFIED_BOOKING_OP_PROPERTIES : {}),
+                ...(hasBookingAttachment ? UPLOAD_OP_PROPERTIES : {}),
               },
             },
           },
@@ -333,8 +353,11 @@ export function tripChatTools(
 }
 
 /** Tool definitions for `/trips/new` draft mode (`propose_changes`, plus Gmail tools when connected). */
-export function draftChatTools(options: { gmailConnected?: boolean } = {}): ProviderToolDefinition[] {
+export function draftChatTools(
+  options: { gmailConnected?: boolean; hasBookingAttachment?: boolean } = {},
+): ProviderToolDefinition[] {
   const gmailConnected = options.gmailConnected === true;
+  const hasBookingAttachment = options.hasBookingAttachment === true;
   return [
     {
       name: "propose_changes",
@@ -364,6 +387,7 @@ export function draftChatTools(options: { gmailConnected?: boolean } = {}): Prov
                 budget: { anyOf: [MONEY_JSON_SCHEMA, { type: "null" }] },
                 item: PROPOSED_ITEM_JSON_SCHEMA,
                 ...(gmailConnected ? { emailMessageId: GMAIL_OP_PROPERTIES.emailMessageId } : {}),
+                ...(hasBookingAttachment ? UPLOAD_OP_PROPERTIES : {}),
               },
             },
           },
@@ -505,6 +529,7 @@ function prefixErrors(prefix: string, errors: FieldError[]): FieldError[] {
 
 function extractCitedMessageId(op: Record<string, unknown>): string | null {
   if (typeof op.emailMessageId === "string" && op.emailMessageId.trim()) return op.emailMessageId.trim();
+  if (typeof op.sourceMessageId === "string" && op.sourceMessageId.trim()) return op.sourceMessageId.trim();
   if (op.emailEvidence && typeof op.emailEvidence === "object" && !Array.isArray(op.emailEvidence)) {
     const mid = (op.emailEvidence as Record<string, unknown>).messageId;
     if (typeof mid === "string" && mid.trim()) return mid.trim();
@@ -541,17 +566,24 @@ function resolveOpEmailVerification(
   path: string,
   readEmails: ReadonlyMap<string, EmailEvidence> | undefined,
   allowVerifiedBooking: boolean,
+  uploadEvidence?: UploadEvidence,
 ): ValidationOutcome<{
   emailEvidence?: EmailEvidence;
+  uploadEvidence?: UploadEvidence;
   emailVerifiedBooking?: EmailVerifiedBooking;
   item?: unknown;
   patch?: unknown;
 }> {
   const citedId = extractCitedMessageId(op);
+  const citesUploadedToken = citedId === "uploaded-booking";
+  const citedGmailId = citedId && !citesUploadedToken ? citedId : null;
+
   const rawVerifiedObj =
     op.emailVerifiedBooking && typeof op.emailVerifiedBooking === "object" && !Array.isArray(op.emailVerifiedBooking)
       ? (op.emailVerifiedBooking as Record<string, unknown>)
-      : null;
+      : op.verifiedBooking && typeof op.verifiedBooking === "object" && !Array.isArray(op.verifiedBooking)
+        ? (op.verifiedBooking as Record<string, unknown>)
+        : null;
 
   const rawItemObj =
     op.item && typeof op.item === "object" && !Array.isArray(op.item) ? (op.item as Record<string, unknown>) : null;
@@ -563,12 +595,19 @@ function resolveOpEmailVerification(
     op.verifiedPriceLabel !== undefined ||
     op.confirmationRef !== undefined ||
     op.emailVerifiedBooking !== undefined ||
+    op.verifiedBooking !== undefined ||
     op.emailEvidence !== undefined ||
+    op.uploadEvidence !== undefined ||
+    op.fromUploadedBooking !== undefined ||
     rawItemObj?.confirmationRef !== undefined ||
     rawPatchObj?.confirmationRef !== undefined;
 
-  if (!citedId) {
-    if (hasExplicitVerifiedFields) {
+  let resolvedEmailEvidence: EmailEvidence | undefined;
+  let resolvedUploadEvidence: UploadEvidence | undefined;
+
+  if (citedGmailId) {
+    const verifiedEvidence = readEmails?.get(citedGmailId);
+    if (!verifiedEvidence) {
       return {
         ok: false,
         errors: [
@@ -576,27 +615,32 @@ function resolveOpEmailVerification(
             path: `${path}.emailMessageId`,
             code: "unverified_email",
             message:
-              "Booked status, confirmed quotes, confirmation references, and email evidence require reading the confirmation email via read_gmail_message in this turn and citing its exact emailMessageId.",
+              "Only a Gmail messageId read via read_gmail_message in this turn may be cited as emailEvidence or used for Booked/confirmed quote/confirmationRef.",
+          },
+        ],
+      };
+    }
+    resolvedEmailEvidence = verifiedEvidence;
+  } else if (
+    uploadEvidence &&
+    (citesUploadedToken || op.fromUploadedBooking === true || op.verifiedBooking === true || hasExplicitVerifiedFields)
+  ) {
+    resolvedUploadEvidence = uploadEvidence;
+  } else {
+    if (citesUploadedToken || hasExplicitVerifiedFields) {
+      return {
+        ok: false,
+        errors: [
+          {
+            path: `${path}.emailMessageId`,
+            code: "unverified_email",
+            message:
+              "Booked status, confirmed quotes, confirmation references, and booking evidence require reading the confirmation email via read_gmail_message or attaching a booking document in this turn.",
           },
         ],
       };
     }
     return { ok: true, data: { item: op.item, patch: op.patch } };
-  }
-
-  const verifiedEvidence = readEmails?.get(citedId);
-  if (!verifiedEvidence) {
-    return {
-      ok: false,
-      errors: [
-        {
-          path: `${path}.emailMessageId`,
-          code: "unverified_email",
-          message:
-            "Only a Gmail messageId read via read_gmail_message in this turn may be cited as emailEvidence or used for Booked/confirmed quote/confirmationRef.",
-        },
-      ],
-    };
   }
 
   let wantsBooked =
@@ -645,7 +689,7 @@ function resolveOpEmailVerification(
         wantsBooked = true;
         delete copy.bookingStatus;
       }
-      // A verified Booked from the email supersedes whatever status the patch also states.
+      // A verified Booked from the email/upload supersedes whatever status the patch also states.
       if (wantsBooked) delete copy.bookingStatus;
       if (copy.plannedPrice && typeof copy.plannedPrice === "object" && !Array.isArray(copy.plannedPrice)) {
         const pCopy = { ...(copy.plannedPrice as Record<string, unknown>) };
@@ -716,7 +760,8 @@ function resolveOpEmailVerification(
   return {
     ok: true,
     data: {
-      emailEvidence: verifiedEvidence,
+      ...(resolvedEmailEvidence ? { emailEvidence: resolvedEmailEvidence } : {}),
+      ...(resolvedUploadEvidence ? { uploadEvidence: resolvedUploadEvidence } : {}),
       emailVerifiedBooking,
       item: sanitizedItem,
       patch: sanitizedPatch,
@@ -906,6 +951,7 @@ export function validateTripProposalArgs(
     ideasById?: ReadonlyMap<string, { dto: TripIdeaDTO; row: TripIdeaRow }>;
     ideasCount?: number;
     readEmails?: ReadonlyMap<string, EmailEvidence>;
+    uploadEvidence?: UploadEvidence;
   },
 ): ValidationOutcome<ValidatedProposal> {
   if (!rawArgs || typeof rawArgs !== "object" || Array.isArray(rawArgs)) {
@@ -997,7 +1043,7 @@ export function validateTripProposalArgs(
 
     if (op.kind === "add_item") {
       addCount += 1;
-      const ev = resolveOpEmailVerification(op, path, ctx.readEmails, true);
+      const ev = resolveOpEmailVerification(op, path, ctx.readEmails, true, ctx.uploadEvidence);
       if (!ev.ok) {
         errors.push(...ev.errors);
         continue;
@@ -1022,6 +1068,7 @@ export function validateTripProposalArgs(
           status: "pending",
           item: stagedItem,
           ...(ev.data.emailEvidence ? { emailEvidence: ev.data.emailEvidence } : {}),
+          ...(ev.data.uploadEvidence ? { uploadEvidence: ev.data.uploadEvidence } : {}),
           ...(ev.data.emailVerifiedBooking ? { emailVerifiedBooking: ev.data.emailVerifiedBooking } : {}),
         }),
       );
@@ -1043,7 +1090,7 @@ export function validateTripProposalArgs(
         });
         continue;
       }
-      const ev = resolveOpEmailVerification(op, path, ctx.readEmails, true);
+      const ev = resolveOpEmailVerification(op, path, ctx.readEmails, true, ctx.uploadEvidence);
       if (!ev.ok) {
         errors.push(...ev.errors);
         continue;
@@ -1090,6 +1137,7 @@ export function validateTripProposalArgs(
           patch: res.data.patch,
           changes: res.data.changes,
           ...(ev.data.emailEvidence ? { emailEvidence: ev.data.emailEvidence } : {}),
+          ...(ev.data.uploadEvidence ? { uploadEvidence: ev.data.uploadEvidence } : {}),
           ...(ev.data.emailVerifiedBooking ? { emailVerifiedBooking: ev.data.emailVerifiedBooking } : {}),
         }),
       );
@@ -1268,6 +1316,7 @@ export function validateDraftProposalArgs(
     draftTrip: Partial<DraftTripState>;
     draftItemCount: number;
     readEmails?: ReadonlyMap<string, EmailEvidence>;
+    uploadEvidence?: UploadEvidence;
   },
 ): ValidationOutcome<ValidatedProposal> {
   if (!rawArgs || typeof rawArgs !== "object" || Array.isArray(rawArgs)) {
@@ -1350,7 +1399,7 @@ export function validateDraftProposalArgs(
 
     if (op.kind === "add_item") {
       addCount += 1;
-      const ev = resolveOpEmailVerification(op, path, ctx.readEmails, false);
+      const ev = resolveOpEmailVerification(op, path, ctx.readEmails, false, ctx.uploadEvidence);
       if (!ev.ok) {
         errors.push(...ev.errors);
         continue;
@@ -1370,6 +1419,7 @@ export function validateDraftProposalArgs(
           status: "pending",
           item: stagedItem,
           ...(ev.data.emailEvidence ? { emailEvidence: ev.data.emailEvidence } : {}),
+          ...(ev.data.uploadEvidence ? { uploadEvidence: ev.data.uploadEvidence } : {}),
         }),
       );
       continue;
