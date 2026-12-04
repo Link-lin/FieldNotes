@@ -228,6 +228,7 @@ export type TripDetailDTO = {
   members: TripMemberSummaryDTO[];
   expenses: TripExpenseDTO[];
   currentUserId: string;
+  isSharedTrip?: boolean;
 };
 
 export type FieldError = { path: string; code: string; message: string };

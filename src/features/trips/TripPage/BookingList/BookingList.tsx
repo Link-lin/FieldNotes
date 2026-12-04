@@ -43,6 +43,10 @@ export function BookingList({
   onOpen,
   onItemUpdated,
   onItemsUpdated,
+  onClearOverdueOptimistic,
+  onClearOverdueSucceeded,
+  onClearOverdueFailed,
+  onReviewDrafts,
 }: {
   trip: TripDetailDTO["trip"];
   items: PlanItemDTO[];
@@ -54,6 +58,13 @@ export function BookingList({
   onOpen: (item: PlanItemDTO) => void;
   onItemUpdated?: (item: PlanItemDTO) => void;
   onItemsUpdated?: (items: PlanItemDTO[]) => void;
+  onClearOverdueOptimistic?: (snapshot: PlanItemDTO[]) => void;
+  onClearOverdueSucceeded?: (
+    snapshot: PlanItemDTO[],
+    cleared: ReadonlyArray<{ itemId: string; version: number }>,
+  ) => void;
+  onClearOverdueFailed?: (snapshot: PlanItemDTO[]) => void;
+  onReviewDrafts?: (list: PlanItemDTO[], reviewed: boolean) => Promise<PlanItemDTO[] | null>;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -85,13 +96,14 @@ export function BookingList({
   async function clearOverdueDates() {
     if (clearingOverdue || overdueCount === 0) return;
     const snapshot = toBook.filter((i) => i.bookingDueState === "overdue");
-    const snapshotById = new Map(snapshot.map((i) => [i.id, i]));
+    const useTripOptimistic = Boolean(onClearOverdueOptimistic && onClearOverdueSucceeded && onClearOverdueFailed);
     setClearingOverdue(true);
-    if (onItemsUpdated && snapshot.length > 0) {
+    if (useTripOptimistic) {
+      onClearOverdueOptimistic?.(snapshot);
+    } else if (onItemsUpdated && snapshot.length > 0) {
       onItemsUpdated(
         snapshot.map((i) => ({ ...i, bookingDueDate: null, bookingDueState: null, version: i.version + 1 })),
       );
-      markOwnWrite();
     }
     const res = await api<{ cleared: Array<{ itemId: string; previousDueDate: string; version: number }> }>(
       "POST",
@@ -99,18 +111,21 @@ export function BookingList({
     );
     setClearingOverdue(false);
     if (!res.ok) {
-      if (onItemsUpdated && snapshot.length > 0) onItemsUpdated(snapshot);
+      if (useTripOptimistic) onClearOverdueFailed?.(snapshot);
+      else if (onItemsUpdated && snapshot.length > 0) onItemsUpdated(snapshot);
       return toast({ message: res.message });
     }
     const cleared = res.data.cleared;
-    if (onItemsUpdated) {
-      const reconciled = cleared
-        .map((c) => {
-          const orig = snapshotById.get(c.itemId);
-          return orig ? { ...orig, bookingDueDate: null, bookingDueState: null, version: c.version } : null;
-        })
-        .filter((x): x is NonNullable<typeof x> => x !== null);
+    if (useTripOptimistic) {
+      onClearOverdueSucceeded?.(snapshot, cleared);
+    } else if (onItemsUpdated) {
+      const clearedById = new Map(cleared.map((c) => [c.itemId, c]));
+      const reconciled = snapshot.map((orig) => {
+        const c = clearedById.get(orig.id);
+        return c ? { ...orig, bookingDueDate: null, bookingDueState: null, version: c.version } : orig;
+      });
       if (reconciled.length > 0) onItemsUpdated(reconciled);
+      if (cleared.length > 0) markOwnWrite();
     } else {
       router.refresh();
     }
@@ -145,28 +160,48 @@ export function BookingList({
     if (markingReviewed || unreviewedDrafts.length === 0) return;
     const snapshot = unreviewedDrafts;
     setMarkingReviewed(true);
-    if (onItemsUpdated) {
-      onItemsUpdated(snapshot.map((i) => ({ ...i, reviewedAt: "1970-01-01T00:00:00.000Z", version: i.version + 1 })));
-      markOwnWrite();
+    let updated: PlanItemDTO[] | null = null;
+    if (onReviewDrafts) {
+      updated = await onReviewDrafts(snapshot, true);
+      setMarkingReviewed(false);
+      if (!updated) return;
+    } else {
+      if (onItemsUpdated) {
+        onItemsUpdated(snapshot.map((i) => ({ ...i, reviewedAt: "1970-01-01T00:00:00.000Z", version: i.version + 1 })));
+      }
+      const res = await sendReview(trip.id, snapshot, true);
+      setMarkingReviewed(false);
+      if (!res.ok) {
+        if (onItemsUpdated) onItemsUpdated(snapshot);
+        if (res.status === 409) router.refresh();
+        return toast({ message: res.status === 409 ? REVIEW_CHANGED : res.message });
+      }
+      updated = res.data;
+      if (onItemsUpdated) {
+        onItemsUpdated(updated);
+        markOwnWrite();
+      } else {
+        router.refresh();
+      }
     }
-    const res = await sendReview(trip.id, snapshot, true);
-    setMarkingReviewed(false);
-    if (!res.ok) {
-      if (onItemsUpdated) onItemsUpdated(snapshot);
-      if (res.status === 409) router.refresh();
-      return toast({ message: res.status === 409 ? REVIEW_CHANGED : res.message });
-    }
-    const updated = res.data;
-    if (onItemsUpdated) onItemsUpdated(updated);
-    else router.refresh();
+    const reviewedItems = updated;
     toast({
-      message: `Marked ${plural(updated.length, "AI draft")} reviewed.`,
+      message: `Marked ${plural(reviewedItems.length, "AI draft")} reviewed.`,
       quiet: true,
       actionLabel: "Undo",
       onAction: async () => {
-        const back = await sendReview(trip.id, updated, false);
-        if (back.ok && onItemsUpdated) onItemsUpdated(back.data);
-        else router.refresh();
+        if (onReviewDrafts) {
+          const back = await onReviewDrafts(reviewedItems, false);
+          if (back) toast({ message: "Marked as unreviewed AI drafts again.", quiet: true });
+          return;
+        }
+        const back = await sendReview(trip.id, reviewedItems, false);
+        if (back.ok && onItemsUpdated) {
+          onItemsUpdated(back.data);
+          markOwnWrite();
+        } else {
+          router.refresh();
+        }
         toast(
           !back.ok
             ? { message: back.status === 409 ? REVIEW_CHANGED : back.message }

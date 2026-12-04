@@ -109,8 +109,12 @@ import {
   mergeTripSummary,
   opSettlementKey,
   pruneResolvedOptimistic,
+  reconcileClearOverdue,
+  reconcilePendingTemps,
+  rollbackOptimisticClearOverdue,
   rollbackReviewUpserts,
   setOptimisticDelete,
+  startOptimisticClearOverdue,
   upsertOptimistic,
   withLiveTripData,
   type OptimisticState,
@@ -146,17 +150,17 @@ function scheduleAfterSwitch(switchedTab: boolean, fn: () => void) {
 }
 
 /** Keeps client state synced when an updated SSR prop identity arrives (render-time sync pattern). */
-function useSynced<T>(prop: T): [T, React.Dispatch<React.SetStateAction<T>>];
-function useSynced<S, P>(prop: P, map: (p: P) => S): [S, React.Dispatch<React.SetStateAction<S>>];
+function useSynced<T>(prop: T, map?: (p: T, cur?: T) => T): [T, React.Dispatch<React.SetStateAction<T>>];
+function useSynced<S, P>(prop: P, map: (p: P, cur?: S) => S): [S, React.Dispatch<React.SetStateAction<S>>];
 function useSynced<S, P = S>(
   prop: P,
-  map: (p: P) => S = (p) => p as unknown as S,
+  map: (p: P, cur?: S) => S = (p) => p as unknown as S,
 ): [S, React.Dispatch<React.SetStateAction<S>>] {
   const [prev, setPrev] = useState(prop);
   const [val, setVal] = useState<S>(() => map(prop));
   if (prop !== prev) {
     setPrev(prop);
-    setVal(map(prop));
+    setVal(map(prop, val));
   }
   return [val, setVal];
 }
@@ -201,8 +205,10 @@ export function TripPage({
   const online = useOnline();
   const [trip, setTrip] = useSynced(data.trip);
   const [dayNotes, setDayNotes] = useSynced(data.dayNotes);
-  const [checklist, setChecklist] = useSynced(data.checklist);
-  const [ideas, setIdeas] = useSynced(data.ideas);
+  const [checklist, setChecklist] = useSynced(data.checklist, (next, cur) =>
+    reconcilePendingTemps(next, cur ?? [], "opt-prep-"),
+  );
+  const [ideas, setIdeas] = useSynced(data.ideas, (next, cur) => reconcilePendingTemps(next, cur ?? [], "opt-idea-"));
   const { liveToday, liveTrip } = useLiveTripToday(trip);
   const [canEdit, canManage] = [mayEdit(trip.role), mayManage(trip.role)];
   const [duplicateOpen, setDuplicateOpen] = useState(false);
@@ -659,6 +665,25 @@ export function TripPage({
     commitTripChange();
     return r.data;
   }
+
+  const handleClearOverdueOptimistic = useCallback((snapshot: PlanItemDTO[]) => {
+    setOptimistic((prev) => startOptimisticClearOverdue(prev, snapshot));
+  }, []);
+
+  const handleClearOverdueSucceeded = useCallback(
+    (snapshot: PlanItemDTO[], cleared: ReadonlyArray<{ itemId: string; version: number }>) => {
+      setOptimistic((prev) => reconcileClearOverdue(prev, snapshot, cleared));
+      if (cleared.length > 0) {
+        markOwnWrite();
+        scheduleRefresh();
+      }
+    },
+    [scheduleRefresh],
+  );
+
+  const handleClearOverdueFailed = useCallback((snapshot: PlanItemDTO[]) => {
+    setOptimistic((prev) => rollbackOptimisticClearOverdue(prev, snapshot));
+  }, []);
 
   async function reviewEvents(list: PlanItemDTO[], afterFocus?: string) {
     setMenuFor(null);
@@ -1432,7 +1457,11 @@ export function TripPage({
       const target = e.target as HTMLElement | null;
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         if (!e.metaKey && e.ctrlKey && isMac && isEditable(target)) return;
-        if (!paletteOpen && document.querySelector("[data-modal]:not([data-command-palette])")) return;
+        if (
+          !paletteOpen &&
+          document.querySelector('[data-modal]:not([data-command-palette]):not([data-state="closing"])')
+        )
+          return;
         e.preventDefault();
         return setPaletteOpen((open) => !open);
       }
@@ -1683,6 +1712,10 @@ export function TripPage({
               onOpen={(i) => panels.openEvent(i, { trigger: `[data-task-open="${i.id}"]` })}
               onItemUpdated={(saved) => commitTripChange(saved)}
               onItemsUpdated={(savedList) => commitTripChanges(savedList)}
+              onClearOverdueOptimistic={handleClearOverdueOptimistic}
+              onClearOverdueSucceeded={handleClearOverdueSucceeded}
+              onClearOverdueFailed={handleClearOverdueFailed}
+              onReviewDrafts={review}
             />
           ) : view === "ideas" ? (
             <IdeasView

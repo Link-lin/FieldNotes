@@ -263,3 +263,75 @@ export function applyProposalItemsToOptimistic(
   }
   return next;
 }
+
+/** Marks overdue booking items as cleared in-flight while preserving prior optimistic state for rollback. */
+export function startOptimisticClearOverdue(state: OptimisticState, snapshot: readonly PlanItemDTO[]): OptimisticState {
+  let next = state;
+  for (const item of snapshot) {
+    next = upsertOptimistic(
+      next,
+      { ...item, bookingDueDate: null, bookingDueState: null, version: item.version + 1 },
+      { minVersion: item.version + 1, inFlight: true, rollbackTo: next.upserts[item.id] },
+    );
+  }
+  return next;
+}
+
+/** Rolls back failed in-flight clear-overdue upserts while preserving any earlier unresolved upserts. */
+export function rollbackOptimisticClearOverdue(
+  state: OptimisticState,
+  snapshot: readonly PlanItemDTO[],
+): OptimisticState {
+  return rollbackReviewUpserts(state, snapshot);
+}
+
+/** Reconciles server-cleared overdue items and rolls back any snapshot item absent from `cleared`. */
+export function reconcileClearOverdue(
+  state: OptimisticState,
+  snapshot: readonly PlanItemDTO[],
+  cleared: ReadonlyArray<{ itemId: string; version: number }>,
+): OptimisticState {
+  const clearedById = new Map(cleared.map((c) => [c.itemId, c]));
+  const nextUpserts = { ...state.upserts };
+  let changed = false;
+
+  for (const orig of snapshot) {
+    const entry = clearedById.get(orig.id);
+    const cur = nextUpserts[orig.id];
+    if (entry) {
+      changed = true;
+      nextUpserts[orig.id] = {
+        item: { ...orig, bookingDueDate: null, bookingDueState: null, version: entry.version },
+        minVersion: entry.version,
+        created: Boolean(cur?.rollbackTo?.created ?? cur?.created),
+        inFlight: false,
+      };
+    } else if (cur?.inFlight) {
+      changed = true;
+      if (cur.rollbackTo) nextUpserts[orig.id] = cur.rollbackTo;
+      else delete nextUpserts[orig.id];
+    }
+  }
+
+  return changed ? { ...state, upserts: nextUpserts } : state;
+}
+
+/** Preserves in-flight optimistic temp entries (`opt-prep-*` / `opt-idea-*`) when incoming SSR props arrive. */
+export function reconcilePendingTemps<T extends { id: string }>(
+  serverItems: readonly T[],
+  currentItems: readonly T[],
+  tempPrefix: string,
+): T[] {
+  const temps = currentItems.filter((item) => item.id.startsWith(tempPrefix));
+  if (temps.length === 0) return [...serverItems];
+  return [...serverItems, ...temps];
+}
+
+/** Replaces an optimistic temp entry with the persisted record, guarding against concurrent refresh races. */
+export function reconcileAddedItem<T extends { id: string }>(prev: readonly T[], tempId: string, created: T): T[] {
+  if (prev.some((item) => item.id === tempId)) {
+    return prev.map((item) => (item.id === tempId ? created : item));
+  }
+  if (prev.some((item) => item.id === created.id)) return [...prev];
+  return [...prev, created];
+}

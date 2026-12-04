@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { getDb } from "@/server/core/db/client";
 import { HttpError } from "@/server/core/http/errors";
+import { isUuid } from "@/server/core/http/request";
 import { aiConfig, mapsEmbedKey, vectorMapConfig } from "@/server/core/env";
 import { mailConfigured } from "@/server/core/mail";
 import { getGmailStatus } from "@/server/modules/gmail/gmail.service";
@@ -29,23 +30,16 @@ function parseTripView(raw: string | undefined): TripView {
 export default async function TripRoute({ params, searchParams }: Props) {
   const actor = await pageActor();
   const [{ tripId }, { day, view, chat, gmail }] = await Promise.all([params, searchParams]);
+  if (!isUuid(tripId)) notFound();
   const db = getDb();
-  const [data, gmailStatus, sharedRow] = await Promise.all([
+  const [data, gmailStatus] = await Promise.all([
     tripDetailForPage(actor, tripId).catch((err: unknown) => {
       if (err instanceof HttpError && err.status === 404) notFound();
       throw err;
     }),
     getGmailStatus(db, actor.userId),
-    db
-      .selectFrom("trip_viewers")
-      .select("id")
-      .where("trip_id", "=", tripId)
-      .where("status", "in", ["accepted", "pending"])
-      .where((eb) => eb.or([eb("viewer_user_id", "is", null), eb("viewer_user_id", "!=", actor.userId)]))
-      .limit(1)
-      .executeTakeFirst(),
   ]);
-  const isSharedTrip = Boolean(sharedRow) || (!data.trip.primaryOwner && !data.trip.creatorGone);
+  const isSharedTrip = data.isSharedTrip ?? (!data.trip.primaryOwner && !data.trip.creatorGone);
   const vectorMap = vectorMapConfig();
   const initialView = parseTripView(view);
   const defaultToday =

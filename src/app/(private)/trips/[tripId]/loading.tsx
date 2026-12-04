@@ -2,7 +2,7 @@ import styles from "./loading.module.css";
 
 export default function TripLoading() {
   return (
-    <div className={styles.wrap} aria-busy="true" aria-label="Loading trip">
+    <div className={styles.wrap} role="status" aria-busy="true" aria-label="Loading trip">
       <div className={styles.hero}>
         <div className={styles.titleBar} />
         <div className={styles.metaBar} />

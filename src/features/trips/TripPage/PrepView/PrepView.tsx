@@ -14,6 +14,7 @@ import { cx } from "@/lib/cx";
 import { focusById } from "@/lib/dom";
 import { CHECKLIST_CATEGORY_LABEL } from "@/lib/format";
 import { useBusyAction } from "@/lib/use-action";
+import { reconcileAddedItem } from "../trip-page-state";
 import styles from "./PrepView.module.css";
 
 type Props = {
@@ -170,13 +171,15 @@ export function PrepView({
       note,
     });
     if (!res.ok || !res.data.items[0]) {
+      const msg = res.ok ? "Couldn't add item." : res.message;
       onChecklistChange((prev) => prev.filter((c) => c.id !== tempId));
       setAddDraft(prevDraft);
-      addAct.setError(res.ok ? "Couldn't add item." : res.message);
+      addAct.setError(msg);
+      toast({ message: msg });
       return;
     }
     const created = res.data.items[0];
-    onChecklistChange((prev) => prev.map((c) => (c.id === tempId ? created : c)));
+    onChecklistChange((prev) => reconcileAddedItem(prev, tempId, created));
     markOwnWrite();
     onScheduleRefresh();
   }
@@ -221,6 +224,7 @@ export function PrepView({
       setEditDraft(draftSnapshot);
       setEditingId(item.id);
       editAct.setError(res.message);
+      toast({ message: res.message });
       return;
     }
     onChecklistChange((prev) => prev.map((c) => (c.id === item.id ? res.data : c)));

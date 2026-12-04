@@ -10,7 +10,12 @@ import {
   mergeTripSummary,
   opSettlementKey,
   pruneResolvedOptimistic,
+  reconcileAddedItem,
+  reconcileClearOverdue,
+  reconcilePendingTemps,
+  rollbackOptimisticClearOverdue,
   rollbackReviewUpserts,
+  startOptimisticClearOverdue,
   withLiveTripData,
   type OptimisticState,
 } from "@/features/trips/TripPage/trip-page-state";
@@ -299,5 +304,66 @@ describe("TripPage optimistic reconciliation and history preservation", () => {
     // Once server items arrive with updated/created items and deleted item removed, optimistic state prunes to empty.
     const pruned = pruneResolvedOptimistic(next, [updated, created]);
     expect(pruned).toEqual({ deletes: {}, upserts: {} });
+  });
+
+  it("reconciles partial and empty clear-overdue results without leaving un-cleared items at fake versions", () => {
+    const overdueA = makeItem("a", 3, {
+      bookingStatus: "needs_booking",
+      bookingDueDate: "2026-12-10",
+      bookingDueState: "overdue",
+    });
+    const overdueB = makeItem("b", 5, {
+      bookingStatus: "needs_booking",
+      bookingDueDate: "2026-12-11",
+      bookingDueState: "overdue",
+    });
+    const priorB = { ...overdueB, title: "Local edit B" };
+    const base: OptimisticState = {
+      upserts: { b: { item: priorB, minVersion: 5, created: false, inFlight: false } },
+      deletes: {},
+    };
+
+    const started = startOptimisticClearOverdue(base, [overdueA, priorB]);
+    expect(started.upserts.a).toMatchObject({ minVersion: 4, inFlight: true });
+    expect(started.upserts.a?.item.bookingDueDate).toBeNull();
+    expect(started.upserts.b).toMatchObject({ minVersion: 6, inFlight: true });
+    expect(started.upserts.b?.rollbackTo?.item.title).toBe("Local edit B");
+
+    // Failed request rolls back cleanly, preserving prior unresolved local edit for b and removing a
+    const failed = rollbackOptimisticClearOverdue(started, [overdueA, priorB]);
+    expect(failed.upserts.a).toBeUndefined();
+    expect(failed.upserts.b?.item.title).toBe("Local edit B");
+    expect(failed.upserts.b?.inFlight).toBe(false);
+
+    // Partial clear: only 'a' came back in cleared; 'b' must roll back to its prior entry instead of staying at v+1
+    const partial = reconcileClearOverdue(started, [overdueA, priorB], [{ itemId: "a", version: 4 }]);
+    expect(partial.upserts.a).toMatchObject({
+      minVersion: 4,
+      inFlight: false,
+      item: { version: 4, bookingDueDate: null, bookingDueState: null },
+    });
+    expect(partial.upserts.b?.item).toEqual(priorB);
+    expect(partial.upserts.b?.minVersion).toBe(5);
+
+    // Empty clear: both items roll back cleanly
+    const empty = reconcileClearOverdue(started, [overdueA, priorB], []);
+    expect(empty.upserts.a).toBeUndefined();
+    expect(empty.upserts.b?.item).toEqual(priorB);
+  });
+
+  it("preserves pending temp entries on server prop sync and reconciles added items race-free", () => {
+    const server = [{ id: "srv-1", label: "Passport" }];
+    const temp = { id: "opt-prep-123", label: "Plug adapter" };
+
+    expect(reconcilePendingTemps(server, [...server, temp], "opt-prep-")).toEqual([...server, temp]);
+    expect(reconcilePendingTemps(server, server, "opt-prep-")).toEqual(server);
+
+    const created = { id: "srv-2", label: "Plug adapter" };
+    // Normal replacement when temp is still in state
+    expect(reconcileAddedItem([...server, temp], temp.id, created)).toEqual([...server, created]);
+    // Concurrent router.refresh already delivered created.id without temp
+    expect(reconcileAddedItem([...server, created], temp.id, created)).toEqual([...server, created]);
+    // Concurrent prop overwrite dropped temp before API response settled
+    expect(reconcileAddedItem(server, temp.id, created)).toEqual([...server, created]);
   });
 });

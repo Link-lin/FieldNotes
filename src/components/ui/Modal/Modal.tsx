@@ -7,6 +7,7 @@ import { useDialog } from "@/lib/use-dialog";
 import styles from "./Modal.module.css";
 
 type Props = {
+  open?: boolean;
   title: string;
   subtitle?: React.ReactNode;
   onClose: () => void;
@@ -18,10 +19,19 @@ type Props = {
 };
 
 /** Accessible dialog: focus trap, inert background, Escape to close, focus returned to the trigger. */
-export function Modal({ title, subtitle, onClose, children, fallbackFocus, triggerSelector }: Props) {
+export function Modal({ open = true, title, subtitle, onClose, children, fallbackFocus, triggerSelector }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const [prevOpen, setPrevOpen] = useState(open);
   const [closing, setClosing] = useState(false);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setClosing(false);
+    } else if (!prefersReducedMotion()) {
+      setClosing(true);
+    }
+  }
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -42,12 +52,15 @@ export function Modal({ title, subtitle, onClose, children, fallbackFocus, trigg
     return () => clearTimeout(timer);
   }, [closing]);
 
+  const active = open && !closing;
   const { onKeyDown, close } = useDialog(ref, {
-    active: !closing,
+    active,
     onClose: requestClose,
     fallbackFocus,
     triggerSelector,
   });
+
+  if (!open && !closing) return null;
 
   return createPortal(
     <div

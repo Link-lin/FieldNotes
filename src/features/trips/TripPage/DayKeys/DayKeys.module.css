@@ -198,6 +198,7 @@
   color: var(--ink);
 }
 :global([data-theme="archipelago"]) .key:hover { border-bottom-color: transparent; }
+:global([data-theme="archipelago"]) .key:active { transform: none; }
 :global([data-theme="archipelago"]) .key::before {
   content: "";
   position: absolute;

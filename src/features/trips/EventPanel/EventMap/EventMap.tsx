@@ -72,7 +72,7 @@ export function EventMap({
   vectorGlyphsUrl?: string;
 }) {
   const { mounted, canVector, onTileFailed } = useVectorMapStatus();
-  const [loaded, setLoaded] = useState(false);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
 
   const renderVector = (
     center: [number, number],
@@ -249,18 +249,21 @@ export function EventMap({
     );
   }
 
+  const embedSrc = googleEmbedUrl(mapsKey, target);
+  const loaded = loadedSrc === embedSrc;
   const label =
     target.mode === "directions" ? `${target.origin} to ${target.destination}` : (item.location ?? target.q);
   return (
     <figure className={styles.map} data-loaded={loaded || undefined}>
       <div className={styles.frame}>
         <iframe
+          key={embedSrc}
           title={`Google map: ${label}`}
-          src={googleEmbedUrl(mapsKey, target)}
+          src={embedSrc}
           referrerPolicy="origin"
           sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
           allowFullScreen
-          onLoad={() => setLoaded(true)}
+          onLoad={() => setLoadedSrc(embedSrc)}
         />
         <span className={styles.loading} aria-hidden="true">
           Loading map…

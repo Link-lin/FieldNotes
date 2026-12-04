@@ -375,6 +375,7 @@ export function Globe({
       } else used = false;
       if (used) {
         e.preventDefault();
+        cancelAnimationFrame(s.anim);
         touch();
         if (reduce) s.zoom = s.target;
         draw();

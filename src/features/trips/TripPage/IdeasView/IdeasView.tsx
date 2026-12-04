@@ -27,6 +27,7 @@ import { focusById } from "@/lib/dom";
 import { fmtDay, plural, TYPE_LABEL } from "@/lib/format";
 import { useOnline } from "@/lib/map-support";
 import { useBusyAction } from "@/lib/use-action";
+import { reconcileAddedItem } from "../trip-page-state";
 import styles from "./IdeasView.module.css";
 
 type Props = {
@@ -317,9 +318,10 @@ export function IdeasView({
       setLinks(prevLinks);
       setLinkDraft(prevLinkDraft);
       addAct.setError(res.message);
+      toast({ message: res.message });
       return;
     }
-    onIdeasChange((prev) => prev.map((i) => (i.id === tempId ? res.data : i)));
+    onIdeasChange((prev) => reconcileAddedItem(prev, tempId, res.data));
     markOwnWrite();
     onScheduleRefresh();
     toast({ message: `Saved "${res.data.title}" to Ideas.`, quiet: true });
@@ -366,6 +368,7 @@ export function IdeasView({
       setPromoteDraft(draftSnapshot);
       setPromotingId(idea.id);
       promoteAct.setError(res.message);
+      toast({ message: res.message });
       return;
     }
     onPromoted(res.data.item);
@@ -405,6 +408,7 @@ export function IdeasView({
       setEditDraft(draftSnapshot);
       setEditingId(idea.id);
       editAct.setError(res.message);
+      toast({ message: res.message });
       return;
     }
     onIdeasChange((prev) => prev.map((i) => (i.id === idea.id ? res.data : i)));

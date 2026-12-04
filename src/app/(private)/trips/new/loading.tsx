@@ -2,7 +2,7 @@ import styles from "./loading.module.css";
 
 export default function NewTripLoading() {
   return (
-    <div className={styles.wrap} aria-busy="true" aria-label="Loading new trip workspace">
+    <div className={styles.wrap} role="status" aria-busy="true" aria-label="Loading new trip workspace">
       <div className={styles.plan}>
         <div className={styles.titleBar} />
         <div className={styles.formCard} />

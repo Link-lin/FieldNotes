@@ -273,7 +273,11 @@ export function VectorDayMap({
       },
       onViewport: syncViewport,
       onResize: (map, w) => {
-        if (!tookOverRef.current && w > 0 && Math.abs(w - lastW) > 12) {
+        if (w <= 0) {
+          lastW = 0;
+          return;
+        }
+        if (!tookOverRef.current && Math.abs(w - lastW) > 12) {
           lastW = w;
           const next = initialCameraFor(map, r.stops.current, r.core.current, r.median.current, w);
           homeRef.current = next;
@@ -323,6 +327,7 @@ export function VectorDayMap({
     tookOverRef.current = false;
     setGeoJsonSource(map, "route", routeGeoJson);
     setGeoJsonSource(map, "flight-arc", flightArcGeoJson);
+    map.resize();
     const nextHome = initialCameraFor(map, stops, coreIndices, medianLon, el.getBoundingClientRect().width || 400);
     homeRef.current = nextHome;
     const duration = prefersReducedMotion() ? 0 : 380;
