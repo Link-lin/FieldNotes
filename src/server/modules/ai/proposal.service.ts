@@ -23,6 +23,7 @@ import { pruneStaleExchangeRatesForBudget } from "@/server/modules/trips/exchang
 import { bumpTripVersion, updateTripRow } from "@/server/modules/trips/trips.repository";
 import { countUsage } from "@/server/modules/usage/usage.service";
 import {
+  hasVerifiedBookingEvidence,
   proposedItemToItemInput,
   type ApplyProposalConflict,
   type ApplyProposalRequest,
@@ -38,7 +39,7 @@ import { PAID_AMOUNT_PATTERN, trimAmount } from "@/shared/money";
 import { canManage } from "@/shared/roles";
 import { itemInputSchema, toFieldErrors, tripFieldsSchema } from "@/shared/schemas";
 import { dateInZone } from "@/shared/time";
-import { parseProposalOps, proposalDto, proposalHasEmailEvidence } from "./chat.mapper";
+import { parseProposalOps, proposalDto, proposalHasEmailEvidence, proposalHasVerifiedEvidence } from "./chat.mapper";
 import * as chatRepo from "./chat.repository";
 
 /*
@@ -83,12 +84,14 @@ export async function applyProposal(
     const proposalRow = await chatRepo.loadProposalForUpdate(tx, currentTrip.id, proposalId);
     const ops = parseProposalOps(proposalRow.ops_json);
 
-    // GMAIL-5: pending email-backed proposals belong strictly to the user whose Gmail was scanned.
-    if (proposalHasEmailEvidence(ops) && proposalRow.created_by_user_id !== actor.userId) {
+    // GMAIL-5, BOOK-7: pending email- or upload-backed proposals belong strictly to their creator.
+    if (proposalHasVerifiedEvidence(ops) && proposalRow.created_by_user_id !== actor.userId) {
       throw new HttpError(
         403,
         "forbidden",
-        "Only the person whose Gmail was scanned can review or apply this email proposal.",
+        proposalHasEmailEvidence(ops)
+          ? "Only the person whose Gmail was scanned can review or apply this email proposal."
+          : "Only the person who attached this booking can review or apply this proposal.",
       );
     }
 
@@ -157,25 +160,25 @@ export async function applyProposal(
       }
       if (
         override.emailVerifiedBooking !== undefined &&
-        ((target.kind !== "add_item" && target.kind !== "update_item") || !target.emailEvidence)
+        ((target.kind !== "add_item" && target.kind !== "update_item") || !hasVerifiedBookingEvidence(target))
       ) {
         throw invalid([
           {
             path: "override.emailVerifiedBooking",
             code: "invalid",
-            message: "Only email-verified proposals can set Booked or confirmed quote.",
+            message: "Only email- or booking-verified proposals can set Booked or confirmed quote.",
           },
         ]);
       }
       if (
         override.recordPaid === true &&
-        ((target.kind !== "add_item" && target.kind !== "update_item") || !target.emailEvidence)
+        ((target.kind !== "add_item" && target.kind !== "update_item") || !hasVerifiedBookingEvidence(target))
       ) {
         throw invalid([
           {
             path: "override.recordPaid",
             code: "invalid",
-            message: "Only email-verified quote proposals can be recorded as paid on apply.",
+            message: "Only verified quote proposals can be recorded as paid on apply.",
           },
         ]);
       }
@@ -324,7 +327,8 @@ export async function applyProposal(
         const today = dateInZone(currentTrip.time_zone, now.getTime());
         const beforeDto = itemDto(row, currentTrip.time_zone, today);
         const effectivePatch = override?.patch ?? op.patch;
-        const verifiedBooking: EmailVerifiedBooking | undefined = op.emailEvidence
+        const hasVerified = hasVerifiedBookingEvidence(op);
+        const verifiedBooking: EmailVerifiedBooking | undefined = hasVerified
           ? override?.emailVerifiedBooking !== undefined
             ? override.emailVerifiedBooking
             : op.emailVerifiedBooking
@@ -354,7 +358,7 @@ export async function applyProposal(
           conflicts.push({ opId: op.opId, message: schedErrs[0]!.message });
           continue;
         }
-        const confirmQuote = Boolean(op.emailEvidence && verifiedBooking?.priceLabel === "quote");
+        const confirmQuote = Boolean(hasVerified && verifiedBooking?.priceLabel === "quote");
         const values = toValues(parsed.data, row, confirmQuote);
         if ("path" in values) {
           if (override?.patch) throw invalid([values]);
@@ -429,7 +433,7 @@ export async function applyProposal(
           values.paid_currency = parsed.data.plannedPrice.currency;
           values.paid_date = today;
         }
-        if (op.emailEvidence && row.source === "ai") {
+        if (hasVerified && row.source === "ai") {
           values.reviewed_at = now;
         } else if (
           row.source === "ai" &&
@@ -452,7 +456,7 @@ export async function applyProposal(
         }
         appliedItemIds.push(updated.id);
         if (override?.patch) op.patch = override.patch;
-        if (override?.emailVerifiedBooking !== undefined && op.emailEvidence) {
+        if (override?.emailVerifiedBooking !== undefined && hasVerified) {
           if (
             override.emailVerifiedBooking.bookingStatus !== undefined ||
             override.emailVerifiedBooking.priceLabel !== undefined ||
@@ -473,7 +477,8 @@ export async function applyProposal(
           throw new HttpError(409, "item_cap", `A trip can have at most ${ITEM_CAP} events.`);
         }
         const effectiveItem = override?.item ?? op.item;
-        const verifiedBooking: EmailVerifiedBooking | undefined = op.emailEvidence
+        const hasVerified = hasVerifiedBookingEvidence(op);
+        const verifiedBooking: EmailVerifiedBooking | undefined = hasVerified
           ? override?.emailVerifiedBooking !== undefined
             ? override.emailVerifiedBooking
             : op.emailVerifiedBooking
@@ -502,7 +507,7 @@ export async function applyProposal(
         if (!parsed.success) throw invalid(toFieldErrors(parsed.error));
         const schedErrs = scheduleErrors(parsed.data, currentTrip.time_zone);
         if (schedErrs.length) throw invalid(schedErrs);
-        const confirmQuote = Boolean(op.emailEvidence && verifiedBooking?.priceLabel === "quote");
+        const confirmQuote = Boolean(hasVerified && verifiedBooking?.priceLabel === "quote");
         const values = toValues(parsed.data, null, confirmQuote);
         if ("path" in values) throw invalid([values]);
         if (
@@ -554,7 +559,7 @@ export async function applyProposal(
           values.paid_currency = parsed.data.plannedPrice.currency;
           values.paid_date = today;
         }
-        if (op.emailEvidence) {
+        if (hasVerified) {
           values.reviewed_at = now;
         }
 
@@ -566,7 +571,7 @@ export async function applyProposal(
           autoPinCandidates.push(inserted.id);
         }
         if (override?.item) op.item = override.item;
-        if (override?.emailVerifiedBooking !== undefined && op.emailEvidence) {
+        if (override?.emailVerifiedBooking !== undefined && hasVerified) {
           if (
             override.emailVerifiedBooking.bookingStatus !== undefined ||
             override.emailVerifiedBooking.priceLabel !== undefined ||
@@ -767,12 +772,14 @@ export async function dismissProposal(
     const proposalRow = await chatRepo.loadProposalForUpdate(tx, trip.id, proposalId);
     const ops = parseProposalOps(proposalRow.ops_json);
 
-    // GMAIL-5: pending email-backed proposals belong strictly to the user whose Gmail was scanned.
-    if (proposalHasEmailEvidence(ops) && proposalRow.created_by_user_id !== actor.userId) {
+    // GMAIL-5, BOOK-7: pending email- or upload-backed proposals belong strictly to their creator.
+    if (proposalHasVerifiedEvidence(ops) && proposalRow.created_by_user_id !== actor.userId) {
       throw new HttpError(
         403,
         "forbidden",
-        "Only the person whose Gmail was scanned can review or apply this email proposal.",
+        proposalHasEmailEvidence(ops)
+          ? "Only the person whose Gmail was scanned can review or apply this email proposal."
+          : "Only the person who attached this booking can review or apply this proposal.",
       );
     }
 

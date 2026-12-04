@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { TripChatMessageRow, TripProposalRow } from "@/server/core/db/schema";
 import {
   chatMessageMetadataSchema,
+  hasVerifiedBookingEvidence,
   proposalOpSchema,
   type ChatMessageMetadata,
   type ProposalOp,
@@ -24,10 +25,15 @@ export function proposalHasEmailEvidence(ops: readonly ProposalOp[]): boolean {
   return ops.some((op) => (op.kind === "add_item" || op.kind === "update_item") && op.emailEvidence !== undefined);
 }
 
-/** GMAIL-5: pending email-backed proposals are private to the user whose Gmail was scanned. */
+/** GMAIL-5, BOOK-7: returns true when any op carries private Gmail or uploaded booking evidence. */
+export function proposalHasVerifiedEvidence(ops: readonly ProposalOp[]): boolean {
+  return ops.some((op) => (op.kind === "add_item" || op.kind === "update_item") && hasVerifiedBookingEvidence(op));
+}
+
+/** GMAIL-5, BOOK-7: pending email- or upload-backed proposals are private to the creator. */
 export function canAccessProposalRow(row: TripProposalRow, userId: string): boolean {
   const ops = parseProposalOps(row.ops_json);
-  if (!proposalHasEmailEvidence(ops)) return true;
+  if (!proposalHasVerifiedEvidence(ops)) return true;
   return row.created_by_user_id === userId;
 }
 

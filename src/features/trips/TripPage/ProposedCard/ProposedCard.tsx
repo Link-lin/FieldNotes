@@ -9,13 +9,23 @@ import type {
   EmailEvidence,
   EmailVerifiedBooking,
   UpdateItemOp,
+  UploadEvidence,
 } from "@/shared/ai-chat";
 import type { PlanItemDTO } from "@/shared/dto";
 import { providerLabel } from "@/shared/map-links";
 import { formatMoney } from "@/shared/money";
 import { durationText } from "@/shared/trip-insights";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
-import { CheckIcon, EditIcon, MailIcon, PinIcon, PlaneIcon, TrashIcon, WarnIcon } from "@/components/ui/Icon/icons";
+import {
+  CheckIcon,
+  EditIcon,
+  MailIcon,
+  NoteIcon,
+  PinIcon,
+  PlaneIcon,
+  TrashIcon,
+  WarnIcon,
+} from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { cx } from "@/lib/cx";
 import { TYPE_LABEL } from "@/lib/format";
@@ -103,6 +113,18 @@ function EmailAttribution({ evidence }: { evidence: EmailEvidence }) {
   );
 }
 
+function UploadAttribution({ evidence }: { evidence: UploadEvidence }) {
+  const label = evidence.kind === "pdf" ? `From uploaded PDF · ${evidence.label}` : "From pasted confirmation";
+  return (
+    <div className={styles.emailBlock}>
+      <div className={styles.emailSource} data-upload-source title={evidence.label}>
+        <NoteIcon />
+        <span className={styles.emailSourceText}>{label}</span>
+      </div>
+    </div>
+  );
+}
+
 type CardProps = {
   proposalId: string;
   op: AddItemOp;
@@ -135,10 +157,11 @@ export function ProposedCard({
   const [serverError, setServerError] = useState<string | null>(null);
   const editBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const { item, emailEvidence, emailVerifiedBooking } = op;
-  const isBookedFromEmail = Boolean(emailEvidence && emailVerifiedBooking?.bookingStatus === "booked");
-  const isConfirmedQuote = Boolean(emailEvidence && emailVerifiedBooking?.priceLabel === "quote");
-  const verifiedRef = emailEvidence ? (emailVerifiedBooking?.confirmationRef ?? null) : null;
+  const { item, emailEvidence, uploadEvidence, emailVerifiedBooking } = op;
+  const hasVerifiedSource = Boolean(emailEvidence || uploadEvidence);
+  const isBookedFromVerified = Boolean(hasVerifiedSource && emailVerifiedBooking?.bookingStatus === "booked");
+  const isConfirmedQuote = Boolean(hasVerifiedSource && emailVerifiedBooking?.priceLabel === "quote");
+  const verifiedRef = hasVerifiedSource ? (emailVerifiedBooking?.confirmationRef ?? null) : null;
   const timeText = proposedTimeLine(item, tripZone);
   const isFlight = item.type === "flight";
   const carrier = isFlight ? [item.airline, item.flightNumber].filter(Boolean).join(" ") : "";
@@ -156,8 +179,8 @@ export function ProposedCard({
     setServerError(null);
     const err = await onApply(proposalId, op.opId, {
       item: edited,
-      ...(emailEvidence && nextVerified !== undefined ? { emailVerifiedBooking: nextVerified } : {}),
-      ...(emailEvidence && nextRecordPaid ? { recordPaid: true } : {}),
+      ...(hasVerifiedSource && nextVerified !== undefined ? { emailVerifiedBooking: nextVerified } : {}),
+      ...(hasVerifiedSource && nextRecordPaid ? { recordPaid: true } : {}),
     });
     if (typeof err === "string" && err) {
       setServerError(err);
@@ -215,11 +238,13 @@ export function ProposedCard({
       </div>
 
       {emailEvidence ? <EmailAttribution evidence={emailEvidence} /> : null}
+      {!emailEvidence && uploadEvidence ? <UploadAttribution evidence={uploadEvidence} /> : null}
 
       {editing ? (
         <ProposedItemEditor
           item={item}
-          emailVerified={Boolean(emailEvidence)}
+          emailVerified={hasVerifiedSource}
+          verifiedSource={uploadEvidence ? "upload" : "email"}
           initialEmailVerifiedBooking={emailVerifiedBooking}
           canRecordPaid={true}
           initialRecordPaid={recordPaid}
@@ -262,7 +287,7 @@ export function ProposedCard({
             </span>
           ) : null}
 
-          {item.plannedPrice || isBookedFromEmail || item.bookingStatus === "needs_booking" || verifiedRef ? (
+          {item.plannedPrice || isBookedFromVerified || item.bookingStatus === "needs_booking" || verifiedRef ? (
             <div className={styles.tags}>
               {item.plannedPrice ? (
                 <Tag tone="price">
@@ -270,7 +295,7 @@ export function ProposedCard({
                   {isConfirmedQuote ? "confirmed quote" : "unverified estimate"}
                 </Tag>
               ) : null}
-              {isBookedFromEmail ? (
+              {isBookedFromVerified ? (
                 <Tag tone="booked">Booked</Tag>
               ) : item.bookingStatus === "needs_booking" ? (
                 <Tag tone="need">Needs booking</Tag>
@@ -308,7 +333,7 @@ export function ProposedCard({
             </label>
           ) : null}
 
-          {isSharedTrip && emailEvidence ? (
+          {isSharedTrip && hasVerifiedSource ? (
             <p className={styles.sharedNote} data-card-shared-caution>
               <WarnIcon />
               <span>Shared trip — confirmation codes, notes, and links are visible to everyone invited.</span>
@@ -352,10 +377,11 @@ export function ProposedEditOverlay({
   const [serverError, setServerError] = useState<string | null>(null);
   const editBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const { emailEvidence, emailVerifiedBooking } = op;
-  const isBookedFromEmail = Boolean(emailEvidence && emailVerifiedBooking?.bookingStatus === "booked");
-  const isConfirmedQuote = Boolean(emailEvidence && emailVerifiedBooking?.priceLabel === "quote");
-  const verifiedRef = emailEvidence ? (emailVerifiedBooking?.confirmationRef ?? null) : null;
+  const { emailEvidence, uploadEvidence, emailVerifiedBooking } = op;
+  const hasVerifiedSource = Boolean(emailEvidence || uploadEvidence);
+  const isBookedFromVerified = Boolean(hasVerifiedSource && emailVerifiedBooking?.bookingStatus === "booked");
+  const isConfirmedQuote = Boolean(hasVerifiedSource && emailVerifiedBooking?.priceLabel === "quote");
+  const verifiedRef = hasVerifiedSource ? (emailVerifiedBooking?.confirmationRef ?? null) : null;
   const addedLinks = op.patch.links ?? [];
 
   const changes =
@@ -373,7 +399,7 @@ export function ProposedEditOverlay({
     setServerError(null);
     const patch = buildPatchFromEditedItem(item, edited);
     const hasVerified = Boolean(
-      emailEvidence &&
+      hasVerifiedSource &&
       nextVerified &&
       (nextVerified.bookingStatus !== undefined ||
         nextVerified.priceLabel !== undefined ||
@@ -385,8 +411,8 @@ export function ProposedEditOverlay({
     }
     const err = await onApply(proposalId, op.opId, {
       ...(Object.keys(patch).length > 0 || hasVerified ? { patch } : {}),
-      ...(emailEvidence && nextVerified !== undefined ? { emailVerifiedBooking: nextVerified } : {}),
-      ...(emailEvidence && nextRecordPaid ? { recordPaid: true } : {}),
+      ...(hasVerifiedSource && nextVerified !== undefined ? { emailVerifiedBooking: nextVerified } : {}),
+      ...(hasVerifiedSource && nextRecordPaid ? { recordPaid: true } : {}),
     });
     if (typeof err === "string" && err) {
       setServerError(err);
@@ -445,13 +471,15 @@ export function ProposedEditOverlay({
       </div>
 
       {emailEvidence ? <EmailAttribution evidence={emailEvidence} /> : null}
+      {!emailEvidence && uploadEvidence ? <UploadAttribution evidence={uploadEvidence} /> : null}
 
       {editing ? (
         <ProposedItemEditor
           item={mergeItemWithPatch(item, op.patch)}
           isBookedLocked={item.bookingStatus === "booked"}
           lockType={item.type === "flight"}
-          emailVerified={Boolean(emailEvidence)}
+          emailVerified={hasVerifiedSource}
+          verifiedSource={uploadEvidence ? "upload" : "email"}
           initialEmailVerifiedBooking={emailVerifiedBooking}
           canRecordPaid={item.paidPrice === null}
           initialRecordPaid={recordPaid}
@@ -465,9 +493,9 @@ export function ProposedEditOverlay({
         />
       ) : (
         <>
-          {isBookedFromEmail || isConfirmedQuote || verifiedRef ? (
+          {isBookedFromVerified || isConfirmedQuote || verifiedRef ? (
             <div className={styles.tags}>
-              {isBookedFromEmail ? <Tag tone="booked">Booked</Tag> : null}
+              {isBookedFromVerified ? <Tag tone="booked">Booked</Tag> : null}
               {isConfirmedQuote ? <Tag tone="price">Confirmed quote</Tag> : null}
               {verifiedRef ? (
                 <Tag tone="soft" data-proposed-ref>
@@ -514,7 +542,7 @@ export function ProposedEditOverlay({
               </span>
             </label>
           ) : null}
-          {isSharedTrip && emailEvidence ? (
+          {isSharedTrip && hasVerifiedSource ? (
             <p className={styles.sharedNote} data-card-shared-caution>
               <WarnIcon />
               <span>Shared trip — confirmation codes, notes, and links are visible to everyone invited.</span>

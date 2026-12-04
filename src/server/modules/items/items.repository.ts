@@ -208,21 +208,80 @@ export async function markPersonEdited(tx: Tx, itemId: string, at: Date): Promis
   await tx.updateTable("plan_items").set({ person_edited_at: at }).where("id", "=", itemId).execute();
 }
 
-/** Booking state and book-by date only, when the version still matches; undefined means someone else changed it first. */
+export type BookingUpdateExtra = Partial<{
+  confirmation_ref: string | null;
+  planned_amount: string | null;
+  planned_currency: string | null;
+  price_label: "estimate" | "quote" | null;
+  price_source: "ai" | "owner" | null;
+  paid_amount: string | null;
+  paid_currency: string | null;
+  paid_date: string | null;
+}>;
+
+/** Booking state, book-by date, and optional quick-confirm/restore columns, when the version still matches. */
 export async function updateBooking(
   tx: Tx,
   itemId: string,
   expectedVersion: number,
   status: "needs_booking" | "booked",
   dueDate: string | null,
+  extra: BookingUpdateExtra = {},
 ): Promise<PlanItemRow | undefined> {
   return tx
     .updateTable("plan_items")
-    .set({ booking_status: status, booking_due_date: dueDate, version: sql`version + 1`, updated_at: sql`now()` })
+    .set({
+      booking_status: status,
+      booking_due_date: dueDate,
+      ...extra,
+      version: sql`version + 1`,
+      updated_at: sql`now()`,
+    })
     .where("id", "=", itemId)
     .where("version", "=", expectedVersion)
     .returningAll()
     .executeTakeFirst();
+}
+
+/** BOOK-8: atomically clears `booking_due_date` on all live `needs_booking` items on `tripId` with `booking_due_date < today`. */
+export async function clearOverdueDueDates(
+  tx: Tx,
+  tripId: string,
+  today: string,
+): Promise<Array<{ itemId: string; previousDueDate: string; version: number }>> {
+  const overdueRows = await tx
+    .selectFrom("plan_items")
+    .select(["id", "booking_due_date"])
+    .where("trip_id", "=", tripId)
+    .where("deleted_at", "is", null)
+    .where("booking_status", "=", "needs_booking")
+    .where("booking_due_date", "is not", null)
+    .where("booking_due_date", "<", today)
+    .forUpdate()
+    .execute();
+
+  if (overdueRows.length === 0) return [];
+
+  const prevDueById = new Map<string, string>();
+  for (const r of overdueRows) {
+    if (r.booking_due_date) prevDueById.set(r.id, r.booking_due_date);
+  }
+  const ids = [...prevDueById.keys()];
+  if (ids.length === 0) return [];
+
+  const updated = await tx
+    .updateTable("plan_items")
+    .set({ booking_due_date: null, version: sql`version + 1`, updated_at: sql`now()` })
+    .where("trip_id", "=", tripId)
+    .where("id", "in", ids)
+    .returning(["id", "version"])
+    .execute();
+
+  return updated.map((u) => ({
+    itemId: u.id,
+    previousDueDate: prevDueById.get(u.id)!,
+    version: u.version,
+  }));
 }
 
 export async function softDelete(tx: Tx, itemId: string): Promise<void> {

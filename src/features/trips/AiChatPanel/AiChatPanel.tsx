@@ -9,6 +9,7 @@ import {
   type ActiveAiRunDTO,
   type AiProposedItem,
   type AiStreamEvent,
+  type BookingAttachment,
   type DirectChangeReceipt,
   type DraftTripState,
   type NewTripDraftStateDTO,
@@ -20,7 +21,7 @@ import {
 } from "@/shared/ai-chat";
 import { Banner } from "@/components/ui/Banner/Banner";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
-import { CheckIcon, MailIcon, ResetIcon, SparkleIcon } from "@/components/ui/Icon/icons";
+import { CheckIcon, MailIcon, NoteIcon, ResetIcon, SparkleIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
 import type { GmailConnectionState } from "@/shared/dto";
 import { api } from "@/lib/api";
@@ -90,7 +91,7 @@ export type AiChatPanelProps =
 
 type ProposalBadge = { summary: string; count: number };
 type UndoState = "idle" | "undoing" | "undone" | "error";
-type StreamErrorState = { message: string; retryPrompt?: string };
+type StreamErrorState = { message: string; retryPrompt?: string; retryAttachment?: BookingAttachment | null };
 type ToolStep = { id: number; step: string; detail: string; count?: number; done: boolean };
 
 function appendToolStep(prev: ToolStep[], event: { step: string; detail: string; count?: number }): ToolStep[] {
@@ -129,6 +130,14 @@ const DAY_QUICK_ACTIONS = ["Fill open gaps", "Rebalance pace"] as const;
 const TRIP_SCAN_GMAIL_PROMPT =
   "Search my Gmail for flight, hotel, car rental, and reservation confirmations matching this trip's destination and dates, and propose updates or missing bookings.";
 const DRAFT_SCAN_GMAIL_PROMPT = "Search my Gmail for upcoming travel booking confirmations and draft a trip from them.";
+const DEFAULT_BOOKING_ATTACHMENT_PROMPT =
+  "Extract the booking details from this confirmation and propose itinerary updates.";
+const MAX_BOOKING_PDF_BYTES = 2 * 1024 * 1024;
+const MAX_BOOKING_TEXT_CHARS = 24_000;
+
+function formatAttachmentMarker(att: BookingAttachment): string {
+  return att.kind === "pdf" ? `[Attached PDF: ${att.label}]` : "[Attached booking confirmation text]";
+}
 
 function formatContextChipLabel(ctx: AiChatContext): string {
   if (ctx.kind === "event") {
@@ -209,6 +218,8 @@ export function AiChatPanel(props: AiChatPanelProps) {
   const headingId = useId();
   const inputId = useId();
   const privacyId = useId();
+  const pasteInputId = useId();
+  const attachMenuId = useId();
 
   const isTripMode = props.mode === "trip";
   const tripId = isTripMode ? props.tripId : null;
@@ -239,6 +250,12 @@ export function AiChatPanel(props: AiChatPanelProps) {
   const [clearing, setClearing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [selfActiveRun, setSelfActiveRun] = useState<{ tripId: string; value: ActiveAiRunDTO | null } | null>(null);
+  const [bookingAttachment, setBookingAttachment] = useState<BookingAttachment | null>(null);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [pastePanelOpen, setPastePanelOpen] = useState(false);
+  const [pasteDraft, setPasteDraft] = useState("");
+  const [parsingPdf, setParsingPdf] = useState(false);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const threadRef = useRef<HTMLDivElement | null>(null);
@@ -246,6 +263,10 @@ export function AiChatPanel(props: AiChatPanelProps) {
   const clearBtnRef = useRef<HTMLButtonElement | null>(null);
   const keepClearBtnRef = useRef<HTMLButtonElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const attachWrapRef = useRef<HTMLDivElement | null>(null);
+  const attachBtnRef = useRef<HTMLButtonElement | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const pasteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const stickToBottomRef = useRef(true);
   const streamingRef = useRef(false);
   const unmountedRef = useRef(false);
@@ -352,6 +373,72 @@ export function AiChatPanel(props: AiChatPanelProps) {
   useEffect(() => {
     if (confirmClear) keepClearBtnRef.current?.focus();
   }, [confirmClear]);
+
+  useEffect(() => {
+    if (!attachMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (attachWrapRef.current && !attachWrapRef.current.contains(e.target as Node)) {
+        setAttachMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setAttachMenuOpen(false);
+        attachBtnRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [attachMenuOpen]);
+
+  async function handlePdfFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setAttachmentError(null);
+    if (file.size <= 0) {
+      setAttachmentError("That PDF file is empty.");
+      return;
+    }
+    if (file.size > MAX_BOOKING_PDF_BYTES) {
+      setAttachmentError("PDF files must be 2 MB or smaller.");
+      return;
+    }
+    setParsingPdf(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    if (props.mode === "trip") {
+      fd.append("tripId", props.tripId);
+    }
+    const res = await api<{ filename: string; text: string }>("POST", "/api/ai/parse-booking-pdf", fd);
+    if (unmountedRef.current) return;
+    setParsingPdf(false);
+    if (!res.ok) {
+      setAttachmentError(res.message);
+      return;
+    }
+    setBookingAttachment({ kind: "pdf", label: res.data.filename, text: res.data.text });
+    setPastePanelOpen(false);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }
+
+  function handleAttachPastedText() {
+    const trimmed = pasteDraft.trim();
+    if (!trimmed) return;
+    setBookingAttachment({
+      kind: "text",
+      label: "Pasted confirmation",
+      text: trimmed.slice(0, MAX_BOOKING_TEXT_CHARS),
+    });
+    setPasteDraft("");
+    setPastePanelOpen(false);
+    setAttachmentError(null);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }
 
   const resizeTextarea = useCallback(() => {
     const el = textareaRef.current;
@@ -812,17 +899,32 @@ export function AiChatPanel(props: AiChatPanelProps) {
     void attachToDraftRunRef.current(resolvedActiveRun!);
   }, [isTripMode, activeRunId, activeRunStatus, resolvedActiveRun]);
 
-  async function sendPrompt(rawText: string, explicitContext?: AiChatContext | null) {
-    const text = rawText.trim();
+  async function sendPrompt(
+    rawText: string,
+    explicitContext?: AiChatContext | null,
+    explicitAttachment?: BookingAttachment | null,
+  ) {
+    const activeAttachment = explicitAttachment !== undefined ? explicitAttachment : bookingAttachment;
+    const rawTrimmed = rawText.trim();
+    const text = rawTrimmed || (activeAttachment ? DEFAULT_BOOKING_ATTACHMENT_PROMPT : "");
     if (!text || !resolvedConfigured || streamingRef.current || privateRun) return;
     const activeCtx =
       explicitContext !== undefined ? explicitContext : props.mode === "trip" ? (props.chatContext ?? null) : null;
     const withContext = activeCtx ? `${buildContextPrefix(activeCtx)}${text}` : text;
     const bounded = withContext.slice(0, MAX_CHAT_MESSAGE_CHARS);
+    const displayContent = activeAttachment
+      ? clampChatContent(`${bounded}\n${formatAttachmentMarker(activeAttachment)}`)
+      : bounded;
     if (props.mode === "trip" && activeCtx) {
       props.onClearContext?.();
     }
 
+    if (explicitAttachment === undefined) {
+      setBookingAttachment(null);
+    }
+    setAttachMenuOpen(false);
+    setPastePanelOpen(false);
+    setAttachmentError(null);
     setInput("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
     setErrorState(null);
@@ -844,7 +946,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
       const optimisticUser: TripChatMessageDTO = {
         id: optimisticId,
         role: "user",
-        content: bounded,
+        content: displayContent,
         metadata: null,
         createdAt: nowIso(),
       };
@@ -854,7 +956,10 @@ export function AiChatPanel(props: AiChatPanelProps) {
 
       const res = await streamAiChat(
         `/api/trips/${props.tripId}/chat`,
-        { message: bounded },
+        {
+          message: bounded,
+          ...(activeAttachment ? { bookingAttachment: activeAttachment } : {}),
+        },
         {
           signal: controller.signal,
           onEvent: (event) => applyTripStreamEvent(event, turn),
@@ -877,7 +982,8 @@ export function AiChatPanel(props: AiChatPanelProps) {
         setStreamingText("");
         setLiveReceipts([]);
         setLiveProposal(null);
-        setInput((prev) => (prev.trim() ? prev : text));
+        setInput((prev) => (prev.trim() ? prev : rawTrimmed));
+        if (activeAttachment) setBookingAttachment(activeAttachment);
         requestAnimationFrame(() => resizeTextarea());
         setConflictNotice("The AI Planner is already working on this trip — your message was kept in the box below.");
         const state = await reloadTripChatState(false);
@@ -894,7 +1000,11 @@ export function AiChatPanel(props: AiChatPanelProps) {
         }
         setSelfActiveRun({ tripId: props.tripId, value: null });
         props.onActiveRunChange?.(null);
-        setErrorState({ message: res.message, retryPrompt: bounded });
+        setErrorState({
+          message: res.message,
+          retryPrompt: bounded,
+          ...(activeAttachment ? { retryAttachment: activeAttachment } : {}),
+        });
       } else if (turn.gotCancelled || isCancelledRef.current) {
         // Explicit Stop already handled cancel & state cleanup cleanly.
       } else if (!turn.gotDone && (res.ok || !res.aborted) && hasPartial) {
@@ -917,6 +1027,13 @@ export function AiChatPanel(props: AiChatPanelProps) {
         ]);
       } else if (turn.gotError && !hasPartial) {
         commitTripMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+        if (activeAttachment) {
+          setErrorState({
+            message: "Something went wrong talking to the AI planner. Try again.",
+            retryPrompt: bounded,
+            retryAttachment: activeAttachment,
+          });
+        }
       }
 
       setStreamingText("");
@@ -931,7 +1048,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
     const previousMessages = props.messages;
     const nextMessages: Array<{ role: "user" | "assistant"; content: string }> = [
       ...previousMessages,
-      { role: "user", content: bounded },
+      { role: "user", content: displayContent },
     ];
     props.onMessagesChange(nextMessages);
 
@@ -946,12 +1063,13 @@ export function AiChatPanel(props: AiChatPanelProps) {
     const res = await streamAiChat(
       "/api/ai/chat/draft",
       {
-        messages: nextMessages
+        messages: [...previousMessages, { role: "user" as const, content: bounded }]
           .slice(-MAX_DRAFT_CHAT_MESSAGES)
           .map((m) => ({ role: m.role, content: clampChatContent(m.content) })),
         draftTrip: sanitizeDraftTrip(props.draftTrip),
         draftItems: props.draftItems.slice(0, MAX_DRAFT_ITEMS),
         ...(props.draftSnapshot ? { draftSnapshot: props.draftSnapshot } : {}),
+        ...(activeAttachment ? { bookingAttachment: activeAttachment } : {}),
       },
       {
         signal: controller.signal,
@@ -1013,7 +1131,11 @@ export function AiChatPanel(props: AiChatPanelProps) {
             currentRunIdRef.current = null;
             attachedRunIdRef.current = null;
             props.onActiveRunChange?.(null);
-            setErrorState({ message: event.message, retryPrompt: bounded });
+            setErrorState({
+              message: event.message,
+              retryPrompt: bounded,
+              ...(activeAttachment ? { retryAttachment: activeAttachment } : {}),
+            });
           }
         },
       },
@@ -1033,7 +1155,8 @@ export function AiChatPanel(props: AiChatPanelProps) {
       props.onMessagesChange(previousMessages);
       setStreamingText("");
       setLiveProposal(null);
-      setInput((prev) => (prev.trim() ? prev : text));
+      setInput((prev) => (prev.trim() ? prev : rawTrimmed));
+      if (activeAttachment) setBookingAttachment(activeAttachment);
       requestAnimationFrame(() => resizeTextarea());
       setConflictNotice("The AI Planner is already working on your draft — your message was kept in the box below.");
       const state = await reloadDraftStateFromServer();
@@ -1047,7 +1170,11 @@ export function AiChatPanel(props: AiChatPanelProps) {
     if (!res.ok && !res.aborted) {
       if (!hasPartial) props.onMessagesChange(previousMessages);
       props.onActiveRunChange?.(null);
-      setErrorState({ message: res.message, retryPrompt: bounded });
+      setErrorState({
+        message: res.message,
+        retryPrompt: bounded,
+        ...(activeAttachment ? { retryAttachment: activeAttachment } : {}),
+      });
     } else if (draftTurn.gotCancelled || isCancelledRef.current) {
       // Explicit Stop already handled cancel & state cleanup cleanly.
     } else if (!draftTurn.gotDone && (res.ok || !res.aborted) && hasPartial) {
@@ -1101,7 +1228,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      if (!streaming && resolvedConfigured && input.trim()) {
+      if (!streaming && resolvedConfigured && !parsingPdf && (input.trim() || bookingAttachment)) {
         void sendPrompt(input);
       }
     }
@@ -1534,7 +1661,8 @@ export function AiChatPanel(props: AiChatPanelProps) {
                   variant="outline"
                   onClick={() => {
                     const prompt = errorState.retryPrompt!;
-                    void sendPrompt(prompt);
+                    const att = errorState.retryAttachment ?? null;
+                    void sendPrompt(prompt, undefined, att);
                   }}
                 >
                   Retry
@@ -1603,18 +1731,167 @@ export function AiChatPanel(props: AiChatPanelProps) {
           </Banner>
         ) : null}
 
-        {resolvedConfigured && resolvedGmailStatus === "connected" ? (
+        {resolvedConfigured ? (
           <div className={styles.gmailActionRow}>
-            <button
-              type="button"
-              className={cx(styles.chip, styles.scanGmailBtn)}
-              disabled={streaming || Boolean(privateRun)}
-              onClick={() => void sendPrompt(scanGmailPrompt)}
-              data-scan-gmail
-            >
-              <MailIcon />
-              <span>Scan Gmail</span>
-            </button>
+            {resolvedGmailStatus === "connected" ? (
+              <button
+                type="button"
+                className={cx(styles.chip, styles.scanGmailBtn)}
+                disabled={streaming || Boolean(privateRun)}
+                onClick={() => void sendPrompt(scanGmailPrompt)}
+                data-scan-gmail
+              >
+                <MailIcon />
+                <span>Scan Gmail</span>
+              </button>
+            ) : null}
+
+            <div ref={attachWrapRef} className={styles.attachWrap}>
+              <button
+                ref={attachBtnRef}
+                type="button"
+                className={cx(styles.chip, styles.scanGmailBtn)}
+                disabled={streaming || Boolean(privateRun) || parsingPdf}
+                aria-expanded={attachMenuOpen}
+                aria-controls={attachMenuOpen ? attachMenuId : undefined}
+                onClick={() => setAttachMenuOpen((v) => !v)}
+                data-attach-booking
+              >
+                <NoteIcon />
+                <span>{parsingPdf ? "Reading PDF…" : "Attach booking"}</span>
+              </button>
+              <input
+                ref={pdfInputRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                className="visually-hidden"
+                data-booking-pdf-input
+                onChange={(e) => void handlePdfFileChange(e)}
+              />
+              {attachMenuOpen ? (
+                <div
+                  id={attachMenuId}
+                  className={styles.attachMenu}
+                  role="menu"
+                  aria-label="Attach booking confirmation"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.attachMenuItem}
+                    data-attach-booking-pdf
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      setPastePanelOpen(false);
+                      setAttachmentError(null);
+                      pdfInputRef.current?.click();
+                    }}
+                  >
+                    Upload PDF (≤ 2 MB)
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.attachMenuItem}
+                    data-attach-booking-text
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      setAttachmentError(null);
+                      setPastePanelOpen(true);
+                      requestAnimationFrame(() => pasteTextareaRef.current?.focus());
+                    }}
+                  >
+                    Paste confirmation text
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {attachmentError ? (
+          <Banner tone="danger" role="alert" className={styles.errorBanner} data-booking-attachment-error>
+            <p className={styles.errorText}>{attachmentError}</p>
+            <div className="cluster">
+              <Button variant="quiet" onClick={() => setAttachmentError(null)}>
+                Dismiss
+              </Button>
+            </div>
+          </Banner>
+        ) : null}
+
+        {pastePanelOpen ? (
+          <div
+            className={styles.pastePanel}
+            data-paste-booking-panel
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setPastePanelOpen(false);
+                attachBtnRef.current?.focus();
+              }
+            }}
+          >
+            <label htmlFor={pasteInputId} className={styles.pasteLabel}>
+              Paste booking confirmation text
+            </label>
+            <textarea
+              ref={pasteTextareaRef}
+              id={pasteInputId}
+              className={styles.pasteTextarea}
+              rows={4}
+              maxLength={MAX_BOOKING_TEXT_CHARS}
+              value={pasteDraft}
+              onChange={(e) => setPasteDraft(e.target.value)}
+              placeholder="Paste flight, hotel, or reservation confirmation text…"
+              data-paste-booking-textarea
+            />
+            <div className={styles.pasteActions}>
+              <Button
+                type="button"
+                variant="quiet"
+                onClick={() => {
+                  setPastePanelOpen(false);
+                  attachBtnRef.current?.focus();
+                }}
+                data-paste-booking-cancel
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="fill"
+                disabled={!pasteDraft.trim()}
+                onClick={handleAttachPastedText}
+                data-paste-booking-attach
+              >
+                Attach text
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {bookingAttachment ? (
+          <div className={styles.attachmentChipRow}>
+            <span className={styles.attachmentChip} data-booking-attachment-chip>
+              <NoteIcon />
+              <span className={styles.attachmentChipText}>
+                {bookingAttachment.kind === "pdf" ? `PDF: ${bookingAttachment.label}` : bookingAttachment.label}
+              </span>
+              <button
+                type="button"
+                className={styles.attachmentRemove}
+                aria-label={`Remove ${bookingAttachment.kind === "pdf" ? bookingAttachment.label : "pasted confirmation"}`}
+                data-booking-attachment-clear
+                onClick={() => {
+                  setBookingAttachment(null);
+                  requestAnimationFrame(() => textareaRef.current?.focus());
+                }}
+              >
+                ×
+              </button>
+            </span>
           </div>
         ) : null}
 
@@ -1677,7 +1954,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
               type="submit"
               variant="fill"
               className={styles.sendBtn}
-              disabled={composerDisabled || !input.trim()}
+              disabled={composerDisabled || parsingPdf || (!input.trim() && !bookingAttachment)}
             >
               Send
             </Button>

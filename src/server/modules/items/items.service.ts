@@ -8,9 +8,11 @@ import { requireTripEditor, requireTripRead } from "@/server/auth/access";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
 import type { PlanItemDTO } from "@/shared/dto";
 import { mergeItemFields } from "@/shared/fields";
+import { PAID_AMOUNT_PATTERN, trimAmount } from "@/shared/money";
 import {
   itemInputSchema,
   toFieldErrors,
+  type ItemBookingInput,
   type ItemFieldsPatch,
   type ItemInput,
   type ItemReview,
@@ -228,16 +230,16 @@ export async function updateItemNotes(
 }
 
 /**
- * BOOK-3, BOOK-4: from a booking list, mark an event Booked (which clears its book-by date), or set,
- * change or clear the book-by date. A flight can be Booked only with its FLIGHT-2 fields. Same owner,
- * version and trip-version rules as a full edit; only the booking pilot counts apply.
+ * BOOK-3, BOOK-4, BOOK-8: from a booking list, mark an event Booked (which clears its book-by date
+ * and can atomically confirm confirmation #, quote price, and paid status), restore via Undo, or set/
+ * change/clear the book-by date. A flight can be Booked only with its FLIGHT-2 fields.
  */
 export async function updateItemBooking(
   db: Kysely<DB>,
   actor: Actor,
   tripId: string,
   itemId: string,
-  body: { bookingStatus: "needs_booking" | "booked"; bookingDueDate: string | null; expectedVersion: number },
+  body: ItemBookingInput,
   now = new Date(),
 ): Promise<PlanItemDTO> {
   let before: PlanItemRow | null = null;
@@ -255,6 +257,93 @@ export async function updateItemBooking(
         },
       ]);
     }
+
+    const extra: repo.BookingUpdateExtra = {};
+    const today = dateInZone(trip.time_zone, now.getTime());
+
+    if (body.bookingStatus === "booked") {
+      if (body.confirmationRef !== undefined) {
+        extra.confirmation_ref = body.confirmationRef;
+      }
+      if (body.plannedPrice !== undefined) {
+        if (body.plannedPrice === null) {
+          extra.planned_amount = null;
+          extra.planned_currency = null;
+          extra.price_label = null;
+          extra.price_source = null;
+        } else {
+          extra.planned_amount = body.plannedPrice.amount;
+          extra.planned_currency = body.plannedPrice.currency;
+          extra.price_label = body.plannedPrice.label ?? "quote";
+          extra.price_source = "owner";
+        }
+      }
+      if (body.recordPaid === true) {
+        if (current.paid_amount !== null) {
+          throw invalid([
+            {
+              path: "recordPaid",
+              code: "invalid",
+              message: "This item already has a recorded payment.",
+            },
+          ]);
+        }
+        const effectivePrice =
+          body.plannedPrice !== undefined
+            ? body.plannedPrice
+            : current.planned_amount !== null && current.planned_currency !== null
+              ? { amount: current.planned_amount, currency: current.planned_currency }
+              : null;
+        if (!effectivePrice) {
+          throw invalid([
+            {
+              path: "recordPaid",
+              code: "invalid",
+              message: "Recording as paid requires a planned price.",
+            },
+          ]);
+        }
+        const paidAmt = trimAmount(effectivePrice.amount);
+        if (!PAID_AMOUNT_PATTERN.test(paidAmt)) {
+          throw invalid([
+            {
+              path: "recordPaid",
+              code: "invalid",
+              message: "Paid amount must have at most 12 integer digits and 2 decimal places.",
+            },
+          ]);
+        }
+        extra.paid_amount = paidAmt;
+        extra.paid_currency = effectivePrice.currency;
+        extra.paid_date = today;
+      }
+    } else if (body.restoreSnapshot !== undefined) {
+      const snap = body.restoreSnapshot;
+      if (snap.confirmationRef !== undefined) {
+        extra.confirmation_ref = snap.confirmationRef;
+      }
+      if (snap.plannedPrice === null) {
+        extra.planned_amount = null;
+        extra.planned_currency = null;
+        extra.price_label = null;
+        extra.price_source = null;
+      } else {
+        extra.planned_amount = snap.plannedPrice.amount;
+        extra.planned_currency = snap.plannedPrice.currency;
+        extra.price_label = snap.plannedPrice.label;
+        extra.price_source = snap.priceSource ?? "owner";
+      }
+      if (snap.paidPrice === null) {
+        extra.paid_amount = null;
+        extra.paid_currency = null;
+        extra.paid_date = null;
+      } else {
+        extra.paid_amount = snap.paidPrice.amount;
+        extra.paid_currency = snap.paidPrice.currency;
+        extra.paid_date = snap.paidPrice.paidDate;
+      }
+    }
+
     before = current;
     const row = await repo.updateBooking(
       tx,
@@ -262,6 +351,7 @@ export async function updateItemBooking(
       body.expectedVersion,
       body.bookingStatus,
       body.bookingStatus === "needs_booking" ? body.bookingDueDate : null,
+      extra,
     );
     if (!row) throw conflict();
     await bumpTripVersion(tx, trip.id);
@@ -269,6 +359,28 @@ export async function updateItemBooking(
   });
   await countUsage(db, bookingUsage(before as PlanItemRow | null, saved));
   return saved;
+}
+
+/**
+ * BOOK-8: atomically clears past-due book-by dates (`booking_due_date < today`) on all live
+ * `needs_booking` items for a trip.
+ */
+export async function clearOverdueBookingDueDates(
+  db: Kysely<DB>,
+  actor: Actor,
+  tripId: string,
+  now = new Date(),
+): Promise<{ cleared: Array<{ itemId: string; previousDueDate: string; version: number }> }> {
+  return db.transaction().execute(async (tx) => {
+    const { trip } = await requireTripEditor(tx, actor, tripId, true);
+    await repo.purgeExpired(tx, trip.id);
+    const today = dateInZone(trip.time_zone, now.getTime());
+    const cleared = await repo.clearOverdueDueDates(tx, trip.id, today);
+    if (cleared.length > 0) {
+      await bumpTripVersion(tx, trip.id);
+    }
+    return { cleared };
+  });
 }
 
 /** TRIP-8: immediate soft delete; restorable for 10 minutes. */

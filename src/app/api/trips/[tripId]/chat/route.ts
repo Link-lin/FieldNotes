@@ -12,7 +12,15 @@ export const GET = route<{ tripId: string }>({}, ({ db, actor, params }) => getT
 export const POST = route<{ tripId: string }, typeof tripChatPostSchema>(
   { body: tripChatPostSchema },
   async ({ db, actor, params, body, req }) => {
-    const { runId } = await startBackgroundTripChatTurn(db, actor, params.tripId, body.message, later);
+    const { runId } = await startBackgroundTripChatTurn(
+      db,
+      actor,
+      params.tripId,
+      body.message,
+      later,
+      undefined,
+      body.bookingAttachment,
+    );
     return sseResponse((streamSignal) => subscribeToAiRun(runId, streamSignal, actor.userId), req.signal);
   },
 );

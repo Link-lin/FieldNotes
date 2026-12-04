@@ -9,9 +9,9 @@ import { isUuid } from "@/server/core/http/request";
 import { errorTag } from "@/server/core/http/respond";
 import type { Later } from "@/server/core/later";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
-import type { ActiveAiRunDTO, AiStreamEvent } from "@/shared/ai-chat";
+import type { ActiveAiRunDTO, AiStreamEvent, BookingAttachment } from "@/shared/ai-chat";
 import * as chatRepo from "./chat.repository";
-import { runTripChatEngine, validateTripChatTurnStart } from "./chat.service";
+import { prepareBookingAttachment, runTripChatEngine, validateTripChatTurnStart } from "./chat.service";
 
 /*
  * Detached background AI planner run manager (CHAT-9):
@@ -470,9 +470,13 @@ export async function startBackgroundTripChatTurn(
   rawMessage: string,
   later?: Later,
   now = new Date(),
+  bookingAttachment?: BookingAttachment,
 ): Promise<{ runId: string }> {
   const config = await validateTripChatTurnStart(db, actor, tripId);
   await reconcileOrphanedAiRuns(db, tripId);
+
+  const prepared = bookingAttachment ? prepareBookingAttachment(rawMessage, bookingAttachment) : null;
+  const persistedMessage = prepared ? prepared.persistedUserMessage : rawMessage;
 
   const runId = randomUUID();
   const controller = new AbortController();
@@ -495,7 +499,7 @@ export async function startBackgroundTripChatTurn(
     receipts: [],
     proposals: [],
     gmailExpired: null,
-    gmailUsed: false,
+    gmailUsed: Boolean(prepared),
     terminalEvent: null,
     subscribers: new Set(),
   };
@@ -512,7 +516,7 @@ export async function startBackgroundTripChatTurn(
         tripId,
         userId: actor.userId,
         role: "user",
-        content: rawMessage,
+        content: persistedMessage,
         createdAt: now,
       });
       await tx
@@ -523,7 +527,7 @@ export async function startBackgroundTripChatTurn(
           user_id: actor.userId,
           user_message_id: userRow.id,
           status: "running",
-          gmail_used: false,
+          gmail_used: Boolean(prepared),
           started_at: now,
           updated_at: now,
         })
@@ -549,6 +553,12 @@ export async function startBackgroundTripChatTurn(
     config,
     signal: controller.signal,
     later,
+    ...(prepared
+      ? {
+          transientUserMessageOverride: prepared.transientPromptText,
+          uploadEvidence: prepared.uploadEvidence,
+        }
+      : {}),
   });
 
   void pumpRun(db, run, engine);

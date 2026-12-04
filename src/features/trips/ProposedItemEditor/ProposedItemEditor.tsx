@@ -27,8 +27,9 @@ type Props = {
   isBookedLocked?: boolean;
   /** Prevents changing the event type (e.g., flights or locked updates). */
   lockType?: boolean;
-  /** GMAIL-4: true when the underlying proposal op carries verified emailEvidence, allowing Booked and quote. */
+  /** GMAIL-4, BOOK-7: true when the underlying proposal op carries verified emailEvidence or uploadEvidence, allowing Booked and quote. */
   emailVerified?: boolean;
+  verifiedSource?: "email" | "upload";
   initialEmailVerifiedBooking?: EmailVerifiedBooking;
   /** GMAIL-8: allows checking "Also record as paid" for verified quote proposals on an existing trip. */
   canRecordPaid?: boolean;
@@ -55,6 +56,7 @@ export function ProposedItemEditor({
   isBookedLocked = false,
   lockType = false,
   emailVerified = false,
+  verifiedSource = "email",
   initialEmailVerifiedBooking,
   canRecordPaid = false,
   initialRecordPaid = false,
@@ -414,7 +416,9 @@ export function ProposedItemEditor({
                   onChange={(e) => setBookingStatus(e.target.value as "needs_booking" | "booked")}
                 >
                   <option value="needs_booking">Needs booking</option>
-                  <option value="booked">Booked (from email)</option>
+                  <option value="booked">
+                    {verifiedSource === "upload" ? "Booked (from booking)" : "Booked (from email)"}
+                  </option>
                 </select>
               )}
             </Field>
@@ -482,7 +486,11 @@ export function ProposedItemEditor({
                 >
                   <option value="not_required">Not required</option>
                   <option value="needs_booking">Needs booking</option>
-                  {emailVerified ? <option value="booked">Booked (from email)</option> : null}
+                  {emailVerified ? (
+                    <option value="booked">
+                      {verifiedSource === "upload" ? "Booked (from booking)" : "Booked (from email)"}
+                    </option>
+                  ) : null}
                 </select>
               )}
             </Field>

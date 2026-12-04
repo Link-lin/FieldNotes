@@ -1936,6 +1936,8 @@ export function TripPage({
               trip={trip}
               items={items}
               canEdit={canEdit}
+              recentCurrencies={data.recentCurrencies}
+              defaultCurrency={defaultCurrency}
               onOpen={(i) => panels.openEvent(i, { trigger: `[data-task-open="${i.id}"]` })}
             />
           ) : view === "ideas" ? (

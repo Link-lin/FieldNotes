@@ -600,4 +600,88 @@ describe("createTripSchema backwards compatibility & AI initial payloads (CHAT-1
     expect(next.draftItems).toHaveLength(1);
     expect(next.draftItems[0]?.item.title).toBe("Fushimi Inari Dawn Walk");
   });
+
+  it("validates bookingAttachmentSchema, uploadEvidenceSchema, and hasVerifiedBookingEvidence (BOOK-7)", async () => {
+    const {
+      bookingAttachmentSchema,
+      uploadEvidenceSchema,
+      hasVerifiedBookingEvidence,
+      addItemOpSchema,
+      tripChatPostSchema,
+    } = await import("@/shared/ai-chat");
+    const { itemBookingSchema } = await import("@/shared/schemas");
+
+    expect(bookingAttachmentSchema.parse({ kind: "pdf", label: "  Ticket.pdf ", text: "  ANA NH7  " })).toEqual({
+      kind: "pdf",
+      label: "Ticket.pdf",
+      text: "ANA NH7",
+    });
+    expect(bookingAttachmentSchema.safeParse({ kind: "pdf", label: "", text: "x" }).success).toBe(false);
+    expect(bookingAttachmentSchema.safeParse({ kind: "text", label: "x", text: "a".repeat(24_001) }).success).toBe(
+      false,
+    );
+
+    expect(
+      tripChatPostSchema.safeParse({
+        message: "",
+        bookingAttachment: { kind: "text", label: "Pasted confirmation", text: "Hotel Okura" },
+      }).success,
+    ).toBe(true);
+    expect(tripChatPostSchema.safeParse({ message: "" }).success).toBe(false);
+
+    const uploadEv = uploadEvidenceSchema.parse({ kind: "pdf", label: "Okura.pdf" });
+    expect(hasVerifiedBookingEvidence({ uploadEvidence: uploadEv })).toBe(true);
+    expect(hasVerifiedBookingEvidence({})).toBe(false);
+
+    expect(
+      addItemOpSchema.safeParse({
+        opId: "op-up",
+        kind: "add_item",
+        status: "pending",
+        item: validActivity,
+        uploadEvidence: uploadEv,
+        emailVerifiedBooking: { bookingStatus: "booked", priceLabel: "quote", confirmationRef: "OK-1" },
+      }).success,
+    ).toBe(true);
+
+    // Rejects specifying both emailEvidence and uploadEvidence on the same op
+    expect(
+      addItemOpSchema.safeParse({
+        opId: "op-both",
+        kind: "add_item",
+        status: "pending",
+        item: validActivity,
+        uploadEvidence: uploadEv,
+        emailEvidence: { messageId: "m1", subject: "s", sender: "a@b.com", date: "2026-01-01" },
+      }).success,
+    ).toBe(false);
+
+    // itemBookingSchema quick-confirm & Undo snapshot validation
+    expect(
+      itemBookingSchema.safeParse({
+        bookingStatus: "booked",
+        bookingDueDate: null,
+        expectedVersion: 1,
+        confirmationRef: "CONF-1",
+        plannedPrice: { amount: "120", currency: "USD", label: "quote" },
+        recordPaid: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      itemBookingSchema.safeParse({
+        bookingStatus: "needs_booking",
+        bookingDueDate: "2026-10-01",
+        expectedVersion: 1,
+        confirmationRef: "CONF-1",
+      }).success,
+    ).toBe(false);
+    expect(
+      itemBookingSchema.safeParse({
+        bookingStatus: "booked",
+        bookingDueDate: null,
+        expectedVersion: 1,
+        restoreSnapshot: { confirmationRef: null, plannedPrice: null, paidPrice: null },
+      }).success,
+    ).toBe(false);
+  });
 });

@@ -168,7 +168,7 @@ function dispositionFilename(headers: GmailHeader[] | undefined): string {
 const FILENAME_PASSPORT_RE =
   /(?<![A-Za-z0-9])passport(?:[\s_]*(?:no\.?|number|#))?[\s_]*[:#_ -]?\s*(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{6,12}(?![A-Za-z0-9])/gi;
 
-function scrubPdfFilename(raw: string): string {
+export function scrubPdfFilename(raw: string): string {
   const cleaned = raw
     .replace(/[\u0000-\u001f\u007f]+/g, " ")
     .replace(/\s+/g, " ")

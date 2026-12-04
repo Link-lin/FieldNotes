@@ -18,7 +18,7 @@ import {
   type PersistedNewTripDraft,
 } from "@/shared/ai-chat";
 import { trimAmount } from "@/shared/money";
-import { runDraftChatEngine, validateDraftChatTurnStart } from "./chat.service";
+import { prepareBookingAttachment, runDraftChatEngine, validateDraftChatTurnStart } from "./chat.service";
 import * as draftRepo from "./draft.repository";
 import { AI_RUN_FINISH_CACHE_MS, AI_RUN_MAX_DURATION_MS } from "./run-manager";
 
@@ -520,6 +520,20 @@ async function pumpDraftRun(
  * Persists the user's draft snapshot + messages and `draft_ai_runs` row atomically,
  * throwing `409 ai_run_in_progress` if a draft run is already active for this user.
  */
+function replaceLastUserMessage(
+  messages: Array<{ role: "user" | "assistant"; content: string }>,
+  content: string,
+): Array<{ role: "user" | "assistant"; content: string }> {
+  const next = [...messages];
+  for (let i = next.length - 1; i >= 0; i -= 1) {
+    if (next[i]!.role === "user") {
+      next[i] = { role: "user", content };
+      return next;
+    }
+  }
+  return next;
+}
+
 export async function startOrStreamDraftChatTurn(
   db: Kysely<DB>,
   actor: Actor,
@@ -528,6 +542,23 @@ export async function startOrStreamDraftChatTurn(
 ): Promise<{ runId: string }> {
   const config = validateDraftChatTurnStart(actor);
   await reconcileOrphanedDraftRuns(db, actor.userId);
+
+  const lastUserMsg = [...body.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+  const prepared = body.bookingAttachment ? prepareBookingAttachment(lastUserMsg, body.bookingAttachment) : null;
+  const sanitizedBody: DraftChatRequest = prepared
+    ? {
+        ...body,
+        messages: replaceLastUserMessage(body.messages, prepared.persistedUserMessage),
+        ...(body.draftSnapshot
+          ? {
+              draftSnapshot: {
+                ...body.draftSnapshot,
+                messages: replaceLastUserMessage(body.draftSnapshot.messages, prepared.persistedUserMessage),
+              },
+            }
+          : {}),
+      }
+    : body;
 
   const runId = randomUUID();
   const controller = new AbortController();
@@ -548,7 +579,7 @@ export async function startOrStreamDraftChatTurn(
     accumulatedText: "",
     proposals: [],
     gmailExpired: null,
-    gmailUsed: false,
+    gmailUsed: Boolean(prepared),
     terminalEvent: null,
     subscribers: new Set(),
   };
@@ -566,7 +597,7 @@ export async function startOrStreamDraftChatTurn(
           id: runId,
           user_id: actor.userId,
           status: "running",
-          gmail_used: false,
+          gmail_used: Boolean(prepared),
           started_at: now,
           updated_at: now,
         })
@@ -574,10 +605,11 @@ export async function startOrStreamDraftChatTurn(
 
       const existingRow = await draftRepo.findUserTripDraftForUpdate(tx, actor.userId);
       const existingDraft = existingRow ? draftRepo.parsePersistedDraft(existingRow.state_json) : null;
-      const snapshot = buildInitialDraftSnapshot(body, existingDraft);
+      const snapshot = buildInitialDraftSnapshot(sanitizedBody, existingDraft);
       await draftRepo.upsertUserTripDraft(tx, {
         userId: actor.userId,
         state: snapshot,
+        gmailUsed: Boolean(prepared),
         now,
       });
       return snapshot;
@@ -594,9 +626,15 @@ export async function startOrStreamDraftChatTurn(
   const engine = runDraftChatEngine({
     db,
     actor,
-    body,
+    body: sanitizedBody,
     config,
     signal: controller.signal,
+    ...(prepared
+      ? {
+          transientUserMessageOverride: prepared.transientPromptText,
+          uploadEvidence: prepared.uploadEvidence,
+        }
+      : {}),
   });
 
   void pumpDraftRun(db, run, engine, initialSnapshot);

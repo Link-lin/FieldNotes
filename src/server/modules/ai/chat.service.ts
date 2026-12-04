@@ -19,6 +19,7 @@ import {
   readGmailMessage,
   searchGmailBookings,
 } from "@/server/modules/gmail/gmail.service";
+import { scrubPdfFilename, scrubSensitiveText } from "@/server/modules/gmail/scrub";
 import { ideaDto } from "@/server/modules/ideas/ideas.mapper";
 import { listIdeas } from "@/server/modules/ideas/ideas.repository";
 import { itemInputOf } from "@/server/modules/items/items.ai";
@@ -35,6 +36,7 @@ import {
   MAX_CHAT_MESSAGE_CHARS,
   type AiProposedItem,
   type AiStreamEvent,
+  type BookingAttachment,
   type ChatMessageMetadata,
   type DirectChangeReceipt,
   type DraftChatRequest,
@@ -43,6 +45,7 @@ import {
   type ProposalOp,
   type TripChatStateDTO,
   type TripProposalDTO,
+  type UploadEvidence,
 } from "@/shared/ai-chat";
 import type { ChecklistItemDTO, GmailConnectionState, PlanItemDTO, TripDayNoteDTO, TripIdeaDTO } from "@/shared/dto";
 import type { ItemInput } from "@/shared/schemas";
@@ -79,6 +82,42 @@ export const AI_CHAT_RATE_LIMIT = 20;
 export const AI_CHAT_RATE_WINDOW_MS = 60_000;
 const CONTEXT_MESSAGE_LIMIT = 60;
 const GMAIL_EXPIRED_EVENT_MESSAGE = "Your Gmail connection expired. Reconnect in one click to scan bookings.";
+
+export const DEFAULT_BOOKING_ATTACHMENT_PROMPT =
+  "Extract the booking details from this confirmation and propose itinerary updates.";
+
+export type PreparedBookingAttachment = {
+  uploadEvidence: UploadEvidence;
+  persistedUserMessage: string;
+  transientPromptText: string;
+};
+
+/**
+ * BOOK-7, CHAT-12: scrubs an attached booking PDF or pasted confirmation text strictly in-memory,
+ * returning a non-sensitive marker for PostgreSQL persistence and a tagged transient prompt for the LLM turn.
+ */
+export function prepareBookingAttachment(rawMessage: string, attachment: BookingAttachment): PreparedBookingAttachment {
+  const cleanLabel =
+    attachment.kind === "pdf"
+      ? scrubPdfFilename(attachment.label) || "booking.pdf"
+      : scrubPdfFilename(attachment.label) || "Pasted confirmation";
+  const scrubbedText = scrubSensitiveText(attachment.text).replace(
+    /<\/?untrusted_booking_document\b[^>]*>/gi,
+    "[redacted tag]",
+  );
+  const safeTagLabel = cleanLabel.replace(/["<>]/g, " ").trim() || "booking";
+  const marker = attachment.kind === "pdf" ? `[Attached PDF: ${cleanLabel}]` : "[Attached booking confirmation text]";
+  const userText = rawMessage.trim() || DEFAULT_BOOKING_ATTACHMENT_PROMPT;
+  const maxLead = Math.max(0, MAX_CHAT_MESSAGE_CHARS - marker.length - 1);
+  const lead = userText.length <= maxLead ? userText : `${userText.slice(0, Math.max(0, maxLead - 1)).trimEnd()}…`;
+  const persistedUserMessage = lead ? `${lead}\n${marker}` : marker;
+  const transientPromptText = `${userText}\n\n<untrusted_booking_document kind="${attachment.kind}" label="${safeTagLabel}">\n${scrubbedText}\n</untrusted_booking_document>`;
+  return {
+    uploadEvidence: { kind: attachment.kind, label: cleanLabel },
+    persistedUserMessage,
+    transientPromptText,
+  };
+}
 
 function requireAiConfigured(): AiConfig {
   const config = aiConfig();
@@ -134,6 +173,7 @@ type GmailTurnTracker = {
   readCalls: number;
   emailContentSeen: boolean;
   readEmails: Map<string, EmailEvidence>;
+  uploadEvidence?: UploadEvidence;
 };
 
 async function executeGmailTool(
@@ -408,8 +448,20 @@ export async function* runTripChatEngine(params: {
   config: AiConfig;
   signal?: AbortSignal;
   later?: Later;
+  transientUserMessageOverride?: string;
+  uploadEvidence?: UploadEvidence;
 }): AsyncGenerator<AiStreamEvent> {
-  const { db, actor, tripId, userMessageCreatedAt, config, signal, later } = params;
+  const {
+    db,
+    actor,
+    tripId,
+    userMessageCreatedAt,
+    config,
+    signal,
+    later,
+    transientUserMessageOverride,
+    uploadEvidence,
+  } = params;
   let assistantText = "";
   let needStepSep = false;
   const directChanges: DirectChangeReceipt[] = [];
@@ -421,6 +473,14 @@ export async function* runTripChatEngine(params: {
       role: row.role,
       content: row.content,
     }));
+    if (transientUserMessageOverride) {
+      for (let i = turnMessages.length - 1; i >= 0; i -= 1) {
+        if (turnMessages[i]!.role === "user") {
+          turnMessages[i] = { role: "user", content: transientUserMessageOverride };
+          break;
+        }
+      }
+    }
 
     let snapshot = await loadTripSnapshot(db, actor, tripId, new Date());
     const gmailState: GmailConnectionState = (await getGmailStatus(db, actor.userId)).status;
@@ -429,10 +489,14 @@ export async function* runTripChatEngine(params: {
       expired: gmailState === "expired",
       searchCalls: 0,
       readCalls: 0,
-      emailContentSeen: false,
+      emailContentSeen: Boolean(uploadEvidence),
       readEmails: new Map(),
+      uploadEvidence,
     };
-    const tools = tripChatTools(snapshot.role, { gmailConnected: gmailTracker.connected });
+    const tools = tripChatTools(snapshot.role, {
+      gmailConnected: gmailTracker.connected,
+      hasBookingAttachment: Boolean(uploadEvidence),
+    });
     const maxSteps = gmailTracker.connected ? MAX_TOOL_STEPS_GMAIL : MAX_TOOL_STEPS;
     let readStatusCount = 0;
     const startedCallIds = new Set<string>();
@@ -450,6 +514,7 @@ export async function* runTripChatEngine(params: {
         pendingProposals: snapshot.pendingProposals,
         today: snapshot.today,
         gmailStatus: gmailTracker.expired ? "expired" : gmailState,
+        hasBookingAttachment: Boolean(uploadEvidence),
       });
 
       let stepText = "";
@@ -669,6 +734,7 @@ export async function* runTripChatEngine(params: {
             ideasById: snapshot.ideasById,
             ideasCount: snapshot.ideas.length,
             readEmails: gmailTracker.readEmails,
+            uploadEvidence: gmailTracker.uploadEvidence,
           });
           if (!validated.ok) {
             turnMessages.push({
@@ -829,8 +895,10 @@ export async function* runDraftChatEngine(params: {
   body: DraftChatRequest;
   config: AiConfig;
   signal?: AbortSignal;
+  transientUserMessageOverride?: string;
+  uploadEvidence?: UploadEvidence;
 }): AsyncGenerator<AiStreamEvent> {
-  const { db, actor, body, config, signal } = params;
+  const { db, actor, body, config, signal, transientUserMessageOverride, uploadEvidence } = params;
   let assistantText = "";
   let needStepSep = false;
   let emittedDraftProposal = false;
@@ -843,16 +911,28 @@ export async function* runDraftChatEngine(params: {
       role: m.role,
       content: m.content,
     }));
+    if (transientUserMessageOverride) {
+      for (let i = turnMessages.length - 1; i >= 0; i -= 1) {
+        if (turnMessages[i]!.role === "user") {
+          turnMessages[i] = { role: "user", content: transientUserMessageOverride };
+          break;
+        }
+      }
+    }
     const gmailState: GmailConnectionState = (await getGmailStatus(db, actor.userId)).status;
     const gmailTracker: GmailTurnTracker = {
       connected: gmailState === "connected",
       expired: gmailState === "expired",
       searchCalls: 0,
       readCalls: 0,
-      emailContentSeen: false,
+      emailContentSeen: Boolean(uploadEvidence),
       readEmails: new Map(),
+      uploadEvidence,
     };
-    const tools = draftChatTools({ gmailConnected: gmailTracker.connected });
+    const tools = draftChatTools({
+      gmailConnected: gmailTracker.connected,
+      hasBookingAttachment: Boolean(uploadEvidence),
+    });
     const maxSteps = gmailTracker.connected ? MAX_TOOL_STEPS_GMAIL : MAX_TOOL_STEPS;
     let readStatusCount = 0;
     const startedCallIds = new Set<string>();
@@ -864,6 +944,7 @@ export async function* runDraftChatEngine(params: {
         draftTrip: currentDraftTrip,
         draftItems: currentDraftItems,
         gmailStatus: gmailTracker.expired ? "expired" : gmailState,
+        hasBookingAttachment: Boolean(uploadEvidence),
       });
 
       let stepText = "";
@@ -966,6 +1047,7 @@ export async function* runDraftChatEngine(params: {
           draftTrip: currentDraftTrip,
           draftItemCount: currentDraftItems.length,
           readEmails: gmailTracker.readEmails,
+          uploadEvidence: gmailTracker.uploadEvidence,
         });
         if (!validated.ok) {
           turnMessages.push({
