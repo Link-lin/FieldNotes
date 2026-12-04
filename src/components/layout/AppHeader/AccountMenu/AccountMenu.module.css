@@ -15,3 +15,9 @@
   color: var(--on-ink);
 }
 .email { overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .avatar {
+    width: var(--tap);
+    height: var(--tap);
+  }
+}

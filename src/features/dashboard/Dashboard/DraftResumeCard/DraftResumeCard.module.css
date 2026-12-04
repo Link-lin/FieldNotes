@@ -50,4 +50,10 @@
   padding-block: var(--space-1);
 }
 .metaLink:hover { border-bottom-color: var(--accent-ink); }
-@media (pointer: coarse) { .titleLink, .metaLink { }
+@media (pointer: coarse) {
+  .titleLink, .metaLink {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}

@@ -77,4 +77,10 @@
   animation: var(--kf-panel-in) var(--dur-slow) var(--ease-out) both;
 }
 @media (max-width: 1060px) { .dock { display: none; } }
-@media (max-width: 600px) { .sheet { }
+@media (max-width: 600px) {
+  .sheet {
+    width: 100%;
+    border-left: 0;
+    box-shadow: none;
+  }
+}

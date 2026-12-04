@@ -195,7 +195,7 @@ src/
   server/
     core/               PostgreSQL/Kysely client, typed schema, env parsing, HTTP error & route wrappers
     auth/               Auth.js setup, session handling, per-trip authorization boundary (access.ts)
-    modules/<feature>/  Services, SQL repositories & DTO mappers (trips, items, covers, dashboard, account, places, invitations, checklist, ideas, gmail, ai, usage)
+    modules/<feature>/  Services, SQL repositories & DTO mappers (trips, items, covers, dashboard, account, places, invitations, checklist, ideas, reminders, gmail, ai, usage)
   data/                 Bundled place & airport datasets
 db/migrations/          Ordered PostgreSQL SQL migrations (0001 to 0023)
 scripts/                Dev runner, embedded DB, demo seed, reminders CLI, data builder & usage report

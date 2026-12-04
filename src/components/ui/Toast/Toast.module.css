@@ -31,10 +31,19 @@
   white-space: nowrap;
 }
 .toast button:focus-visible { outline-color: var(--on-ink); }
-@media (max-width: 560px) { .toast { }
+@media (max-width: 560px) {
+  .toast {
+    bottom: 92px;
+    border-radius: var(--radius-lg);
+  }
+}
 /* Never cover the /trips/new sticky footer or a mobile AI chat composer. */
 :global(body:has([data-new-trip-workspace])) .toast { bottom: 84px; }
-@media (min-width: 1061px) { :global(body:has([data-new-trip-workspace])) .toast { }
+@media (min-width: 1061px) {
+  :global(body:has([data-new-trip-workspace])) .toast {
+    right: calc(clamp(400px, 36vw, 440px) + var(--space-4));
+  }
+}
 @media (max-width: 1060px) {
   :global(body:has([data-chat-sheet])) .toast {
     top: calc(var(--space-10) + var(--space-6));

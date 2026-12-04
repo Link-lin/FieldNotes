@@ -105,8 +105,18 @@
     overflow: visible;
   }
 }
-@media (max-width: 1060px) { .grid { }
-@media (max-width: 600px) { .sectionNav { }
+@media (max-width: 1060px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-7);
+  }
+}
+@media (max-width: 600px) {
+  .sectionNav {
+    display: grid;
+    justify-content: stretch;
+  }
+}
 @media print {
   .wrap {
     display: block !important;

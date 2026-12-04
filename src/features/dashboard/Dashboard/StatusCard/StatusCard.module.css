@@ -66,4 +66,11 @@
   background: var(--accent-fill);
   opacity: 1;
 }
-@media (max-width: 1060px) { .card { }
+@media (max-width: 1060px) {
+  .card {
+    width: 100%;
+    background: var(--surface-raised);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

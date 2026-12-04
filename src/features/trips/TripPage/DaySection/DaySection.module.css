@@ -187,7 +187,12 @@
   overflow-wrap: anywhere;
 }
 .stayNight { color: var(--ink-3); }
-@media (min-width: 601px) { .stayNight::before { }
+@media (min-width: 601px) {
+  .stayNight::before {
+    content: "· ";
+    color: var(--ink-3);
+  }
+}
 .sub {
   margin: var(--day-panel-sub-mt) 0 var(--day-panel-sub-mb);
   font-size: var(--label-size);

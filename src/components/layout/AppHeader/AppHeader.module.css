@@ -31,7 +31,12 @@
   border-bottom-color: var(--ink);
 }
 /* Tighter on a one-screen page so the content gets the height. */
-@media (min-width: 1061px) and (min-height: 620px) { :global(body:has([data-one-screen])) .header { }
+@media (min-width: 1061px) and (min-height: 620px) {
+  :global(body:has([data-one-screen])) .header {
+    padding-top: 14px;
+    padding-bottom: 14px;
+  }
+}
 /* Phones: the logo already goes to the atlas. */
 @media (max-width: 600px) {
   .atlas { display: none; }

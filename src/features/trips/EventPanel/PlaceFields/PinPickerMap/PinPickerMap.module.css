@@ -50,4 +50,9 @@
   cursor: default;
   opacity: 0.7;
 }
-@media (pointer: coarse) { .markerBtn { }
+@media (pointer: coarse) {
+  .markerBtn {
+    width: var(--tap);
+    height: var(--tap);
+  }
+}

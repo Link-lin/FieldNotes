@@ -37,4 +37,9 @@
   border-color: var(--ink);
   color: var(--on-ink);
 }
-@media (pointer: coarse) { .nightBtn { }
+@media (pointer: coarse) {
+  .nightBtn {
+    min-width: 40px;
+    min-height: 36px;
+  }
+}

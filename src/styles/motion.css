@@ -21,9 +21,19 @@
     --kf-dot-fade: dot-fade;
     --kf-wave-drift: wave-drift;
   }
-  @keyframes rise { from { }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
   @keyframes fade-in { from { opacity: 0; } }
-  @keyframes pop-in { from { }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.94) translateY(6px);
+    }
+  }
   @keyframes grow { from { transform: scaleX(0); } }
   @keyframes march { to { stroke-dashoffset: -26; } }
   @keyframes fly {
@@ -41,7 +51,12 @@
   @keyframes fade-out { to { opacity: 0; } }
   @keyframes panel-in { from { transform: translateX(100%); } }
   @keyframes panel-out { to { transform: translateX(100%); } }
-  @keyframes settle { from { }
+  @keyframes settle {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.99);
+    }
+  }
   @keyframes flag-wave {
     0% { transform: rotate(-10deg); }
     50% { transform: rotate(8deg); }

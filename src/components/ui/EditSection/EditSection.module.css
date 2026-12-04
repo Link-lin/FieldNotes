@@ -35,4 +35,9 @@
   gap: 10px;
   padding-top: var(--space-1);
 }
-@media (max-width: 600px) { .section[data-editing] { }
+@media (max-width: 600px) {
+  .section[data-editing] {
+    margin-inline: calc(-1 * var(--space-2));
+    padding: var(--space-3);
+  }
+}

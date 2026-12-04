@@ -148,7 +148,12 @@
   top: calc(100% + 8px);
   transform: translateX(-50%);
 }
-@media (pointer: coarse) { .pin { }
+@media (pointer: coarse) {
+  .pin {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 .clusterZoom {
   flex: none;
   padding: 2px var(--space-2);

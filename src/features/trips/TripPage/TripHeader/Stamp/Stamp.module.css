@@ -9,5 +9,15 @@
 }
 .stamp[data-status="ongoing"] { color: var(--ink); }
 .stamp[data-status="past"] { color: var(--ink-3); }
-@media (max-width: 1060px) { .stamp { }
-@media (max-width: 600px) { .stamp { }
+@media (max-width: 1060px) {
+  .stamp {
+    width: 84px;
+    height: 84px;
+  }
+}
+@media (max-width: 600px) {
+  .stamp {
+    width: 64px;
+    height: 64px;
+  }
+}

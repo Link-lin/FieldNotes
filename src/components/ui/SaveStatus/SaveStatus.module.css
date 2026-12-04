@@ -18,4 +18,9 @@
   text-underline-offset: 2px;
 }
 .undo:hover { color: var(--accent-ink); }
-@media (pointer: coarse) { .undo { }
+@media (pointer: coarse) {
+  .undo {
+    min-height: 44px;
+    padding: 0 var(--space-2);
+  }
+}

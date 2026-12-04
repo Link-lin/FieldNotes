@@ -27,7 +27,7 @@
     color: var(--ink-3);
   }
   /* Horizontal groups that wrap: buttons, tags, meta rows. */
-  .cluster, .cluster-sm, .cluster-between {
+  .cluster, .cluster-sm, .cluster-between, .cluster-end {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -86,10 +86,6 @@
     cursor: pointer;
   }
   .record-paid-row:hover { border-color: var(--ink); }
-  .focus-ring:focus-visible {
-    outline: 2px solid var(--ink);
-    outline-offset: 2px;
-  }
   .visually-hidden {
     position: absolute;
     width: 1px;
