@@ -3,43 +3,35 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-7);
 }
-
 .intro {
   display: grid;
   gap: var(--space-2);
   align-content: start;
 }
-
 .intro > p {
   margin: 0;
   color: var(--ink-2);
 }
-
 .intro > :global(.mono) {
   color: var(--ink-3);
   font-size: var(--text-xs);
 }
-
-.intro h2 {
+.intro h2, .groupHead h3 {
   font-family: var(--font-display);
-  font-size: clamp(calc(32px * var(--display-scale)), calc(4vw * var(--display-scale)), calc(44px * var(--display-scale)));
-  line-height: 1.1;
   font-weight: var(--display-weight);
   font-stretch: var(--display-stretch);
   text-wrap: var(--heading-wrap);
 }
-
-.intro h2:focus {
-  outline: none;
+.intro h2 {
+  font-size: clamp(calc(32px * var(--display-scale)), calc(4vw * var(--display-scale)), calc(44px * var(--display-scale)));
+  line-height: 1.1;
 }
-
+.intro h2:focus { outline: none; }
 .progressText {
   font-weight: 600;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
-
-/* >= 3:1 contrast against opaque --surface-inset track via --control-border and --positive-ink fill across all 3 themes. */
 .progressTrack {
   height: 10px;
   border-radius: var(--radius-pill);
@@ -47,62 +39,41 @@
   border: var(--stroke) solid var(--control-border);
   overflow: hidden;
 }
-
 .progressFill {
   height: 100%;
   background: var(--positive-ink);
   border-radius: var(--radius-pill);
   transition: width var(--dur-base) var(--ease-out);
 }
-
-.introActions {
+.introActions, .filters {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  padding-top: var(--space-2);
 }
-
+.introActions { padding-top: var(--space-2); }
 .content {
   display: grid;
   gap: var(--space-5);
   min-width: 0;
   align-content: start;
 }
-
-.addCard {
-  padding: var(--space-4) var(--space-5);
-}
-
-.addForm {
+.addCard { padding: var(--space-4) var(--space-5); }
+.addForm, .editForm {
   display: grid;
   gap: var(--space-3);
 }
-
 .addRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(150px, 210px);
   gap: var(--space-3);
 }
-
-.labelField,
-.catField,
-.noteField {
-  min-width: 0;
-}
-
+.labelField, .catField, .noteField { min-width: 0; }
 .addBottom {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-3);
   align-items: end;
 }
-
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
 .filterPill {
   display: inline-flex;
   align-items: center;
@@ -117,87 +88,60 @@
   font-weight: 500;
   line-height: 1.2;
 }
-
 .filterPill:hover {
   border-color: var(--ink);
   color: var(--ink);
 }
-
 .filterPill[data-active="true"] {
   background: var(--ink);
   border-color: var(--ink);
   color: var(--surface-raised);
   font-weight: 600;
 }
-
 .pillCount {
   font-family: var(--font-data);
   font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
   opacity: 0.82;
 }
-
-.emptyCard {
-  padding: var(--space-5);
-}
-
+.emptyCard { padding: var(--space-5); }
 .groups {
   display: grid;
   gap: var(--space-6);
   min-width: 0;
 }
-
 .group {
   display: grid;
   gap: var(--space-2);
 }
-
 .groupHead {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
 }
-
 .groupHead h3 {
-  font-family: var(--font-display);
   font-size: calc(22px * var(--display-scale));
   line-height: 1.2;
-  font-weight: var(--display-weight);
-  font-stretch: var(--display-stretch);
-  text-wrap: var(--heading-wrap);
 }
-
 .groupHead span {
   color: var(--ink-3);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
-
-.groupCard {
-  padding: var(--space-2) var(--space-5);
-}
-
+.groupCard { padding: var(--space-2) var(--space-5); }
 .list {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-
-.row {
-  padding: var(--space-3) 0;
-}
-
-.row + .row {
-  border-top: var(--hairline);
-}
-
+.row { padding: var(--space-3) 0; }
+.row + .row { border-top: var(--hairline); }
 .rowInner {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
 }
-
 .checkWrap {
   display: flex;
   align-items: flex-start;
@@ -205,16 +149,11 @@
   flex: 1 1 0;
   min-width: 0;
 }
-
-.checkWrap input[type="checkbox"] {
-  margin-top: 3px;
-}
-
+.checkWrap input[type="checkbox"] { margin-top: 3px; }
 .checkWrap input[type="checkbox"]:disabled {
   cursor: default;
   opacity: 0.7;
 }
-
 .itemLabel {
   display: grid;
   gap: 2px;
@@ -222,99 +161,57 @@
   min-width: 0;
   cursor: pointer;
 }
-
-.checkWrap input[type="checkbox"]:disabled + .itemLabel {
-  cursor: default;
-}
-
-.labelLine {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
+.checkWrap input[type="checkbox"]:disabled + .itemLabel { cursor: default; }
 .labelText {
   color: var(--ink);
   font-size: var(--text-base);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-
 .labelDone {
   color: var(--ink-3);
   text-decoration: line-through;
 }
-
 .itemNote {
   font-size: var(--text-sm);
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
-
 .rowActions {
   display: flex;
   align-items: center;
   gap: var(--space-1);
   flex: none;
 }
-
 .iconBtn {
   min-width: 34px;
   min-height: 34px;
   padding: 6px;
 }
-
-.editForm {
-  display: grid;
-  gap: var(--space-3);
-}
-
 .editActions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
 }
-
 @media (min-width: 1100px) {
   .overview {
     grid-template-columns: minmax(220px, 1fr) minmax(0, 3fr);
     gap: var(--space-10);
     align-items: start;
   }
-
   .intro {
     position: sticky;
     top: var(--space-6);
     max-width: 360px;
   }
 }
-
 @media (max-width: 600px) {
-  .overview {
-    gap: var(--space-6);
-  }
-
-  .addCard,
-  .emptyCard,
-  .groupCard {
-    padding: var(--space-4);
-  }
-
-  .addRow,
-  .addBottom {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .overview { gap: var(--space-6); }
+  .addCard, .emptyCard, .groupCard { padding: var(--space-4); }
+  .addRow, .addBottom { grid-template-columns: minmax(0, 1fr); }
 }
-
 @media (pointer: coarse) {
-  .filterPill,
-  .iconBtn {
-    min-height: var(--tap);
-  }
-
-  .iconBtn {
-    min-width: var(--tap);
-  }
+  .filterPill, .iconBtn { min-height: var(--tap); }
+  .iconBtn { min-width: var(--tap); }
 }

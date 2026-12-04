@@ -8,6 +8,7 @@ export class HttpError extends Error {
     readonly code: string,
     message: string,
     readonly fields?: FieldError[],
+    readonly headers?: Record<string, string>,
   ) {
     super(message);
   }

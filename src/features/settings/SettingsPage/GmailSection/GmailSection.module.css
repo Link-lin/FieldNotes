@@ -4,42 +4,30 @@
   padding: var(--space-5);
   box-shadow: var(--shadow);
 }
-
 .statusRow {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4);
 }
-
 .meta {
   flex: 1 1 0;
   min-width: 0;
   display: grid;
   gap: var(--space-2);
 }
-
-.statusLine {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .email {
   color: var(--ink);
   font-size: var(--text-md);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-
 .intro {
   color: var(--ink-2);
   font-size: var(--text-md);
   line-height: 1.5;
   max-width: 52ch;
 }
-
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -47,12 +35,10 @@
   gap: var(--space-2);
   flex-shrink: 0;
 }
-
 .unavailable {
   color: var(--ink-3);
   font-size: var(--text-sm);
 }
-
 .privacy {
   padding-top: var(--space-3);
   border-top: var(--hairline);
@@ -60,18 +46,11 @@
   font-size: var(--text-sm);
   line-height: 1.5;
 }
-
 @media (max-width: 600px) {
-  .card {
-    padding: var(--space-4);
-  }
-
+  .card { padding: var(--space-4); }
   .statusRow {
     flex-direction: column;
     align-items: stretch;
   }
-
-  .actions {
-    justify-content: flex-start;
-  }
+  .actions { justify-content: flex-start; }
 }

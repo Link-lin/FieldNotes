@@ -12,69 +12,52 @@
   animation: var(--kf-rise) var(--dur-base) var(--ease-out) both;
   transition: box-shadow var(--dur-base) var(--ease-out);
 }
-
 .card[data-proposal-focus="true"],
 .editOverlay[data-proposal-focus="true"],
 .deleteOverlay[data-proposal-focus="true"] {
   box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent-ink);
 }
-
-.topRow {
+.topRow, .overlayHead {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
 }
-
-.metaRow {
+.metaRow, .cardActions, .overlayActions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
 }
-
-.proposedPill {
+.cardActions, .overlayActions { flex: 0 1 auto; }
+.proposedPill, .deletePill {
   display: inline-flex;
   align-items: center;
   padding: 2px 9px;
-  border: var(--stroke) solid var(--accent-ink);
   border-radius: var(--radius-pill);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
   font-size: max(var(--text-2xs), var(--label-min));
   font-weight: var(--label-weight-strong);
   letter-spacing: var(--track-tag);
 }
-
+.proposedPill {
+  border: var(--stroke) solid var(--accent-ink);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
 .time {
   font: 500 var(--text-xs) var(--font-data);
   font-variant-numeric: tabular-nums;
   color: var(--accent-ink);
   letter-spacing: var(--track-sm);
 }
-
-.cardActions,
-.overlayActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
 .compactBtn {
   min-height: 30px;
   padding: 5px 12px;
   font-size: var(--text-sm);
 }
-
-.quietRaised {
-  background: var(--surface-raised);
-}
-
+.quietRaised, .proposedLinkBtn { background: var(--surface-raised); }
 .title {
   margin: 0;
   font-weight: 600;
@@ -82,7 +65,6 @@
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-
 .flightBox {
   display: grid;
   gap: var(--space-1);
@@ -92,37 +74,27 @@
   border: var(--stroke) solid var(--ticket-edge);
   color: var(--ticket-ink);
 }
-
 .flightRoute {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
-
 .flightRoute svg {
   width: 24px;
   height: 12px;
   flex: none;
 }
-
 .airport {
   font-family: var(--font-display);
   font-weight: var(--display-weight-sm);
   font-size: var(--text-lg);
   letter-spacing: var(--track-sm);
 }
-
-.carrier {
+.carrier, .arrival {
   color: var(--ink-2);
   font-size: max(var(--text-2xs), var(--label-min));
 }
-
-.arrival {
-  color: var(--ink-2);
-  font-size: max(var(--text-2xs), var(--label-min));
-}
-
 .place {
   display: inline-flex;
   align-items: center;
@@ -131,25 +103,22 @@
   font-size: var(--text-md);
   min-width: 0;
 }
-
 .place svg {
   width: 14px;
   height: 14px;
   flex: none;
 }
-
-.placeName {
+.placeName, .emailSourceText {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 .tags {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-
 .notes {
   margin: 0;
   font-size: var(--text-sm);
@@ -160,13 +129,11 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-
 .emailBlock {
   display: grid;
   gap: 4px;
   min-width: 0;
 }
-
 .emailSource {
   display: inline-flex;
   align-items: center;
@@ -183,70 +150,28 @@
   font-weight: 600;
   line-height: 1.35;
 }
-
 .emailSource svg {
   width: 13px;
   height: 13px;
   flex: none;
   color: var(--ink);
 }
-
-.emailSourceText {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .pdfHint {
   margin: 0;
   font-size: var(--text-xs);
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
-
 .refCode {
   font-family: var(--font-code);
   font-size: 0.95em;
   font-weight: 600;
 }
-
 .proposedLinks {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
-
-.proposedLinkBtn {
-  background: var(--surface-raised);
-}
-
-.recordPaidRow {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: fit-content;
-  max-width: 100%;
-  padding: var(--space-1) var(--space-3);
-  border: var(--stroke) solid var(--control-border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  color: var(--ink);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.recordPaidRow:hover {
-  border-color: var(--ink);
-}
-
-@media (pointer: coarse) {
-  .recordPaidRow {
-    min-height: 44px;
-  }
-}
-
 .sharedNote {
   margin: 0;
   display: flex;
@@ -262,35 +187,29 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-
 .sharedNote svg {
   width: 13px;
   height: 13px;
   flex: none;
   margin-top: 2px;
 }
-
-/* Inline proposed edit strip inside an existing EventRow */
-.editOverlay {
+.editOverlay, .deleteOverlay {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   min-width: 0;
   padding: var(--space-2) var(--space-3);
-  border: max(1.5px, var(--stroke)) dashed var(--accent-ink);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--caution-soft) 55%, var(--surface-raised));
   color: var(--ink);
 }
-
-.overlayHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+.editOverlay {
+  border: max(1.5px, var(--stroke)) dashed var(--accent-ink);
+  background: color-mix(in srgb, var(--caution-soft) 55%, var(--surface-raised));
 }
-
+.deleteOverlay {
+  border: max(1.5px, var(--stroke)) dashed var(--danger-ink);
+  background: color-mix(in srgb, var(--danger-soft) 65%, var(--surface-raised));
+}
 .changeList {
   list-style: none;
   margin: 0;
@@ -298,7 +217,6 @@
   display: grid;
   gap: var(--space-1);
 }
-
 .changeItem {
   display: flex;
   flex-wrap: wrap;
@@ -307,40 +225,22 @@
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
-
 .changeField {
   color: var(--ink-3);
   font-size: max(var(--text-2xs), var(--label-min));
 }
-
 .before {
   color: var(--ink-3);
   text-decoration: line-through;
 }
-
 .arrow {
   color: var(--accent-ink);
   font-weight: 700;
 }
-
 .after {
   color: var(--ink);
   font-weight: 600;
 }
-
-/* Inline proposed deletion strip inside an existing EventRow */
-.deleteOverlay {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-2) var(--space-3);
-  border: max(1.5px, var(--stroke)) dashed var(--danger-ink);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--danger-soft) 65%, var(--surface-raised));
-  color: var(--ink);
-}
-
 .deleteLead {
   display: flex;
   flex-wrap: wrap;
@@ -349,29 +249,15 @@
   flex: 1 1 20ch;
   min-width: 0;
 }
-
 .deletePill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 9px;
   border: var(--stroke) solid var(--danger-ink);
-  border-radius: var(--radius-pill);
   background: var(--danger-soft);
   color: var(--danger-ink);
-  font-size: max(var(--text-2xs), var(--label-min));
-  font-weight: var(--label-weight-strong);
-  letter-spacing: var(--track-tag);
 }
-
 .deleteReason {
   margin: 0;
   font-size: var(--text-sm);
   color: var(--danger-ink);
   overflow-wrap: anywhere;
 }
-
-@media (pointer: coarse) {
-  .compactBtn {
-    min-height: 44px;
-  }
-}
+@media (pointer: coarse) { .compactBtn { min-height: 44px; } }

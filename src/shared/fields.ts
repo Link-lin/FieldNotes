@@ -1,14 +1,6 @@
 import type { FlightEndpointDTO, ItemType, LatLon, MoneyDTO, PlanItemDTO } from "./dto";
 import type { ItemInput } from "./schemas";
 
-/*
- * Field-level saves (TRIP-10, DASH-6): the event view and the trip details save what the person changed where they
- * changed it, one field or one section at a time. A save names only the fields it changes and the values those fields
- * had when the edit began, so a change made meanwhile to another field (a connected chat, someone the trip is shared
- * with, another tab) is no clash, while a change to the same field is reported instead of being overwritten.
- */
-
-/** The event fields a field-level save may change: the top-level keys of the item form's shape. */
 export const ITEM_FIELDS = [
   "type",
   "title",
@@ -34,7 +26,6 @@ export const ITEM_FIELDS = [
 ] as const;
 export type ItemField = (typeof ITEM_FIELDS)[number];
 
-/** The trip fields a field-level save may change (DASH-6, ATLAS-4). */
 export const TRIP_FIELDS = [
   "title",
   "destination",
@@ -59,27 +50,19 @@ const SCHEDULE: Record<"flight" | "other", ItemField[]> = {
   flight: ["plannedDepartureDate", "airline", "flightNumber", "departure", "arrival"],
   other: ["localDate", "localTime", "timeZone", "timeDisambiguation", "durationMinutes"],
 };
-const EMPTY_ENDPOINT = { airportCode: null, localDateTime: null, timeZone: null, timeDisambiguation: null };
+const EMPTY_EP = { airportCode: null, localDateTime: null, timeZone: null, timeDisambiguation: null };
 const EMPTY_SCHEDULE: Record<"flight" | "other", Record<string, unknown>> = {
-  flight: {
-    plannedDepartureDate: null,
-    airline: null,
-    flightNumber: null,
-    departure: EMPTY_ENDPOINT,
-    arrival: EMPTY_ENDPOINT,
-  },
+  flight: { plannedDepartureDate: null, airline: null, flightNumber: null, departure: EMPTY_EP, arrival: EMPTY_EP },
   other: { localDate: null, localTime: null, timeZone: null, timeDisambiguation: null, durationMinutes: null },
 };
-const kind = (type: unknown) => (type === "flight" ? "flight" : "other");
-
-const endpointInputOf = (e: FlightEndpointDTO) => ({
+const kind = (type: unknown): "flight" | "other" => (type === "flight" ? "flight" : "other");
+const epOf = (e: FlightEndpointDTO) => ({
   airportCode: e.airportCode,
   localDateTime: e.localDateTime,
   timeZone: e.timeZone,
   timeDisambiguation: e.timeDisambiguation,
 });
 
-/** The stored item in the shape the item form saves, which is what the shared schema checks. */
 export function itemInputOf(dto: PlanItemDTO): ItemInput {
   const base = {
     title: dto.title,
@@ -110,8 +93,8 @@ export function itemInputOf(dto: PlanItemDTO): ItemInput {
       plannedDepartureDate: f.plannedDepartureDate,
       airline: f.airline,
       flightNumber: f.flightNumber,
-      departure: endpointInputOf(f.departure),
-      arrival: endpointInputOf(f.arrival),
+      departure: epOf(f.departure),
+      arrival: epOf(f.arrival),
     };
   }
   return {
@@ -125,20 +108,15 @@ export function itemInputOf(dto: PlanItemDTO): ItemInput {
   };
 }
 
-/** A trip's editable fields, from the trip page's trip or the stored row in the same shape. */
-export function tripFieldsOf(trip: Omit<TripFields, "atlasLocation"> & { atlasLocation: LatLon | null }): TripFields {
-  return {
-    title: trip.title,
-    destination: trip.destination,
-    startDate: trip.startDate,
-    endDate: trip.endDate,
-    timeZone: trip.timeZone,
-    budget: trip.budget ? { amount: trip.budget.amount, currency: trip.budget.currency } : null,
-    atlasLocation: trip.atlasLocation
-      ? { latitude: trip.atlasLocation.latitude, longitude: trip.atlasLocation.longitude }
-      : null,
-  };
-}
+export const tripFieldsOf = (t: TripFields): TripFields => ({
+  title: t.title,
+  destination: t.destination,
+  startDate: t.startDate,
+  endDate: t.endDate,
+  timeZone: t.timeZone,
+  budget: t.budget ? { amount: t.budget.amount, currency: t.budget.currency } : null,
+  atlasLocation: t.atlasLocation ? { latitude: t.atlasLocation.latitude, longitude: t.atlasLocation.longitude } : null,
+});
 
 function stable(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(stable);
@@ -151,38 +129,22 @@ function stable(v: unknown): unknown {
   return v === undefined ? null : v;
 }
 
-/** Whether two JSON values are the same, whatever the order of their object keys. */
-export function sameValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(stable(a)) === JSON.stringify(stable(b));
-}
+export const sameValue = (a: unknown, b: unknown) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));
 
-/**
- * Merges a field-level save onto the current values. Every changed field must still hold the value it had when the
- * edit began (`base`); the ones that don't are returned as conflicts and nothing is merged.
- */
 export function mergeFields<T extends object>(
   current: T,
   changes: Record<string, unknown>,
   base: Record<string, unknown>,
-): { merged: Record<string, unknown>; conflicts: string[] } {
+) {
   const now = current as Record<string, unknown>;
   const conflicts = Object.keys(changes).filter((k) => !sameValue(base[k], now[k]));
-  return conflicts.length ? { merged: { ...now }, conflicts } : { merged: { ...now, ...changes }, conflicts };
+  return { merged: conflicts.length ? { ...now } : { ...now, ...changes }, conflicts };
 }
 
-/**
- * The same for an event. A change to or from a flight swaps its schedule fields: the old kind's are dropped and the new
- * kind's start empty unless the save sets them, which is the "clears the schedule" the person confirms (TRIP-9).
- */
-export function mergeItemFields(
-  current: ItemInput,
-  changes: Record<string, unknown>,
-  base: Record<string, unknown>,
-): { merged: Record<string, unknown>; conflicts: string[] } {
+export function mergeItemFields(current: ItemInput, changes: Record<string, unknown>, base: Record<string, unknown>) {
   const result = mergeFields(current, changes, base);
   if (result.conflicts.length) return result;
-  const from = kind(current.type);
-  const to = kind(result.merged.type);
+  const [from, to] = [kind(current.type), kind(result.merged.type)];
   if (from === to) return result;
   const merged = { ...result.merged };
   for (const key of SCHEDULE[from]) delete merged[key];

@@ -5,23 +5,17 @@
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
-
-.paragraph {
-  margin: 0;
-}
-
+.paragraph { margin: 0; }
 .heading {
   margin: 0;
   font-weight: 700;
 }
-
 .list {
   margin: 0;
   padding-left: var(--space-5);
   display: grid;
   gap: var(--space-1);
 }
-
 .code {
   font-family: var(--font-code);
   font-size: 0.9em;
@@ -29,7 +23,6 @@
   border-radius: calc(var(--radius-xs) / 2);
   background: color-mix(in srgb, currentColor 11%, transparent);
 }
-
 .cursor {
   display: inline-block;
   width: 2px;

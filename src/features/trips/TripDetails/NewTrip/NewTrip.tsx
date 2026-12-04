@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { FieldError, PlaceDTO, TripSummaryDTO } from "@/shared/dto";
 import { sameValue } from "@/shared/fields";
@@ -9,6 +9,8 @@ import { SectionFrame } from "@/components/ui/EditSection/EditSection";
 import { defaultCurrency } from "@/components/ui/CurrencyOptions/CurrencyOptions";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { api } from "@/lib/api";
+import { browserZone, useClientValue } from "@/lib/client-value";
+import { fieldAria, fieldError, focusFirstFieldError } from "@/lib/form-errors";
 import { DestinationInput } from "@/components/ui/DestinationInput/DestinationInput";
 import { TimeZoneSelect } from "@/components/ui/TimeZoneSelect/TimeZoneSelect";
 import styles from "./NewTrip.module.css";
@@ -27,13 +29,13 @@ type Props = {
  */
 export function NewTrip({ formId, recentCurrencies, onDirty, onBusy, onCreated }: Props) {
   const router = useRouter();
-  const browserZone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", []);
+  const deviceZone = useClientValue(browserZone, "UTC");
   const [initial] = useState(() => ({
     title: "",
     destination: "",
     startDate: "",
     endDate: "",
-    timeZone: browserZone,
+    timeZone: deviceZone,
     budgetAmount: "",
     budgetCurrency: defaultCurrency(recentCurrencies),
   }));
@@ -45,8 +47,8 @@ export function NewTrip({ formId, recentCurrencies, onDirty, onBusy, onCreated }
   const dirty = !sameValue(v, initial);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const up = (patch: Partial<typeof v>) => setV((o) => ({ ...o, ...patch }));
-  const err = (path: string) => errors.find((e) => e.path === path || e.path.startsWith(`${path}.`))?.message;
-  const aria = (id: string) => (err(id) ? { "aria-invalid": true as const, "aria-describedby": `nt-${id}-err` } : {});
+  const err = (path: string) => fieldError(errors, path);
+  const aria = (id: string) => fieldAria(errors, "nt-", id);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -62,15 +64,12 @@ export function NewTrip({ formId, recentCurrencies, onDirty, onBusy, onCreated }
     });
     if (r.ok) {
       onDirty(false);
-      if (onCreated) onCreated(r.data.id);
-      else router.push(`/trips/${r.data.id}`);
-      return;
+      return onCreated ? onCreated(r.data.id) : router.push(`/trips/${r.data.id}`);
     }
     onBusy(false);
     setErrors(r.fields);
     setMessage(r.message);
-    const first = r.fields[0]?.path.split(".")[0];
-    requestAnimationFrame(() => document.getElementById(first ? `nt-${first}` : "nt-form-error")?.focus());
+    focusFirstFieldError(r.fields, "nt-");
   }
 
   return (

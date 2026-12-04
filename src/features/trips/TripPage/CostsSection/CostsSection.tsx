@@ -1,4 +1,4 @@
-import type { PaidTotalDTO, PlannedTotalDTO, TripDetailDTO, TripExchangeRateDTO, TripExpenseDTO } from "@/shared/dto";
+import type { TripDetailDTO, TripExchangeRateDTO, TripExpenseDTO } from "@/shared/dto";
 import { formatMoney, paidByMemberOf } from "@/shared/money";
 import { Button } from "@/components/ui/Button/Button";
 import { Card } from "@/components/ui/Card/Card";
@@ -10,17 +10,7 @@ import { ExpensesSection } from "./ExpensesSection/ExpensesSection";
 import { PaidBySummary } from "./PaidBySummary/PaidBySummary";
 import styles from "./CostsSection.module.css";
 
-type CurrencyCard = {
-  currency: string;
-  planned: PlannedTotalDTO | null;
-  paid: PaidTotalDTO | null;
-};
-
-/**
- * BUDGET-6, BUDGET-7, BUDGET-8, BUDGET-10: one exact card per currency (never added or converted),
- * plus an optional display-only converted budget overview above when a budget and foreign currencies
- * coexist, recorded Paid so far alongside Planned per currency, a breakdown by type, and AI estimate notes.
- */
+/** BUDGET-6/7/8/10: exact currency cards, converted overview, paid totals, and standalone expenses. */
 export function CostsSection({
   data,
   canManage,
@@ -51,36 +41,32 @@ export function CostsSection({
     currentUserId,
     recentCurrencies = [],
   } = data;
+
   const plannedByCurrency = new Map(totals.map((t) => [t.currency, t]));
   const paidByCurrency = new Map(paidTotals.map((p) => [p.currency, p]));
-
   const currencies = new Set<string>([
-    ...totals.map((t) => t.currency),
-    ...paidTotals.map((p) => p.currency),
+    ...plannedByCurrency.keys(),
+    ...paidByCurrency.keys(),
     ...(trip.budget ? [trip.budget.currency] : []),
   ]);
-
-  const cards: CurrencyCard[] = [...currencies]
-    .sort((a, b) => {
-      const budgetDiff = Number(b === trip.budget?.currency) - Number(a === trip.budget?.currency);
-      return budgetDiff !== 0 ? budgetDiff : a.localeCompare(b);
-    })
+  const cards = [...currencies]
+    .sort((a, b) => Number(b === trip.budget?.currency) - Number(a === trip.budget?.currency) || a.localeCompare(b))
     .map((currency) => ({
       currency,
       planned: plannedByCurrency.get(currency) ?? null,
       paid: paidByCurrency.get(currency) ?? null,
     }));
 
-  const hasAny = cards.length > 0;
-  const hasAttributedPayment =
-    items.some((i) => Boolean(i.paidPrice?.paidByUserId)) || expenses.some((e) => Boolean(e.paidByUserId));
-  const showPaidBySummary = (members.length > 1 && paidTotals.length > 0) || hasAttributedPayment;
+  const showPaidBySummary =
+    (members.length > 1 && paidTotals.length > 0) ||
+    items.some((i) => i.paidPrice?.paidByUserId) ||
+    expenses.some((e) => e.paidByUserId);
   const paidByMembers = showPaidBySummary ? paidByMemberOf(items, expenses, members, exchangeRates, trip.budget) : [];
   const fallbackCurrency = defaultCurrency ?? trip.budget?.currency ?? recentCurrencies[0] ?? "USD";
 
   return (
     <Section title="Planned costs" titleId="costs-title">
-      {!hasAny ? (
+      {cards.length === 0 ? (
         <Card className={styles.empty}>
           <p className="note">
             No prices yet.{canManage ? " Add a price to an event, or set a budget for the trip." : ""}
@@ -106,19 +92,16 @@ export function CostsSection({
           />
           <div className={styles.costs} data-costs-grid>
             {cards.map(({ currency, planned, paid }) => {
-              const plannedTotal = planned?.total ?? "0";
               const priceCount = planned?.priceCount ?? 0;
               const isPaidOnly = priceCount === 0 && Boolean(paid && paid.paidCount > 0) && cmp?.currency !== currency;
-              const paidDenominator =
+              const paidDenom =
                 planned && Number(planned.total) > 0
                   ? Number(planned.total)
                   : cmp && cmp.currency === currency && Number(cmp.budget) > 0
                     ? Number(cmp.budget)
                     : 0;
               const paidPct =
-                paid && paidDenominator > 0
-                  ? Math.min(100, Math.round((Number(paid.total) / paidDenominator) * 100))
-                  : 0;
+                paid && paidDenom > 0 ? Math.min(100, Math.round((Number(paid.total) / paidDenom) * 100)) : 0;
 
               return (
                 <Card className={styles.cost} key={currency} data-cost-currency={currency}>
@@ -143,7 +126,7 @@ export function CostsSection({
                   ) : (
                     <>
                       <div className={styles.headline}>
-                        <b className={styles.total}>{formatMoney(plannedTotal, currency)}</b>
+                        <b className={styles.total}>{formatMoney(planned?.total ?? "0", currency)}</b>
                         <span className={cx("mono", styles.headlineSub)}>Planned</span>
                       </div>
                       {cmp && cmp.currency === currency ? (
@@ -168,14 +151,14 @@ export function CostsSection({
                             <span className={cx("mono", styles.paidLabel)}>Paid so far</span>
                             <b className={styles.paidAmount}>{formatMoney(paid.total, currency)}</b>
                           </div>
-                          {paidDenominator > 0 ? (
+                          {paidDenom > 0 ? (
                             <div className={styles.paidBar} aria-hidden="true">
                               <i style={{ width: `${paidPct}%` }} />
                             </div>
                           ) : null}
                           <span className={styles.paidMeta}>
                             {plural(paid.paidCount, "paid item")}
-                            {paidDenominator > 0
+                            {paidDenom > 0
                               ? ` · ${paidPct}% of ${planned && Number(planned.total) > 0 ? "planned" : "budget"}`
                               : ""}
                           </span>

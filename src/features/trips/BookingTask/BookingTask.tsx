@@ -7,13 +7,14 @@ import { AMOUNT_PATTERN, formatMoney, PAID_AMOUNT_PATTERN, trimAmount } from "@/
 import { Button } from "@/components/ui/Button/Button";
 import { defaultCurrency } from "@/components/ui/CurrencyOptions/CurrencyOptions";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
+import { defaultPaidByUser, PaidByOptions } from "@/components/ui/PaidByOptions/PaidByOptions";
 import { Task } from "@/components/ui/TaskList/TaskList";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { api } from "@/lib/api";
+import { focusById, focusSoon } from "@/lib/dom";
 import { dueText, fmtShort } from "@/lib/format";
 import styles from "./BookingTask.module.css";
 
-/** A booking task as the trip page shows it: its item's version for the actions, and whether FLIGHT-2 allows Booked. */
 export type BookingRow = BookingTaskDTO & {
   itemVersion: number;
   canMarkBooked: boolean;
@@ -28,64 +29,57 @@ export type BookingRow = BookingTaskDTO & {
   currentUserId?: string;
 };
 
-type Props = {
+type Saved = { version: number; dueDate: string | null; state: BookingTaskDTO["state"]; booked: boolean };
+
+function pollFocus(selector: string, tries = 40) {
+  const el = document.querySelector<HTMLElement>(selector);
+  if (el) el.focus();
+  else if (tries > 0) setTimeout(() => pollFocus(selector, tries - 1), 50);
+}
+
+/** BOOK-3, BOOK-4: one task in a booking list with inline confirm-booked and due-date editing. */
+export function BookingTask({
+  task,
+  canEdit,
+  onOpen,
+  onDateSaved,
+  emptyFocus,
+}: {
   task: BookingRow;
   canEdit: boolean;
   onOpen: () => void;
   onDateSaved: (itemId: string, version: number) => void;
-  /** Focused when the last task in the list has been marked booked. */
   emptyFocus: string;
-};
-
-type Saved = { version: number; dueDate: string | null; state: BookingTaskDTO["state"]; booked: boolean };
-
-/** Focuses an element once a refresh has rendered it, trying for about two seconds. */
-function focusSoon(selector: string, tries = 40) {
-  const el = document.querySelector<HTMLElement>(selector);
-  if (el) el.focus();
-  else if (tries > 0) setTimeout(() => focusSoon(selector, tries - 1), 50);
-}
-
-/**
- * BOOK-3, BOOK-4: one task in a booking list. Its title opens the event's view (TRIP-10). Anyone
- * who can edit can mark it booked, with Undo (a flight only once it has its FLIGHT-2 fields), and set, change or
- * remove its book-by date in place. A viewer sees the task only.
- */
-export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: Props) {
+}) {
   const router = useRouter();
   const toast = useToast();
   const id = useId();
-  // The saved result shows at once; the refreshed list replaces it when it arrives.
+  const defaultCurr =
+    task.plannedPrice?.currency ?? task.defaultCurrency ?? defaultCurrency(task.recentCurrencies ?? []);
+  const defaultPaidBy = defaultPaidByUser(task.members ?? [], task.currentUserId);
+
   const [saved, setSaved] = useState<Saved | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [mode, setMode] = useState<"idle" | "date" | "confirm">("idle");
   const [draft, setDraft] = useState("");
-  const [confirming, setConfirming] = useState(false);
   const [confirmRef, setConfirmRef] = useState("");
   const [confirmAmount, setConfirmAmount] = useState("");
-  const [confirmCurrency, setConfirmCurrency] = useState(
-    () => task.plannedPrice?.currency ?? task.defaultCurrency ?? defaultCurrency(task.recentCurrencies ?? []),
-  );
+  const [confirmCurrency, setConfirmCurrency] = useState(defaultCurr);
   const [confirmPaid, setConfirmPaid] = useState(false);
-  const defaultPaidBy =
-    (task.members?.length ?? 0) > 1 && task.currentUserId && task.members?.some((m) => m.id === task.currentUserId)
-      ? task.currentUserId
-      : "";
   const [confirmPaidBy, setConfirmPaidBy] = useState(defaultPaidBy);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
   const current =
     saved && saved.version > task.itemVersion
       ? saved
       : { version: task.itemVersion, dueDate: task.dueDate, state: task.state, booked: false };
   const url = `/api/trips/${task.tripId}/items/${task.itemId}/booking`;
-  const dateButton = `[data-due-edit="${task.itemId}"]`;
-  const bookButton = `[data-book="${task.itemId}"]`;
 
   async function send(
     bookingStatus: "needs_booking" | "booked",
     bookingDueDate: string | null,
     extra: Record<string, unknown> = {},
-  ): Promise<PlanItemDTO | null> {
+  ) {
     setBusy(true);
     setError(null);
     const r = await api<PlanItemDTO>("PATCH", url, {
@@ -97,7 +91,6 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
     setBusy(false);
     if (!r.ok) {
       setError(r.message);
-      // Changed elsewhere: load the newer version so trying again works.
       if (r.status === 409) router.refresh();
       return null;
     }
@@ -110,7 +103,6 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
     return r.data;
   }
 
-  // Once this task leaves the list, focus moves to the next task (or the one before), else the list's fallback.
   function focusAfterBooking(): string {
     const row = document.querySelector(`[data-task="${task.itemId}"]`);
     const next = [row?.nextElementSibling, row?.previousElementSibling].find(
@@ -119,39 +111,23 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
     return next ? `[data-task-open="${next.dataset.task}"]` : emptyFocus;
   }
 
-  function startConfirming() {
-    setConfirmRef(task.confirmationRef ?? "");
-    setConfirmAmount(task.plannedPrice ? trimAmount(task.plannedPrice.amount) : "");
-    setConfirmCurrency(
-      task.plannedPrice?.currency ?? task.defaultCurrency ?? defaultCurrency(task.recentCurrencies ?? []),
-    );
-    setConfirmPaid(false);
-    setConfirmPaidBy(defaultPaidBy);
-    setEditing(false);
+  const closeMode = (focusSel: string) => {
+    setMode("idle");
     setError(null);
-    setConfirming(true);
-    requestAnimationFrame(() => document.getElementById(`${id}-ref`)?.focus());
-  }
-
-  function stopConfirming() {
-    setConfirming(false);
-    setError(null);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(bookButton)?.focus());
-  }
+    focusSoon(focusSel);
+  };
 
   async function confirmBooked() {
     if (busy) return;
     const trimmedAmt = confirmAmount.trim();
     if (trimmedAmt && !AMOUNT_PATTERN.test(trimmedAmt)) {
       setError("Use zero or more, with up to 4 decimals.");
-      document.getElementById(`${id}-price`)?.focus();
-      return;
+      return document.getElementById(`${id}-price`)?.focus();
     }
     const recordPaid = Boolean(confirmPaid && trimmedAmt && !task.hasPaidPrice);
     if (recordPaid && !PAID_AMOUNT_PATTERN.test(trimAmount(trimmedAmt))) {
       setError("Paid amount must have at most 12 integer digits and 2 decimal places.");
-      document.getElementById(`${id}-price`)?.focus();
-      return;
+      return document.getElementById(`${id}-price`)?.focus();
     }
 
     const after = focusAfterBooking();
@@ -164,26 +140,22 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
       priceSource: task.plannedPrice?.source ?? null,
       paidPrice: task.paidPrice ?? null,
     };
-
     const trimmedRef = confirmRef.trim();
-    const extra: Record<string, unknown> = {};
-    if (trimmedRef) extra.confirmationRef = trimmedRef;
-    else if (task.confirmationRef) extra.confirmationRef = null;
-    if (trimmedAmt) {
-      extra.plannedPrice = { amount: trimmedAmt, currency: confirmCurrency, label: "quote" };
-    } else if (task.plannedPrice) {
-      extra.plannedPrice = null;
-    }
-    if (recordPaid) {
-      extra.recordPaid = true;
-      if ((task.members?.length ?? 0) > 1) {
-        extra.paidByUserId = confirmPaidBy || null;
-      }
-    }
+    const extra: Record<string, unknown> = {
+      ...(trimmedRef ? { confirmationRef: trimmedRef } : task.confirmationRef ? { confirmationRef: null } : {}),
+      ...(trimmedAmt
+        ? { plannedPrice: { amount: trimmedAmt, currency: confirmCurrency, label: "quote" } }
+        : task.plannedPrice
+          ? { plannedPrice: null }
+          : {}),
+      ...(recordPaid
+        ? { recordPaid: true, ...((task.members?.length ?? 0) > 1 ? { paidByUserId: confirmPaidBy || null } : {}) }
+        : {}),
+    };
 
     const booked = await send("booked", null, extra);
     if (!booked) return;
-    setConfirming(false);
+    setMode("idle");
     router.refresh();
     toast({
       message: `Marked "${task.itemTitle}" booked.`,
@@ -196,36 +168,19 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
           expectedVersion: booked.version,
           restoreSnapshot: beforeSnapshot,
         });
-        if (!back.ok) {
-          toast({ message: back.message });
-          return;
-        }
+        if (!back.ok) return toast({ message: back.message });
         router.refresh();
         toast({ message: `"${task.itemTitle}" is back on the booking list.` });
-        focusSoon(`[data-book="${task.itemId}"]`);
+        pollFocus(`[data-book="${task.itemId}"]`);
       },
     });
-  }
-
-  function startEditing() {
-    setDraft(current.dueDate ?? "");
-    setConfirming(false);
-    setError(null);
-    setEditing(true);
-    requestAnimationFrame(() => document.getElementById(`${id}-due`)?.focus());
-  }
-
-  function stopEditing() {
-    setEditing(false);
-    setError(null);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(dateButton)?.focus());
   }
 
   async function saveDate(due: string | null) {
     if (busy) return;
     const done = await send("needs_booking", due);
     if (!done) return;
-    setEditing(false);
+    setMode("idle");
     onDateSaved(task.itemId, done.version);
     router.refresh();
     toast({
@@ -243,7 +198,7 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
           {task.itemTitle}
         </button>
       </p>
-      {editing ? (
+      {mode === "date" ? (
         <form
           className={styles.editor}
           onSubmit={(e) => {
@@ -251,10 +206,11 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
             if (draft) void saveDate(draft);
           }}
           onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
-            e.preventDefault();
-            e.stopPropagation();
-            stopEditing();
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              closeMode(`[data-due-edit="${task.itemId}"]`);
+            }
           }}
         >
           <label htmlFor={`${id}-due`}>Book by</label>
@@ -274,20 +230,30 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
               Remove date
             </Button>
           ) : null}
-          <Button variant="quiet" onClick={stopEditing}>
+          <Button variant="quiet" onClick={() => closeMode(`[data-due-edit="${task.itemId}"]`)}>
             Cancel
           </Button>
         </form>
       ) : (
         <p className={styles.due}>{dueText(current.dueDate, current.state)}</p>
       )}
-      {canEdit && !editing && !confirming ? (
+
+      {canEdit && mode === "idle" ? (
         <div className={styles.actions}>
           {task.canMarkBooked ? (
             <Button
               variant="quiet"
               data-book={task.itemId}
-              onClick={startConfirming}
+              onClick={() => {
+                setConfirmRef(task.confirmationRef ?? "");
+                setConfirmAmount(task.plannedPrice ? trimAmount(task.plannedPrice.amount) : "");
+                setConfirmCurrency(defaultCurr);
+                setConfirmPaid(false);
+                setConfirmPaidBy(defaultPaidBy);
+                setError(null);
+                setMode("confirm");
+                focusById(`${id}-ref`);
+              }}
               aria-label={`Mark ${task.itemTitle} booked`}
             >
               {busy ? "Saving…" : "Mark booked"}
@@ -298,14 +264,20 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
           <Button
             variant="link"
             data-due-edit={task.itemId}
-            onClick={startEditing}
+            onClick={() => {
+              setDraft(current.dueDate ?? "");
+              setError(null);
+              setMode("date");
+              focusById(`${id}-due`);
+            }}
             aria-label={`${current.dueDate ? "Change" : "Set"} the book-by date for ${task.itemTitle}`}
           >
             {current.dueDate ? "Change date" : "Set book-by date"}
           </Button>
         </div>
       ) : null}
-      {canEdit && confirming ? (
+
+      {canEdit && mode === "confirm" ? (
         <form
           className={styles.quickConfirm}
           data-book-quick-confirm={task.itemId}
@@ -315,10 +287,11 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
             void confirmBooked();
           }}
           onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
-            e.preventDefault();
-            e.stopPropagation();
-            stopConfirming();
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              closeMode(`[data-book="${task.itemId}"]`);
+            }
           }}
         >
           <div className={styles.confirmGrid}>
@@ -374,12 +347,7 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
                     onChange={(e) => setConfirmPaidBy(e.target.value)}
                     data-book-paid-by={task.itemId}
                   >
-                    <option value="">Unassigned</option>
-                    {task.members!.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
+                    <PaidByOptions members={task.members!} />
                   </select>
                 </div>
               ) : null}
@@ -395,7 +363,12 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
             >
               {busy ? "Saving…" : "Confirm booked"}
             </Button>
-            <Button type="button" variant="quiet" disabled={busy} onClick={stopConfirming}>
+            <Button
+              type="button"
+              variant="quiet"
+              disabled={busy}
+              onClick={() => closeMode(`[data-book="${task.itemId}"]`)}
+            >
               Cancel
             </Button>
           </div>

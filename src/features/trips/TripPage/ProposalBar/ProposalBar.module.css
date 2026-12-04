@@ -1,4 +1,4 @@
-/* Pinned AI proposal review bar (CHAT-4): role tokens only, distinct dashed accent treatment across all 3 themes. */
+/* Pinned AI proposal review bar (CHAT-4). */
 .bar {
   position: sticky;
   top: var(--space-3);
@@ -13,34 +13,31 @@
   color: var(--ink);
   animation: var(--kf-rise) var(--dur-base) var(--ease-out) both;
 }
-
 .bar:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
-
-.row {
+.row, .conflictHead {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3) var(--space-4);
 }
-
+.conflictHead { gap: var(--space-2); }
 .lead {
   display: grid;
   gap: var(--space-1);
   flex: 1 1 28ch;
   min-width: 0;
 }
-
-.titleLine {
+.titleLine, .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
-
+.actions { flex: none; }
 .pill {
   display: inline-flex;
   align-items: center;
@@ -53,40 +50,27 @@
   font-weight: var(--label-weight-strong);
   letter-spacing: var(--track-tag);
 }
-
 .heading {
   font-size: var(--text-base);
   font-weight: 700;
   color: var(--ink);
 }
-
 .breakdown {
   font-size: var(--text-xs);
   color: var(--accent-ink);
   font-weight: 600;
 }
-
 .summary {
   margin: 0;
   font-size: var(--text-md);
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
-
 .ownerNote {
   margin: 0;
   font-size: var(--text-sm);
   color: var(--caution-ink);
 }
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  flex: none;
-}
-
 .stepper {
   display: inline-flex;
   align-items: center;
@@ -95,7 +79,6 @@
   background: var(--surface-raised);
   overflow: hidden;
 }
-
 .stepBtn {
   display: inline-grid;
   place-items: center;
@@ -109,12 +92,10 @@
   font-weight: 700;
   line-height: 1;
 }
-
 .stepBtn:hover {
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
-
 .stepCount {
   padding: 0 6px;
   font-size: var(--text-xs);
@@ -122,11 +103,7 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-
-.quietRaised {
-  background: var(--surface-raised);
-}
-
+.quietRaised { background: var(--surface-raised); }
 .sharedCaution {
   display: flex;
   align-items: flex-start;
@@ -139,14 +116,12 @@
   font-size: var(--text-sm);
   line-height: 1.45;
 }
-
 .sharedCaution svg {
   width: 15px;
   height: 15px;
   flex: none;
   margin-top: 2px;
 }
-
 .conflicts {
   display: grid;
   gap: var(--space-2);
@@ -156,15 +131,6 @@
   background: var(--danger-soft);
   color: var(--danger-ink);
 }
-
-.conflictHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
 .conflictTitle {
   display: inline-flex;
   align-items: center;
@@ -172,13 +138,11 @@
   font-size: var(--text-md);
   font-weight: 700;
 }
-
 .conflictTitle svg {
   width: 15px;
   height: 15px;
   flex: none;
 }
-
 .conflictList {
   margin: 0;
   padding-left: var(--space-5);
@@ -187,29 +151,18 @@
   font-size: var(--text-sm);
   color: var(--ink);
 }
-
 @media (pointer: coarse) {
   .stepBtn {
     min-width: 44px;
     min-height: 44px;
   }
-
-  .actions > button {
-    min-height: 44px;
-  }
+  .actions > button { min-height: 44px; }
 }
-
 @media (max-width: 600px) {
   .bar {
     position: static;
     padding: var(--space-3);
   }
-
-  .actions {
-    width: 100%;
-  }
-
-  .actions > button {
-    flex: 1 1 auto;
-  }
+  .actions { width: 100%; }
+  .actions > button { flex: 1 1 auto; }
 }

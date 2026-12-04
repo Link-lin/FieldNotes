@@ -1,11 +1,10 @@
-/* PLAN-8: collapsible schedule sanity checks drawer using role tokens only (no [data-theme] overrides). */
+/* Schedule sanity checks drawer using role tokens only. */
 .wrap {
   display: grid;
   justify-items: start;
   gap: var(--space-2);
   min-width: 0;
 }
-
 .toggle {
   display: inline-flex;
   align-items: center;
@@ -19,39 +18,27 @@
   box-shadow: var(--button-shadow);
   font-size: var(--text-sm);
   font-weight: 600;
-  transition:
-    background var(--dur-fast),
-    border-color var(--dur-fast),
-    box-shadow var(--button-press-dur) var(--ease-spring),
-    transform var(--button-press-dur) var(--ease-spring);
+  transition: background var(--dur-fast), border-color var(--dur-fast), box-shadow var(--button-press-dur) var(--ease-spring), transform var(--button-press-dur) var(--ease-spring);
 }
-
 .toggle:hover {
   border-color: var(--ink);
   color: var(--ink);
 }
-
 .toggle:active {
   transform: var(--button-press);
   box-shadow: var(--button-shadow-active);
 }
-
 .toggle svg {
   width: 14px;
   height: 14px;
   flex: none;
 }
-
 .chevron {
   display: inline-flex;
   align-items: center;
   transition: transform var(--dur-fast) var(--ease-out);
 }
-
-.wrap[data-open="true"] .chevron {
-  transform: rotate(180deg);
-}
-
+.wrap[data-open="true"] .chevron { transform: rotate(180deg); }
 .panel {
   width: 100%;
   border: var(--stroke) solid var(--card-outline);
@@ -60,7 +47,6 @@
   box-shadow: var(--shadow-sm);
   padding: var(--space-3);
 }
-
 .list {
   list-style: none;
   margin: 0;
@@ -68,7 +54,6 @@
   display: grid;
   gap: var(--space-2);
 }
-
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -80,7 +65,6 @@
   border: var(--stroke) solid var(--card-outline);
   background: var(--surface-raised);
 }
-
 .jumpBtn {
   flex: 1 1 240px;
   min-width: 0;
@@ -92,18 +76,15 @@
   color: var(--ink);
   text-align: left;
 }
-
 .jumpBtn:hover .title {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-
-.rowTop {
+.rowTop, .rowActions {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
 }
-
 .kindBadge {
   display: inline-flex;
   align-items: center;
@@ -114,24 +95,18 @@
   font-size: max(var(--text-2xs), var(--label-min));
   font-weight: var(--label-weight-strong);
 }
-
-.date {
-  color: var(--ink-3);
-}
-
+.date { color: var(--ink-3); }
 .title {
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-
 .detail {
   font-size: var(--text-xs);
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
-
 .aiFixBtn {
   flex: none;
   display: inline-flex;
@@ -147,28 +122,18 @@
   font-weight: 600;
   transition: border-color var(--dur-fast), color var(--dur-fast), background var(--dur-fast);
 }
-
 .aiFixBtn:hover {
   border-color: var(--accent-ink);
   color: var(--accent-ink);
   background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-raised));
 }
-
 .aiFixBtn svg {
   width: 12px;
   height: 12px;
   flex: none;
 }
-
-.rowActions {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.dismissBtn,
-.restoreBtn {
+.rowActions { flex: none; }
+.dismissBtn, .restoreBtn {
   flex: none;
   min-height: 32px;
   padding: 4px 10px;
@@ -180,30 +145,20 @@
   font-weight: 600;
   transition: color var(--dur-fast), background var(--dur-fast);
 }
-
-.dismissBtn:hover,
-.restoreBtn:hover {
+.dismissBtn:hover, .restoreBtn:hover {
   color: var(--ink);
   background: var(--surface-inset);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-
 .panelFoot {
   display: flex;
   justify-content: flex-end;
   margin-top: var(--space-2);
 }
-
 @media (max-width: 600px) {
-  .row {
-    align-items: stretch;
-  }
-
-  .rowActions {
-    width: 100%;
-  }
-
+  .row { align-items: stretch; }
+  .rowActions { width: 100%; }
   .aiFixBtn {
     flex: 1;
     justify-content: center;

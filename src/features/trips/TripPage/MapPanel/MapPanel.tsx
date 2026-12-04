@@ -1,14 +1,14 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { PlanItemDTO } from "@/shared/dto";
 import { googleDayUrl } from "@/shared/map-links";
 import type { RouteLegResult, TravelMode } from "@/shared/route-geometry";
 import { ButtonLink } from "@/components/ui/Button/Button";
 import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
 import { fmtDay } from "@/lib/format";
-import { getOnlineSnapshot, subscribeOnline } from "@/lib/map-support";
+import { useOnline } from "@/lib/map-support";
 import type { Stop } from "../../trip-days";
 import { framedStops } from "./DayMap/framing";
 import { GoogleRoadMap } from "./GoogleRoadMap/GoogleRoadMap";
@@ -23,10 +23,6 @@ const DayMapStage = dynamic(() => import("./DayMapStage").then((m) => m.DayMapSt
   loading: () => <div className={styles.mapSkeleton} aria-busy="true" aria-label="Loading map" />,
 });
 
-const MAX_CLIENT_ROUTE_CACHE = 500;
-const MAX_LEGS_PER_BATCH = 25;
-const POSITIVE_CLIENT_TTL_MS = 24 * 60 * 60 * 1000;
-const NEGATIVE_CLIENT_TTL_MS = 30 * 1000;
 const clientRouteCache = new Map<string, { result: RouteLegResult; expiresAt: number }>();
 
 function getClientCachedRoute(key: string): RouteLegResult | null {
@@ -41,16 +37,15 @@ function getClientCachedRoute(key: string): RouteLegResult | null {
 
 function setClientCachedRoute(key: string, result: RouteLegResult): void {
   if (clientRouteCache.has(key)) clientRouteCache.delete(key);
-  while (clientRouteCache.size >= MAX_CLIENT_ROUTE_CACHE) {
+  while (clientRouteCache.size >= 500) {
     const oldest = clientRouteCache.keys().next().value;
     if (oldest === undefined) break;
     clientRouteCache.delete(oldest);
   }
-  const ttlMs = result.routed ? POSITIVE_CLIENT_TTL_MS : NEGATIVE_CLIENT_TTL_MS;
-  clientRouteCache.set(key, { result, expiresAt: Date.now() + ttlMs });
+  clientRouteCache.set(key, { result, expiresAt: Date.now() + (result.routed ? 86_400_000 : 30_000) });
 }
 
-/** The sticky map column: theme-matched MapLibre vector map with cached street routing, stepped PathStrip, and optional Google road route. */
+/** Sticky map column: vector/offline day map with cached street routing, PathStrip, and Google road route toggle. */
 export function MapPanel({
   day,
   stops,
@@ -73,9 +68,7 @@ export function MapPanel({
   onRoutedDriveMinutes?: (durations: Map<string, number>) => void;
 }) {
   const all = day === "all";
-  const online = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, () => true);
-
-  // TripPage keys this component by day, so changing days restores the local view.
+  const online = useOnline();
   const [showRoad, setShowRoad] = useState(false);
   const [mapMode, setMapMode] = useState<"vector" | "outline">("vector");
   const [travelMode, setTravelMode] = useState<TravelMode>("drive");
@@ -89,74 +82,58 @@ export function MapPanel({
   const effectiveMode: TravelMode = all ? "drive" : travelMode;
 
   const legPlan = useMemo(() => {
-    // Keep dependency on routeCacheTick explicit so resolved routes recompute geometries and totals.
     void routeCacheTick;
     return buildMapLegPlan(stops, all, effectiveMode, getClientCachedRoute);
   }, [stops, all, effectiveMode, routeCacheTick]);
 
   const flightArcs = useMemo(() => {
     if (!all || !items?.length) return undefined;
-    const core = framedStops(stops).map((i) => stops[i]!);
-    return buildWholeTripFlightArcs(items, core);
+    return buildWholeTripFlightArcs(
+      items,
+      framedStops(stops).map((i) => stops[i]!),
+    );
   }, [all, items, stops]);
 
-  // Fetch uncached street-routing legs in batches of 25 without touching api() write timestamps.
   useEffect(() => {
     if (!online || road || legPlan.uncached.length === 0) return;
     const controller = new AbortController();
     let active = true;
-
-    async function loadRoutes() {
+    void (async () => {
       let updated = false;
-      for (let i = 0; i < legPlan.uncached.length; i += MAX_LEGS_PER_BATCH) {
-        if (!active) return;
-        const chunk = legPlan.uncached.slice(i, i + MAX_LEGS_PER_BATCH);
+      for (let i = 0; i < legPlan.uncached.length && active; i += 25) {
+        const chunk = legPlan.uncached.slice(i, i + 25);
         try {
           const res = await fetch("/api/routes/legs", {
             method: "POST",
             credentials: "same-origin",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              mode: effectiveMode,
-              legs: chunk.map((item) => ({ from: item.from, to: item.to })),
-            }),
+            body: JSON.stringify({ mode: effectiveMode, legs: chunk.map((c) => ({ from: c.from, to: c.to })) }),
             signal: controller.signal,
           });
           if (!res.ok) continue;
           const payload = (await res.json()) as { legs?: RouteLegResult[] };
-          if (!Array.isArray(payload.legs)) continue;
-          payload.legs.forEach((legResult, idx) => {
-            const reqItem = chunk[idx];
-            if (reqItem && legResult) {
-              setClientCachedRoute(reqItem.key, legResult);
+          payload.legs?.forEach((legResult, idx) => {
+            if (chunk[idx] && legResult) {
+              setClientCachedRoute(chunk[idx].key, legResult);
               updated = true;
             }
           });
-        } catch {
-          // Graceful fallback: keep curved/straight lines when offline, aborted, or unreachable.
-        }
+        } catch {}
       }
-      if (active && updated) {
-        setRouteCacheTick((t) => t + 1);
-      }
-    }
-
-    void loadRoutes();
+      if (active && updated) setRouteCacheTick((t) => t + 1);
+    })();
     return () => {
       active = false;
       controller.abort();
     };
   }, [online, road, effectiveMode, legPlan.uncached]);
 
-  // Report routed driving durations up to TripPage for PLAN-8 transfer checks.
   useEffect(() => {
     if (!onRoutedDriveMinutes) return;
     const sig = [...legPlan.driveDurations.entries()].map(([k, v]) => `${k}=${v}`).join("|");
     if (sig === lastDriveSigRef.current) return;
     lastDriveSigRef.current = sig;
-    if (legPlan.driveDurations.size > 0) {
-      onRoutedDriveMinutes(legPlan.driveDurations);
-    }
+    if (legPlan.driveDurations.size > 0) onRoutedDriveMinutes(legPlan.driveDurations);
   }, [legPlan.driveDurations, onRoutedDriveMinutes]);
 
   const distanceNote = formatMapDistanceNote(legPlan, { all, mapMode, travelMode: effectiveMode, formatKm: km });
@@ -167,11 +144,15 @@ export function MapPanel({
       : mapMode === "vector"
         ? "Vector map · OpenStreetMap"
         : "Offline map · bundled coastlines";
+  const scopeNote = all
+    ? " Choose a day to see its route controls."
+    : mapsKey
+      ? " Opening Road route sends this day's pinned coordinates to Google."
+      : "";
 
   return (
     <aside className={styles.aside} aria-label="Map" data-map-panel>
       <div className={styles.card}>
-        {/* Day, map kind and the day's controls in one row, so the map starts near the top. */}
         <div className={styles.top}>
           <div className={styles.cap}>
             <b>{all ? "Whole trip" : fmtDay(day)}</b>
@@ -277,39 +258,39 @@ export function MapPanel({
           </p>
         ) : null}
         {stops.length ? (
-          <p className="note">
-            {road
-              ? "The road route is provided by Google. Stop-list distances remain straight-line estimates."
-              : mapMode === "vector"
-                ? `Zoom with + and −, the wheel or a pinch, and drag to move. Only public map tile coordinates and anonymous leg coordinates are requested; zero trip data leaves this page.${all ? " Choose a day to see its route controls." : mapsKey ? " Opening Road route sends this day's pinned coordinates to Google." : ""}`
-                : `Zoom with + and −, the wheel or a pinch, and drag to move. Bundled coastlines, borders and cities work offline with zero map-service requests.${all ? " Choose a day to see its route controls." : mapsKey ? " Opening Road route sends this day's pinned coordinates to Google." : ""}`}
-          </p>
-        ) : null}
-        {stops.length ? (
-          <p className="note">
-            {!road && mapMode === "vector" ? (
-              <>
-                Map tiles:{" "}
-                <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">
-                  OpenFreeMap
-                </a>{" "}
-                ·{" "}
-                <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
-                  © OpenStreetMap contributors
-                </a>
-                .{" "}
-              </>
-            ) : null}
-            Place lookup:{" "}
-            <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">
-              Powered by Geoapify
-            </a>{" "}
-            ·{" "}
-            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
-              © OpenStreetMap contributors
-            </a>
-            .
-          </p>
+          <>
+            <p className="note">
+              {road
+                ? "The road route is provided by Google. Stop-list distances remain straight-line estimates."
+                : mapMode === "vector"
+                  ? `Zoom with + and −, the wheel or a pinch, and drag to move. Only public map tile coordinates and anonymous leg coordinates are requested; zero trip data leaves this page.${scopeNote}`
+                  : `Zoom with + and −, the wheel or a pinch, and drag to move. Bundled coastlines, borders and cities work offline with zero map-service requests.${scopeNote}`}
+            </p>
+            <p className="note">
+              {!road && mapMode === "vector" ? (
+                <>
+                  Map tiles:{" "}
+                  <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">
+                    OpenFreeMap
+                  </a>{" "}
+                  ·{" "}
+                  <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+                    © OpenStreetMap contributors
+                  </a>
+                  .{" "}
+                </>
+              ) : null}
+              Place lookup:{" "}
+              <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">
+                Powered by Geoapify
+              </a>{" "}
+              ·{" "}
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+                © OpenStreetMap contributors
+              </a>
+              .
+            </p>
+          </>
         ) : null}
       </div>
     </aside>

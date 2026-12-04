@@ -99,8 +99,8 @@ export function TripCard({
       ) : null}
       {trip.aiRunning ? (
         <div className={styles.aiRunningRow}>
-          <span className={styles.aiRunningPill} role="status" data-ai-running-pill>
-            <span className={styles.aiRunningDot} aria-hidden="true" />
+          <span className="ai-running-pill" role="status" data-ai-running-pill>
+            <span className="ai-running-dot" aria-hidden="true" />
             <span>AI planning…</span>
           </span>
         </div>

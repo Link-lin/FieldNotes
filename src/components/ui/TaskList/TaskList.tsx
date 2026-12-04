@@ -4,7 +4,7 @@ import styles from "./TaskList.module.css";
 
 /** A list of to-dos with a clock icon, or a warning icon and bold text when overdue. */
 export function TaskList({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={cx(styles.list, className)}>{children}</div>;
+  return <div className={cx("stack-sm", className)}>{children}</div>;
 }
 
 export function Task({

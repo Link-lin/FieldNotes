@@ -34,6 +34,24 @@ function clipFor(r: SegmentRect): string {
   return `inset(${r.y}px ${right}px ${bottom}px ${r.x}px round var(--seg-thumb-radius))`;
 }
 
+function measureRect(track: HTMLDivElement, btn: HTMLButtonElement): SegmentRect {
+  return {
+    x: btn.offsetLeft,
+    y: btn.offsetTop,
+    w: btn.offsetWidth,
+    h: btn.offsetHeight,
+    tw: track.clientWidth,
+    th: track.clientHeight,
+  };
+}
+
+function applyThumb(thumb: HTMLSpanElement, overlay: HTMLDivElement, rect: SegmentRect, animate: boolean) {
+  thumb.dataset.animate = overlay.dataset.animate = animate ? "true" : "false";
+  thumb.style.width = `${rect.w}px`;
+  thumb.style.transform = `translateX(${rect.x}px) scaleX(1)`;
+  overlay.style.clipPath = clipFor(rect);
+}
+
 /**
  * Shared segmented control (Theme switch, TripViewNav, MapPanel view switch).
  * Styled purely through `--seg-*` tokens; the thumb slides via transform while a synchronized
@@ -71,14 +89,7 @@ export function SegmentedControl<T extends string>({
     const overlay = overlayRef.current;
     const btn = buttonsRef.current[activeIndex];
     if (!track || !thumb || !overlay || !btn || btn.offsetWidth === 0) return;
-    const next: SegmentRect = {
-      x: btn.offsetLeft,
-      y: btn.offsetTop,
-      w: btn.offsetWidth,
-      h: btn.offsetHeight,
-      tw: track.clientWidth,
-      th: track.clientHeight,
-    };
+    const next = measureRect(track, btn);
     const prev = prevRectRef.current;
     prevRectRef.current = next;
 
@@ -90,31 +101,20 @@ export function SegmentedControl<T extends string>({
       ready && !reduced && prev !== null && prev.w > 0 && segDuration > 0 && (prev.x !== next.x || prev.w !== next.w);
 
     if (shouldAnimate) {
-      // FLIP: invert thumb with translateX + scaleX and overlay with previous clip-path, then animate together.
-      thumb.dataset.animate = "false";
-      overlay.dataset.animate = "false";
+      thumb.dataset.animate = overlay.dataset.animate = "false";
       thumb.style.width = `${next.w}px`;
       thumb.style.transform = `translateX(${prev.x}px) scaleX(${prev.w / next.w})`;
       overlay.style.clipPath = clipFor({ ...prev, tw: next.tw, th: next.th });
       void thumb.offsetWidth;
-      thumb.dataset.animate = "true";
-      overlay.dataset.animate = "true";
-      thumb.style.transform = `translateX(${next.x}px) scaleX(1)`;
-      overlay.style.clipPath = clipFor(next);
+      applyThumb(thumb, overlay, next, true);
     } else {
-      thumb.dataset.animate = "false";
-      overlay.dataset.animate = "false";
-      thumb.style.width = `${next.w}px`;
-      thumb.style.transform = `translateX(${next.x}px) scaleX(1)`;
-      overlay.style.clipPath = clipFor(next);
+      applyThumb(thumb, overlay, next, false);
     }
     if (!ready) track.dataset.thumbReady = "true";
   }, [activeIndex, options.length]);
 
   useEffect(() => {
-    const track = trackRef.current;
-    const thumb = thumbRef.current;
-    const overlay = overlayRef.current;
+    const [track, thumb, overlay] = [trackRef.current, thumbRef.current, overlayRef.current];
     if (!track || !thumb || !overlay || typeof ResizeObserver === "undefined") return;
     let first = true;
     const ro = new ResizeObserver(() => {
@@ -124,22 +124,11 @@ export function SegmentedControl<T extends string>({
       }
       const btn = buttonsRef.current[activeRef.current];
       if (!btn || btn.offsetWidth === 0) return;
-      const next: SegmentRect = {
-        x: btn.offsetLeft,
-        y: btn.offsetTop,
-        w: btn.offsetWidth,
-        h: btn.offsetHeight,
-        tw: track.clientWidth,
-        th: track.clientHeight,
-      };
+      const next = measureRect(track, btn);
       const prev = prevRectRef.current;
       if (prev && prev.x === next.x && prev.w === next.w && prev.tw === next.tw && prev.th === next.th) return;
       prevRectRef.current = next;
-      thumb.dataset.animate = "false";
-      overlay.dataset.animate = "false";
-      thumb.style.width = `${next.w}px`;
-      thumb.style.transform = `translateX(${next.x}px) scaleX(1)`;
-      overlay.style.clipPath = clipFor(next);
+      applyThumb(thumb, overlay, next, false);
       track.dataset.thumbReady = "true";
     });
     ro.observe(track);

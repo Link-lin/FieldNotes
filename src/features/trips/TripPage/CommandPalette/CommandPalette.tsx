@@ -1,17 +1,17 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { PlanItemDTO, TripDayNoteDTO, TripDetailDTO, TripIdeaDTO } from "@/shared/dto";
 import { cx } from "@/lib/cx";
 import { fmtShort, TYPE_LABEL } from "@/lib/format";
+import { useOnline } from "@/lib/map-support";
 import { useDialog } from "@/lib/use-dialog";
 import { dayTag, eventTimeText, isOutside } from "../../trip-days";
 import type { TripView } from "../TripViewNav/TripViewNav";
 import styles from "./CommandPalette.module.css";
 
 type PaletteGroup = "Views" | "Days" | "Events" | "Ideas" | "Actions";
-
 type PaletteEntry = {
   id: string;
   group: PaletteGroup;
@@ -44,22 +44,7 @@ type Props = {
 
 const GROUP_ORDER: PaletteGroup[] = ["Views", "Days", "Events", "Ideas", "Actions"];
 
-function subscribeOnline(cb: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener("online", cb);
-  window.addEventListener("offline", cb);
-  return () => {
-    window.removeEventListener("online", cb);
-    window.removeEventListener("offline", cb);
-  };
-}
-
-const isOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
-
-/**
- * TRIP-15: Quick-jump command palette (`⌘K` / `Ctrl+K`) covering trip views, day tabs (with day-note
- * headlines), itinerary events, shortlisted ideas, and role-gated quick actions.
- */
+/** TRIP-15: Quick-jump command palette (`⌘K` / `Ctrl+K`). */
 export function CommandPalette({
   open,
   trip,
@@ -79,7 +64,7 @@ export function CommandPalette({
   onCopyRecommendations,
   onDuplicatePlaces,
 }: Props) {
-  const offline = useSyncExternalStore(subscribeOnline, isOffline, () => false);
+  const offline = !useOnline();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [prevOpen, setPrevOpen] = useState(open);
@@ -93,8 +78,7 @@ export function CommandPalette({
   const boxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const listId = useId();
-  const titleId = useId();
+  const [listId, titleId] = [useId(), useId()];
 
   const { onKeyDown: dialogKeyDown } = useDialog(boxRef, {
     active: open,
@@ -103,39 +87,24 @@ export function CommandPalette({
   });
 
   const entries = useMemo<PaletteEntry[]>(() => {
+    const viewEntry = (v: TripView, title: string, subtitle: string, keywords: string): PaletteEntry => ({
+      id: `view-${v}`,
+      group: "Views",
+      title,
+      subtitle,
+      keywords,
+      run: () => onSelectView(v),
+    });
     const out: PaletteEntry[] = [
-      {
-        id: "view-itinerary",
-        group: "Views",
-        title: "Itinerary view",
-        subtitle: "Timeline and map",
-        keywords: "itinerary schedule timeline map days",
-        run: () => onSelectView("itinerary"),
-      },
-      {
-        id: "view-bookings",
-        group: "Views",
-        title: "To book checklist",
-        subtitle: "Pending reservations & due dates",
-        keywords: "bookings to book reservations checklist due",
-        run: () => onSelectView("bookings"),
-      },
-      {
-        id: "view-ideas",
-        group: "Views",
-        title: "Ideas shortlist",
-        subtitle: `${ideas.length} unscheduled`,
-        keywords: "ideas shortlist candidates places",
-        run: () => onSelectView("ideas"),
-      },
-      {
-        id: "view-prep",
-        group: "Views",
-        title: "Prep & packing",
-        subtitle: "Packing checklist",
-        keywords: "prep packing checklist luggage",
-        run: () => onSelectView("prep"),
-      },
+      viewEntry("itinerary", "Itinerary view", "Timeline and map", "itinerary schedule timeline map days"),
+      viewEntry(
+        "bookings",
+        "To book checklist",
+        "Pending reservations & due dates",
+        "bookings to book reservations checklist due",
+      ),
+      viewEntry("ideas", "Ideas shortlist", `${ideas.length} unscheduled`, "ideas shortlist candidates places"),
+      viewEntry("prep", "Prep & packing", "Packing checklist", "prep packing checklist luggage"),
       {
         id: "day-all",
         group: "Days",
@@ -147,47 +116,40 @@ export function CommandPalette({
           onSelectDay("all");
         },
       },
-    ];
-
-    for (const d of days) {
-      const note = dayNotes[d]?.title?.trim();
-      const tag = isOutside(trip, d) ? "Outside" : dayTag(trip, d);
-      const subtitle = note ? `${fmtShort(d)} · ${note}` : fmtShort(d);
-      out.push({
-        id: `day-${d}`,
-        group: "Days",
-        title: tag,
-        subtitle,
-        badge: d === trip.today ? "Today" : undefined,
-        keywords: `${tag} ${fmtShort(d)} ${d} ${note ?? ""} ${d === trip.today ? "today" : ""}`,
-        run: () => {
-          onSelectView("itinerary");
-          onSelectDay(d);
-        },
-      });
-    }
-
-    for (const item of items) {
-      const when = item.timelineDate
-        ? `${fmtShort(item.timelineDate)} · ${eventTimeText(item, trip.timeZone)}`
-        : "Undated";
-      const where = item.location ? ` · ${item.location}` : "";
-      out.push({
-        id: `item-${item.id}`,
-        group: "Events",
-        title: item.title,
-        subtitle: `${when}${where}`,
-        badge: TYPE_LABEL[item.type],
-        keywords: `${item.title} ${TYPE_LABEL[item.type]} ${item.location ?? ""} ${item.timelineDate ?? "undated"} ${item.confirmationRef ?? ""}`,
-        run: () => {
-          onSelectView("itinerary");
-          onOpenEvent(item);
-        },
-      });
-    }
-
-    for (const idea of ideas) {
-      out.push({
+      ...days.map((d): PaletteEntry => {
+        const note = dayNotes[d]?.title?.trim();
+        const tag = isOutside(trip, d) ? "Outside" : dayTag(trip, d);
+        return {
+          id: `day-${d}`,
+          group: "Days",
+          title: tag,
+          subtitle: note ? `${fmtShort(d)} · ${note}` : fmtShort(d),
+          badge: d === trip.today ? "Today" : undefined,
+          keywords: `${tag} ${fmtShort(d)} ${d} ${note ?? ""} ${d === trip.today ? "today" : ""}`,
+          run: () => {
+            onSelectView("itinerary");
+            onSelectDay(d);
+          },
+        };
+      }),
+      ...items.map((item): PaletteEntry => {
+        const when = item.timelineDate
+          ? `${fmtShort(item.timelineDate)} · ${eventTimeText(item, trip.timeZone)}`
+          : "Undated";
+        return {
+          id: `item-${item.id}`,
+          group: "Events",
+          title: item.title,
+          subtitle: `${when}${item.location ? ` · ${item.location}` : ""}`,
+          badge: TYPE_LABEL[item.type],
+          keywords: `${item.title} ${TYPE_LABEL[item.type]} ${item.location ?? ""} ${item.timelineDate ?? "undated"} ${item.confirmationRef ?? ""}`,
+          run: () => {
+            onSelectView("itinerary");
+            onOpenEvent(item);
+          },
+        };
+      }),
+      ...ideas.map((idea): PaletteEntry => ({
         id: `idea-${idea.id}`,
         group: "Ideas",
         title: idea.title,
@@ -195,61 +157,47 @@ export function CommandPalette({
         badge: TYPE_LABEL[idea.type],
         keywords: `idea ${idea.title} ${TYPE_LABEL[idea.type]} ${idea.location ?? ""}`,
         run: () => onSelectView("ideas"),
-      });
-    }
+      })),
+    ];
 
+    const addAction = (id: string, title: string, subtitle: string, keywords: string, run: () => void) =>
+      out.push({ id, group: "Actions", title, subtitle, keywords, run });
     if (canEdit) {
-      out.push({
-        id: "action-add",
-        group: "Actions",
-        title: "Add event",
-        subtitle: "Create a new stop or flight",
-        keywords: "add new create event flight hotel activity restaurant",
-        run: () => onAddEvent(),
-      });
-      if (aiConfigured) {
-        out.push({
-          id: "action-ai",
-          group: "Actions",
-          title: "Toggle AI Planner",
-          subtitle: "Open or close the assistant dock",
-          keywords: "ai planner chat assistant copilot",
-          run: () => onToggleChat(),
-        });
-      }
+      addAction(
+        "action-add",
+        "Add event",
+        "Create a new stop or flight",
+        "add new create event flight hotel activity restaurant",
+        onAddEvent,
+      );
+      if (aiConfigured)
+        addAction(
+          "action-ai",
+          "Toggle AI Planner",
+          "Open or close the assistant dock",
+          "ai planner chat assistant copilot",
+          onToggleChat,
+        );
     }
-
-    if (onCopyRecommendations) {
-      out.push({
-        id: "action-copy-recommendations",
-        group: "Actions",
-        title: "Copy clean recommendations",
-        subtitle: "Places and public map links only (no dates or prices)",
-        keywords: "copy recommendations share export places markdown",
-        run: () => onCopyRecommendations(),
-      });
-    }
-
-    if (canCreateTrips && onDuplicatePlaces && !offline) {
-      out.push({
-        id: "action-duplicate-places",
-        group: "Actions",
-        title: "Reuse places in new trip…",
-        subtitle: "Copy non-flight stops into a fresh trip",
-        keywords: "duplicate reuse template copy places new trip",
-        run: () => onDuplicatePlaces(),
-      });
-    }
-
-    out.push({
-      id: "action-print",
-      group: "Actions",
-      title: "Print / Save PDF",
-      subtitle: "Open system print sheet",
-      keywords: "print pdf export offline",
-      run: () => requestAnimationFrame(() => window.print()),
-    });
-
+    if (onCopyRecommendations)
+      addAction(
+        "action-copy-recommendations",
+        "Copy clean recommendations",
+        "Places and public map links only (no dates or prices)",
+        "copy recommendations share export places markdown",
+        onCopyRecommendations,
+      );
+    if (canCreateTrips && onDuplicatePlaces && !offline)
+      addAction(
+        "action-duplicate-places",
+        "Reuse places in new trip…",
+        "Copy non-flight stops into a fresh trip",
+        "duplicate reuse template copy places new trip",
+        onDuplicatePlaces,
+      );
+    addAction("action-print", "Print / Save PDF", "Open system print sheet", "print pdf export offline", () =>
+      requestAnimationFrame(() => window.print()),
+    );
     return out;
   }, [
     aiConfigured,
@@ -280,45 +228,37 @@ export function CommandPalette({
   }, [entries, query]);
 
   const safeIndex = filtered.length === 0 ? -1 : Math.min(activeIndex, filtered.length - 1);
-
   useEffect(() => {
-    if (safeIndex < 0) return;
-    optionRefs.current[safeIndex]?.scrollIntoView({ block: "nearest" });
+    if (safeIndex >= 0) optionRefs.current[safeIndex]?.scrollIntoView({ block: "nearest" });
   }, [safeIndex]);
 
   if (!open || typeof document === "undefined") return null;
 
-  function choose(entry: PaletteEntry) {
+  const choose = (entry: PaletteEntry) => {
     onClose();
     entry.run();
-  }
+  };
 
   function handleKeyDown(e: React.KeyboardEvent) {
     dialogKeyDown(e);
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented || filtered.length === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (filtered.length > 0) setActiveIndex((prev) => (prev + 1) % filtered.length);
+      setActiveIndex((prev) => (prev + 1) % filtered.length);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (filtered.length > 0) setActiveIndex((prev) => (prev - 1 + filtered.length) % filtered.length);
-    } else if (e.key === "Enter" && safeIndex >= 0) {
-      const chosen = filtered[safeIndex];
-      if (chosen) {
-        e.preventDefault();
-        choose(chosen);
-      }
+      setActiveIndex((prev) => (prev - 1 + filtered.length) % filtered.length);
+    } else if (e.key === "Enter" && safeIndex >= 0 && filtered[safeIndex]) {
+      e.preventDefault();
+      choose(filtered[safeIndex]!);
     }
   }
 
-  const grouped: Array<{ group: PaletteGroup; items: Array<{ entry: PaletteEntry; index: number }> }> = [];
-  const indexMap = new Map<string, number>();
-  filtered.forEach((entry, index) => indexMap.set(entry.id, index));
-  for (const group of GROUP_ORDER) {
-    const list = filtered.filter((e) => e.group === group).map((entry) => ({ entry, index: indexMap.get(entry.id)! }));
-    if (list.length > 0) grouped.push({ group, items: list });
-  }
-
+  const indexMap = new Map(filtered.map((e, idx) => [e.id, idx]));
+  const grouped = GROUP_ORDER.map((group) => ({
+    group,
+    items: filtered.filter((e) => e.group === group).map((entry) => ({ entry, index: indexMap.get(entry.id)! })),
+  })).filter((g) => g.items.length > 0);
   const activeEntryId = safeIndex >= 0 && filtered[safeIndex] ? `${listId}-opt-${filtered[safeIndex]!.id}` : undefined;
 
   return createPortal(
@@ -326,9 +266,7 @@ export function CommandPalette({
       className={styles.backdrop}
       data-modal
       data-command-palette
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
         ref={boxRef}
@@ -361,7 +299,6 @@ export function CommandPalette({
           />
           <kbd className={cx("mono", styles.escHint)}>Esc</kbd>
         </div>
-
         <div id={listId} role="listbox" aria-label="Quick jump results" className={styles.list}>
           {grouped.length === 0 ? (
             <p className={cx("note", styles.empty)}>No matches for &ldquo;{query.trim()}&rdquo;.</p>
@@ -400,7 +337,6 @@ export function CommandPalette({
             ))
           )}
         </div>
-
         <div className={cx("mono", styles.footer)} aria-hidden="true">
           <span>↑↓ Navigate</span>
           <span>↵ Open</span>

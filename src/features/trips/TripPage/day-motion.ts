@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from "@/lib/dom";
+
 /**
  * Day-tab switch motion (TRIP-2). The new day's timeline slides in from the side the tab lies on
  * (later days from the right, earlier ones from the left) and its events settle in one after
@@ -7,10 +9,6 @@
 const EASE = "cubic-bezier(0.2, 0.7, 0.2, 1)";
 const SHIFT_PX = 28;
 const MAX_STAGGERED = 8;
-
-export function prefersReducedMotion(): boolean {
-  return typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
 
 /** `direction` is +1 for a later tab, -1 for an earlier one, 0 when unknown. */
 export function animateDayEnter(main: HTMLElement, direction: number): void {

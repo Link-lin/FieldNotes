@@ -3,23 +3,19 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-7);
 }
-
 .intro {
   display: grid;
   gap: var(--space-2);
   align-content: start;
 }
-
 .intro > p {
   margin: 0;
   color: var(--ink-2);
 }
-
 .intro > :global(.mono) {
   color: var(--ink-3);
   font-size: var(--text-xs);
 }
-
 .intro h2 {
   font-family: var(--font-display);
   font-size: clamp(calc(32px * var(--display-scale)), calc(4vw * var(--display-scale)), calc(44px * var(--display-scale)));
@@ -28,40 +24,29 @@
   font-stretch: var(--display-stretch);
   text-wrap: var(--heading-wrap);
 }
-
-.intro h2:focus {
-  outline: none;
-}
-
+.intro h2:focus { outline: none; }
 .introActions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   padding-top: var(--space-2);
 }
-
 .sortWrap {
   padding-top: var(--space-2);
   justify-self: start;
   max-width: 100%;
 }
-
 .content {
   display: grid;
   gap: var(--space-5);
   min-width: 0;
   align-content: start;
 }
-
-.addCard {
-  padding: var(--space-5);
-}
-
-.addForm {
+.addCard, .emptyCard { padding: var(--space-5); }
+.addForm, .editForm {
   display: grid;
   gap: var(--space-3);
 }
-
 .addHead {
   display: flex;
   flex-wrap: wrap;
@@ -69,43 +54,36 @@
   justify-content: space-between;
   gap: var(--space-2);
 }
-
 .addHeading {
   margin: 0;
   font-size: var(--text-base);
   font-weight: 600;
   color: var(--ink);
 }
-
-.rowTwo {
+.rowTwo, .promoteGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
 }
-
 .notesInput {
   resize: vertical;
   min-height: 60px;
 }
-
 .linkInputRow {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
 }
-
 .linkInputRow input {
   flex: 1 1 220px;
   min-width: 0;
 }
-
 .linkChips {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
 }
-
 .linkChip {
   display: inline-flex;
   align-items: center;
@@ -118,7 +96,6 @@
   font-size: var(--text-xs);
   font-weight: 600;
 }
-
 .linkChipRemove {
   display: grid;
   place-items: center;
@@ -132,21 +109,14 @@
   font-size: 14px;
   line-height: 1;
 }
-
 .linkChipRemove:hover {
   background: var(--surface-raised);
   color: var(--danger-ink);
 }
-
 .addFooter {
   display: flex;
   justify-content: flex-end;
 }
-
-.emptyCard {
-  padding: var(--space-5);
-}
-
 .list {
   list-style: none;
   margin: 0;
@@ -154,118 +124,75 @@
   display: grid;
   gap: var(--space-4);
 }
-
-.listItem {
-  min-width: 0;
-}
-
+.listItem { min-width: 0; }
 .ideaCard {
   display: grid;
   gap: var(--space-2);
   padding: var(--space-4) var(--space-5);
 }
-
-.cardTop {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
 .tags {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
-
 .cardActions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
-
 .compactBtn {
   min-height: 32px;
   padding: 5px 12px;
   font-size: var(--text-sm);
 }
-
-.starBtn {
+.starBtn, .starPill {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 5px;
+  border-radius: var(--radius-pill);
+  border: var(--stroke) solid var(--control-border);
+  font-variant-numeric: tabular-nums;
+}
+.starBtn {
+  justify-content: center;
   min-width: 34px;
   min-height: 32px;
   padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  border: var(--stroke) solid var(--control-border);
   background: var(--surface-inset);
   color: var(--ink-2);
   font-size: var(--text-sm);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  transition:
-    background-color var(--dur-fast),
-    border-color var(--dur-fast),
-    color var(--dur-fast),
-    transform var(--button-press-dur) var(--ease-out);
+  transition: background-color var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), transform var(--button-press-dur) var(--ease-out);
 }
-
-.starBtn svg,
-.starPill svg {
+.starBtn svg, .starPill svg {
   width: 15px;
   height: 15px;
   flex: none;
 }
-
 .starBtn:hover:not(:disabled) {
   border-color: var(--ink);
   color: var(--ink);
 }
-
-.starBtn:active:not(:disabled) {
-  transform: var(--button-press);
-}
-
-.starBtn[aria-pressed="true"] {
+.starBtn:active:not(:disabled) { transform: var(--button-press); }
+.starBtn[aria-pressed="true"], .starPill {
   background: var(--accent-soft);
   border-color: var(--accent-ink);
   color: var(--accent-ink);
   font-weight: 700;
 }
-
 .starBtn[aria-pressed="true"]:hover:not(:disabled) {
   border-color: var(--accent-ink);
   color: var(--accent-ink);
 }
-
-.starBtn:disabled {
-  cursor: not-allowed;
-}
-
+.starBtn:disabled { cursor: not-allowed; }
 .starPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
   min-height: 26px;
   padding: 2px 10px;
-  border-radius: var(--radius-pill);
-  border: var(--stroke) solid var(--accent-ink);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
   font-size: var(--text-xs);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
-
-.starCount {
-  line-height: 1;
-}
-
+.starCount { line-height: 1; }
 .ideaTitle {
   margin: 0;
   font-size: var(--text-lg);
@@ -274,7 +201,6 @@
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-
 .place {
   display: inline-flex;
   align-items: center;
@@ -283,13 +209,11 @@
   font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
-
 .place svg {
   width: 14px;
   height: 14px;
   flex: none;
 }
-
 .notes {
   margin: 0;
   font-size: var(--text-md);
@@ -297,13 +221,11 @@
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-
 .links {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
-
 .promoteBox {
   display: grid;
   gap: var(--space-3);
@@ -313,80 +235,40 @@
   border-radius: var(--radius-md);
   background: var(--surface-inset);
 }
-
 .promoteHeading {
   margin: 0;
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink);
 }
-
-.promoteGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-
-.editForm {
-  display: grid;
-  gap: var(--space-3);
-}
-
 .inlineActions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
 }
-
 @media (min-width: 1100px) {
   .overview {
     grid-template-columns: minmax(220px, 1fr) minmax(0, 3fr);
     gap: var(--space-10);
     align-items: start;
   }
-
   .intro {
     position: sticky;
     top: var(--space-6);
     max-width: 360px;
   }
 }
-
 @media (max-width: 600px) {
-  .overview {
-    gap: var(--space-6);
-  }
-
-  .addCard,
-  .emptyCard,
-  .ideaCard {
-    padding: var(--space-4);
-  }
-
-  .rowTwo,
-  .promoteGrid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .cardActions {
-    width: 100%;
-  }
-
-  .inlineActions {
-    justify-content: stretch;
-  }
-
-  .inlineActions > button {
-    flex: 1 1 auto;
-  }
+  .overview { gap: var(--space-6); }
+  .addCard, .emptyCard, .ideaCard { padding: var(--space-4); }
+  .rowTwo, .promoteGrid { grid-template-columns: minmax(0, 1fr); }
+  .cardActions { width: 100%; }
+  .inlineActions { justify-content: stretch; }
+  .inlineActions > button { flex: 1 1 auto; }
 }
-
 @media (pointer: coarse) {
-  .compactBtn {
-    min-height: var(--tap);
-  }
-
+  .compactBtn { min-height: var(--tap); }
   .starBtn {
     min-width: var(--tap);
     min-height: var(--tap);

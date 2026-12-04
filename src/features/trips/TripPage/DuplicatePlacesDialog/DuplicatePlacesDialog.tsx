@@ -13,43 +13,43 @@ import { Modal, ModalActions } from "@/components/ui/Modal/Modal";
 import { TimeZoneSelect } from "@/components/ui/TimeZoneSelect/TimeZoneSelect";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { api } from "@/lib/api";
+import { fieldAria, fieldError, focusFirstFieldError } from "@/lib/form-errors";
 import { plural } from "@/lib/format";
 import styles from "./DuplicatePlacesDialog.module.css";
-
-type Props = {
-  trip: TripDetailDTO["trip"];
-  items: readonly PlanItemDTO[];
-  ideas: readonly TripIdeaDTO[];
-  triggerSelector?: string | null;
-  onClose: () => void;
-};
 
 type DestinationMode = "ideas" | "itinerary";
 
 function defaultCopyTitle(sourceTitle: string): string {
   const suffix = " (copy)";
   const trimmed = sourceTitle.trim();
-  if (trimmed.length + suffix.length <= 120) return `${trimmed}${suffix}`;
-  return `${trimmed.slice(0, 120 - suffix.length).trimEnd()}${suffix}`;
+  return trimmed.length + suffix.length <= 120
+    ? `${trimmed}${suffix}`
+    : `${trimmed.slice(0, 120 - suffix.length).trimEnd()}${suffix}`;
 }
 
-/**
- * DASH-9: Portaled modal to reuse non-flight places from a readable trip into a clean new trip
- * (either as saved Ideas or Undated itinerary stops), stripping dates, flights, prices, paid
- * spend, booking state, confirmation refs, and Gmail links.
- */
-export function DuplicatePlacesDialog({ trip, items, ideas, triggerSelector, onClose }: Props) {
+/** DASH-9: Portaled modal to reuse non-flight places from a trip into a clean new trip. */
+export function DuplicatePlacesDialog({
+  trip,
+  items,
+  ideas,
+  triggerSelector,
+  onClose,
+}: {
+  trip: TripDetailDTO["trip"];
+  items: readonly PlanItemDTO[];
+  ideas: readonly TripIdeaDTO[];
+  triggerSelector?: string | null;
+  onClose: () => void;
+}) {
   const router = useRouter();
   const toast = useToast();
   const fid = useId();
-
   const defaultStart = addDays(trip.today, 30);
-  const defaultEnd = addDays(defaultStart, Math.max(0, trip.dayCount - 1));
 
   const [title, setTitle] = useState(() => defaultCopyTitle(trip.title));
   const [destination, setDestination] = useState(trip.destination);
   const [startDate, setStartDate] = useState(defaultStart);
-  const [endDate, setEndDate] = useState(defaultEnd);
+  const [endDate, setEndDate] = useState(() => addDays(defaultStart, Math.max(0, trip.dayCount - 1)));
   const [timeZone, setTimeZone] = useState(trip.timeZone);
   const [place, setPlace] = useState<PlaceDTO | null>(null);
   const [zoneTouched, setZoneTouched] = useState(false);
@@ -61,31 +61,22 @@ export function DuplicatePlacesDialog({ trip, items, ideas, triggerSelector, onC
   const [message, setMessage] = useState<string | null>(null);
 
   const fieldId = (name: string) => `${fid}-${name}`;
-  const err = (path: string) => errors.find((e) => e.path === path || e.path.startsWith(`${path}.`))?.message;
-  const aria = (name: string) =>
-    err(name) ? { "aria-invalid": true as const, "aria-describedby": `${fid}-${name}-err` } : {};
+  const err = (path: string) => fieldError(errors, path);
+  const aria = (name: string) => fieldAria(errors, `${fid}-`, name);
 
   const copySummary = useMemo(() => {
     const seen = new Set<string>();
-    for (const item of items) {
-      if (item.type === "flight") continue;
-      const norm = normalizePlaceTitle(item.title);
-      if (!norm) continue;
-      seen.add(`${item.type}\u0000${norm}`);
-    }
-    if (includeIdeas) {
-      for (const idea of ideas) {
-        const norm = normalizePlaceTitle(idea.title);
-        if (!norm) continue;
-        seen.add(`${idea.type}\u0000${norm}`);
+    const addSource = (list: ReadonlyArray<{ type: string; title: string }>, skipFlights: boolean) => {
+      for (const entry of list) {
+        if (skipFlights && entry.type === "flight") continue;
+        const norm = normalizePlaceTitle(entry.title);
+        if (norm) seen.add(`${entry.type}\u0000${norm}`);
       }
-    }
-    const cap = destinationMode === "ideas" ? 100 : 250;
-    return {
-      uniqueCount: seen.size,
-      willCopy: Math.min(seen.size, cap),
-      cap,
     };
+    addSource(items, true);
+    if (includeIdeas) addSource(ideas, false);
+    const cap = destinationMode === "ideas" ? 100 : 250;
+    return { uniqueCount: seen.size, willCopy: Math.min(seen.size, cap), cap };
   }, [destinationMode, ideas, includeIdeas, items]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -94,31 +85,17 @@ export function DuplicatePlacesDialog({ trip, items, ideas, triggerSelector, onC
     setBusy(true);
     setErrors([]);
     setMessage(null);
-
-    const res = await api<{
-      trip: TripSummaryDTO;
-      copiedCount: number;
-      destinationMode: DestinationMode;
-    }>("POST", `/api/trips/${trip.id}/duplicate-places`, {
-      title,
-      destination,
-      startDate,
-      endDate,
-      timeZone,
-      destinationMode,
-      includeIdeas,
-      includeNotes,
-    });
-
+    const res = await api<{ trip: TripSummaryDTO; copiedCount: number; destinationMode: DestinationMode }>(
+      "POST",
+      `/api/trips/${trip.id}/duplicate-places`,
+      { title, destination, startDate, endDate, timeZone, destinationMode, includeIdeas, includeNotes },
+    );
     if (!res.ok) {
       setBusy(false);
       setErrors(res.fields);
       setMessage(res.message);
-      const first = res.fields[0]?.path.split(".")[0];
-      requestAnimationFrame(() => document.getElementById(first ? fieldId(first) : fieldId("form-error"))?.focus());
-      return;
+      return focusFirstFieldError(res.fields, `${fid}-`);
     }
-
     onClose();
     toast({
       message: `Created "${res.data.trip.title}" (${plural(res.data.copiedCount, "place")} copied).`,
@@ -168,8 +145,7 @@ export function DuplicatePlacesDialog({ trip, items, ideas, triggerSelector, onC
             }}
             onPick={(picked) => {
               setPlace(picked);
-              const z = picked.timeZones[0];
-              if (!zoneTouched && z) setTimeZone(z);
+              if (!zoneTouched && picked.timeZones[0]) setTimeZone(picked.timeZones[0]);
             }}
             invalid={Boolean(err("destination"))}
             describedBy={err("destination") ? `${fid}-destination-err` : `${fid}-destination-hint`}
@@ -224,36 +200,30 @@ export function DuplicatePlacesDialog({ trip, items, ideas, triggerSelector, onC
         <fieldset className={styles.fieldset}>
           <legend className={styles.legend}>Where to place copied stops</legend>
           <div className={styles.modeGrid}>
-            <label className={styles.modeCard} data-selected={destinationMode === "ideas" || undefined}>
-              <input
-                type="radio"
-                name={`${fid}-mode`}
-                value="ideas"
-                checked={destinationMode === "ideas"}
-                onChange={() => setDestinationMode("ideas")}
-              />
-              <span className={styles.modeBody}>
-                <span className={styles.modeTitle}>Save to Ideas shortlist</span>
-                <span className={styles.modeHint}>Great for planning from scratch</span>
-              </span>
-            </label>
-            <label className={styles.modeCard} data-selected={destinationMode === "itinerary" || undefined}>
-              <input
-                type="radio"
-                name={`${fid}-mode`}
-                value="itinerary"
-                checked={destinationMode === "itinerary"}
-                onChange={() => setDestinationMode("itinerary")}
-              />
-              <span className={styles.modeBody}>
-                <span className={styles.modeTitle}>Save as Undated itinerary stops</span>
-                <span className={styles.modeHint}>Keeps saved map pins ready to assign to days</span>
-              </span>
-            </label>
+            {(
+              [
+                ["ideas", "Save to Ideas shortlist", "Great for planning from scratch"],
+                ["itinerary", "Save as Undated itinerary stops", "Keeps saved map pins ready to assign to days"],
+              ] as const
+            ).map(([mode, titleText, hintText]) => (
+              <label key={mode} className={styles.modeCard} data-selected={destinationMode === mode || undefined}>
+                <input
+                  type="radio"
+                  name={`${fid}-mode`}
+                  value={mode}
+                  checked={destinationMode === mode}
+                  onChange={() => setDestinationMode(mode)}
+                />
+                <span className={styles.modeBody}>
+                  <span className={styles.modeTitle}>{titleText}</span>
+                  <span className={styles.modeHint}>{hintText}</span>
+                </span>
+              </label>
+            ))}
           </div>
         </fieldset>
 
-        <div className={styles.checks}>
+        <div className="stack-sm">
           <label className={styles.checkRow}>
             <input
               type="checkbox"
@@ -267,7 +237,6 @@ export function DuplicatePlacesDialog({ trip, items, ideas, triggerSelector, onC
               </span>
             </span>
           </label>
-
           <label className={styles.checkRow}>
             <input
               type="checkbox"
@@ -284,9 +253,7 @@ export function DuplicatePlacesDialog({ trip, items, ideas, triggerSelector, onC
 
         <p className={styles.countSummary} data-dup-count-summary>
           {copySummary.willCopy > 0
-            ? `Will copy ${plural(copySummary.willCopy, "non-flight place")}${
-                copySummary.uniqueCount > copySummary.cap ? ` (capped at ${copySummary.cap})` : ""
-              }.`
+            ? `Will copy ${plural(copySummary.willCopy, "non-flight place")}${copySummary.uniqueCount > copySummary.cap ? ` (capped at ${copySummary.cap})` : ""}.`
             : "No non-flight places found — this will create an empty trip."}
         </p>
 

@@ -12,6 +12,7 @@ import { FormError } from "@/components/ui/Field/Field";
 import { Modal, ModalActions } from "@/components/ui/Modal/Modal";
 import { PanelNotice, SidePanel } from "@/components/ui/SidePanel/SidePanel";
 import { Tag } from "@/components/ui/Tag/Tag";
+import { focusSoon } from "@/lib/dom";
 import { fmtDay, TYPE_LABEL } from "@/lib/format";
 import { PanelEdits, usePanelEdits } from "@/lib/use-inline-field";
 import { StopNumber } from "../StopNumber/StopNumber";
@@ -28,20 +29,14 @@ import { bookingForType, saveEventFields } from "./event-edit";
 import type { QuickAddPrefill } from "../TripPage/DaySection/QuickAddRow/QuickAddRow";
 import styles from "./EventPanel.module.css";
 
-/** Asked before the panel goes away or switches to another event/form: true to proceed now, false after running/asking about unsaved changes. */
 export type PanelGuard = (proceed?: () => void) => boolean;
 
 type Props = {
   trip: TripDetailDTO["trip"];
-  /** The event shown, or null for a new one (Add to itinerary). */
   item: PlanItemDTO | null;
-  /** A new event's date: the day in view, or empty from Whole trip. */
   defaultDate?: string;
-  /** Optional prefill from inline QuickAddRow "Full details…". */
   addPrefill?: QuickAddPrefill | null;
-  /** False while the panel slides out; it unmounts (onExited) when that finishes. */
   open: boolean;
-  /** The event was deleted elsewhere while the panel was open (TRIP-11): it shows its last details, read-only. */
   gone?: boolean;
   canEdit: boolean;
   num: { n: number; need: boolean } | null;
@@ -49,30 +44,23 @@ type Props = {
   fallbackCenter?: LatLon | null;
   vectorTileUrl?: string;
   vectorGlyphsUrl?: string;
-  /** The previous and next events in the order the page shows them, if any. */
   prev: PlanItemDTO | null;
   next: PlanItemDTO | null;
   onGo: (item: PlanItemDTO) => void;
   onClose: () => void;
   onExited: () => void;
-  /** Any change saved here: a field, a section, the title, a review. */
   onSaved: (item: PlanItemDTO) => void;
-  /** A new event was added; the panel then shows it. */
   onCreated?: (item: PlanItemDTO) => void;
   onNotesSaved: (item: PlanItemDTO) => void;
   onDuplicate?: (item: PlanItemDTO) => void;
   onDelete?: (item: PlanItemDTO) => void;
-  /** Opens AI Planner with this event attached as composer context (owners/editors when AI is configured). */
   onAskAi?: (item: PlanItemDTO) => void;
-  /** Whether place lookup is set up (MAP-2). */
   placeLookup?: boolean;
-  /** Marks this AI draft reviewed, or back to a draft (IMPORT-7); resolves with the saved event, or null if it failed. */
   onReview?: (item: PlanItemDTO, reviewed: boolean) => Promise<PlanItemDTO | null>;
   defaultCurrency: string;
   recentCurrencies: string[];
   members?: readonly TripMemberSummaryDTO[];
   currentUserId?: string;
-  /** Opened with the row menu's Edit event: the title starts open. */
   focusTitle?: boolean;
   presentation?: "panel" | "dock" | "page";
   className?: string;
@@ -80,13 +68,7 @@ type Props = {
   guardRef?: React.RefObject<PanelGuard | null>;
 };
 
-/**
- * TRIP-9, TRIP-10: an event in a panel that slides in from the right (or as a page on phones), shown and edited in one
- * layout. Owners and editors change each value where it is: the title, type, booking and price save on their own;
- * When (or Flight) and Place & map open in place with their own Save; notes save as they type. Previous and next step
- * through the events in page order; the bar's menu duplicates or deletes. Unsaved changes are asked about before the
- * panel closes or moves on. A new event uses the same layout with every section open and one Add button.
- */
+/** TRIP-9, TRIP-10: event panel or phone page for viewing and editing an itinerary item or creating one. */
 export function EventPanel(props: Props) {
   const { trip, item, open, gone = false, canEdit: mayEdit, presentation = "panel", guardRef } = props;
   const canEdit = mayEdit && !gone;
@@ -96,28 +78,20 @@ export function EventPanel(props: Props) {
   const leaving = useRef(false);
   const titleId = useId();
   const formId = useId();
-  // The values and sections edited here: their saves in flight and unsaved changes.
   const edits = usePanelEdits();
-  // Read when a close is asked for, which can come before a re-render: a ref, not state.
   const newDirty = useRef(false);
   const [creating, setCreating] = useState(false);
   const [waiting, setWaiting] = useState(false);
-  // An action waiting on "discard your unsaved changes?".
   const [discard, setDiscard] = useState<(() => void) | null>(null);
-  // A way out after the notes failed to save: the owner stays by default, or leaves without them.
   const [unsavedExit, setUnsavedExit] = useState<(() => void) | null>(null);
-  // The event just marked reviewed here, whose bar offers Undo in the same place (a toast would take focus out of the panel).
   const [reviewedHere, setReviewedHere] = useState<string | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  // TRIP-9: a change to or from a flight clears the schedule, so it waits for a yes.
   const [typeAcross, setTypeAcross] = useState<ItemType | null>(null);
   const [typeError, setTypeError] = useState<string | null>(null);
   const [typeBusy, setTypeBusy] = useState(false);
 
   const isDirty = () => (isNew ? newDirty.current : edits.dirty());
-  // The newest version of this event saved from here (a value, a section, notes, a review), so an action that follows
-  // a save (Duplicate, Delete) sends the version the server has now.
   const latestSaved = useRef<PlanItemDTO | null>(null);
   const remember = (saved: PlanItemDTO) => {
     if (!latestSaved.current || latestSaved.current.id !== saved.id || saved.version > latestSaved.current.version)
@@ -131,31 +105,22 @@ export function EventPanel(props: Props) {
     remember(saved);
     props.onSaved(saved);
   };
-  const onNotesSaved = (saved: PlanItemDTO) => {
-    remember(saved);
-    props.onNotesSaved(saved);
-  };
 
   useEffect(() => {
     if (discard || unsavedExit) ref.current?.querySelector<HTMLElement>("[data-discard-keep]")?.focus();
   }, [discard, unsavedExit]);
-  // The phone page opened with Edit event: its title starts open, and takes focus (a panel does this on opening).
+
   const focusTitle = presentation === "page" && props.focusTitle;
   useEffect(() => {
     if (focusTitle) ref.current?.querySelector<HTMLElement>("#ev-title")?.focus();
   }, [focusTitle]);
 
-  // Browser Back or switching events while docked (TRIP-1): proceed immediately when clean,
-  // otherwise settle saves / ask about unsaved changes / flush notes before continuing.
   useEffect(() => {
     if (!guardRef) return;
     guardRef.current = (proceed?: () => void) => {
       if (!edits.busy() && !isDirty() && !notesRef.current?.pending()) return true;
-      if (proceed) {
-        void leave(() => proceed());
-      } else {
-        requestClose();
-      }
+      if (proceed) void leave(() => proceed());
+      else requestClose();
       return false;
     };
     return () => {
@@ -163,11 +128,6 @@ export function EventPanel(props: Props) {
     };
   });
 
-  /**
-   * Leaving what is open (close, Previous or Next, Duplicate, Delete, browser Back): saves in flight finish first, so
-   * one about to land is never offered for discarding; anything still unsaved is asked about; then the notes are saved
-   * (a failure asks Stay or Leave without saving). `action` gets the newest version of the event.
-   */
   async function leave(action: (fresh: PlanItemDTO | null) => void, askedAboutChanges = false) {
     if (leaving.current) return;
     leaving.current = true;
@@ -197,42 +157,22 @@ export function EventPanel(props: Props) {
 
   function requestClose() {
     if (creating) return;
-    if (unsavedExit) {
-      setUnsavedExit(null);
-      return;
-    }
-    if (discard) {
-      setDiscard(null);
-      return;
-    }
+    if (unsavedExit) return setUnsavedExit(null);
+    if (discard) return setDiscard(null);
     void leave(() => props.onClose());
   }
 
-  function confirmDiscard() {
-    const action = discard;
-    setDiscard(null);
-    newDirty.current = false;
-    action?.();
-  }
-
-  function leaveWithoutNotes() {
-    const action = unsavedExit;
-    setUnsavedExit(null);
-    action?.();
-  }
-
-  // Stepping to the first or last event disables the button that was used; keep focus in the
-  // panel (on the same button if still enabled, else the other one, else Close).
   function go(to: PlanItemDTO) {
     void leave(() => {
       props.onGo(to);
-      requestAnimationFrame(() => {
+      focusSoon(() => {
         const panel = ref.current;
-        if (!panel || panel.contains(document.activeElement)) return;
-        const pick = ["[data-step]:not([disabled])", "[data-panel-close]"]
-          .map((q) => panel.querySelector<HTMLElement>(q))
-          .find(Boolean);
-        pick?.focus();
+        if (!panel || panel.contains(document.activeElement)) return null;
+        return (
+          ["[data-step]:not([disabled])", "[data-panel-close]"]
+            .map((q) => panel.querySelector<HTMLElement>(q))
+            .find(Boolean) ?? null
+        );
       });
     });
   }
@@ -245,17 +185,18 @@ export function EventPanel(props: Props) {
     if (!saved) return;
     remember(saved);
     setReviewedHere(reviewed ? saved.id : null);
-    // The control is in the bar, or under the tags on a phone: focus the one on screen.
-    const shown = (selector: string) =>
-      [...(ref.current?.querySelectorAll<HTMLElement>(selector) ?? [])].find((el) => el.getClientRects().length > 0);
-    requestAnimationFrame(() => shown(reviewed ? "[data-review-undo]" : "[data-review]")?.focus());
+    focusSoon(
+      () =>
+        [...(ref.current?.querySelectorAll<HTMLElement>(reviewed ? "[data-review-undo]" : "[data-review]") ?? [])].find(
+          (el) => el.getClientRects().length > 0,
+        ) ?? null,
+    );
   }
 
   async function changeTypeAcross() {
     if (!item || !typeAcross) return;
     setTypeBusy(true);
     setTypeError(null);
-    // A flight needs booking until its airports and times are in, which the change clears (FLIGHT-2).
     const status = bookingForType(item.bookingStatus, typeAcross === "flight");
     const pending = saveEventFields(
       trip.id,
@@ -267,72 +208,58 @@ export function EventPanel(props: Props) {
     edits.track(pending);
     const r = await pending;
     setTypeBusy(false);
-    if (!r.ok) {
-      setTypeError(r.message);
-      return;
-    }
+    if (!r.ok) return setTypeError(r.message);
     setTypeAcross(null);
     onSaved(r.item);
   }
 
-  const restoreEditorFocus = () => {
-    requestAnimationFrame(() => {
-      const root = ref.current;
-      if (!root) return;
-      const target =
-        root.querySelector<HTMLElement>(
+  const restoreEditorFocus = () =>
+    focusSoon(
+      () =>
+        ref.current?.querySelector<HTMLElement>(
           'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])',
-        ) ?? root.querySelector<HTMLElement>("[data-panel-close]");
-      target?.focus();
-    });
-  };
+        ) ?? ref.current?.querySelector<HTMLElement>("[data-panel-close]"),
+    );
+
+  const promptAction = discard ?? unsavedExit;
+  const promptConfig = discard
+    ? { keep: "Keep editing", confirm: "Discard changes", body: "You have unsaved changes. Discard them?" }
+    : {
+        keep: "Stay",
+        confirm: "Leave without saving",
+        body: "Your notes haven't been saved. Stay to try again or copy them, or leave without them.",
+      };
+  const activePrompt = promptAction
+    ? {
+        ...promptConfig,
+        onKeep: () => {
+          (discard ? setDiscard : setUnsavedExit)(null);
+          restoreEditorFocus();
+        },
+        onConfirm: () => {
+          (discard ? setDiscard : setUnsavedExit)(null);
+          if (discard) newDirty.current = false;
+          promptAction();
+        },
+      }
+    : null;
 
   const notices = (
     <>
-      {discard ? (
+      {activePrompt ? (
         <PanelNotice
           actions={
             <>
-              <Button
-                data-discard-keep
-                variant="quiet"
-                onClick={() => {
-                  setDiscard(null);
-                  restoreEditorFocus();
-                }}
-              >
-                Keep editing
+              <Button data-discard-keep variant="quiet" onClick={activePrompt.onKeep}>
+                {activePrompt.keep}
               </Button>
-              <Button variant="danger" onClick={confirmDiscard}>
-                Discard changes
+              <Button variant="danger" onClick={activePrompt.onConfirm}>
+                {activePrompt.confirm}
               </Button>
             </>
           }
         >
-          You have unsaved changes. Discard them?
-        </PanelNotice>
-      ) : null}
-      {unsavedExit ? (
-        <PanelNotice
-          actions={
-            <>
-              <Button
-                data-discard-keep
-                variant="quiet"
-                onClick={() => {
-                  setUnsavedExit(null);
-                  restoreEditorFocus();
-                }}
-              >
-                Stay
-              </Button>
-              <Button variant="danger" onClick={leaveWithoutNotes}>
-                Leave without saving
-              </Button>
-            </>
-          }
-        >
-          Your notes haven&apos;t been saved. Stay to try again or copy them, or leave without them.
+          {activePrompt.body}
         </PanelNotice>
       ) : null}
       {waiting ? (
@@ -404,7 +331,6 @@ export function EventPanel(props: Props) {
     );
   }
 
-  const f = item.flightDetails;
   const day = item.timelineDate;
   const draft = isAiDraft(item);
   const reviewControl =
@@ -420,7 +346,11 @@ export function EventPanel(props: Props) {
   const when = [day ? dayTag(trip, day) : null, day ? fmtDay(day) : null, eventTimeText(item, trip.timeZone)]
     .filter(Boolean)
     .join(" · ");
-  const canChange = canEdit && (props.onDuplicate || props.onDelete);
+
+  const menuAction = (fn: (fresh: PlanItemDTO) => void) => () => {
+    setMenuOpen(false);
+    void leave((fresh) => fn(fresh ?? item));
+  };
 
   return (
     <PanelEdits.Provider value={edits}>
@@ -444,24 +374,23 @@ export function EventPanel(props: Props) {
         barWraps
         bar={
           <div className={styles.step}>
-            <Button
-              variant="quiet"
-              data-step="prev"
-              disabled={!props.prev || waiting}
-              onClick={() => props.prev && go(props.prev)}
-              aria-label={props.prev ? `Previous event: ${props.prev.title}` : "No previous event"}
-            >
-              ‹ Previous
-            </Button>
-            <Button
-              variant="quiet"
-              data-step="next"
-              disabled={!props.next || waiting}
-              onClick={() => props.next && go(props.next)}
-              aria-label={props.next ? `Next event: ${props.next.title}` : "No next event"}
-            >
-              Next ›
-            </Button>
+            {(
+              [
+                ["prev", props.prev, "‹ Previous", "Previous event"],
+                ["next", props.next, "Next ›", "Next event"],
+              ] as const
+            ).map(([step, target, text, labelPrefix]) => (
+              <Button
+                key={step}
+                variant="quiet"
+                data-step={step}
+                disabled={!target || waiting}
+                onClick={() => target && go(target)}
+                aria-label={target ? `${labelPrefix}: ${target.title}` : `No ${labelPrefix.toLowerCase()}`}
+              >
+                {text}
+              </Button>
+            ))}
           </div>
         }
         actions={
@@ -477,9 +406,8 @@ export function EventPanel(props: Props) {
                 <SparkleIcon /> Ask AI
               </Button>
             ) : null}
-            {/* IMPORT-7: in the bar (under the tags on a phone, where the bar has no room). */}
             {reviewControl ? <span className={styles.reviewInBar}>{reviewControl}</span> : null}
-            {canChange ? (
+            {canEdit && (props.onDuplicate || props.onDelete) ? (
               <Menu
                 open={menuOpen}
                 onOpenChange={setMenuOpen}
@@ -498,25 +426,12 @@ export function EventPanel(props: Props) {
                 )}
               >
                 {props.onDuplicate ? (
-                  <MenuItem
-                    icon={<CopyIcon />}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void leave((fresh) => props.onDuplicate!(fresh ?? item));
-                    }}
-                  >
+                  <MenuItem icon={<CopyIcon />} onClick={menuAction(props.onDuplicate)}>
                     Duplicate
                   </MenuItem>
                 ) : null}
                 {props.onDelete ? (
-                  <MenuItem
-                    icon={<TrashIcon />}
-                    danger
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void leave((fresh) => props.onDelete!(fresh ?? item));
-                    }}
-                  >
+                  <MenuItem icon={<TrashIcon />} danger onClick={menuAction(props.onDelete)}>
                     Delete event
                   </MenuItem>
                 ) : null}
@@ -578,7 +493,7 @@ export function EventPanel(props: Props) {
           />
         </section>
 
-        {f ? (
+        {item.flightDetails ? (
           <FlightSection trip={trip} item={item} canEdit={canEdit} onSaved={onSaved} />
         ) : (
           <WhenSection trip={trip} item={item} canEdit={canEdit} onSaved={onSaved} />
@@ -611,7 +526,15 @@ export function EventPanel(props: Props) {
         ) : null}
 
         {canEdit ? (
-          <NotesEditor ref={notesRef} tripId={trip.id} item={item} onSaved={onNotesSaved} />
+          <NotesEditor
+            ref={notesRef}
+            tripId={trip.id}
+            item={item}
+            onSaved={(saved) => {
+              remember(saved);
+              props.onNotesSaved(saved);
+            }}
+          />
         ) : (
           <section className={styles.section} aria-labelledby={`${titleId}-notes`}>
             <h3 className={styles.label} id={`${titleId}-notes`}>

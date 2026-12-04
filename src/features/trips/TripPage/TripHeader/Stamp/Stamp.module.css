@@ -1,5 +1,23 @@
-.stamp { width: 112px; height: 112px; transform: rotate(-10deg); color: var(--accent-ink); opacity: 0.9; pointer-events: none; animation: var(--kf-stamp-in) 0.7s 0.25s cubic-bezier(0.2, 0.8, 0.3, 1.1) both; }
+.stamp {
+  width: 112px;
+  height: 112px;
+  transform: rotate(-10deg);
+  color: var(--accent-ink);
+  opacity: 0.9;
+  pointer-events: none;
+  animation: var(--kf-stamp-in) 0.7s 0.25s cubic-bezier(0.2, 0.8, 0.3, 1.1) both;
+}
 .stamp[data-status="ongoing"] { color: var(--ink); }
 .stamp[data-status="past"] { color: var(--ink-3); }
-@media (max-width: 1060px) { .stamp { width: 84px; height: 84px; } }
-@media (max-width: 600px) { .stamp { width: 64px; height: 64px; } }
+@media (max-width: 1060px) {
+  .stamp {
+    width: 84px;
+    height: 84px;
+  }
+}
+@media (max-width: 600px) {
+  .stamp {
+    width: 64px;
+    height: 64px;
+  }
+}

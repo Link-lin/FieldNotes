@@ -10,47 +10,21 @@ import type { ProposalCounts, ProposalOverviewGroup, ProposalOverviewItem } from
 import { ProposalOverview } from "./ProposalOverview/ProposalOverview";
 import styles from "./ProposalBar.module.css";
 
-type Props = {
-  pendingCount: number;
-  counts?: ProposalCounts;
-  overviewGroups?: ProposalOverviewGroup[];
-  summaries: string[];
-  busy: boolean;
-  conflicts: ApplyProposalConflict[];
-  /** Shown when an editor views a proposal that also contains owner-only trip detail edits. */
-  ownerOnlyCount?: number;
-  /** GMAIL-5: show shared-trip privacy caution when pending ops include email-sourced bookings. */
-  isSharedTrip?: boolean;
-  hasEmailEvidence?: boolean;
-  stepIndex?: number;
-  stepTotal?: number;
-  onStepPrev?: () => void;
-  onStepNext?: () => void;
-  onJumpToTarget?: (item: ProposalOverviewItem) => void;
-  onApplyGroup?: (group: ProposalOverviewGroup) => void;
-  onDismissGroup?: (group: ProposalOverviewGroup) => void;
-  onApplyAll: () => void;
-  onDiscardAll: () => void;
-  onDismissConflicts?: () => void;
-};
-
 function formatBreakdown(counts?: ProposalCounts): string | null {
   if (!counts) return null;
-  const parts: string[] = [];
-  if (counts.add > 0) parts.push(`+${counts.add} new`);
-  if (counts.update > 0) parts.push(plural(counts.update, "edit"));
-  if (counts.delete > 0) parts.push(plural(counts.delete, "delete"));
-  if (counts.tripDetails > 0) parts.push(plural(counts.tripDetails, "trip detail"));
-  if (counts.checklist > 0) parts.push(`+${plural(counts.checklist, "packing item")}`);
-  if (counts.ideas > 0) parts.push(`+${plural(counts.ideas, "idea")}`);
-  if (counts.promotions > 0) parts.push(plural(counts.promotions, "idea promotion"));
+  const parts = [
+    counts.add > 0 && `+${counts.add} new`,
+    counts.update > 0 && plural(counts.update, "edit"),
+    counts.delete > 0 && plural(counts.delete, "delete"),
+    counts.tripDetails > 0 && plural(counts.tripDetails, "trip detail"),
+    counts.checklist > 0 && `+${plural(counts.checklist, "packing item")}`,
+    counts.ideas > 0 && `+${plural(counts.ideas, "idea")}`,
+    counts.promotions > 0 && plural(counts.promotions, "idea promotion"),
+  ].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-/**
- * CHAT-4: Unified pinned proposal command bar above the itinerary whenever pending AI proposals exist.
- * Displays an op breakdown, a ‹ 1 / N › change stepper, Apply all / Discard all, and conflict notices.
- */
+/** CHAT-4: Unified pinned proposal command bar above the itinerary whenever pending AI proposals exist. */
 export function ProposalBar({
   pendingCount,
   counts,
@@ -71,10 +45,29 @@ export function ProposalBar({
   onApplyAll,
   onDiscardAll,
   onDismissConflicts,
-}: Props) {
+}: {
+  pendingCount: number;
+  counts?: ProposalCounts;
+  overviewGroups?: ProposalOverviewGroup[];
+  summaries: string[];
+  busy: boolean;
+  conflicts: ApplyProposalConflict[];
+  ownerOnlyCount?: number;
+  isSharedTrip?: boolean;
+  hasEmailEvidence?: boolean;
+  stepIndex?: number;
+  stepTotal?: number;
+  onStepPrev?: () => void;
+  onStepNext?: () => void;
+  onJumpToTarget?: (item: ProposalOverviewItem) => void;
+  onApplyGroup?: (group: ProposalOverviewGroup) => void;
+  onDismissGroup?: (group: ProposalOverviewGroup) => void;
+  onApplyAll: () => void;
+  onDiscardAll: () => void;
+  onDismissConflicts?: () => void;
+}) {
   const [overviewOpen, setOverviewOpen] = useState(false);
   const overviewId = useId();
-
   if (pendingCount === 0 && conflicts.length === 0) return null;
 
   const summaryText = summaries.join(" · ");

@@ -8,7 +8,6 @@
   border-radius: var(--seg-radius);
   background: var(--seg-track);
 }
-
 .thumb {
   position: absolute;
   top: var(--seg-pad);
@@ -21,17 +20,8 @@
   opacity: 0;
   pointer-events: none;
 }
-
-.track[data-thumb-ready="true"] .thumb {
-  opacity: 1;
-}
-
-/* Animate transform only (translateX + scaleX FLIP); Paper sets --seg-duration: 0s and reduced motion disables it. */
-.thumb[data-animate="true"] {
-  transition: transform var(--seg-duration) var(--ease-out);
-}
-
-/* Synchronized active-label layer clipped to the sliding thumb so contrast never dips mid-slide. */
+.track[data-thumb-ready="true"] :is(.thumb, .overlay) { opacity: 1; }
+.thumb[data-animate="true"] { transition: transform var(--seg-duration) var(--ease-out); }
 .overlay {
   position: absolute;
   inset: 0;
@@ -44,15 +34,7 @@
   pointer-events: none;
   opacity: 0;
 }
-
-.track[data-thumb-ready="true"] .overlay {
-  opacity: 1;
-}
-
-.overlay[data-animate="true"] {
-  transition: clip-path var(--seg-duration) var(--ease-out);
-}
-
+.overlay[data-animate="true"] { transition: clip-path var(--seg-duration) var(--ease-out); }
 .item {
   position: relative;
   z-index: 1;
@@ -72,48 +54,28 @@
   white-space: nowrap;
   cursor: pointer;
 }
-
-.item:hover {
-  color: var(--ink);
-}
-
-.item[data-selected="true"] {
-  font-weight: var(--seg-selected-weight);
-}
-
-.overlayItem {
-  color: var(--seg-on-thumb);
-}
-
-.overlayItem:hover {
-  color: var(--seg-on-thumb);
-}
-
-/* Before JS measures the thumb (SSR / initial paint), paint the selected segment directly. */
+.item:hover { color: var(--ink); }
+.item[data-selected="true"] { font-weight: var(--seg-selected-weight); }
+.overlayItem, .overlayItem:hover { color: var(--seg-on-thumb); }
 .track:not([data-thumb-ready="true"]) .item[data-selected="true"] {
   background: var(--seg-thumb);
   color: var(--seg-on-thumb);
   box-shadow: var(--seg-thumb-shadow);
 }
-
 .item:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
   border-radius: var(--seg-thumb-radius);
 }
-
 .item[data-selected="true"]:focus-visible {
   outline-color: var(--seg-focus-color);
   outline-offset: var(--seg-focus-offset);
 }
-
-/* Mirror inset focus rings (Archipelago --seg-focus-offset: -4px) above the clipped overlay layer. */
 .track[data-thumb-ready="true"]:has(> .item[data-selected="true"]:focus-visible) .overlayItem[data-selected="true"] {
   outline: 2px solid var(--seg-focus-color);
   outline-offset: var(--seg-focus-offset);
   border-radius: var(--seg-thumb-radius);
 }
-
 .md .item {
   min-height: var(--seg-item-h);
   padding: var(--space-2) var(--space-4);
@@ -122,28 +84,17 @@
   font-weight: 600;
   line-height: inherit;
 }
-
-.md .item[data-selected="true"] {
-  font-weight: var(--seg-selected-weight);
-}
-
-.stretchAlways,
-.stretchAlways .overlay {
+.md .item[data-selected="true"] { font-weight: var(--seg-selected-weight); }
+.stretchAlways, .stretchAlways .overlay {
   display: flex;
   width: 100%;
 }
-
-.stretchAlways .item {
-  flex: 1;
-}
-
+.stretchAlways .item { flex: 1; }
 @media (max-width: 600px) {
-  .stretchMobile,
-  .stretchMobile .overlay {
+  .stretchMobile, .stretchMobile .overlay {
     display: flex;
     width: 100%;
   }
-
   .stretchMobile .item {
     flex: 1;
     gap: var(--space-1);
@@ -151,14 +102,10 @@
     font-size: var(--text-sm);
   }
 }
-
 @media (pointer: coarse) {
   .item {
     min-height: var(--tap);
     padding: var(--space-2) var(--space-3);
   }
-
-  .md .item {
-    min-height: max(var(--seg-item-h), var(--tap));
-  }
+  .md .item { min-height: max(var(--seg-item-h), var(--tap)); }
 }

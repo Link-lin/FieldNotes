@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useState } from "react";
 import type { ItemType, PlanItemDTO, TripMemberSummaryDTO } from "@/shared/dto";
 import { flightReadyToBook } from "@/shared/booking";
 import { itemInputOf } from "@/shared/fields";
@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/Button/Button";
 import { Field } from "@/components/ui/Field/Field";
 import { CheckIcon, CopyIcon } from "@/components/ui/Icon/icons";
 import { InlineEdit } from "@/components/ui/InlineEdit/InlineEdit";
+import { defaultPaidByUser } from "@/components/ui/PaidByOptions/PaidByOptions";
+import { useCopyFeedback } from "@/lib/clipboard";
 import { dueText, fmtFullDate, priceText, TYPE_LABEL } from "@/lib/format";
 import { PanelEdits, useInlineField, type FieldSaveResult } from "@/lib/use-inline-field";
 import {
@@ -41,7 +43,6 @@ type Props = {
   members?: readonly TripMemberSummaryDTO[];
   currentUserId?: string;
   onSaved: (item: PlanItemDTO) => void;
-  /** A change to or from a flight clears the schedule, so the panel asks first (TRIP-9). */
   onTypeAcross: (type: ItemType) => void;
 };
 
@@ -50,14 +51,10 @@ const STATUS_TEXT = { not_required: "Nothing to book", needs_booking: "Needs boo
 function paidText(paid: NonNullable<PlanItemDTO["paidPrice"]>, members: readonly TripMemberSummaryDTO[] = []): string {
   const base = `Paid ${formatMoney(paid.amount, paid.currency)} · ${fmtFullDate(paid.paidDate)}`;
   if (!paid.paidByUserId) return base;
-  const payer = members.find((m) => m.id === paid.paidByUserId)?.name ?? "Former member";
-  return `${base} · Paid by ${payer}`;
+  return `${base} · Paid by ${members.find((m) => m.id === paid.paidByUserId)?.name ?? "Former member"}`;
 }
 
-/**
- * The event's properties under its title (TRIP-10, BUDGET-8): type, booking, planned price, paid spend,
- * confirmation #, and AI origin — each edited where it is shown and saved on its own.
- */
+/** The event's properties under its title (TRIP-10, BUDGET-8), each edited and saved in place. */
 export function EventProperties({
   tripId,
   today,
@@ -72,16 +69,9 @@ export function EventProperties({
 }: Props) {
   const isFlight = item.type === "flight";
   const edits = useContext(PanelEdits);
-  const [copiedRef, setCopiedRef] = useState(false);
-  const [copyError, setCopyError] = useState(false);
+  const { status: copyStatus, copy } = useCopyFeedback(2000);
   const [quickPaying, setQuickPaying] = useState(false);
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimer.current) clearTimeout(copyTimer.current);
-    };
-  }, []);
+  const [copiedRef, copyError] = [copyStatus === "copied", copyStatus === "error"];
 
   const save = async (
     next: Record<string, unknown>,
@@ -92,6 +82,16 @@ export function EventProperties({
     if (!r.ok) return saveFailure(r);
     onSaved(r.item);
     return { ok: true, item: r.item };
+  };
+
+  const trackSave = async (
+    next: Record<string, unknown>,
+    start: Record<string, unknown>,
+    opts?: { confirmPrice?: boolean },
+  ) => {
+    const pending = save(next, start, opts);
+    edits?.track(pending);
+    await pending;
   };
 
   const type = useInlineField<ItemType>({
@@ -117,21 +117,14 @@ export function EventProperties({
     save: (next, start) => save(priceFields(next), priceFields(start)),
   });
 
-  const defaultPaidBy =
-    members.length > 1 && currentUserId && members.some((m) => m.id === currentUserId) ? currentUserId : "";
+  const defaultPaidBy = defaultPaidByUser(members, currentUserId);
 
   const paid = useInlineField<PaidDraft>({
     read: () => paidDraftOf(item, defaultCurrency, today, defaultPaidBy),
     save: async (next, start) => {
       const r = await save(paidFields(next), paidFields(start));
-      if (!r.ok) return r;
-      const cleared = !next.amount.trim() && Boolean(start.amount.trim());
-      if (!cleared) return r;
-      return {
-        ok: true,
-        note: "Paid record cleared.",
-        undo: () => save(paidFields(start), paidFields(next)),
-      };
+      if (!r.ok || next.amount.trim() || !start.amount.trim()) return r;
+      return { ok: true, note: "Paid record cleared.", undo: () => save(paidFields(start), paidFields(next)) };
     },
   });
 
@@ -146,54 +139,18 @@ export function EventProperties({
   const paidPrice = item.paidPrice;
   const refValue = item.confirmationRef;
 
-  // Saved straight from the view, so the panel waits for it like any other save before it closes.
-  async function confirmAiPrice() {
-    const start = itemInputOf(item).plannedPrice;
-    const pending = save({ plannedPrice: start }, { plannedPrice: start }, { confirmPrice: true });
-    edits?.track(pending);
-    await pending;
-  }
-
   async function markPaidSameAsPlanned() {
     if (!p || quickPaying) return;
     const trimmed = trimAmount(p.amount);
+    const base = { currency: p.currency, paidDate: today, ...(defaultPaidBy ? { paidByUserId: defaultPaidBy } : {}) };
     if (!PAID_AMOUNT_PATTERN.test(trimmed)) {
-      // Planned amount has >2 decimals: open the paid editor prefilled rounded to 2 decimals so user confirms.
-      const rounded = Number(trimmed).toFixed(2);
       paid.open();
-      paid.setDraft({
-        amount: rounded,
-        currency: p.currency,
-        paidDate: today,
-        ...(defaultPaidBy ? { paidByUserId: defaultPaidBy } : {}),
-      });
+      paid.setDraft({ amount: Number(trimmed).toFixed(2), ...base });
       return;
     }
     setQuickPaying(true);
-    const nextPaid = {
-      amount: trimmed,
-      currency: p.currency,
-      paidDate: today,
-      ...(defaultPaidBy ? { paidByUserId: defaultPaidBy } : {}),
-    };
-    const startPaid = itemInputOf(item).paidPrice;
-    const pending = save({ paidPrice: nextPaid }, { paidPrice: startPaid });
-    edits?.track(pending);
-    await pending;
+    await trackSave({ paidPrice: { amount: trimmed, ...base } }, { paidPrice: itemInputOf(item).paidPrice });
     setQuickPaying(false);
-  }
-
-  async function copyConfirmationRef() {
-    if (!refValue) return;
-    setCopyError(false);
-    try {
-      await navigator.clipboard.writeText(refValue);
-      setCopiedRef(true);
-      if (copyTimer.current) clearTimeout(copyTimer.current);
-      copyTimer.current = setTimeout(() => setCopiedRef(false), 2000);
-    } catch {
-      setCopyError(true);
-    }
   }
 
   return (
@@ -216,7 +173,6 @@ export function EventProperties({
                 aria-describedby={describedBy}
                 onChange={(e) => {
                   const next = e.target.value as ItemType;
-                  // Becoming a flight, or no longer one, clears the schedule: the panel asks first.
                   if ((next === "flight") !== isFlight) {
                     type.cancel();
                     onTypeAcross(next);
@@ -298,7 +254,16 @@ export function EventProperties({
             {canEdit && p?.source === "ai" && !price.editing ? (
               <p className={styles.aiPrice}>
                 <span className="note">An AI estimate until you check it.</span>
-                <Button variant="quiet" onClick={() => void confirmAiPrice()}>
+                <Button
+                  variant="quiet"
+                  onClick={() =>
+                    void trackSave(
+                      { plannedPrice: itemInputOf(item).plannedPrice },
+                      { plannedPrice: itemInputOf(item).plannedPrice },
+                      { confirmPrice: true },
+                    )
+                  }
+                >
                   I checked this price
                 </Button>
               </p>
@@ -349,7 +314,7 @@ export function EventProperties({
               {paidPrice ? <span className={styles.paidValue}>{paidText(paidPrice, members)}</span> : ""}
             </InlineEdit>
             {canEdit && p && !paidPrice && !paid.editing ? (
-              <div className={styles.quickRow}>
+              <div className="cluster-sm">
                 <Button
                   variant="quiet"
                   disabled={quickPaying}
@@ -418,7 +383,7 @@ export function EventProperties({
                   type="button"
                   variant="quiet"
                   className={styles.copyBtn}
-                  onClick={() => void copyConfirmationRef()}
+                  onClick={() => void copy(refValue)}
                   aria-label={copiedRef ? "Confirmation number copied" : `Copy confirmation number ${refValue}`}
                   data-copy-confirmation-ref
                 >

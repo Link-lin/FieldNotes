@@ -14,10 +14,12 @@ import { isDate } from "@/shared/time";
 import { Button } from "@/components/ui/Button/Button";
 import { Card } from "@/components/ui/Card/Card";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
+import { defaultPaidByUser, PaidByOptions } from "@/components/ui/PaidByOptions/PaidByOptions";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { api } from "@/lib/api";
 import { cx } from "@/lib/cx";
+import { focusById } from "@/lib/dom";
 import { fmtFullDate } from "@/lib/format";
 import styles from "./ExpensesSection.module.css";
 
@@ -40,14 +42,13 @@ type ExpenseDraft = {
   notes: string;
 };
 
-function sortExpenses(list: readonly TripExpenseDTO[]): TripExpenseDTO[] {
-  return [...list].sort((a, b) => b.expenseDate.localeCompare(a.expenseDate) || b.createdAt.localeCompare(a.createdAt));
-}
+type EditorState =
+  | { mode: "add"; draft: ExpenseDraft; error: string | null }
+  | { mode: "edit"; exp: TripExpenseDTO; draft: ExpenseDraft; error: string | null }
+  | null;
 
-function defaultPayerId(members: readonly TripMemberSummaryDTO[], currentUserId: string): string {
-  if (members.length <= 1) return "";
-  return members.some((m) => m.id === currentUserId) ? currentUserId : "";
-}
+const sortExpenses = (list: readonly TripExpenseDTO[]) =>
+  [...list].sort((a, b) => b.expenseDate.localeCompare(a.expenseDate) || b.createdAt.localeCompare(a.createdAt));
 
 function validateDraft(d: ExpenseDraft): string | null {
   if (!d.title.trim()) return "Give the expense a title.";
@@ -71,7 +72,7 @@ function ExpenseForm({
   error,
   onSubmit,
   onCancel,
-  formAttr,
+  editId,
 }: {
   idPrefix: string;
   draft: ExpenseDraft;
@@ -84,13 +85,13 @@ function ExpenseForm({
   error: string | null;
   onSubmit: () => void;
   onCancel: () => void;
-  formAttr?: Record<string, string>;
+  editId?: string;
 }) {
-  const hasFormerPayer = Boolean(draft.paidByUserId && !members.some((m) => m.id === draft.paidByUserId));
   return (
     <form
       className={styles.form}
-      {...formAttr}
+      data-add-expense-form={editId ? undefined : "true"}
+      data-edit-expense-form={editId}
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
@@ -166,13 +167,7 @@ function ExpenseForm({
               onChange={(e) => onChange({ paidByUserId: e.target.value })}
               disabled={busy}
             >
-              <option value="">Unassigned</option>
-              {hasFormerPayer ? <option value={draft.paidByUserId}>Former member</option> : null}
-              {members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
+              <PaidByOptions members={members} value={draft.paidByUserId} />
             </select>
           </div>
         ) : null}
@@ -208,9 +203,7 @@ function ExpenseForm({
   );
 }
 
-/**
- * M13: compact standalone trip expenses list & inline add/edit controls inside `CostsSection`.
- */
+/** M13: compact standalone trip expenses list & inline add/edit controls inside `CostsSection`. */
 export function ExpensesSection({
   trip,
   expenses,
@@ -233,148 +226,93 @@ export function ExpensesSection({
   const router = useRouter();
   const id = useId();
   const toast = useToast();
-  const [adding, setAdding] = useState(false);
-  const [addDraft, setAddDraft] = useState<ExpenseDraft | null>(null);
-  const [addError, setAddError] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState<ExpenseDraft | null>(null);
-  const [editError, setEditError] = useState<string | null>(null);
+  const [editor, setEditor] = useState<EditorState>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   if (!canEdit && expenses.length === 0) return null;
 
   const memberNameById = new Map(members.map((m) => [m.id, m.name]));
-  const defaultDate = trip.today || trip.startDate;
-  const fallbackCurrency = trip.budget?.currency ?? defaultCurrency;
+  const defaultPayer = defaultPaidByUser(members, currentUserId);
 
-  function openAdd() {
-    setEditingId(null);
-    setEditDraft(null);
-    setEditError(null);
-    setAddError(null);
-    setAddDraft({
-      title: "",
-      category: "other",
-      amount: "",
-      currency: fallbackCurrency,
-      expenseDate: defaultDate,
-      paidByUserId: defaultPayerId(members, currentUserId),
-      notes: "",
-    });
-    setAdding(true);
-    requestAnimationFrame(() => document.getElementById(`${id}-add-title`)?.focus());
-  }
-
-  function closeAdd() {
-    setAdding(false);
-    setAddDraft(null);
-    setAddError(null);
-  }
-
-  function openEdit(exp: TripExpenseDTO) {
-    closeAdd();
-    setEditError(null);
-    setEditDraft({
-      title: exp.title,
-      category: exp.category,
-      amount: exp.amount,
-      currency: exp.currency,
-      expenseDate: exp.expenseDate,
-      paidByUserId: exp.paidByUserId ?? "",
-      notes: exp.notes ?? "",
-    });
-    setEditingId(exp.id);
-    requestAnimationFrame(() => document.getElementById(`${id}-edit-title`)?.focus());
-  }
-
-  function closeEdit() {
-    setEditingId(null);
-    setEditDraft(null);
-    setEditError(null);
-  }
-
-  async function submitAdd() {
-    if (!addDraft || busyId) return;
-    const msg = validateDraft(addDraft);
-    if (msg) {
-      setAddError(msg);
-      return;
+  function openEditor(exp?: TripExpenseDTO) {
+    if (exp) {
+      setEditor({
+        mode: "edit",
+        exp,
+        draft: {
+          title: exp.title,
+          category: exp.category,
+          amount: exp.amount,
+          currency: exp.currency,
+          expenseDate: exp.expenseDate,
+          paidByUserId: exp.paidByUserId ?? "",
+          notes: exp.notes ?? "",
+        },
+        error: null,
+      });
+      return focusById(`${id}-edit-title`);
     }
+    setEditor({
+      mode: "add",
+      draft: {
+        title: "",
+        category: "other",
+        amount: "",
+        currency: trip.budget?.currency ?? defaultCurrency,
+        expenseDate: trip.today || trip.startDate,
+        paidByUserId: defaultPayer,
+        notes: "",
+      },
+      error: null,
+    });
+    focusById(`${id}-add-title`);
+  }
+
+  async function submitEditor() {
+    if (!editor || busyId) return;
+    const msg = validateDraft(editor.draft);
+    if (msg) return setEditor((cur) => (cur ? { ...cur, error: msg } : cur));
+
+    const { draft } = editor;
+    const isAdd = editor.mode === "add";
+    const includePayer = isAdd ? members.length > 1 : members.length > 1 || Boolean(editor.exp.paidByUserId);
     const payload = {
-      title: addDraft.title.trim(),
-      category: addDraft.category,
-      amount: addDraft.amount.trim(),
-      currency: addDraft.currency,
-      expenseDate: addDraft.expenseDate,
-      paidByUserId: members.length > 1 ? addDraft.paidByUserId || null : null,
-      notes: addDraft.notes.trim() || null,
+      title: draft.title.trim(),
+      category: draft.category,
+      amount: draft.amount.trim(),
+      currency: draft.currency,
+      expenseDate: draft.expenseDate,
+      paidByUserId: includePayer ? draft.paidByUserId || null : isAdd ? null : editor.exp.paidByUserId,
+      notes: draft.notes.trim() || null,
     };
 
-    const tempId = `temp-${crypto.randomUUID()}`;
+    const prevExpenses = [...expenses];
     const nowIso = new Date().toISOString();
-    const optimisticRow: TripExpenseDTO = {
-      id: tempId,
-      ...payload,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-    const prevExpenses = [...expenses];
-    onExpensesChanged(sortExpenses([optimisticRow, ...prevExpenses]));
-    setBusyId("add");
-    setAddError(null);
+    const targetId = isAdd ? "add" : editor.exp.id;
+    onExpensesChanged(
+      sortExpenses(
+        isAdd
+          ? [{ id: `temp-${crypto.randomUUID()}`, ...payload, createdAt: nowIso, updatedAt: nowIso }, ...prevExpenses]
+          : prevExpenses.map((e) => (e.id === targetId ? { ...e, ...payload, updatedAt: nowIso } : e)),
+      ),
+    );
+    setBusyId(targetId);
+    setEditor((cur) => (cur ? { ...cur, error: null } : cur));
 
-    const res = await api<TripExpenseDTO>("POST", `/api/trips/${trip.id}/expenses`, payload);
+    const res = isAdd
+      ? await api<TripExpenseDTO>("POST", `/api/trips/${trip.id}/expenses`, payload)
+      : await api<TripExpenseDTO>("PATCH", `/api/trips/${trip.id}/expenses/${targetId}`, payload);
     setBusyId(null);
     if (!res.ok) {
       onExpensesChanged(prevExpenses);
-      setAddError(res.message);
-      return;
+      return setEditor((cur) => (cur ? { ...cur, error: res.message } : cur));
     }
-    onExpensesChanged(sortExpenses([res.data, ...prevExpenses]));
-    closeAdd();
+    onExpensesChanged(
+      sortExpenses(isAdd ? [res.data, ...prevExpenses] : prevExpenses.map((e) => (e.id === targetId ? res.data : e))),
+    );
+    setEditor(null);
     router.refresh();
-    toast({ message: `Added "${res.data.title}".`, quiet: true });
-  }
-
-  async function submitEdit(exp: TripExpenseDTO) {
-    if (!editDraft || busyId) return;
-    const msg = validateDraft(editDraft);
-    if (msg) {
-      setEditError(msg);
-      return;
-    }
-    const hadPaidByField = members.length > 1 || Boolean(exp.paidByUserId);
-    const payload = {
-      title: editDraft.title.trim(),
-      category: editDraft.category,
-      amount: editDraft.amount.trim(),
-      currency: editDraft.currency,
-      expenseDate: editDraft.expenseDate,
-      paidByUserId: hadPaidByField ? editDraft.paidByUserId || null : exp.paidByUserId,
-      notes: editDraft.notes.trim() || null,
-    };
-
-    const prevExpenses = [...expenses];
-    const optimisticRow: TripExpenseDTO = {
-      ...exp,
-      ...payload,
-      updatedAt: new Date().toISOString(),
-    };
-    onExpensesChanged(sortExpenses(prevExpenses.map((e) => (e.id === exp.id ? optimisticRow : e))));
-    setBusyId(exp.id);
-    setEditError(null);
-
-    const res = await api<TripExpenseDTO>("PATCH", `/api/trips/${trip.id}/expenses/${exp.id}`, payload);
-    setBusyId(null);
-    if (!res.ok) {
-      onExpensesChanged(prevExpenses);
-      setEditError(res.message);
-      return;
-    }
-    onExpensesChanged(sortExpenses(prevExpenses.map((e) => (e.id === exp.id ? res.data : e))));
-    closeEdit();
-    router.refresh();
-    toast({ message: `Saved "${res.data.title}".`, quiet: true });
+    toast({ message: `${isAdd ? "Added" : "Saved"} "${res.data.title}".`, quiet: true });
   }
 
   async function handleDelete(exp: TripExpenseDTO) {
@@ -382,18 +320,19 @@ export function ExpensesSection({
     const prevExpenses = [...expenses];
     onExpensesChanged(prevExpenses.filter((e) => e.id !== exp.id));
     setBusyId(exp.id);
-
     const res = await api<void>("DELETE", `/api/trips/${trip.id}/expenses/${exp.id}`);
     setBusyId(null);
     if (!res.ok) {
       onExpensesChanged(prevExpenses);
-      toast({ message: res.message });
-      return;
+      return toast({ message: res.message });
     }
-    if (editingId === exp.id) closeEdit();
+    if (editor?.mode === "edit" && editor.exp.id === exp.id) setEditor(null);
     router.refresh();
     toast({ message: `Removed "${exp.title}".`, quiet: true });
   }
+
+  const updateDraft = (patch: Partial<ExpenseDraft>) =>
+    setEditor((cur) => (cur ? { ...cur, draft: { ...cur.draft, ...patch } } : cur));
 
   return (
     <Card className={styles.card} data-expenses-section>
@@ -402,32 +341,31 @@ export function ExpensesSection({
           <h3 className={styles.title}>Other trip expenses</h3>
           {expenses.length > 0 ? <span className={cx("mono", styles.count)}>{expenses.length}</span> : null}
         </div>
-        {canEdit && !adding ? (
-          <Button variant="quiet" onClick={openAdd} data-add-expense-toggle>
+        {canEdit && editor?.mode !== "add" ? (
+          <Button variant="quiet" onClick={() => openEditor()} data-add-expense-toggle>
             + Add expense
           </Button>
         ) : null}
       </div>
 
-      {adding && addDraft ? (
+      {editor?.mode === "add" ? (
         <ExpenseForm
           idPrefix={`${id}-add`}
-          draft={addDraft}
-          onChange={(patch) => setAddDraft((d) => (d ? { ...d, ...patch } : d))}
+          draft={editor.draft}
+          onChange={updateDraft}
           members={members}
           showPaidBy={members.length > 1}
           recentCurrencies={recentCurrencies}
           submitLabel={busyId === "add" ? "Adding…" : "Add"}
           busy={busyId === "add"}
-          error={addError}
-          onSubmit={() => void submitAdd()}
-          onCancel={closeAdd}
-          formAttr={{ "data-add-expense-form": "true" }}
+          error={editor.error}
+          onSubmit={() => void submitEditor()}
+          onCancel={() => setEditor(null)}
         />
       ) : null}
 
       {expenses.length === 0 ? (
-        !adding ? (
+        editor?.mode !== "add" ? (
           <p className="note">
             No standalone expenses yet. Track fuel, groceries, transit passes, or shared gear outside the itinerary.
           </p>
@@ -436,22 +374,22 @@ export function ExpensesSection({
         <ul className={styles.list}>
           {expenses.map((exp) => {
             const payerName = exp.paidByUserId ? (memberNameById.get(exp.paidByUserId) ?? "Former member") : null;
-            if (editingId === exp.id && editDraft) {
+            if (editor?.mode === "edit" && editor.exp.id === exp.id) {
               return (
                 <li key={exp.id} className={styles.itemEdit} data-expense-row={exp.id}>
                   <ExpenseForm
                     idPrefix={`${id}-edit`}
-                    draft={editDraft}
-                    onChange={(patch) => setEditDraft((d) => (d ? { ...d, ...patch } : d))}
+                    draft={editor.draft}
+                    onChange={updateDraft}
                     members={members}
-                    showPaidBy={members.length > 1 || Boolean(exp.paidByUserId) || Boolean(editDraft.paidByUserId)}
+                    showPaidBy={members.length > 1 || Boolean(exp.paidByUserId) || Boolean(editor.draft.paidByUserId)}
                     recentCurrencies={recentCurrencies}
                     submitLabel={busyId === exp.id ? "Saving…" : "Save"}
                     busy={busyId === exp.id}
-                    error={editError}
-                    onSubmit={() => void submitEdit(exp)}
-                    onCancel={closeEdit}
-                    formAttr={{ "data-edit-expense-form": exp.id }}
+                    error={editor.error}
+                    onSubmit={() => void submitEditor()}
+                    onCancel={() => setEditor(null)}
+                    editId={exp.id}
                   />
                 </li>
               );
@@ -476,7 +414,7 @@ export function ExpensesSection({
                       <Button
                         variant="quiet"
                         className={styles.actionBtn}
-                        onClick={() => openEdit(exp)}
+                        onClick={() => openEditor(exp)}
                         disabled={busyId !== null}
                         data-edit-expense={exp.id}
                         aria-label={`Edit ${exp.title}`}

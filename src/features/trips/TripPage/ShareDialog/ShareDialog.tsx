@@ -8,22 +8,21 @@ import { Button } from "@/components/ui/Button/Button";
 import { CheckField, Field, FormError } from "@/components/ui/Field/Field";
 import { SidePanel } from "@/components/ui/SidePanel/SidePanel";
 import { api } from "@/lib/api";
+import { focusById, focusSoon } from "@/lib/dom";
 import { InviteLink } from "./InviteLink/InviteLink";
 import { ViewerList, type IssueResult } from "./ViewerList/ViewerList";
 import styles from "./ShareDialog.module.css";
 
 type Props = {
   trip: TripDetailDTO["trip"];
-  /** Whether the server can email invitations (SMTP is set up). */
   canEmail: boolean;
   open: boolean;
   triggerSelector?: string | null;
-  /** Asked before browser Back closes the panel: false after asking about a link not yet copied. */
   guardRef?: React.RefObject<(() => boolean) | null>;
   onClose: () => void;
   onExited: () => void;
 };
-/** A link shown once. `name` is the address, or the label of an entry made by link. */
+
 type Shown = {
   id: string;
   name: string;
@@ -34,27 +33,21 @@ type Shown = {
   delivery: InvitationDelivery;
   copied: boolean;
 };
-/** What an owner can ask for: a new entry by email or by link, or a new link for an entry made by link. */
+
 type Issue =
   | { kind: "email"; email: string; role: Role }
   | { kind: "link"; label: string; role: Role }
   | { kind: "renew"; entry: InvitationDTO };
 
-/** Insert or replace entries by ID, keeping list order. */
 function upsert(list: InvitationDTO[], add: InvitationDTO[]): InvitationDTO[] {
   let out = list;
-  for (const entry of add)
+  for (const entry of add) {
     out = out.some((e) => e.id === entry.id) ? out.map((e) => (e.id === entry.id ? entry : e)) : [...out, entry];
+  }
   return out;
 }
 
-/**
- * ACCESS-3/5/8/11: sharing, in a side panel for owners. It states what each role can see and do before anything is
- * created, invites one person at a time with a role, by email (emailing the link when the server can, and
- * otherwise handing the owner a message to send) or by link (a message the owner sends themselves, for someone
- * without a Google address), shows each new link once (only its hash is stored, so it can't be shown again),
- * and lists the people with their roles, Revoke and a new link.
- */
+/** ACCESS-3/5/8/11: sharing panel for trip owners. */
 export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, onClose, onExited }: Props) {
   const [entries, setEntries] = useState<InvitationDTO[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -65,15 +58,11 @@ export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, o
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  // Every link created while the dialog is open, newest first. A newer link for the same entry
-  // replaces the older one, which no longer works anyway.
   const [links, setLinks] = useState<Shown[]>([]);
   const [confirmClose, setConfirmClose] = useState(false);
-  // Entries created while a list load is in flight, so a slower, older list can't drop them.
   const issuedDuringLoad = useRef(new Map<string, InvitationDTO>());
-
-  // Bumped to load the list again (after a revoke, or Try again).
   const [loads, setLoads] = useState(0);
+
   const reload = () => {
     setLoadError(null);
     setLoads((n) => n + 1);
@@ -94,20 +83,15 @@ export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, o
     };
   }, [trip.id, loads]);
 
-  /** Create an invitation, or a new link for an existing entry, and show the link once. */
   async function issue(what: Issue): Promise<IssueResult> {
     const r =
-      what.kind === "email"
-        ? await api<InvitationLinkDTO>("POST", `/api/trips/${trip.id}/invitations`, {
-            email: what.email,
-            role: what.role,
-          })
-        : what.kind === "link"
-          ? await api<InvitationLinkDTO>("POST", `/api/trips/${trip.id}/invitations`, {
-              label: what.label,
-              role: what.role,
-            })
-          : await api<InvitationLinkDTO>("POST", `/api/trips/${trip.id}/invitations/${what.entry.id}/link`);
+      what.kind === "renew"
+        ? await api<InvitationLinkDTO>("POST", `/api/trips/${trip.id}/invitations/${what.entry.id}/link`)
+        : await api<InvitationLinkDTO>(
+            "POST",
+            `/api/trips/${trip.id}/invitations`,
+            what.kind === "email" ? { email: what.email, role: what.role } : { label: what.label, role: what.role },
+          );
     if (!r.ok) {
       const field = r.fields.find((f) => f.path === "email" || f.path === "label");
       return { ok: false, message: field?.message ?? r.message, onField: Boolean(field) };
@@ -115,7 +99,6 @@ export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, o
     const entry = r.data.invitation;
     issuedDuringLoad.current.set(entry.id, entry);
     setEntries((list) => upsert(list ?? [], [entry]));
-    // A link that was emailed is already with its recipient, so closing needn't warn that it wasn't copied.
     const link: Shown = {
       id: entry.id,
       name: entry.email ?? entry.label ?? "",
@@ -131,51 +114,41 @@ export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, o
     return { ok: true };
   }
 
-  /** A new link for an existing entry: sent to its address, or for an entry made by link, shown to copy. */
   const renew = (entry: InvitationDTO) =>
     issue(entry.email !== null ? { kind: "email", email: entry.email, role: entry.role } : { kind: "renew", entry });
+
+  const isEmail = mode === "email";
+  const fieldId = isEmail ? "share-email" : "share-label";
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFieldError(null);
     setFormError(null);
-    const fieldId = mode === "email" ? "share-email" : "share-label";
-    if (mode === "email" ? !email.trim() : !label.trim()) {
+    if (isEmail ? !email.trim() : !label.trim()) {
       setFieldError(
-        mode === "email"
+        isEmail
           ? "Enter the email address of the person you want to invite."
           : "Give the person a name or note, like Mei on WeChat.",
       );
-      document.getElementById(fieldId)?.focus();
-      return;
+      return focusById(fieldId);
     }
     setCreating(true);
-    const r = await issue(mode === "email" ? { kind: "email", email, role } : { kind: "link", label, role });
+    const r = await issue(isEmail ? { kind: "email", email, role } : { kind: "link", label, role });
     setCreating(false);
-    if (r.ok) {
-      if (mode === "email") setEmail("");
-      else setLabel("");
-      return;
-    }
+    if (r.ok) return isEmail ? setEmail("") : setLabel("");
     if (r.onField) {
       setFieldError(r.message);
-      document.getElementById(fieldId)?.focus();
+      focusById(fieldId);
     } else setFormError(r.message);
   }
 
   const uncopied = links.filter((l) => !l.copied);
-
-  /** A link is shown only once, so closing with an uncopied link asks first; asking twice closes. */
-  function requestClose() {
-    if (uncopied.length && !confirmClose) setConfirmClose(true);
-    else onClose();
-  }
+  const requestClose = () => (uncopied.length && !confirmClose ? setConfirmClose(true) : onClose());
 
   useEffect(() => {
-    if (confirmClose) document.querySelector<HTMLElement>("[data-close-anyway]")?.focus();
+    if (confirmClose) focusSoon("[data-close-anyway]");
   }, [confirmClose]);
 
-  // Browser Back closes the panel too, after the same question about a link not yet copied (TRIP-1).
   useEffect(() => {
     if (!guardRef) return;
     guardRef.current = () => {
@@ -187,6 +160,19 @@ export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, o
       guardRef.current = null;
     };
   });
+
+  const submitLabel =
+    mode === "link"
+      ? creating
+        ? "Creating…"
+        : "Create link"
+      : creating
+        ? canEmail
+          ? "Sending…"
+          : "Creating…"
+        : canEmail
+          ? "Send invitation"
+          : "Create invitation";
 
   return (
     <SidePanel
@@ -244,72 +230,51 @@ export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, o
       <form className={styles.invite} onSubmit={onSubmit} noValidate>
         <fieldset className={styles.mode}>
           <legend className="visually-hidden">How they will join</legend>
-          <CheckField
-            type="radio"
-            name="share-mode"
-            checked={mode === "email"}
-            onChange={() => {
-              setMode("email");
-              setFieldError(null);
-            }}
-            label="By email"
-          />
-          <CheckField
-            type="radio"
-            name="share-mode"
-            checked={mode === "link"}
-            onChange={() => {
-              setMode("link");
-              setFieldError(null);
-            }}
-            label="By link (for example, a WeChat contact)"
-          />
+          {(
+            [
+              ["email", "By email"],
+              ["link", "By link (for example, a WeChat contact)"],
+            ] as const
+          ).map(([val, lbl]) => (
+            <CheckField
+              key={val}
+              type="radio"
+              name="share-mode"
+              checked={mode === val}
+              onChange={() => {
+                setMode(val);
+                setFieldError(null);
+              }}
+              label={lbl}
+            />
+          ))}
         </fieldset>
-        {mode === "email" ? (
-          <Field
-            label="Invite by email"
-            htmlFor="share-email"
-            hint="Gmail addresses match even if the dots, a +tag or googlemail.com differ."
-            hintId="share-email-hint"
-            error={fieldError}
-            errorId="share-email-error"
-            className={styles.email}
-          >
-            <input
-              id="share-email"
-              type="email"
-              autoComplete="off"
-              spellCheck={false}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="sam@example.com"
-              aria-invalid={fieldError ? true : undefined}
-              aria-describedby={fieldError ? "share-email-error" : "share-email-hint"}
-            />
-          </Field>
-        ) : (
-          <Field
-            label="Name or note"
-            htmlFor="share-label"
-            hint="Only you see this. For example: Mei, on WeChat."
-            hintId="share-label-hint"
-            error={fieldError}
-            errorId="share-label-error"
-            className={styles.email}
-          >
-            <input
-              id="share-label"
-              type="text"
-              autoComplete="off"
-              maxLength={80}
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="Mei, on WeChat"
-              aria-invalid={fieldError ? true : undefined}
-              aria-describedby={fieldError ? "share-label-error" : "share-label-hint"}
-            />
-          </Field>
-        )}
+        <Field
+          label={isEmail ? "Invite by email" : "Name or note"}
+          htmlFor={fieldId}
+          hint={
+            isEmail
+              ? "Gmail addresses match even if the dots, a +tag or googlemail.com differ."
+              : "Only you see this. For example: Mei, on WeChat."
+          }
+          hintId={`${fieldId}-hint`}
+          error={fieldError}
+          errorId={`${fieldId}-error`}
+          className={styles.email}
+        >
+          <input
+            id={fieldId}
+            type={isEmail ? "email" : "text"}
+            autoComplete="off"
+            spellCheck={isEmail ? false : undefined}
+            maxLength={isEmail ? undefined : 80}
+            value={isEmail ? email : label}
+            onChange={(e) => (isEmail ? setEmail(e.target.value) : setLabel(e.target.value))}
+            placeholder={isEmail ? "sam@example.com" : "Mei, on WeChat"}
+            aria-invalid={fieldError ? true : undefined}
+            aria-describedby={fieldError ? `${fieldId}-error` : `${fieldId}-hint`}
+          />
+        </Field>
         <Field
           label="Can"
           htmlFor="share-role"
@@ -331,17 +296,7 @@ export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, o
           </select>
         </Field>
         <Button variant="fill" type="submit" disabled={creating}>
-          {mode === "link"
-            ? creating
-              ? "Creating…"
-              : "Create link"
-            : creating
-              ? canEmail
-                ? "Sending…"
-                : "Creating…"
-              : canEmail
-                ? "Send invitation"
-                : "Create invitation"}
+          {submitLabel}
         </Button>
       </form>
       {mode === "link" ? (
@@ -398,7 +353,6 @@ export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, o
               setLinks((all) => all.map((l) => (l.id === entry.id ? { ...l, role: entry.role } : l)));
             }}
             onRevoked={(id) => {
-              // A revoked entry's link no longer works; stop showing it.
               setLinks((all) => all.filter((l) => l.id !== id));
               reload();
             }}

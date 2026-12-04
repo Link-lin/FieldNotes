@@ -1,3 +1,23 @@
-.avatar { width: 38px; height: 38px; border-radius: 50%; border: var(--stroke) solid var(--ink); background: var(--surface-raised); font: 500 12px var(--font-data); font-variant-numeric: tabular-nums; letter-spacing: 0.06em; display: grid; place-items: center; }
-.avatar[aria-expanded="true"], .avatar:hover { background: var(--ink); color: var(--on-ink); }
+.avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: var(--stroke) solid var(--ink);
+  background: var(--surface-raised);
+  font: 500 12px var(--font-data);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  display: grid;
+  place-items: center;
+}
+.avatar[aria-expanded="true"], .avatar:hover {
+  background: var(--ink);
+  color: var(--on-ink);
+}
 .email { overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .avatar {
+    width: var(--tap);
+    height: var(--tap);
+  }
+}

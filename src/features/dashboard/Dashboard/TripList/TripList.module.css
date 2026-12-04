@@ -1,43 +1,28 @@
-.col {
+.col, .body {
   display: grid;
   gap: var(--space-4);
   align-content: start;
 }
-
 .top {
   display: grid;
   gap: var(--space-3);
 }
-
 .titleRow {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: var(--space-3);
 }
-
 .heading {
   margin: 0;
   font-size: calc(32px * var(--display-scale));
   line-height: 1.08;
 }
-
-.heading:focus,
-.emptyHeading:focus {
-  outline: none;
-}
-
 .emptyHeading {
   margin: 0;
   font-size: calc(24px * var(--display-scale));
 }
-
-.body {
-  display: grid;
-  gap: var(--space-4);
-  align-content: start;
-}
-
+:is(.heading, .emptyHeading):focus { outline: none; }
 .list {
   list-style: none;
   margin: 0;
@@ -45,7 +30,6 @@
   display: grid;
   gap: var(--space-3);
 }
-
 .empty {
   color: var(--ink-2);
   padding: var(--space-5);
@@ -56,24 +40,14 @@
   gap: 10px;
   justify-items: start;
 }
-
-/* Primary New trip CTA inherits Button's shared press treatment via tokens. */
 .titleRow > .newTrip {
   background: var(--action-primary-bg);
   border-color: var(--action-primary-border);
   color: var(--action-primary-color);
   font-weight: var(--action-primary-weight);
 }
-
-.titleRow > .newTrip:hover {
-  background: var(--action-primary-bg);
-}
-
+.titleRow > .newTrip:hover { background: var(--action-primary-bg); }
 @media (min-width: 1061px) and (min-height: 620px) {
-  .col {
-    gap: var(--space-3);
-  }
-  .list {
-    gap: 10px;
-  }
+  .col { gap: var(--space-3); }
+  .list { gap: 10px; }
 }

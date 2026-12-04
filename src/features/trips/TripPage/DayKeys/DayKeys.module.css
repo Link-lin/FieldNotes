@@ -1,12 +1,6 @@
-/* DayKeys (trip-page-v1 item 4, themes-v1 Theme art): phone picker + desktop day keys per theme. */
-.days {
-  min-width: 0;
-}
-
-.days > .picker {
-  display: none;
-}
-
+/* DayKeys (trip-page-v1, themes-v1 Theme art): phone picker + desktop day keys per theme. */
+.days { min-width: 0; }
+.days > .picker, .led, .island { display: none; }
 .strip {
   overflow-x: auto;
   scroll-snap-type: x proximity;
@@ -17,8 +11,6 @@
   margin: 0 -2px;
   border-bottom: var(--hairline);
 }
-
-/* Equal-width columns sized by layout to the widest key in the row (minimum 116 px, or 120 px in Instrument). */
 .track {
   display: grid;
   grid-auto-flow: column;
@@ -26,26 +18,17 @@
   gap: var(--space-3);
   width: max-content;
 }
-
 .strip::-webkit-scrollbar {
   height: var(--space-2);
   background: transparent;
 }
-
-.strip::-webkit-scrollbar-track {
-  background: transparent;
-}
-
+.strip::-webkit-scrollbar-track { background: transparent; }
 .strip::-webkit-scrollbar-thumb {
   background: var(--control-border);
   border-radius: var(--radius-pill);
 }
-
-.strip::-webkit-scrollbar-thumb:hover {
-  background: var(--ink-3);
-}
-
-/* Paper (default): text tabs on the page, equal key width, chosen tab underlined in ink. */
+.strip::-webkit-scrollbar-thumb:hover { background: var(--ink-3); }
+/* Paper (default): underlined ink tabs. */
 .key {
   position: relative;
   scroll-snap-align: start;
@@ -63,32 +46,20 @@
   text-align: left;
   transition: color 0.28s var(--ease-out), border-color 0.28s var(--ease-out), background-color 0.28s var(--ease-out);
 }
-
-.key:last-child {
-  scroll-snap-align: end;
-}
-
+.key:last-child { scroll-snap-align: end; }
 .key:hover {
   color: var(--ink);
   border-bottom-color: var(--control-border);
 }
-
 .key[aria-selected="true"] {
   color: var(--ink);
   border-bottom-color: var(--ink);
 }
-
-.led,
-.island {
-  display: none;
-}
-
 .numRow {
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
 }
-
 .num {
   font-family: var(--font-display);
   font-size: calc(22px * var(--display-scale));
@@ -98,17 +69,12 @@
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
-
-.key[data-outside] .num {
-  color: var(--danger-ink);
-}
-
+.key[data-outside] .num { color: var(--danger-ink); }
 .today {
   color: var(--accent-ink);
   font-weight: var(--label-weight-strong);
   font-size: max(var(--text-2xs), var(--label-min));
 }
-
 .proposedBadge {
   display: inline-flex;
   align-items: center;
@@ -121,7 +87,6 @@
   font-weight: var(--label-weight-strong);
   line-height: 1.3;
 }
-
 .date {
   font-size: var(--text-sm);
   font-weight: 600;
@@ -129,7 +94,6 @@
   line-height: 1.25;
   white-space: nowrap;
 }
-
 .counts {
   max-width: 100%;
   overflow: hidden;
@@ -139,18 +103,15 @@
   line-height: 1.25;
   white-space: nowrap;
 }
-
-/* Instrument: uniform white physical keys (--shadow-key), display day number, chosen key ink with 160 ms orange LED. */
+/* Instrument: raised white keys with orange selected LED. */
 :global([data-theme="instrument"]) .strip {
   border-bottom: 0;
   padding: 4px 2px 10px;
 }
-
 :global([data-theme="instrument"]) .track {
   grid-auto-columns: minmax(120px, 1fr);
   gap: 10px;
 }
-
 :global([data-theme="instrument"]) .key {
   min-height: 80px;
   padding: 10px 12px 12px;
@@ -159,35 +120,23 @@
   background: var(--surface-raised);
   box-shadow: var(--shadow-key);
   color: var(--ink);
-  transition:
-    background-color 0.22s var(--ease-out),
-    border-color 0.22s var(--ease-out),
-    color 0.22s var(--ease-out),
-    transform var(--button-press-dur) var(--ease-spring),
-    box-shadow var(--button-press-dur) var(--ease-spring);
+  transition: background-color 0.22s var(--ease-out), border-color 0.22s var(--ease-out), color 0.22s var(--ease-out), transform var(--button-press-dur) var(--ease-spring), box-shadow var(--button-press-dur) var(--ease-spring);
 }
-
-:global([data-theme="instrument"]) .key:hover {
-  border-color: var(--ink);
-}
-
+:global([data-theme="instrument"]) .key:hover { border-color: var(--ink); }
 :global([data-theme="instrument"]) .key:active {
   transform: var(--button-press);
   box-shadow: var(--shadow-key-pressed);
 }
-
 :global([data-theme="instrument"]) .key[aria-selected="true"] {
   background: var(--ink);
   border-color: var(--ink);
   color: var(--on-ink);
   box-shadow: var(--shadow-key-ink);
 }
-
 :global([data-theme="instrument"]) .key[aria-selected="true"]:active {
   transform: var(--button-press);
   box-shadow: var(--shadow-key-ink-pressed);
 }
-
 :global([data-theme="instrument"]) .led {
   display: block;
   position: absolute;
@@ -200,55 +149,38 @@
   opacity: 0.7;
   transition: opacity 160ms var(--ease-out), background-color 160ms var(--ease-out);
 }
-
 :global([data-theme="instrument"]) .key[aria-selected="true"] .led {
   background: var(--accent);
   opacity: 1;
   animation: var(--kf-fade-in) 160ms var(--ease-out) both;
 }
-
 :global([data-theme="instrument"]) .num {
   color: inherit;
   font-size: calc(28px * var(--display-scale));
 }
-
 :global([data-theme="instrument"]) .key[data-outside]:not([aria-selected="true"]) .num {
   color: var(--danger-ink);
 }
-
 :global([data-theme="instrument"]) .date {
   font-size: var(--text-xs);
   color: var(--ink-2);
 }
-
-:global([data-theme="instrument"]) .key[aria-selected="true"] .date {
-  color: var(--on-ink);
-}
-
+:global([data-theme="instrument"]) .key[aria-selected="true"] .date { color: var(--on-ink); }
 :global([data-theme="instrument"]) .key[aria-selected="true"] .counts {
   color: color-mix(in srgb, var(--on-ink) 84%, transparent);
 }
-
-:global([data-theme="instrument"]) .key[aria-selected="true"] .today {
-  color: var(--accent-soft);
-}
-
+:global([data-theme="instrument"]) .key[aria-selected="true"] .today { color: var(--accent-soft); }
 :global([data-theme="instrument"]) .key[aria-selected="true"] .proposedBadge {
   background: var(--accent-soft);
   color: var(--accent-ink);
   border-color: var(--accent-soft);
 }
-
-/* Archipelago: illustrated sand-and-green islands on a dotted sea route; chosen lifts 4 px with coral flag + ink pill. */
+/* Archipelago: illustrated islands along a dotted sea route. */
 :global([data-theme="archipelago"]) .strip {
   border-bottom: 0;
-  padding: 10px 4px 10px;
+  padding: 10px 4px;
 }
-
-:global([data-theme="archipelago"]) .track {
-  gap: var(--space-2);
-}
-
+:global([data-theme="archipelago"]) .track { gap: var(--space-2); }
 :global([data-theme="archipelago"]) .key {
   min-height: 112px;
   padding: 4px 8px 6px;
@@ -260,12 +192,7 @@
   gap: 4px;
   color: var(--ink);
 }
-
-:global([data-theme="archipelago"]) .key:hover {
-  border-bottom-color: transparent;
-}
-
-/* Dotted sea route connecting islands horizontally, spanning the full scrollable strip. */
+:global([data-theme="archipelago"]) .key:hover { border-bottom-color: transparent; }
 :global([data-theme="archipelago"]) .key::before {
   content: "";
   position: absolute;
@@ -276,15 +203,8 @@
   pointer-events: none;
   z-index: 0;
 }
-
-:global([data-theme="archipelago"]) .key:first-child::before {
-  left: 50%;
-}
-
-:global([data-theme="archipelago"]) .key:last-child::before {
-  right: 50%;
-}
-
+:global([data-theme="archipelago"]) .key:first-child::before { left: 50%; }
+:global([data-theme="archipelago"]) .key:last-child::before { right: 50%; }
 :global([data-theme="archipelago"]) .island {
   display: block;
   position: relative;
@@ -292,20 +212,12 @@
   line-height: 0;
   transition: transform var(--dur-base) var(--ease-spring);
 }
-
-:global([data-theme="archipelago"]) .key:hover .island {
-  transform: translateY(-2px);
-}
-
-:global([data-theme="archipelago"]) .key[aria-selected="true"] .island {
-  transform: translateY(-4px);
-}
-
+:global([data-theme="archipelago"]) .key:hover .island { transform: translateY(-2px); }
+:global([data-theme="archipelago"]) .key[aria-selected="true"] .island { transform: translateY(-4px); }
 :global([data-theme="archipelago"]) .flag {
   transform-origin: 44px 26px;
   animation: var(--kf-flag-wave) 420ms var(--ease-spring) 1 both;
 }
-
 :global([data-theme="archipelago"]) .numRow {
   position: relative;
   z-index: 1;
@@ -313,16 +225,11 @@
   align-items: center;
   justify-content: center;
 }
-
 :global([data-theme="archipelago"]) .num {
   font-size: calc(17px * var(--display-scale));
   color: var(--ink);
 }
-
-:global([data-theme="archipelago"]) .key[data-outside] .num {
-  color: var(--danger-ink);
-}
-
+:global([data-theme="archipelago"]) .key[data-outside] .num { color: var(--danger-ink); }
 :global([data-theme="archipelago"]) .date {
   position: relative;
   z-index: 1;
@@ -335,53 +242,40 @@
   font-weight: 700;
   transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-
 :global([data-theme="archipelago"]) .key[aria-selected="true"] .date {
   background: var(--ink);
   color: var(--on-ink);
 }
-
 :global([data-theme="archipelago"]) .counts {
   position: relative;
   z-index: 1;
   color: var(--ink);
   font-weight: 600;
 }
-
 :global([data-theme="archipelago"]) .today {
   padding: 1px 6px;
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
-
-:global([data-theme="archipelago"]) .proposedBadge {
-  border-width: var(--stroke);
-}
-
+:global([data-theme="archipelago"]) .proposedBadge { border-width: var(--stroke); }
 @media (max-width: 600px) {
-  .strip {
-    display: none;
-  }
-
+  .strip { display: none; }
   .days > .picker {
     display: grid;
     min-width: 0;
     scroll-margin-bottom: 84px;
   }
-
   .controls {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-2);
   }
-
   .picker select {
     min-width: 0;
     font-size: var(--text-lg);
   }
-
   .controls > .step {
     width: 44px;
     min-height: 44px;

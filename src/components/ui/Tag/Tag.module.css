@@ -1,12 +1,48 @@
 .tag {
-  display: inline-flex; align-items: center; gap: 6px;
-  border: var(--stroke) solid var(--ink); border-radius: var(--radius-pill); padding: 2px 10px;
-  font-family: var(--label-font); font-size: max(var(--text-2xs), var(--label-min)); line-height: 1.5; font-weight: var(--label-weight-strong); letter-spacing: var(--track-tag); text-transform: var(--label-transform); font-variant-numeric: tabular-nums; white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: var(--stroke) solid var(--ink);
+  border-radius: var(--radius-pill);
+  padding: 2px 10px;
+  font-family: var(--label-font);
+  font-size: max(var(--text-2xs), var(--label-min));
+  line-height: 1.5;
+  font-weight: var(--label-weight-strong);
+  letter-spacing: var(--track-tag);
+  text-transform: var(--label-transform);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.tag svg { width: 9px; height: 9px; }
-.plain {}
-.upcoming, .need { border-color: var(--status-line); color: var(--status-ink); background: var(--status-soft); }
-.ongoing { background: var(--ink); color: var(--on-ink); }
-.past, .soft { border-color: var(--card-outline); color: var(--ink-2); }
-.booked { border-color: transparent; color: var(--positive-ink); background: var(--positive-soft); }
-.price { border-color: var(--card-outline); color: var(--ink); background: var(--surface-raised); text-transform: none; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+.tag svg {
+  width: 9px;
+  height: 9px;
+}
+.plain {
+}
+.upcoming, .need {
+  border-color: var(--status-line);
+  color: var(--status-ink);
+  background: var(--status-soft);
+}
+.ongoing {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.past, .soft {
+  border-color: var(--card-outline);
+  color: var(--ink-2);
+}
+.booked {
+  border-color: transparent;
+  color: var(--positive-ink);
+  background: var(--positive-soft);
+}
+.price {
+  border-color: var(--card-outline);
+  color: var(--ink);
+  background: var(--surface-raised);
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}

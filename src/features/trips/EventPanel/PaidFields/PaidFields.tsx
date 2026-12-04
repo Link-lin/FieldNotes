@@ -2,6 +2,7 @@ import type { TripMemberSummaryDTO } from "@/shared/dto";
 import { Button } from "@/components/ui/Button/Button";
 import { Field, FieldGrid } from "@/components/ui/Field/Field";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
+import { PaidByOptions } from "@/components/ui/PaidByOptions/PaidByOptions";
 import { errorId, fieldId, type PaidDraft } from "../event-edit";
 import styles from "./PaidFields.module.css";
 
@@ -31,7 +32,8 @@ export function PaidFields({
   const dateErr = error("paidPrice.paidDate");
   const paidByErr = error("paidPrice.paidByUserId");
   const showPaidBy = members.length > 1 || Boolean(v.paidByUserId) || hasFormerPaidBy;
-  const hasFormerPayerOption = Boolean(v.paidByUserId && !members.some((m) => m.id === v.paidByUserId));
+  const desc = (path: string, errMsg: string | undefined) =>
+    [errMsg ? errorId(path) : null, describedBy].filter(Boolean).join(" ") || undefined;
   return (
     <FieldGrid>
       <Field
@@ -56,9 +58,7 @@ export function PaidFields({
           currencyLabel="Paid currency"
           placeholder="0.00"
           invalid={!!amountErr}
-          describedBy={
-            [amountErr ? errorId("paidPrice.amount") : null, describedBy].filter(Boolean).join(" ") || undefined
-          }
+          describedBy={desc("paidPrice.amount", amountErr)}
         />
       </Field>
       {v.amount.trim() ? (
@@ -76,9 +76,7 @@ export function PaidFields({
               value={v.paidDate}
               onChange={(e) => onChange({ paidDate: e.target.value })}
               aria-invalid={!!dateErr || undefined}
-              aria-describedby={
-                [dateErr ? errorId("paidPrice.paidDate") : null, describedBy].filter(Boolean).join(" ") || undefined
-              }
+              aria-describedby={desc("paidPrice.paidDate", dateErr)}
             />
             {onClear ? (
               <Button type="button" variant="quiet" onClick={onClear}>
@@ -101,17 +99,9 @@ export function PaidFields({
             value={v.paidByUserId ?? ""}
             onChange={(e) => onChange({ paidByUserId: e.target.value })}
             aria-invalid={!!paidByErr || undefined}
-            aria-describedby={
-              [paidByErr ? errorId("paidPrice.paidByUserId") : null, describedBy].filter(Boolean).join(" ") || undefined
-            }
+            aria-describedby={desc("paidPrice.paidByUserId", paidByErr)}
           >
-            <option value="">Unassigned</option>
-            {hasFormerPayerOption ? <option value={v.paidByUserId}>Former member</option> : null}
-            {members.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
+            <PaidByOptions members={members} value={v.paidByUserId} />
           </select>
         </Field>
       ) : null}

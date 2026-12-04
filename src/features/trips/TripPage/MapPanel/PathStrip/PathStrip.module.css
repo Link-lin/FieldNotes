@@ -7,12 +7,10 @@
   align-items: center;
   gap: var(--space-2) var(--space-1);
 }
-
 .chipItem {
   min-width: 0;
   max-width: 100%;
 }
-
 .chip {
   display: inline-flex;
   align-items: center;
@@ -28,30 +26,18 @@
   text-align: left;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  transition:
-    border-color var(--dur-fast) var(--ease-out),
-    background var(--dur-fast) var(--ease-out);
+  transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
-
-.chip:hover {
-  border-color: var(--control-border);
-}
-
-.chip:focus-visible,
-.legBtn:focus-visible {
+.chip:hover { border-color: var(--control-border); }
+.chip:focus-visible, .legBtn:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
-
 .chipItem[data-lit] .chip {
   background: var(--accent-wash);
   border-color: var(--accent);
 }
-
-.chip[data-stay-anchor="true"] {
-  border-style: dashed;
-}
-
+.chip[data-stay-anchor="true"] { border-style: dashed; }
 .stayBadge {
   display: inline-grid;
   place-items: center;
@@ -63,17 +49,14 @@
   color: var(--ink);
   flex: none;
 }
-
 .stayBadge svg {
   width: 13px;
   height: 13px;
 }
-
 .stayTag {
   color: var(--ink-3);
   font: var(--label-weight-strong) max(var(--text-2xs), var(--label-min)) / 1 var(--label-font);
 }
-
 .name {
   min-width: 0;
   overflow: hidden;
@@ -81,19 +64,16 @@
   white-space: nowrap;
   max-width: 14rem;
 }
-
 .connector {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   max-width: 100%;
 }
-
 .track {
   width: 10px;
   border-top: var(--hairline-dashed);
 }
-
 .legBtn {
   display: inline-flex;
   align-items: center;
@@ -108,19 +88,13 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    color var(--dur-fast) var(--ease-out),
-    background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
-
-.legBtn:hover,
-.legBtn[data-leg-active="true"] {
+.legBtn:hover, .legBtn[data-leg-active="true"] {
   color: var(--accent-ink);
   background: var(--accent-soft);
   border-color: var(--accent-ink);
 }
-
 .flightBreak {
   display: inline-flex;
   align-items: center;
@@ -128,15 +102,5 @@
   color: var(--ink-3);
   font-size: var(--text-xs);
 }
-
-@media (max-width: 600px) {
-  .name {
-    max-width: 11rem;
-  }
-}
-
-@media (pointer: coarse) {
-  .chip {
-    min-height: 44px;
-  }
-}
+@media (max-width: 600px) { .name { max-width: 11rem; } }
+@media (pointer: coarse) { .chip { min-height: 44px; } }

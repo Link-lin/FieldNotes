@@ -11,7 +11,69 @@ import { dayNumber, isOutside } from "../../trip-days";
 import type { ProposedChecklistAddition, ProposedIdeaPromotion, ProposedIdeasAddition } from "../proposal-view";
 import styles from "./PrepIdeaProposals.module.css";
 
-type Props = {
+function ProposalCardShell({
+  ariaLabel,
+  dataAttr,
+  heading,
+  busy,
+  onApply,
+  onDismiss,
+  opId,
+  children,
+}: {
+  ariaLabel: string;
+  dataAttr: Record<string, string>;
+  heading: string;
+  busy: boolean;
+  onApply: () => void;
+  onDismiss: () => void;
+  opId: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className={styles.card} role="region" aria-label={ariaLabel} {...dataAttr}>
+      <div className={styles.head}>
+        <div className={styles.titleRow}>
+          <span className={cx("mono", styles.pill)}>Proposed</span>
+          <strong className={styles.heading}>{heading}</strong>
+        </div>
+        <div className={styles.actions}>
+          <Button
+            variant="fill"
+            className={styles.compactBtn}
+            disabled={busy}
+            onClick={onApply}
+            data-proposed-apply={opId}
+          >
+            <CheckIcon />
+            Apply
+          </Button>
+          <Button
+            variant="quiet"
+            className={cx(styles.compactBtn, styles.quietRaised)}
+            disabled={busy}
+            onClick={onDismiss}
+            data-proposed-dismiss={opId}
+          >
+            Dismiss
+          </Button>
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** PREP-3, IDEA-2: Staged AI proposal cards for checklist items, brainstormed ideas, and idea promotions. */
+export function PrepIdeaProposals({
+  trip,
+  checklistOps,
+  ideaOps,
+  promoteIdeaOps,
+  busy,
+  onApply,
+  onDismiss,
+}: {
   trip: TripDetailDTO["trip"];
   checklistOps: ProposedChecklistAddition[];
   ideaOps: ProposedIdeasAddition[];
@@ -19,52 +81,22 @@ type Props = {
   busy: boolean;
   onApply: (proposalId: string, opId: string) => void;
   onDismiss: (proposalId: string, opId: string) => void;
-};
-
-/**
- * PREP-3, IDEA-2: Staged AI proposal cards for packing checklist additions, brainstormed ideas,
- * and idea promotions. Rendered on Itinerary, Ideas, and Prep so staged changes are never missed.
- */
-export function PrepIdeaProposals({ trip, checklistOps, ideaOps, promoteIdeaOps, busy, onApply, onDismiss }: Props) {
+}) {
   if (checklistOps.length === 0 && ideaOps.length === 0 && promoteIdeaOps.length === 0) return null;
 
   return (
     <div className={styles.stack} data-prep-idea-proposals>
       {checklistOps.map(({ proposalId, op }) => (
-        <section
+        <ProposalCardShell
           key={op.opId}
-          className={styles.card}
-          role="region"
-          aria-label={`Proposed checklist items (${op.items.length})`}
-          data-proposed-checklist={op.opId}
+          ariaLabel={`Proposed checklist items (${op.items.length})`}
+          dataAttr={{ "data-proposed-checklist": op.opId }}
+          heading={`Add ${plural(op.items.length, "packing item")} to Prep`}
+          busy={busy}
+          opId={op.opId}
+          onApply={() => onApply(proposalId, op.opId)}
+          onDismiss={() => onDismiss(proposalId, op.opId)}
         >
-          <div className={styles.head}>
-            <div className={styles.titleRow}>
-              <span className={cx("mono", styles.pill)}>Proposed</span>
-              <strong className={styles.heading}>Add {plural(op.items.length, "packing item")} to Prep</strong>
-            </div>
-            <div className={styles.actions}>
-              <Button
-                variant="fill"
-                className={styles.compactBtn}
-                disabled={busy}
-                onClick={() => onApply(proposalId, op.opId)}
-                data-proposed-apply={op.opId}
-              >
-                <CheckIcon />
-                Apply
-              </Button>
-              <Button
-                variant="quiet"
-                className={cx(styles.compactBtn, styles.quietRaised)}
-                disabled={busy}
-                onClick={() => onDismiss(proposalId, op.opId)}
-                data-proposed-dismiss={op.opId}
-              >
-                Dismiss
-              </Button>
-            </div>
-          </div>
           <ul className={styles.checklistList}>
             {op.items.map((item, idx) => (
               <li key={idx} className={styles.checklistItem}>
@@ -76,44 +108,20 @@ export function PrepIdeaProposals({ trip, checklistOps, ideaOps, promoteIdeaOps,
               </li>
             ))}
           </ul>
-        </section>
+        </ProposalCardShell>
       ))}
 
       {ideaOps.map(({ proposalId, op }) => (
-        <section
+        <ProposalCardShell
           key={op.opId}
-          className={styles.card}
-          role="region"
-          aria-label={`Proposed ideas (${op.items.length})`}
-          data-proposed-ideas={op.opId}
+          ariaLabel={`Proposed ideas (${op.items.length})`}
+          dataAttr={{ "data-proposed-ideas": op.opId }}
+          heading={`Save ${plural(op.items.length, "idea")} to Ideas`}
+          busy={busy}
+          opId={op.opId}
+          onApply={() => onApply(proposalId, op.opId)}
+          onDismiss={() => onDismiss(proposalId, op.opId)}
         >
-          <div className={styles.head}>
-            <div className={styles.titleRow}>
-              <span className={cx("mono", styles.pill)}>Proposed</span>
-              <strong className={styles.heading}>Save {plural(op.items.length, "idea")} to Ideas</strong>
-            </div>
-            <div className={styles.actions}>
-              <Button
-                variant="fill"
-                className={styles.compactBtn}
-                disabled={busy}
-                onClick={() => onApply(proposalId, op.opId)}
-                data-proposed-apply={op.opId}
-              >
-                <CheckIcon />
-                Apply
-              </Button>
-              <Button
-                variant="quiet"
-                className={cx(styles.compactBtn, styles.quietRaised)}
-                disabled={busy}
-                onClick={() => onDismiss(proposalId, op.opId)}
-                data-proposed-dismiss={op.opId}
-              >
-                Dismiss
-              </Button>
-            </div>
-          </div>
           <ul className={styles.ideaList}>
             {op.items.map((idea, idx) => (
               <li key={idx} className={styles.ideaRow}>
@@ -136,57 +144,30 @@ export function PrepIdeaProposals({ trip, checklistOps, ideaOps, promoteIdeaOps,
               </li>
             ))}
           </ul>
-        </section>
+        </ProposalCardShell>
       ))}
 
       {promoteIdeaOps.map(({ proposalId, op }) => {
-        const whenParts: string[] = [];
-        if (op.localDate) {
-          whenParts.push(
-            isOutside(trip, op.localDate)
+        const whenParts = [
+          op.localDate
+            ? isOutside(trip, op.localDate)
               ? fmtDay(op.localDate)
-              : `Day ${dayNumber(trip, op.localDate)} · ${fmtDay(op.localDate)}`,
-          );
-        } else {
-          whenParts.push("Undated");
-        }
-        if (op.localTime) whenParts.push(op.localTime);
-        if (op.durationMinutes) whenParts.push(`${op.durationMinutes} min`);
+              : `Day ${dayNumber(trip, op.localDate)} · ${fmtDay(op.localDate)}`
+            : "Undated",
+          op.localTime,
+          op.durationMinutes ? `${op.durationMinutes} min` : null,
+        ].filter(Boolean);
         return (
-          <section
+          <ProposalCardShell
             key={op.opId}
-            className={styles.card}
-            role="region"
-            aria-label={`Proposed promotion for ${op.ideaTitle}`}
-            data-proposed-promote={op.opId}
+            ariaLabel={`Proposed promotion for ${op.ideaTitle}`}
+            dataAttr={{ "data-proposed-promote": op.opId }}
+            heading="Promote idea to itinerary"
+            busy={busy}
+            opId={op.opId}
+            onApply={() => onApply(proposalId, op.opId)}
+            onDismiss={() => onDismiss(proposalId, op.opId)}
           >
-            <div className={styles.head}>
-              <div className={styles.titleRow}>
-                <span className={cx("mono", styles.pill)}>Proposed</span>
-                <strong className={styles.heading}>Promote idea to itinerary</strong>
-              </div>
-              <div className={styles.actions}>
-                <Button
-                  variant="fill"
-                  className={styles.compactBtn}
-                  disabled={busy}
-                  onClick={() => onApply(proposalId, op.opId)}
-                  data-proposed-apply={op.opId}
-                >
-                  <CheckIcon />
-                  Apply
-                </Button>
-                <Button
-                  variant="quiet"
-                  className={cx(styles.compactBtn, styles.quietRaised)}
-                  disabled={busy}
-                  onClick={() => onDismiss(proposalId, op.opId)}
-                  data-proposed-dismiss={op.opId}
-                >
-                  Dismiss
-                </Button>
-              </div>
-            </div>
             <div className={styles.promoteBody}>
               <span className={styles.itemTitle}>{op.ideaTitle}</span>
               <div className={styles.promoteTags}>
@@ -194,7 +175,7 @@ export function PrepIdeaProposals({ trip, checklistOps, ideaOps, promoteIdeaOps,
                 {op.bookingStatus === "needs_booking" ? <Tag tone="need">Needs booking</Tag> : null}
               </div>
             </div>
-          </section>
+          </ProposalCardShell>
         );
       })}
     </div>

@@ -12,23 +12,26 @@ import { BookingTask, type BookingRow } from "@/features/trips/BookingTask/Booki
 import { REVIEW_CHANGED, sendReview } from "@/features/trips/TripPage/review-events";
 import { api } from "@/lib/api";
 import { cx } from "@/lib/cx";
+import { focusSoon } from "@/lib/dom";
 import { plural } from "@/lib/format";
 import styles from "./BookingList.module.css";
 
 type BookingTypeFilter = "all" | "flight" | "lodging" | "other";
 
-type Props = {
-  trip: TripDetailDTO["trip"];
-  items: PlanItemDTO[];
-  canEdit: boolean;
-  recentCurrencies?: string[];
-  defaultCurrency?: string;
-  members?: readonly TripMemberSummaryDTO[];
-  currentUserId?: string;
-  onOpen: (item: PlanItemDTO) => void;
+const BOOKING_FILTERS: ReadonlyArray<[BookingTypeFilter, string]> = [
+  ["all", "All"],
+  ["flight", "Flights"],
+  ["lodging", "Stays"],
+  ["other", "Activities & other"],
+];
+
+const EMPTY_FILTER_MSG: Record<Exclude<BookingTypeFilter, "all">, string> = {
+  flight: "No flights need booking.",
+  lodging: "No stays need booking.",
+  other: "No activities or other events need booking.",
 };
 
-/** Booking work for this trip, grouped by urgency, filterable by type, with bulk triage and read-only view for viewers. */
+/** Booking work for this trip, grouped by urgency, filterable by type, with bulk triage. */
 export function BookingList({
   trip,
   items,
@@ -38,43 +41,40 @@ export function BookingList({
   members = [],
   currentUserId,
   onOpen,
-}: Props) {
+}: {
+  trip: TripDetailDTO["trip"];
+  items: PlanItemDTO[];
+  canEdit: boolean;
+  recentCurrencies?: string[];
+  defaultCurrency?: string;
+  members?: readonly TripMemberSummaryDTO[];
+  currentUserId?: string;
+  onOpen: (item: PlanItemDTO) => void;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [filter, setFilter] = useState<BookingTypeFilter>("all");
   const [clearingOverdue, setClearingOverdue] = useState(false);
   const [markingReviewed, setMarkingReviewed] = useState(false);
   const pendingFocus = useRef<{ itemId: string; version: number } | null>(null);
+
   useEffect(() => {
     const pending = pendingFocus.current;
     if (!pending || !items.some((item) => item.id === pending.itemId && item.version >= pending.version)) return;
-    const frame = requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>(`[data-due-edit="${CSS.escape(pending.itemId)}"]`)?.focus();
+    focusSoon(() => {
       pendingFocus.current = null;
+      return document.querySelector<HTMLElement>(`[data-due-edit="${CSS.escape(pending.itemId)}"]`);
     });
-    return () => cancelAnimationFrame(frame);
   }, [items]);
 
   const toBook = items
     .filter((i) => i.bookingStatus === "needs_booking")
     .sort((a, b) => (a.bookingDueDate ?? "9999").localeCompare(b.bookingDueDate ?? "9999"));
 
-  const counts = {
-    all: toBook.length,
-    flight: toBook.filter((i) => i.type === "flight").length,
-    lodging: toBook.filter((i) => i.type === "lodging").length,
-    other: toBook.filter((i) => i.type !== "flight" && i.type !== "lodging").length,
-  };
+  const matchesFilter = (i: PlanItemDTO, f: BookingTypeFilter) =>
+    f === "all" || (f === "other" ? i.type !== "flight" && i.type !== "lodging" : i.type === f);
 
-  const filteredToBook =
-    filter === "all"
-      ? toBook
-      : filter === "flight"
-        ? toBook.filter((i) => i.type === "flight")
-        : filter === "lodging"
-          ? toBook.filter((i) => i.type === "lodging")
-          : toBook.filter((i) => i.type !== "flight" && i.type !== "lodging");
-
+  const filteredToBook = toBook.filter((i) => matchesFilter(i, filter));
   const overdueCount = toBook.filter((i) => i.bookingDueState === "overdue").length;
   const unreviewedDrafts = toBook.filter((i) => i.source === "ai" && i.reviewedAt === null);
 
@@ -86,16 +86,10 @@ export function BookingList({
       `/api/trips/${trip.id}/bookings/clear-overdue`,
     );
     setClearingOverdue(false);
-    if (!res.ok) {
-      toast({ message: res.message });
-      return;
-    }
+    if (!res.ok) return toast({ message: res.message });
     const cleared = res.data.cleared;
     router.refresh();
-    if (cleared.length === 0) {
-      toast({ message: "No past-due dates to clear.", quiet: true });
-      return;
-    }
+    if (cleared.length === 0) return toast({ message: "No past-due dates to clear.", quiet: true });
     toast({
       message: `Cleared ${plural(cleared.length, "past-due date")}.`,
       quiet: true,
@@ -111,11 +105,11 @@ export function BookingList({
           ),
         );
         router.refresh();
-        if (results.some((r) => !r.ok)) {
-          toast({ message: "Some past-due dates changed elsewhere and couldn't be restored." });
-        } else {
-          toast({ message: `Restored ${plural(cleared.length, "past-due date")}.`, quiet: true });
-        }
+        toast(
+          results.some((r) => !r.ok)
+            ? { message: "Some past-due dates changed elsewhere and couldn't be restored." }
+            : { message: `Restored ${plural(cleared.length, "past-due date")}.`, quiet: true },
+        );
       },
     });
   }
@@ -127,8 +121,7 @@ export function BookingList({
     setMarkingReviewed(false);
     if (!res.ok) {
       if (res.status === 409) router.refresh();
-      toast({ message: res.status === 409 ? REVIEW_CHANGED : res.message });
-      return;
+      return toast({ message: res.status === 409 ? REVIEW_CHANGED : res.message });
     }
     const updated = res.data;
     router.refresh();
@@ -139,11 +132,11 @@ export function BookingList({
       onAction: async () => {
         const back = await sendReview(trip.id, updated, false);
         router.refresh();
-        if (!back.ok) {
-          toast({ message: back.status === 409 ? REVIEW_CHANGED : back.message });
-        } else {
-          toast({ message: "Marked as unreviewed AI drafts again.", quiet: true });
-        }
+        toast(
+          !back.ok
+            ? { message: back.status === 409 ? REVIEW_CHANGED : back.message }
+            : { message: "Marked as unreviewed AI drafts again.", quiet: true },
+        );
       },
     });
   }
@@ -167,7 +160,7 @@ export function BookingList({
       description: "Set a date when you know when to book.",
       items: filteredToBook.filter((i) => !i.bookingDueDate),
     },
-  ].filter((group) => group.items.length);
+  ].filter((g) => g.items.length);
 
   const task = (i: PlanItemDTO): BookingRow => ({
     tripId: trip.id,
@@ -206,25 +199,20 @@ export function BookingList({
         {!canEdit ? <p className="note">Read only. {trip.ownerName ?? "The owner"} manages the bookings.</p> : null}
         {toBook.length > 0 ? (
           <div className={styles.filters} role="group" aria-label="Filter bookings by type">
-            {(
-              [
-                { key: "all", label: "All", count: counts.all },
-                { key: "flight", label: "Flights", count: counts.flight },
-                { key: "lodging", label: "Stays", count: counts.lodging },
-                { key: "other", label: "Activities & other", count: counts.other },
-              ] as const
-            ).map((opt) => (
+            {BOOKING_FILTERS.map(([key, label]) => (
               <button
-                key={opt.key}
+                key={key}
                 type="button"
                 className={styles.filterPill}
-                aria-pressed={filter === opt.key}
-                data-selected={filter === opt.key ? "true" : undefined}
-                data-booking-filter={opt.key}
-                onClick={() => setFilter(opt.key)}
+                aria-pressed={filter === key}
+                data-selected={filter === key ? "true" : undefined}
+                data-booking-filter={key}
+                onClick={() => setFilter(key)}
               >
-                <span>{opt.label}</span>
-                <span className={cx("mono", styles.filterCount)}>{opt.count}</span>
+                <span>{label}</span>
+                <span className={cx("mono", styles.filterCount)}>
+                  {toBook.filter((i) => matchesFilter(i, key)).length}
+                </span>
               </button>
             ))}
           </div>
@@ -260,13 +248,7 @@ export function BookingList({
         {toBook.length > 0 && groups.length === 0 ? (
           <Card className={styles.card}>
             <div className={styles.filteredEmpty}>
-              <p>
-                {filter === "flight"
-                  ? "No flights need booking."
-                  : filter === "lodging"
-                    ? "No stays need booking."
-                    : "No activities or other events need booking."}
-              </p>
+              <p>{EMPTY_FILTER_MSG[filter as Exclude<BookingTypeFilter, "all">]}</p>
               <Button variant="quiet" onClick={() => setFilter("all")}>
                 Show all ({toBook.length})
               </Button>

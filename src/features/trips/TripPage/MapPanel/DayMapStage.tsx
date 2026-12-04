@@ -1,9 +1,10 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Component, useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Component, useEffect, type ReactNode } from "react";
 import type { Stop } from "@/features/trips/trip-days";
-import { canUseWebGL, getOnlineSnapshot, subscribeOnline } from "@/lib/map-support";
+import { useVectorMapStatus } from "@/lib/map-support";
+import { MapEmptyState } from "./MapChrome";
 import type { MapFocusStore } from "./map-focus";
 import type { VectorFlightArc } from "./map-legs";
 import mapPanelStyles from "./MapPanel.module.css";
@@ -20,23 +21,17 @@ class OfflineMapBoundary extends Component<{ children: ReactNode }, { failed: bo
     return { failed: true };
   }
   render() {
-    if (this.state.failed) {
-      return (
-        <div className={mapPanelStyles.mapEmpty}>
-          <b>Offline map unavailable yet</b>
-          <span>Reconnect once to load bundled coastline data for offline viewing.</span>
-        </div>
-      );
-    }
-    return this.props.children;
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className={mapPanelStyles.mapEmpty}>
+        <b>Offline map unavailable yet</b>
+        <span>Reconnect once to load bundled coastline data for offline viewing.</span>
+      </div>
+    );
   }
 }
 
-/**
- * Dynamically loaded map stage (`next/dynamic`, `ssr: false`). Keeps `maplibre-gl` out of the initial
- * `TripPage` bundle, and loads the ~3.7 MB `countries-10m.json` bundled SVG fallback (`DayMap`) in its own
- * dynamic chunk ONLY when offline, without WebGL, or when tile fetching fails.
- */
+/** Dynamically loaded map stage keeping `maplibre-gl` and SVG fallback data out of initial SSR payload. */
 export function DayMapStage({
   stops,
   routeLegs,
@@ -60,35 +55,14 @@ export function DayMapStage({
   vectorTileUrl?: string;
   vectorGlyphsUrl?: string;
 }) {
-  const online = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, () => true);
-  const [webglReady] = useState(() => canUseWebGL());
-  const [tileFailed, setTileFailed] = useState(false);
-
-  useEffect(() => {
-    const recover = () => setTileFailed(false);
-    window.addEventListener("online", recover);
-    return () => window.removeEventListener("online", recover);
-  }, []);
-
-  const handleTileFailed = useCallback(() => setTileFailed(true), []);
-  const useFallback = !online || !webglReady || tileFailed;
+  const { canVector, onTileFailed } = useVectorMapStatus();
+  const useFallback = !canVector;
 
   useEffect(() => {
     onModeChange?.(useFallback ? "outline" : "vector");
   }, [useFallback, onModeChange]);
 
-  if (!stops.length) {
-    return (
-      <div className={mapPanelStyles.mapEmpty}>
-        <b>No places on this map yet</b>
-        <span>
-          Events appear here once they have a pin: from a map link, a place found by name, or a flight&apos;s arrival
-          airport.
-        </span>
-      </div>
-    );
-  }
-
+  if (!stops.length) return <MapEmptyState />;
   if (useFallback) {
     return (
       <OfflineMapBoundary>
@@ -96,7 +70,6 @@ export function DayMapStage({
       </OfflineMapBoundary>
     );
   }
-
   return (
     <VectorDayMap
       stops={stops}
@@ -106,7 +79,7 @@ export function DayMapStage({
       isSingleDay={isSingleDay}
       focus={focus}
       onPin={onPin}
-      onTileFailed={handleTileFailed}
+      onTileFailed={onTileFailed}
       vectorTileUrl={vectorTileUrl}
       vectorGlyphsUrl={vectorGlyphsUrl}
     />

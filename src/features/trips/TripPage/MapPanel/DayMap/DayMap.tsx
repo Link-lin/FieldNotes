@@ -3,58 +3,37 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { cx as cn } from "@/lib/cx";
+import { focusSoon, prefersReducedMotion } from "@/lib/dom";
 import { haversineKm } from "@/shared/map-links";
-import { prefersReducedMotion } from "../../day-motion";
 import type { Stop } from "@/features/trips/trip-days";
-import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
 import type { MapFocus, MapFocusStore } from "../map-focus";
-import { km } from "../StopList/StopList";
+import {
+  AwayPointers,
+  buildAwayPointers,
+  ClusterPopover,
+  MapControls,
+  MapEmptyState,
+  pickScaleLength,
+  pinMeta,
+  useDismissOpenCluster,
+} from "../MapChrome";
+import { buildRouteRuns, clusterPins, hitsRect } from "../VectorDayMap/pin-layout";
 import { clampView, fitView, H0, PAD, relaxView, viewOnDay, viewOnStop, W0, type Framing, type View } from "./camera";
 import { createCameraDirector, FRAMED, type CameraDirector } from "./camera-director";
-import {
-  cityRankLimit,
-  closestPlacesKm,
-  compass,
-  edgePointers,
-  framedStops,
-  homeSpans,
-  project,
-  projectionFor,
-} from "./framing";
+import { cityRankLimit, closestPlacesKm, framedStops, homeSpans, project, projectionFor } from "./framing";
 import { MAP_CITIES, outlinePaths, outlineProjection } from "./geography";
 import styles from "./DayMap.module.css";
 
-/**
- * Kilometres across: the view the map gives one stop it is pointed at, at most; the narrowest it goes there by itself
- * (tighter, an outline map without streets shows nothing but pins); and the narrowest the person can zoom to.
- */
-const EVENT_SPAN_KM = 20;
-const LOOK_MIN_KM = 6;
-const MANUAL_MIN_KM = 1;
-/** Stops sharing a marker closer together than this are one venue: the marker lists them instead of zooming in. */
-const SAME_VENUE_KM = 0.15;
+const [EVENT_SPAN_KM, LOOK_MIN_KM, MANUAL_MIN_KM, SAME_VENUE_KM] = [20, 6, 1, 0.15];
 const HOME: View = { x: 0, y: 0, w: W0, h: H0 };
-/** Coordinates in the SVG keep four decimals, which is still a fraction of a pixel when zoomed in a few hundred times. */
 const u = (n: number) => Math.round(n * 1e4) / 1e4;
-const NICE = [
-  10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 5000000,
-];
-const short = (s: string, n = 24) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-const farKm = (v: number) => (v >= 1000 ? `${Math.round(v).toLocaleString("en-US")} km` : km(v));
 
-/**
- * Outline day map (MAP-3 to MAP-5): bundled coastlines, country borders and city labels, with
- * no network requests. Pins use a local equirectangular fit; lines join same-day stops. When the page
- * highlights a stop or a day (`focus`), the camera flies there, and eases out a little when the highlight ends
- * (`camera-director.ts`); Reset view flies back to the whole trip.
- */
+/** Outline day map (MAP-3 to MAP-5) with bundled coastlines, borders, city labels, and camera director. */
 export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocusStore; onPin: (id: string) => void }) {
   const uid = useId();
-  const gridId = `${uid}-grid`;
-  const dotsId = `${uid}-dots`;
-  const wavesId = `${uid}-waves`;
+  const [gridId, dotsId, wavesId] = [`${uid}-grid`, `${uid}-dots`, `${uid}-waves`];
   const svg = useRef<SVGSVGElement>(null);
-  const [vb, setVb] = useState<View>({ x: 0, y: 0, w: W0, h: H0 });
+  const [vb, setVb] = useState<View>(HOME);
   const vbRef = useRef(vb);
   useLayoutEffect(() => {
     vbRef.current = vb;
@@ -62,7 +41,6 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
   const director = useRef<CameraDirector | null>(null);
   const resolveRef = useRef<(f: MapFocus, now: View) => View | typeof FRAMED | null>(() => null);
   const relaxRef = useRef<(shown: View) => View>((shown) => shown);
-  // The stop the page is highlighting. The marker that holds it lights, however the markers regroup as the camera moves.
   const focused = useSyncExternalStore(focus.subscribe, focus.get, () => null);
   const litId = focused?.kind === "event" ? focused.id : null;
   const [screenW, setScreenW] = useState(0);
@@ -70,7 +48,6 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
   const ptrs = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ d: number; w: number } | null>(null);
   const moved = useRef(false);
-  // A shared marker (several stops at nearly one place) opens a short list of those stops.
   const [openLead, setOpenLead] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
 
@@ -82,8 +59,6 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
     return () => ro.disconnect();
   }, [stops.length]);
 
-  // The view starts on the stops where the trip happens (framing.ts), at least a few kilometres across and wide enough for
-  // the nearest town, in a projection with longitudes unwrapped around their median (antimeridian-safe).
   const fit = useMemo(() => {
     const core = framedStops(stops);
     const proj = projectionFor(stops, core);
@@ -101,20 +76,18 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
   }, [stops]);
   const { medianLon: med, kx } = fit.proj;
   const sc = Math.min((W0 - 2 * PAD - 40) / Math.max(fit.spanX, 1e-9), (H0 - 2 * PAD) / Math.max(fit.spanY, 1e-9));
-  const cx = fit.cx;
-  const cy = fit.cy;
   const projection = useMemo(
     () =>
       outlineProjection({
         medianLon: med,
         horizontalScale: kx,
         fitScale: sc,
-        centerX: cx,
-        centerY: cy,
+        centerX: fit.cx,
+        centerY: fit.cy,
         width: W0,
         height: H0,
       }),
-    [med, kx, sc, cx, cy],
+    [med, kx, sc, fit.cx, fit.cy],
   );
   const outline = useMemo(
     () => (stops.length ? outlinePaths(projection) : { land: "", borders: "" }),
@@ -134,207 +107,136 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
     const at = projection([s.lon, s.lat]);
     return { s, x: at?.[0] ?? W0 / 2, y: at?.[1] ?? H0 / 2 };
   });
-  // Stops beyond the part of the map that can be shown (half a map past the start view) get a pointer at the edge.
   const reachable = (q: { x: number; y: number }) =>
     q.x >= -W0 * 0.5 && q.x <= W0 * 1.5 && q.y >= -H0 * 0.5 && q.y <= H0 * 1.5;
-  const pts = all.filter(reachable);
-  const away = all.filter((q) => !reachable(q));
-  const pr = stops.length > 5 ? 11 : 14;
-  const z = W0 / vb.w;
-  // Kilometres in map units (sc is units per degree of latitude).
+  const [pts, away, pr, z] = [
+    all.filter(reachable),
+    all.filter((q) => !reachable(q)),
+    stops.length > 5 ? 11 : 14,
+    W0 / vb.w,
+  ];
   const unitsPerKm = sc / 111.32;
-  const span = EVENT_SPAN_KM * unitsPerKm;
-  const minW = Math.min(W0 / 4, MANUAL_MIN_KM * unitsPerKm);
+  const [span, minW] = [EVENT_SPAN_KM * unitsPerKm, Math.min(W0 / 4, MANUAL_MIN_KM * unitsPerKm)];
   const lookMin = Math.min(W0, Math.max(minW, LOOK_MIN_KM * unitsPerKm));
-  const k = screenW ? screenW / W0 : 1;
-  const mapW = screenW || W0;
+  const [mapW, k] = [screenW || W0, (screenW || W0) / W0];
   const mapH = mapW * (H0 / W0);
-
-  // Merge pins closer than 14 screen pixels; hide labels that collide.
-  const screen = pts.map((p) => ({ x: ((p.x - vb.x) / vb.w) * mapW, y: ((p.y - vb.y) / vb.h) * mapH }));
-  const lead: number[] = [];
-  const members = new Map<number, number[]>();
-  screen.forEach((a, i) => {
-    lead[i] = i;
-    for (let j = 0; j < i; j++) {
-      if (lead[j] === j && Math.hypot(a.x - screen[j]!.x, a.y - screen[j]!.y) < 14) {
-        lead[i] = j;
-        members.set(j, [...(members.get(j) ?? []), i]);
-        break;
-      }
-    }
+  const toScreen = (q: { x: number; y: number }) => ({
+    x: ((q.x - vb.x) / vb.w) * mapW,
+    y: ((q.y - vb.y) / vb.h) * mapH,
   });
-  const shown = pts
-    .map((p, i) => ({ p, i }))
-    .filter(({ i }) => lead[i] === i)
-    .map(({ p, i }) => {
-      const together = [i, ...(members.get(i) ?? [])].map((g) => pts[g]!.s);
-      const group = together.map((s) => s.n);
-      const joined = group.join("·");
-      // "2·9", or "2+3" (stop 2 and three more) when the numbers don't fit.
-      const text =
-        group.length > 1 ? (joined.length <= 5 ? joined : `${group[0]}+${group.length - 1}`) : String(group[0]);
-      const r = group.length > 1 ? pr + (text.length > 2 ? 7 : 3) : pr;
-      const label = group.length > 1 ? `Stops ${group.join(", ")}` : short(p.s.name);
-      return { p, i, group, together, text, r, label, right: p.x < W0 * 0.62 };
-    });
-  // Stops beyond the map: a pointer on its edge toward each (merged when they'd touch), saying how far it is from the
-  // nearest stop on the map. A pointer lights with its row and leads to the event, as a pin does.
-  const nearestKm = (s: Stop) => Math.min(...pts.map((q) => haversineKm([q.s.lat, q.s.lon], [s.lat, s.lon])));
-  const pointers = edgePointers(
-    away.map((q, index) => ({ index, x: ((q.x - vb.x) / vb.w) * mapW, y: ((q.y - vb.y) / vb.h) * mapH })),
+  const posById = new Map(pts.map((p) => [p.s.id, { x: p.x, y: p.y }]));
+
+  const shown = clusterPins(
+    pts.map((p) => ({ s: p.s, ...toScreen(p) })),
+    pr,
+    mapW,
+  ).map((c) => ({
+    ...c,
+    pos: posById.get(c.together[0]!.id)!,
+    right: posById.get(c.together[0]!.id)!.x < W0 * 0.62,
+  }));
+
+  const pointers = buildAwayPointers(
+    away.map((q) => ({ s: q.s, ...toScreen(q) })),
+    pts,
     mapW,
     mapH,
-  ).map((ptr) => {
-    const group = ptr.members.map((m) => away[m]!.s).sort((a, b) => a.n - b.n);
-    const first = group[0]!;
-    const text =
-      group.length > 1
-        ? `${group.map((s) => s.n).join("·")} · ${group.length} stops`
-        : `${first.n} · ${first.airport ?? short(first.name, 16)}`;
-    const dist = farKm(Math.min(...group.map(nearestKm)));
-    // Kept whole inside the map, however close to a corner its point falls.
-    const half = ((text.length + dist.length + 3) * 6.4 + 30) / 2;
-    return {
-      ...ptr,
-      group,
-      first,
-      text,
-      dist,
-      half,
-      left: Math.max(half + 4, Math.min(mapW - half - 4, ptr.x)),
-      top: Math.max(16, Math.min(mapH - 16, ptr.y)),
-    };
-  });
+  );
 
-  // Labels keep clear of those pointers as they do of each other.
-  const placed: Array<{ x: number; y: number; w: number; h: number }> = pointers.map((ptr) => ({
-    x: ptr.left - ptr.half,
-    y: ptr.top - 12,
-    w: ptr.half * 2,
-    h: 24,
-  }));
-  const circles = shown.map((d) => ({ x: screen[d.i]!.x, y: screen[d.i]!.y, r: (d.r + 2) * k }));
+  const placed = pointers.map((ptr) => ({ x: ptr.left - ptr.half, y: ptr.top - 12, w: ptr.half * 2, h: 24 }));
+  const circles = shown.map((d) => ({ x: d.x, y: d.y, r: (d.r + 2) * k }));
   const labelOn = shown.map((d, ix) => {
-    const c = circles[ix]!;
-    const w = d.label.length * 6.8 * k;
-    const h = 16 * k;
-    const off = (d.r + 6) * k;
-    const bx = d.right ? c.x + off : c.x - off - w;
-    const by = c.y - 8 * k;
-    let ok = !placed.some((q) => bx < q.x + q.w && bx + w > q.x && by < q.y + q.h && by + h > q.y);
-    if (ok)
-      ok = !circles.some(
-        (q, j) => j !== ix && bx < q.x + q.r && bx + w > q.x - q.r && by < q.y + q.r && by + h > q.y - q.r,
+    const [c, w, h, off] = [circles[ix]!, d.label.length * 6.8 * k, 16 * k, (d.r + 6) * k];
+    const [bx, by] = [d.right ? c.x + off : c.x - off - w, c.y - 8 * k];
+    const ok =
+      !placed.some((q) => hitsRect(bx, by, w, h, q)) &&
+      !circles.some(
+        (q, j) => j !== ix && hitsRect(bx, by, w, h, { x: q.x - q.r, y: q.y - q.r, w: q.r * 2, h: q.r * 2 }),
       );
     if (ok) placed.push({ x: bx, y: by, w, h });
     return ok;
   });
 
-  const open = shown.find((d) => d.p.s.id === openLead && d.group.length > 1) ?? null;
-  const openAt = open ? screen[open.i]! : null;
-  useEffect(() => {
-    if (!openLead) return;
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Element | null;
-      if (!list.current?.contains(t) && !t?.closest?.(`[data-pin="${CSS.escape(openLead)}"]`)) setOpenLead(null);
-    };
-    document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, [openLead]);
-  const pinFor = (id: string) => svg.current?.querySelector<SVGGElement>(`[data-pin="${CSS.escape(id)}"]`) ?? null;
-  function closeList(refocus: boolean) {
-    const lead = openLead;
+  const open = shown.find((d) => d.together[0]!.id === openLead && d.group.length > 1) ?? null;
+  useDismissOpenCluster(openLead, list, setOpenLead);
+
+  const closeList = (refocus: boolean) => {
+    const leadId = openLead;
     setOpenLead(null);
-    if (refocus && lead) requestAnimationFrame(() => pinFor(lead)?.focus());
-  }
+    if (refocus && leadId)
+      focusSoon(() => svg.current?.querySelector<SVGGElement>(`[data-pin="${CSS.escape(leadId)}"]`));
+  };
+
   function activate(d: (typeof shown)[number]) {
-    if (d.group.length < 2) {
-      onPin(d.p.s.id);
-      return;
-    }
-    // Stops that share a marker only because the view is wide: zoom in until they part. At one venue, list them.
+    const leadId = d.together[0]!.id;
+    if (d.group.length < 2) return onPin(leadId);
     const members = d.together.flatMap((s) => pts.filter((q) => q.s.id === s.id));
-    const apart = members.some((a) =>
-      members.some((b) => haversineKm([a.s.lat, a.s.lon], [b.s.lat, b.s.lon]) > SAME_VENUE_KM),
-    );
-    if (apart) {
+    if (members.some((a) => members.some((b) => haversineKm([a.s.lat, a.s.lon], [b.s.lat, b.s.lon]) > SAME_VENUE_KM))) {
       setOpenLead(null);
-      director.current?.glide(clampView(fitView(members, minW)));
-      return;
+      return director.current?.glide(clampView(fitView(members, minW)));
     }
-    const opening = openLead !== d.p.s.id;
-    setOpenLead(opening ? d.p.s.id : null);
-    if (opening) requestAnimationFrame(() => list.current?.querySelector<HTMLButtonElement>("button")?.focus());
+    const opening = openLead !== leadId;
+    setOpenLead(opening ? leadId : null);
+    if (opening) focusSoon(() => list.current?.querySelector<HTMLButtonElement>("button"));
   }
 
-  // City labels stay the same screen size while zooming. Prominent cities show first, smaller
-  // ones become eligible when zoomed in, and none cover a stop pin or a stop label.
   const cityLabels: Array<{ name: string; x: number; y: number }> = [];
-  const labelBoxes = [...placed];
-  const rankLimit = cityRankLimit(vb.w / unitsPerKm);
+  const [labelBoxes, rankLimit] = [[...placed], cityRankLimit(vb.w / unitsPerKm)];
   for (const city of nearbyCities) {
     if (city.rank > rankLimit) continue;
-    const x = ((city.x - vb.x) / vb.w) * (screenW || W0);
-    const y = ((city.y - vb.y) / vb.h) * ((screenW || W0) * (H0 / W0));
-    if (x < 12 * k || x > (screenW || W0) - 12 * k || y < 12 * k || y > (screenW || W0) * (H0 / W0) - 12 * k) continue;
+    const { x, y } = toScreen(city);
+    if (x < 12 * k || x > mapW - 12 * k || y < 12 * k || y > mapH - 12 * k) continue;
     const box = { x: x + 5 * k, y: y - 11 * k, w: (city.name.length * 5.8 + 4) * k, h: 13 * k };
     if (
-      circles.some(
-        (c) =>
-          box.x < c.x + c.r + 5 * k &&
-          box.x + box.w > c.x - c.r - 5 * k &&
-          box.y < c.y + c.r + 5 * k &&
-          box.y + box.h > c.y - c.r - 5 * k,
+      circles.some((c) =>
+        hitsRect(box.x, box.y, box.w, box.h, {
+          x: c.x - c.r - 5 * k,
+          y: c.y - c.r - 5 * k,
+          w: (c.r + 5 * k) * 2,
+          h: (c.r + 5 * k) * 2,
+        }),
       )
     )
       continue;
-    if (labelBoxes.some((b) => box.x < b.x + b.w && box.x + box.w > b.x && box.y < b.y + b.h && box.y + box.h > b.y))
-      continue;
+    if (labelBoxes.some((b) => hitsRect(box.x, box.y, box.w, box.h, b))) continue;
     labelBoxes.push(box);
     cityLabels.push({ name: city.name, x: city.x, y: city.y });
     if (cityLabels.length >= 10) break;
   }
 
-  // Scale bar: largest round distance under ~90 px.
-  const mpx = ((111320 / sc) * vb.w) / (screenW || W0);
-  let pick = NICE[0]!;
-  for (const n of NICE) if (n / mpx <= 90) pick = n;
+  const mpx = ((111320 / sc) * vb.w) / mapW;
+  const pick = pickScaleLength(mpx);
 
   function zoomTo(ux: number, uy: number, nw: number): boolean {
-    const cur = vb;
     const w = Math.max(minW, Math.min(W0 * 2, nw));
-    if (Math.abs(w - cur.w) < cur.w * 1e-4) return false;
+    if (Math.abs(w - vb.w) < vb.w * 1e-4) return false;
     const h = (w * H0) / W0;
     director.current?.takeOver();
-    setOpenLead(null); // the list would no longer sit beside its marker
-    setVb(clampView({ x: ux - ((ux - cur.x) * w) / cur.w, y: uy - ((uy - cur.y) * h) / cur.h, w, h }));
+    setOpenLead(null);
+    setVb(clampView({ x: ux - ((ux - vb.x) * w) / vb.w, y: uy - ((uy - vb.y) * h) / vb.h, w, h }));
     return true;
   }
   function toUser(clientX: number, clientY: number): [number, number] {
     const r = svg.current!.getBoundingClientRect();
-    const cur = vb;
-    return [cur.x + ((clientX - r.left) / r.width) * cur.w, cur.y + ((clientY - r.top) / r.height) * cur.h];
+    return [vb.x + ((clientX - r.left) / r.width) * vb.w, vb.y + ((clientY - r.top) / r.height) * vb.h];
   }
 
-  // Where to look for what the page highlights, and how far to ease out after it; read through refs so the director
-  // outlives re-renders.
   useLayoutEffect(() => {
     resolveRef.current = (f, now) => {
       if (!pts.length) return null;
-      const framing: Framing = { home: HOME, span, floor: lookMin, pixels: screenW || W0 };
+      const framing: Framing = { home: HOME, span, floor: lookMin, pixels: mapW };
       if (f.kind === "event") {
         const at = pts.find((q) => q.s.id === f.id);
-        // A stop beyond the map stays there: its pointer at the edge lights instead.
-        if (!at) return away.some((q) => q.s.id === f.id) ? FRAMED : null;
-        return (
-          viewOnStop(
-            at,
-            now,
-            framing,
-            pts.filter((q) => q !== at),
-          ) ?? FRAMED
-        );
+        return !at
+          ? away.some((q) => q.s.id === f.id)
+            ? FRAMED
+            : null
+          : (viewOnStop(
+              at,
+              now,
+              framing,
+              pts.filter((q) => q !== at),
+            ) ?? FRAMED);
       }
       const day = pts.filter((q) => q.s.day === f.day);
       return day.length
@@ -343,8 +245,9 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
           ? FRAMED
           : null;
     };
-    relaxRef.current = (shown) => (pts.length ? relaxView(shown, HOME) : shown);
+    relaxRef.current = (s) => (pts.length ? relaxView(s, HOME) : s);
   });
+
   useEffect(() => {
     const d = createCameraDirector({
       clock: {
@@ -355,14 +258,13 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
         cancelFrame: (id) => cancelAnimationFrame(id as number),
       },
       view: () => vbRef.current,
-      // Each frame is committed before the browser paints, so the pins and labels keep step with the map.
       show: (v) =>
         flushSync(() => {
           setOpenLead(null);
           setVb(clampView(v));
         }),
       resolve: (f, now) => resolveRef.current(f, now),
-      relax: (shown) => relaxRef.current(shown),
+      relax: (s) => relaxRef.current(s),
       instant: prefersReducedMotion,
       visible: () => {
         const r = svg.current?.getBoundingClientRect();
@@ -370,9 +272,9 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
       },
     });
     director.current = d;
-    const stopWatching = focus.subscribe(() => d.point(focus.get()));
+    const unsub = focus.subscribe(() => d.point(focus.get()));
     return () => {
-      stopWatching();
+      unsub();
       d.dispose();
       director.current = null;
     };
@@ -413,18 +315,15 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
     }
     const d = drag.current;
     if (!d) return;
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
+    const [dx, dy] = [e.clientX - d.x, e.clientY - d.y];
     if (!d.moved && Math.abs(dx) + Math.abs(dy) > 4) {
-      d.moved = true;
-      moved.current = true;
+      d.moved = moved.current = true;
       svg.current?.setPointerCapture(d.id);
     }
     if (d.moved) {
       const r = svg.current!.getBoundingClientRect();
-      const cur = vb;
       setOpenLead(null);
-      setVb(clampView({ ...cur, x: d.vx - (dx / r.width) * cur.w, y: d.vy - (dy / r.height) * cur.h }));
+      setVb(clampView({ ...vb, x: d.vx - (dx / r.width) * vb.w, y: d.vy - (dy / r.height) * vb.h }));
     }
   }
   function onUp(e: React.PointerEvent) {
@@ -433,34 +332,9 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
     if (!ptrs.current.size) drag.current = null;
   }
 
-  if (!stops.length) {
-    return (
-      <div className={styles.empty}>
-        <b>No places on this map yet</b>
-        <span>
-          Events appear here once they have a pin: from a map link, a place found by name, or a flight&apos;s arrival
-          airport.
-        </span>
-      </div>
-    );
-  }
+  if (!stops.length) return <MapEmptyState />;
 
-  // Route lines: consecutive same-day stops; a flight arrival ends the prior run and starts a ground leg.
-  const runs: Array<typeof pts> = [];
-  let run: typeof pts = [];
-  for (const p of pts) {
-    if (p.s.flight) {
-      if (run.length > 1) runs.push(run);
-      run = [p];
-      continue;
-    }
-    if (run.length && run[run.length - 1]!.s.day !== p.s.day) {
-      if (run.length > 1) runs.push(run);
-      run = [];
-    }
-    run.push(p);
-  }
-  if (run.length > 1) runs.push(run);
+  const runs = buildRouteRuns(pts.map((p) => ({ ...p.s, x: p.x, y: p.y })));
 
   return (
     <div
@@ -513,191 +387,93 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
           <rect className={styles.gridLayer} x={-2000} y={-2000} width={4400} height={4340} fill={`url(#${gridId})`} />
         ) : null}
         <path className={styles.borders} d={outline.borders} />
-        {runs.map((r, i) => (
-          <g key={i}>
-            <polyline className={styles.routeUnder} points={r.map((p) => `${u(p.x)},${u(p.y)}`).join(" ")} />
-            <polyline className={styles.route} points={r.map((p) => `${u(p.x)},${u(p.y)}`).join(" ")} />
-          </g>
-        ))}
-        {cityLabels.map((city) => (
+        {runs.map((r, i) => {
+          const ptsStr = r.map((p) => `${u(p.x)},${u(p.y)}`).join(" ");
+          return (
+            <g key={i}>
+              <polyline className={styles.routeUnder} points={ptsStr} />
+              <polyline className={styles.route} points={ptsStr} />
+            </g>
+          );
+        })}
+        {cityLabels.map((c) => (
           <g
-            key={`${city.name}-${city.x}-${city.y}`}
+            key={`${c.name}-${c.x}-${c.y}`}
             className={styles.city}
-            transform={`translate(${u(city.x)} ${u(city.y)}) scale(${1 / z})`}
+            transform={`translate(${u(c.x)} ${u(c.y)}) scale(${1 / z})`}
             aria-hidden="true"
           >
             <circle r={2} />
             <text x={5} y={-3}>
-              {city.name}
+              {c.name}
             </text>
           </g>
         ))}
-        {shown.map((d, ix) => (
-          <g
-            key={d.p.s.id}
-            className={styles.pin}
-            data-hl={d.p.s.id}
-            data-hl-also={
-              d.group.length > 1
-                ? d.together
-                    .slice(1)
-                    .map((s) => s.id)
-                    .join(" ")
-                : undefined
-            }
-            data-lit={litId !== null && d.together.some((s) => s.id === litId) ? "" : undefined}
-            transform={`translate(${u(d.p.x)} ${u(d.p.y)}) scale(${1 / z})`}
-            data-pin={d.p.s.id}
-            tabIndex={0}
-            role="button"
-            aria-label={
-              d.group.length > 1
-                ? `Stops ${d.group.join(", ")}, at nearly the same place`
-                : `Stop ${d.p.s.n}: ${d.p.s.name}`
-            }
-            aria-haspopup={d.group.length > 1 ? "dialog" : undefined}
-            aria-expanded={d.group.length > 1 ? openLead === d.p.s.id : undefined}
-            onClick={() => activate(d)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                activate(d);
-              }
-            }}
-          >
-            <circle className={cn(styles.dot, d.p.s.need && styles.need)} r={d.r} />
-            <text className={styles.pinNum} style={{ fontSize: d.text.length > 2 ? 10 : pr > 12 ? 13 : 11 }}>
-              {d.text}
-            </text>
-            {labelOn[ix] ? (
-              <text
-                className={styles.pinLabel}
-                x={d.right ? d.r + 6 : -(d.r + 6)}
-                y={4}
-                textAnchor={d.right ? "start" : "end"}
-              >
-                {d.label}
-              </text>
-            ) : null}
-          </g>
-        ))}
-      </svg>
-      {open && openAt ? (
-        <div
-          ref={list}
-          className={styles.stops}
-          role="dialog"
-          aria-label={`Stops ${open.group.join(", ")}, at nearly the same place`}
-          style={{
-            left: Math.max(8, Math.min(openAt.x + (open.r + 8) * k, (screenW || W0) - 288)),
-            top: Math.max(8, openAt.y - 18),
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
-            e.preventDefault();
-            e.stopPropagation();
-            closeList(true);
-          }}
-          onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpenLead(null);
-          }}
-        >
-          <p className={styles.stopsHead}>Same place · {open.group.length} stops</p>
-          <ul>
-            {open.together.map((s) => (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    closeList(true);
-                    onPin(s.id);
-                  }}
-                >
-                  <StopNumber n={s.n} need={s.need} />
-                  <span>{s.name}</span>
-                  <span className={styles.stopsDay}>{s.dayLabel}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {screenW > 0 &&
-        pointers.map((ptr) => (
-          <button
-            key={ptr.first.id}
-            type="button"
-            className={styles.away}
-            data-hl={ptr.first.id}
-            data-hl-also={
-              ptr.group.length > 1
-                ? ptr.group
-                    .slice(1)
-                    .map((s) => s.id)
-                    .join(" ")
-                : undefined
-            }
-            style={{ left: ptr.left, top: ptr.top }}
-            aria-label={`${ptr.group.length > 1 ? `Stops ${ptr.group.map((s) => s.n).join(", ")}` : `Stop ${ptr.first.n}: ${ptr.first.name}`}, ${ptr.dist} to the ${compass(ptr.angle)}, beyond this map`}
-            onClick={() => onPin(ptr.first.id)}
-          >
-            <span
-              className={styles.awayArrow}
-              style={{ transform: `rotate(${Math.round(ptr.angle)}deg)` }}
-              aria-hidden="true"
+        {shown.map((d, ix) => {
+          const { lead, alsoIds, label } = pinMeta(d);
+          return (
+            <g
+              key={lead.id}
+              className={styles.pin}
+              data-hl={lead.id}
+              data-hl-also={alsoIds}
+              data-lit={litId !== null && d.together.some((s) => s.id === litId) ? "" : undefined}
+              transform={`translate(${u(d.pos.x)} ${u(d.pos.y)}) scale(${1 / z})`}
+              data-pin={lead.id}
+              tabIndex={0}
+              role="button"
+              aria-label={label}
+              aria-haspopup={d.group.length > 1 ? "dialog" : undefined}
+              aria-expanded={d.group.length > 1 ? openLead === lead.id : undefined}
+              onClick={() => activate(d)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  activate(d);
+                }
+              }}
             >
-              →
-            </span>
-            <span>{ptr.text}</span>
-            <span className={styles.awayKm}>{ptr.dist}</span>
-          </button>
-        ))}
-      <div className={styles.controls}>
-        <span className={styles.zoom}>
-          <button
-            type="button"
-            aria-label="Zoom in on the map"
-            disabled={vb.w < minW * 1.01}
-            onClick={() => zoomTo(vb.x + vb.w / 2, vb.y + vb.h / 2, vb.w / 1.5)}
-          >
-            +
-          </button>
-          <button
-            type="button"
-            aria-label="Zoom out on the map"
-            disabled={z < 0.51}
-            onClick={() => zoomTo(vb.x + vb.w / 2, vb.y + vb.h / 2, vb.w * 1.5)}
-          >
-            −
-          </button>
-        </span>
-        <span className={styles.scale}>
-          <i style={{ width: Math.max(8, pick / mpx) }} />
-          <span className="mono">{pick >= 1000 ? `${pick / 1000} km` : `${pick} m`}</span>
-        </span>
-        <svg className={styles.north} viewBox="0 0 22 40" aria-hidden="true">
-          <path
-            d="M11 30V6M5 13l6-8 6 8"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <text x="11" y="40" textAnchor="middle" fontFamily="var(--font-data)" fontSize="10" fill="currentColor">
-            N
-          </text>
-        </svg>
-        {Math.abs(z - 1) > 0.02 ? (
-          <button
-            className={cn("mono", styles.reset)}
-            type="button"
-            onClick={() => director.current?.glide({ x: 0, y: 0, w: W0, h: H0 })}
-          >
-            Reset view
-          </button>
-        ) : null}
-      </div>
+              <circle className={cn(styles.dot, lead.need && styles.need)} r={d.r} />
+              <text className={styles.pinNum} style={{ fontSize: d.text.length > 2 ? 10 : pr > 12 ? 13 : 11 }}>
+                {d.text}
+              </text>
+              {labelOn[ix] ? (
+                <text
+                  className={styles.pinLabel}
+                  x={d.right ? d.r + 6 : -(d.r + 6)}
+                  y={4}
+                  textAnchor={d.right ? "start" : "end"}
+                >
+                  {d.label}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+      </svg>
+      {open ? (
+        <ClusterPopover
+          open={open}
+          left={Math.max(8, Math.min(open.x + (open.r + 8) * k, mapW - 288))}
+          top={Math.max(8, open.y - 18)}
+          heading={`Same place · ${open.group.length} stops`}
+          listRef={list}
+          onCloseList={closeList}
+          onClearOpen={() => setOpenLead(null)}
+          onPin={onPin}
+        />
+      ) : null}
+      {screenW > 0 ? <AwayPointers pointers={pointers} onPin={onPin} /> : null}
+      <MapControls
+        disableZoomIn={vb.w < minW * 1.01}
+        disableZoomOut={z < 0.51}
+        onZoomIn={() => zoomTo(vb.x + vb.w / 2, vb.y + vb.h / 2, vb.w / 1.5)}
+        onZoomOut={() => zoomTo(vb.x + vb.w / 2, vb.y + vb.h / 2, vb.w * 1.5)}
+        scaleMeters={pick}
+        mpx={mpx}
+        showReset={Math.abs(z - 1) > 0.02}
+        onReset={() => director.current?.glide(HOME)}
+      />
     </div>
   );
 }

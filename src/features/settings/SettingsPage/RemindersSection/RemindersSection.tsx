@@ -54,7 +54,7 @@ export function RemindersSection({ initialPreferences }: Props) {
     <Section as="h2" title="Booking reminders" titleId="settings-reminders">
       <Card className={styles.card} data-reminders-section>
         {error ? (
-          <Banner tone="danger" role="alert" className={styles.errorBanner}>
+          <Banner tone="danger" role="alert" className="cluster-between">
             <span>{error}</span>
             {lastAttempt ? (
               <Button variant="quiet" onClick={() => void savePreferences(lastAttempt)} disabled={saving}>
@@ -64,7 +64,7 @@ export function RemindersSection({ initialPreferences }: Props) {
           </Banner>
         ) : null}
 
-        <div className={styles.statusLine}>
+        <div className="cluster-sm">
           {!canEnable ? (
             <Tag tone="soft">Unavailable</Tag>
           ) : prefs.bookingRemindersEnabled ? (

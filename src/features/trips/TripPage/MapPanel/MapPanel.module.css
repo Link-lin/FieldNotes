@@ -1,5 +1,4 @@
-/* The map column stays in view while the timeline scrolls, in Whole trip too, and is never taller than
-   the window; a long stop list scrolls inside it. */
+/* Sticky map column (even in Whole trip); long stop lists scroll internally. */
 .aside {
   position: sticky;
   top: var(--space-4);
@@ -22,16 +21,9 @@
   gap: var(--space-3);
   min-width: 0;
 }
-/* The panel remounts per day (key); its contents settle in as the timeline slides. */
-.card > * {
-  animation: var(--kf-settle) 0.34s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-.card > :nth-child(2) {
-  animation-delay: 40ms;
-}
-.card > :nth-child(n + 3) {
-  animation-delay: 80ms;
-}
+.card > * { animation: var(--kf-settle) 0.34s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.card > :nth-child(2) { animation-delay: 40ms; }
+.card > :nth-child(n + 3) { animation-delay: 80ms; }
 .top {
   display: flex;
   flex-wrap: wrap;
@@ -86,9 +78,7 @@
   text-align: left;
   cursor: pointer;
 }
-.stopToggle:hover {
-  border-color: var(--control-border);
-}
+.stopToggle:hover { border-color: var(--control-border); }
 .stopToggle:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
@@ -113,11 +103,7 @@
   display: grid;
   gap: var(--space-2);
 }
-@media (pointer: coarse) {
-  .stopToggle {
-    min-height: 44px;
-  }
-}
+@media (pointer: coarse) { .stopToggle { min-height: 44px; } }
 @media (max-width: 1060px) {
   .aside {
     position: static;

@@ -8,51 +8,11 @@ import { BedIcon, NoteIcon, PlusIcon, SparkleIcon } from "@/components/ui/Icon/i
 import { Tag } from "@/components/ui/Tag/Tag";
 import { api } from "@/lib/api";
 import { cx } from "@/lib/cx";
+import { focusSoon } from "@/lib/dom";
 import { QuickAddRow, type QuickAddPrefill } from "./QuickAddRow/QuickAddRow";
 import styles from "./DaySection.module.css";
 
-type Props = {
-  title: string;
-  titleId?: string;
-  /** Small caps line on the right: "Day 03 of 10", "No date yet". */
-  meta: React.ReactNode;
-  /** Highlight the meta line (outside the trip dates). */
-  outside?: boolean;
-  empty?: boolean;
-  note?: React.ReactNode;
-  /** PLAN-7: persisted per-day headline and reminder note. */
-  dayNote?: TripDayNoteDTO | null;
-  /** Trip ID, time zone, and YYYY-MM-DD date for saving day notes (PLAN-7) and quick-add (PLAN-9). */
-  tripId?: string;
-  tripZone?: string;
-  date?: string;
-  /** Owners and editors can add/edit/clear day titles and notes (PLAN-7). */
-  canEditDayNote?: boolean;
-  onDayNoteSaved?: () => void;
-  /** PLAN-6: continuing multi-night stays covering this date (nightIndex > 1). */
-  continuingLodging?: LodgingNight[];
-  onOpenLodging?: (itemId: string) => void;
-  /** Shows the dashed "Add an event to this day" row (people who can edit). */
-  onAdd?: () => void;
-  /** PLAN-9: inline quick-add callbacks for dated days when editable. */
-  onQuickAddOptimistic?: (item: PlanItemDTO) => void;
-  onQuickAddCreated?: (item: PlanItemDTO, tempId?: string) => void;
-  onQuickAddFailed?: (tempId: string) => void;
-  onQuickAddFullDetails?: (prefill: QuickAddPrefill) => void;
-  /** Empty-day AI fill trigger beside "Add an event to this day" (owners/editors when AI is configured). */
-  onFillWithAi?: () => void;
-  /** Populated-day header trigger to attach this day as AI chat context (owners/editors when AI is configured). */
-  onAskDayAi?: () => void;
-  addKey?: string;
-  /** The date this section is for; hovering or focusing its heading points the map at that day. */
-  highlightDay?: string;
-  /** Number of pending AI proposals on this day (CHAT-4). */
-  proposedCount?: number;
-  className?: string;
-  children?: React.ReactNode;
-};
-
-/** One day of the itinerary, or the Undated / Undated flights / Recently deleted blocks after the last day. */
+/** One day of the itinerary, or Undated / Undated flights / Recently deleted sections. */
 export function DaySection({
   title,
   titleId,
@@ -80,7 +40,34 @@ export function DaySection({
   proposedCount = 0,
   className,
   children,
-}: Props) {
+}: {
+  title: string;
+  titleId?: string;
+  meta: React.ReactNode;
+  outside?: boolean;
+  empty?: boolean;
+  note?: React.ReactNode;
+  dayNote?: TripDayNoteDTO | null;
+  tripId?: string;
+  tripZone?: string;
+  date?: string;
+  canEditDayNote?: boolean;
+  onDayNoteSaved?: () => void;
+  continuingLodging?: LodgingNight[];
+  onOpenLodging?: (itemId: string) => void;
+  onAdd?: () => void;
+  onQuickAddOptimistic?: (item: PlanItemDTO) => void;
+  onQuickAddCreated?: (item: PlanItemDTO, tempId?: string) => void;
+  onQuickAddFailed?: (tempId: string) => void;
+  onQuickAddFullDetails?: (prefill: QuickAddPrefill) => void;
+  onFillWithAi?: () => void;
+  onAskDayAi?: () => void;
+  addKey?: string;
+  highlightDay?: string;
+  proposedCount?: number;
+  className?: string;
+  children?: React.ReactNode;
+}) {
   const [editingNote, setEditingNote] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [noteDraft, setNoteDraft] = useState("");
@@ -94,24 +81,13 @@ export function DaySection({
   const editableNote = Boolean(canEditDayNote && tripId && date);
 
   useEffect(() => {
-    if (editingNote) {
-      requestAnimationFrame(() => titleInputRef.current?.focus());
-    }
+    if (editingNote) focusSoon(() => titleInputRef.current);
   }, [editingNote]);
-
-  function openNoteEditor() {
-    setTitleDraft(dayNote?.title ?? "");
-    setNoteDraft(dayNote?.note ?? "");
-    setNoteError(null);
-    setEditingNote(true);
-  }
 
   function closeNoteEditor(restoreFocus = true) {
     setEditingNote(false);
     setNoteError(null);
-    if (restoreFocus) {
-      requestAnimationFrame(() => triggerRef.current?.focus());
-    }
+    if (restoreFocus) focusSoon(() => triggerRef.current);
   }
 
   async function saveDayNote(nextTitle: string | null, nextNote: string | null) {
@@ -123,26 +99,10 @@ export function DaySection({
       note: nextNote,
     });
     setSavingNote(false);
-    if (!res.ok) {
-      setNoteError(res.message);
-      return;
-    }
+    if (!res.ok) return setNoteError(res.message);
     setEditingNote(false);
     onDayNoteSaved?.();
-    requestAnimationFrame(() => triggerRef.current?.focus());
-  }
-
-  function handleFormSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    void saveDayNote(titleDraft.trim() || null, noteDraft.trim() || null);
-  }
-
-  function handleFormKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      closeNoteEditor(true);
-    }
+    focusSoon(() => triggerRef.current);
   }
 
   return (
@@ -176,7 +136,13 @@ export function DaySection({
               data-print-hide
               aria-expanded={editingNote}
               aria-controls={editingNote ? `${formId}-form` : undefined}
-              onClick={() => (editingNote ? closeNoteEditor(false) : openNoteEditor())}
+              onClick={() => {
+                if (editingNote) return closeNoteEditor(false);
+                setTitleDraft(dayNote?.title ?? "");
+                setNoteDraft(dayNote?.note ?? "");
+                setNoteError(null);
+                setEditingNote(true);
+              }}
             >
               <NoteIcon />
               <span>{hasDayNote ? "Edit day note" : "Add day note"}</span>
@@ -204,8 +170,17 @@ export function DaySection({
           className={styles.noteForm}
           data-day-note-form={date}
           data-print-hide
-          onSubmit={handleFormSubmit}
-          onKeyDown={handleFormKeyDown}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void saveDayNote(titleDraft.trim() || null, noteDraft.trim() || null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              closeNoteEditor(true);
+            }
+          }}
         >
           <div className={styles.noteFields}>
             <label className={styles.noteField}>
@@ -241,7 +216,7 @@ export function DaySection({
               {noteError}
             </p>
           ) : null}
-          <div className={styles.noteFormActions}>
+          <div className="cluster-sm">
             <Button type="submit" variant="fill" disabled={savingNote}>
               {savingNote ? "Saving…" : "Save"}
             </Button>

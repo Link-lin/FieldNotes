@@ -3,67 +3,273 @@ import type { Kysely } from "kysely";
 import { requireTripEditor } from "@/server/auth/access";
 import type { Actor } from "@/server/auth/actor";
 import type { Tx } from "@/server/core/db/client";
-import type { DB, PlanItemRow, ProposalStatus } from "@/server/core/db/schema";
+import type { DB, PlanItemRow, ProposalStatus, TripRow } from "@/server/core/db/schema";
 import { forbidden, HttpError, invalid, notFound } from "@/server/core/http/errors";
 import { isUuid } from "@/server/core/http/request";
 import type { Later } from "@/server/core/later";
 import * as checklistRepo from "@/server/modules/checklist/checklist.repository";
 import { MAX_CHECKLIST_ITEMS } from "@/server/modules/checklist/checklist.service";
 import * as ideasRepo from "@/server/modules/ideas/ideas.repository";
-import { MAX_TRIP_IDEAS } from "@/server/modules/ideas/ideas.service";
+import { MAX_TRIP_IDEAS, buildPromoteIdeaCandidate } from "@/server/modules/ideas/ideas.service";
 import { applyAiPatch, itemInputOf, priceChanged } from "@/server/modules/items/items.ai";
 import { itemDto } from "@/server/modules/items/items.mapper";
 import * as itemsRepo from "@/server/modules/items/items.repository";
-import { canMarkBooked, placeChanged, scheduleErrors, toValues } from "@/server/modules/items/items.rules";
+import { canMarkBooked, placeChanged, validateItemValues } from "@/server/modules/items/items.rules";
 import { ITEM_CAP } from "@/server/modules/items/items.service";
 import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
 import { matchDestination } from "@/server/modules/places/catalog";
-import { applyTimeZoneChange } from "@/server/modules/trips/time-zone.service";
 import { pruneStaleExchangeRatesForBudget } from "@/server/modules/trips/exchange-rates.repository";
+import { applyTimeZoneChange } from "@/server/modules/trips/time-zone.service";
 import { bumpTripVersion, updateTripRow } from "@/server/modules/trips/trips.repository";
 import { countUsage } from "@/server/modules/usage/usage.service";
-import {
-  hasVerifiedBookingEvidence,
-  proposedItemToItemInput,
-  type ApplyProposalConflict,
-  type ApplyProposalRequest,
-  type ApplyProposalResponse,
-  type DismissProposalRequest,
-  type DismissProposalResponse,
-  type EmailVerifiedBooking,
-  type ProposalOp,
-} from "@/shared/ai-chat";
+import * as ai from "@/shared/ai-chat";
 import { flightReadyToBook } from "@/shared/booking";
-import { firstPinnableMapUrl } from "@/shared/map-links";
+import type { FieldError } from "@/shared/dto";
 import { PAID_AMOUNT_PATTERN, trimAmount } from "@/shared/money";
 import { canManage } from "@/shared/roles";
-import { itemInputSchema, toFieldErrors, tripFieldsSchema } from "@/shared/schemas";
+import { itemInputSchema, toFieldErrors, tripFieldsSchema, type ItemInput } from "@/shared/schemas";
 import { dateInZone } from "@/shared/time";
 import { parseProposalOps, proposalDto, proposalHasEmailEvidence, proposalHasVerifiedEvidence } from "./chat.mapper";
 import * as chatRepo from "./chat.repository";
 
-/*
- * Proposal application and dismissal (CHAT-4, CHAT-5).
- * Runs atomically under the trip row lock, enforces owner role for set_trip_details,
- * checks baseVersion on every update/delete so manual edits are never silently overwritten,
- * marks AI items source='ai' with estimate prices, and schedules autoPin after commit.
- */
+type ItemValues = Extract<ReturnType<typeof validateItemValues>, { ok: true }>["values"];
+const KIND_RANK: Record<ai.ProposalOp["kind"], number> = {
+  set_trip_details: 0,
+  delete_item: 1,
+  update_item: 2,
+  add_item: 3,
+  promote_idea: 4,
+  add_ideas: 5,
+  add_checklist_items: 6,
+};
+const invalidField = (path: string, code: string, message: string) => invalid([{ path, code, message }]);
+const nextProposalStatus = (ops: ai.ProposalOp[]): ProposalStatus =>
+  ops.some((o) => o.status === "pending")
+    ? "pending"
+    : ops.some((o) => o.status === "applied")
+      ? "applied"
+      : "discarded";
 
-async function loadOptionalItemForUpdate(tx: Tx, tripId: string, itemId: string): Promise<PlanItemRow | undefined> {
-  if (!isUuid(itemId)) return undefined;
-  return tx
-    .selectFrom("plan_items")
-    .selectAll()
-    .where("id", "=", itemId)
-    .where("trip_id", "=", tripId)
-    .forUpdate()
-    .executeTakeFirst();
+async function loadLiveOpItem(
+  tx: Tx,
+  tripId: string,
+  op: { opId: string; itemId: string; itemTitle: string; baseVersion: number; status: string },
+  verb: string,
+  conflicts: ai.ApplyProposalConflict[],
+) {
+  const row = isUuid(op.itemId)
+    ? await tx
+        .selectFrom("plan_items")
+        .selectAll()
+        .where("id", "=", op.itemId)
+        .where("trip_id", "=", tripId)
+        .forUpdate()
+        .executeTakeFirst()
+    : undefined;
+  if (!row || row.deleted_at !== null) {
+    op.status = "dismissed";
+    conflicts.push({ opId: op.opId, message: `"${op.itemTitle}" was ${verb} since this proposal was created.` });
+    return null;
+  }
+  if (row.version !== op.baseVersion) {
+    conflicts.push({ opId: op.opId, message: `"${op.itemTitle}" was edited since this proposal was created.` });
+    return null;
+  }
+  return row;
 }
 
-function nextProposalStatus(ops: ProposalOp[]): ProposalStatus {
-  if (ops.some((op) => op.status === "pending")) return "pending";
-  if (ops.some((op) => op.status === "applied")) return "applied";
-  return "discarded";
+function assertCreatorAccess(ops: ai.ProposalOp[], createdBy: string | null, userId: string): void {
+  if (proposalHasVerifiedEvidence(ops) && createdBy !== userId) {
+    const msg = proposalHasEmailEvidence(ops)
+      ? "Only the person whose Gmail was scanned can review or apply this email proposal."
+      : "Only the person who attached this booking can review or apply this proposal.";
+    throw new HttpError(403, "forbidden", msg);
+  }
+}
+
+function selectTargetOps(
+  ops: ai.ProposalOp[],
+  body: { opId?: string; opIds?: string[]; override?: ai.ApplyProposalRequest["override"] },
+) {
+  if (body.opId !== undefined && body.opIds !== undefined)
+    throw invalidField("opIds", "invalid", "Specify either opId or opIds, not both.");
+  if (body.opId !== undefined) {
+    const found = ops.find((op) => op.opId === body.opId);
+    if (!found) throw notFound();
+    return found.status === "pending" ? [found] : [];
+  }
+  if (body.override !== undefined) throw invalidField("opId", "invalid", "An override requires a single opId.");
+  if (body.opIds !== undefined) {
+    const idSet = new Set(body.opIds);
+    const matching = ops.filter((op) => idSet.has(op.opId));
+    if (!matching.length) throw notFound();
+    return matching.filter((op) => op.status === "pending");
+  }
+  return ops.filter((op) => op.status === "pending");
+}
+
+const FLIGHT_INCOMPLETE_MSG =
+  "Add departure and arrival airports, local times, and time zones before marking a flight Booked.";
+
+function validateOverride(override: NonNullable<ai.ApplyProposalRequest["override"]>, target: ai.ProposalOp): void {
+  if (target.kind !== "add_item" && target.kind !== "update_item" && target.kind !== "set_trip_details")
+    throw invalidField("override", "invalid", `Overrides are not supported for ${target.kind}.`);
+  const isAdd = target.kind === "add_item";
+  if (
+    (isAdd && (override.patch !== undefined || override.tripDetails !== undefined)) ||
+    (target.kind === "update_item" && (override.item !== undefined || override.tripDetails !== undefined))
+  )
+    throw invalidField("override", "invalid", `Override must provide ${isAdd ? "item" : "patch"} for ${target.kind}.`);
+  if (target.kind === "set_trip_details" && override.tripDetails === undefined)
+    throw invalidField("override", "invalid", "Override must provide tripDetails for set_trip_details.");
+  const hasVerified = target.kind !== "set_trip_details" && ai.hasVerifiedBookingEvidence(target);
+  if (override.emailVerifiedBooking !== undefined && !hasVerified)
+    throw invalidField(
+      "override.emailVerifiedBooking",
+      "invalid",
+      "Only email- or booking-verified proposals can set Booked or confirmed quote.",
+    );
+  if (override.recordPaid === true && !hasVerified)
+    throw invalidField(
+      "override.recordPaid",
+      "invalid",
+      "Only verified quote proposals can be recorded as paid on apply.",
+    );
+}
+
+function validateItemForSave(
+  candidate: unknown,
+  currentRow: PlanItemRow | null,
+  tripTimeZone: string,
+  confirmQuote: boolean,
+) {
+  const checked = validateItemValues(candidate, tripTimeZone, currentRow, confirmQuote);
+  if (!checked.ok) return checked;
+  const { values } = checked;
+  const flightRow = {
+    type: values.type,
+    departure_airport_code: values.departure_airport_code ?? null,
+    departure_local_datetime: values.departure_local_datetime ?? null,
+    departure_time_zone: values.departure_time_zone ?? null,
+    arrival_airport_code: values.arrival_airport_code ?? null,
+    arrival_local_datetime: values.arrival_local_datetime ?? null,
+    arrival_time_zone: values.arrival_time_zone ?? null,
+  };
+  return values.booking_status === "booked" && !canMarkBooked(flightRow)
+    ? {
+        ok: false as const,
+        errors: [{ path: "bookingStatus", code: "flight_incomplete", message: FLIGHT_INCOMPLETE_MSG }],
+      }
+    : checked;
+}
+
+function resolveVerifiedState(
+  op: Extract<ai.ProposalOp, { kind: "add_item" | "update_item" }>,
+  override?: ai.ApplyProposalRequest["override"],
+) {
+  const hasVerified = ai.hasVerifiedBookingEvidence(op);
+  const verifiedBooking = hasVerified ? (override?.emailVerifiedBooking ?? op.emailVerifiedBooking) : undefined;
+  return {
+    hasVerified,
+    verifiedBooking,
+    confirmQuote: Boolean(hasVerified && verifiedBooking?.priceLabel === "quote"),
+  };
+}
+
+function applyPaidAndPrice(
+  values: ItemValues,
+  data: ItemInput,
+  confirmQuote: boolean,
+  today: string,
+  override: ai.ApplyProposalRequest["override"],
+  existing?: { row: PlanItemRow; beforeDto: ReturnType<typeof itemDto>; patchPrice?: unknown },
+) {
+  if (confirmQuote && data.plannedPrice) values.price_source = "owner";
+  else if (!existing && data.plannedPrice) values.price_source = "ai";
+  else if (existing && priceChanged(existing.beforeDto.plannedPrice, data.plannedPrice)) values.price_source = "ai";
+
+  if (override?.recordPaid !== true) return;
+  const paidErr = (msg: string) => invalidField("override.recordPaid", "invalid", msg);
+  if (existing && existing.row.paid_amount !== null) throw paidErr("This item already has a recorded payment.");
+  if (existing && existing.patchPrice == null)
+    throw paidErr("Recording as paid requires a confirmed quote price in the email proposal.");
+  if (!confirmQuote || !data.plannedPrice)
+    throw paidErr("Only email-verified quote proposals with a planned price can be recorded as paid on apply.");
+  const paidAmt = trimAmount(data.plannedPrice.amount);
+  if (!PAID_AMOUNT_PATTERN.test(paidAmt))
+    throw paidErr("Paid amount must have at most 12 integer digits and 2 decimal places.");
+  Object.assign(values, { paid_amount: paidAmt, paid_currency: data.plannedPrice.currency, paid_date: today });
+}
+
+function syncVerifiedOnOp(
+  op: { emailVerifiedBooking?: ai.EmailVerifiedBooking },
+  override: ai.ApplyProposalRequest["override"],
+  hasVerified: boolean,
+) {
+  if (override?.emailVerifiedBooking === undefined || !hasVerified) return;
+  const ev = override.emailVerifiedBooking;
+  if (ev.bookingStatus !== undefined || ev.priceLabel !== undefined || ev.confirmationRef !== undefined)
+    op.emailVerifiedBooking = ev;
+  else delete op.emailVerifiedBooking;
+}
+
+const saveProposal = async (tx: Tx, id: string, ops: ai.ProposalOp[], now: Date, status = nextProposalStatus(ops)) =>
+  proposalDto(await chatRepo.updateProposal(tx, id, { ops, status, resolvedAt: status === "pending" ? null : now }));
+
+async function applySetTripDetails(
+  tx: Tx,
+  trip: TripRow & { owner_name: string | null },
+  op: Extract<ai.ProposalOp, { kind: "set_trip_details" }>,
+  override: ai.ApplyProposalRequest["override"],
+) {
+  const src = override?.tripDetails ?? op;
+  const curBudget =
+    trip.budget_amount !== null && trip.budget_currency
+      ? { amount: trimAmount(trip.budget_amount), currency: trip.budget_currency }
+      : null;
+  const curAtlas =
+    trip.atlas_latitude !== null && trip.atlas_longitude !== null && trip.atlas_source
+      ? { latitude: Number(trip.atlas_latitude), longitude: Number(trip.atlas_longitude) }
+      : null;
+  const parsed = tripFieldsSchema.safeParse({
+    title: src.title ?? trip.title,
+    destination: src.destination ?? trip.destination,
+    startDate: src.startDate ?? trip.start_date,
+    endDate: src.endDate ?? trip.end_date,
+    timeZone: src.timeZone ?? trip.time_zone,
+    budget: src.budget !== undefined ? src.budget : curBudget,
+    atlasLocation: curAtlas,
+  });
+  if (!parsed.success) throw invalid(toFieldErrors(parsed.error));
+  if (parsed.data.timeZone !== trip.time_zone) await applyTimeZoneChange(tx, trip, parsed.data.timeZone, true, {});
+  let [lat, lon, atlasSrc] = [trip.atlas_latitude, trip.atlas_longitude, trip.atlas_source];
+  if (parsed.data.destination !== trip.destination && atlasSrc !== "owner") {
+    const m = matchDestination(parsed.data.destination);
+    [lat, lon, atlasSrc] = m ? [String(m.latitude), String(m.longitude), "catalog"] : [null, null, null];
+  }
+  const nextCurr = parsed.data.budget?.currency ?? null;
+  const updatedTrip = await updateTripRow(tx, trip.id, trip.version, {
+    title: parsed.data.title,
+    destination: parsed.data.destination,
+    start_date: parsed.data.startDate,
+    end_date: parsed.data.endDate,
+    time_zone: parsed.data.timeZone,
+    budget_amount: parsed.data.budget?.amount ?? null,
+    budget_currency: nextCurr,
+    atlas_latitude: lat,
+    atlas_longitude: lon,
+    atlas_source: atlasSrc,
+  });
+  if (!updatedTrip) return null;
+  if (nextCurr !== trip.budget_currency) await pruneStaleExchangeRatesForBudget(tx, trip.id, nextCurr);
+  if (override?.tripDetails) {
+    for (const k of ["title", "destination", "startDate", "endDate", "timeZone", "budget"] as const) {
+      if (override.tripDetails[k] !== undefined) (op as Record<string, unknown>)[k] = override.tripDetails[k];
+      else delete (op as Record<string, unknown>)[k];
+    }
+  }
+  op.status = "applied";
+  return { ...updatedTrip, owner_name: trip.owner_name };
 }
 
 export async function applyProposal(
@@ -71,524 +277,140 @@ export async function applyProposal(
   actor: Actor,
   tripId: string,
   proposalId: string,
-  body: ApplyProposalRequest = {},
+  body: ai.ApplyProposalRequest = {},
   now = new Date(),
   later?: Later,
-): Promise<ApplyProposalResponse> {
-  const autoPinCandidates: string[] = [];
+): Promise<ai.ApplyProposalResponse> {
+  const autoPinIds: string[] = [];
   let aiItemsCreated = 0;
 
   const response = await db.transaction().execute(async (tx) => {
     const access = await requireTripEditor(tx, actor, tripId, true);
-    let currentTrip = access.trip;
-    const proposalRow = await chatRepo.loadProposalForUpdate(tx, currentTrip.id, proposalId);
+    let trip = access.trip;
+    const proposalRow = await chatRepo.loadProposalForUpdate(tx, trip.id, proposalId);
     const ops = parseProposalOps(proposalRow.ops_json);
+    assertCreatorAccess(ops, proposalRow.created_by_user_id, actor.userId);
 
-    // GMAIL-5, BOOK-7: pending email- or upload-backed proposals belong strictly to their creator.
-    if (proposalHasVerifiedEvidence(ops) && proposalRow.created_by_user_id !== actor.userId) {
-      throw new HttpError(
-        403,
-        "forbidden",
-        proposalHasEmailEvidence(ops)
-          ? "Only the person whose Gmail was scanned can review or apply this email proposal."
-          : "Only the person who attached this booking can review or apply this proposal.",
-      );
-    }
+    const targets = selectTargetOps(ops, body);
+    if (!targets.length) return { proposal: proposalDto(proposalRow), appliedItemIds: [], conflicts: [] };
+    if (targets.some((op) => op.kind === "set_trip_details") && !canManage(access.role)) throw forbidden();
 
-    if (body.opId !== undefined && body.opIds !== undefined) {
-      throw invalid([{ path: "opIds", code: "invalid", message: "Specify either opId or opIds, not both." }]);
-    }
-
-    let targets: ProposalOp[];
-    if (body.opId !== undefined) {
-      const found = ops.find((op) => op.opId === body.opId);
-      if (!found) throw notFound();
-      if (found.status !== "pending") {
-        return { proposal: proposalDto(proposalRow), appliedItemIds: [], conflicts: [] };
-      }
-      targets = [found];
-    } else if (body.opIds !== undefined) {
-      if (body.override !== undefined) {
-        throw invalid([{ path: "opId", code: "invalid", message: "An override requires a single opId." }]);
-      }
-      const idSet = new Set(body.opIds);
-      const matching = ops.filter((op) => idSet.has(op.opId));
-      if (matching.length === 0) throw notFound();
-      targets = matching.filter((op) => op.status === "pending");
-      if (targets.length === 0) {
-        return { proposal: proposalDto(proposalRow), appliedItemIds: [], conflicts: [] };
-      }
-    } else {
-      if (body.override !== undefined) {
-        throw invalid([{ path: "opId", code: "invalid", message: "An override requires a single opId." }]);
-      }
-      targets = ops.filter((op) => op.status === "pending");
-      if (targets.length === 0) {
-        return { proposal: proposalDto(proposalRow), appliedItemIds: [], conflicts: [] };
-      }
-    }
-
-    // Only trip owners can apply set_trip_details (CHAT-5).
-    if (targets.some((op) => op.kind === "set_trip_details") && !canManage(access.role)) {
-      throw forbidden();
-    }
-
-    // Validate override kind matches the targeted single op before mutating anything.
     const override = body.override;
-    if (override !== undefined) {
-      const target = targets[0]!;
-      if (
-        target.kind === "delete_item" ||
-        target.kind === "add_checklist_items" ||
-        target.kind === "add_ideas" ||
-        target.kind === "promote_idea"
-      ) {
-        throw invalid([
-          { path: "override", code: "invalid", message: `Overrides are not supported for ${target.kind}.` },
-        ]);
-      }
-      if (target.kind === "add_item" && (override.patch !== undefined || override.tripDetails !== undefined)) {
-        throw invalid([{ path: "override", code: "invalid", message: "Override must provide item for add_item." }]);
-      }
-      if (target.kind === "update_item" && (override.item !== undefined || override.tripDetails !== undefined)) {
-        throw invalid([{ path: "override", code: "invalid", message: "Override must provide patch for update_item." }]);
-      }
-      if (target.kind === "set_trip_details" && override.tripDetails === undefined) {
-        throw invalid([
-          { path: "override", code: "invalid", message: "Override must provide tripDetails for set_trip_details." },
-        ]);
-      }
-      if (
-        override.emailVerifiedBooking !== undefined &&
-        ((target.kind !== "add_item" && target.kind !== "update_item") || !hasVerifiedBookingEvidence(target))
-      ) {
-        throw invalid([
-          {
-            path: "override.emailVerifiedBooking",
-            code: "invalid",
-            message: "Only email- or booking-verified proposals can set Booked or confirmed quote.",
-          },
-        ]);
-      }
-      if (
-        override.recordPaid === true &&
-        ((target.kind !== "add_item" && target.kind !== "update_item") || !hasVerifiedBookingEvidence(target))
-      ) {
-        throw invalid([
-          {
-            path: "override.recordPaid",
-            code: "invalid",
-            message: "Only verified quote proposals can be recorded as paid on apply.",
-          },
-        ]);
-      }
-    }
+    if (override !== undefined) validateOverride(override, targets[0]!);
 
-    await itemsRepo.purgeExpired(tx, currentTrip.id);
-    let liveCount = await itemsRepo.liveCount(tx, currentTrip.id);
+    await itemsRepo.purgeExpired(tx, trip.id);
+    let liveCount = await itemsRepo.liveCount(tx, trip.id);
+    const [appliedItemIds, conflicts] = [[] as string[], [] as ai.ApplyProposalConflict[]];
+    let [tripUpdated, itemsMutated] = [false, false];
 
-    const appliedItemIds: string[] = [];
-    const conflicts: ApplyProposalConflict[] = [];
-    let tripUpdated = false;
-    let itemsMutated = false;
+    const recordNewItem = async (source: "ai" | "manual", values: ItemValues) => {
+      const inserted = await itemsRepo.insertItem(tx, trip.id, source, values);
+      liveCount += 1;
+      if (source === "ai") aiItemsCreated += 1;
+      appliedItemIds.push(inserted.id);
+      if (wantsAutoPin(itemDto(inserted, trip.time_zone, dateInZone(trip.time_zone, now.getTime()))))
+        autoPinIds.push(inserted.id);
+    };
 
-    // Order execution safely: trip details first (so new time zone applies), deletions before additions/promotions (frees item cap), promotions before adding ideas (frees idea cap).
-    const orderedTargets: ProposalOp[] = [
-      ...targets.filter((op) => op.kind === "set_trip_details"),
-      ...targets.filter((op) => op.kind === "delete_item"),
-      ...targets.filter((op) => op.kind === "update_item"),
-      ...targets.filter((op) => op.kind === "add_item"),
-      ...targets.filter((op) => op.kind === "promote_idea"),
-      ...targets.filter((op) => op.kind === "add_ideas"),
-      ...targets.filter((op) => op.kind === "add_checklist_items"),
-    ];
-
-    for (const op of orderedTargets) {
+    for (const op of [...targets].sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind])) {
       if (op.kind === "set_trip_details") {
-        const currentBudget =
-          currentTrip.budget_amount !== null && currentTrip.budget_currency
-            ? { amount: trimAmount(currentTrip.budget_amount), currency: currentTrip.budget_currency }
-            : null;
-        const currentAtlas =
-          currentTrip.atlas_latitude !== null && currentTrip.atlas_longitude !== null && currentTrip.atlas_source
-            ? { latitude: Number(currentTrip.atlas_latitude), longitude: Number(currentTrip.atlas_longitude) }
-            : null;
-
-        const detailSource = override?.tripDetails ?? op;
-        const merged = {
-          title: detailSource.title ?? currentTrip.title,
-          destination: detailSource.destination ?? currentTrip.destination,
-          startDate: detailSource.startDate ?? currentTrip.start_date,
-          endDate: detailSource.endDate ?? currentTrip.end_date,
-          timeZone: detailSource.timeZone ?? currentTrip.time_zone,
-          budget: detailSource.budget !== undefined ? detailSource.budget : currentBudget,
-          atlasLocation: currentAtlas,
-        };
-        const parsed = tripFieldsSchema.safeParse(merged);
-        if (!parsed.success) throw invalid(toFieldErrors(parsed.error));
-
-        if (parsed.data.timeZone !== currentTrip.time_zone) {
-          await applyTimeZoneChange(tx, currentTrip, parsed.data.timeZone, true, {});
-        }
-
-        let lat = currentTrip.atlas_latitude;
-        let lon = currentTrip.atlas_longitude;
-        let src = currentTrip.atlas_source;
-        if (parsed.data.destination !== currentTrip.destination && src !== "owner") {
-          const matched = matchDestination(parsed.data.destination);
-          [lat, lon, src] = matched
-            ? [String(matched.latitude), String(matched.longitude), "catalog"]
-            : [null, null, null];
-        }
-
-        const prevBudgetCurrency = currentTrip.budget_currency;
-        const nextBudgetCurrency = parsed.data.budget?.currency ?? null;
-        const updatedTrip = await updateTripRow(tx, currentTrip.id, currentTrip.version, {
-          title: parsed.data.title,
-          destination: parsed.data.destination,
-          start_date: parsed.data.startDate,
-          end_date: parsed.data.endDate,
-          time_zone: parsed.data.timeZone,
-          budget_amount: parsed.data.budget?.amount ?? null,
-          budget_currency: nextBudgetCurrency,
-          atlas_latitude: lat,
-          atlas_longitude: lon,
-          atlas_source: src,
-        });
-        if (!updatedTrip) {
+        const nextTrip = await applySetTripDetails(tx, trip, op, override);
+        if (!nextTrip)
           conflicts.push({ opId: op.opId, message: "Trip details changed elsewhere. Reload and try again." });
-          continue;
+        else {
+          trip = nextTrip;
+          tripUpdated = true;
         }
-        if (nextBudgetCurrency !== prevBudgetCurrency) {
-          await pruneStaleExchangeRatesForBudget(tx, currentTrip.id, nextBudgetCurrency);
-        }
-        currentTrip = { ...updatedTrip, owner_name: currentTrip.owner_name };
-        if (override?.tripDetails) {
-          if (override.tripDetails.title !== undefined) op.title = override.tripDetails.title;
-          else delete op.title;
-          if (override.tripDetails.destination !== undefined) op.destination = override.tripDetails.destination;
-          else delete op.destination;
-          if (override.tripDetails.startDate !== undefined) op.startDate = override.tripDetails.startDate;
-          else delete op.startDate;
-          if (override.tripDetails.endDate !== undefined) op.endDate = override.tripDetails.endDate;
-          else delete op.endDate;
-          if (override.tripDetails.timeZone !== undefined) op.timeZone = override.tripDetails.timeZone;
-          else delete op.timeZone;
-          if (override.tripDetails.budget !== undefined) op.budget = override.tripDetails.budget;
-          else delete op.budget;
-        }
-        op.status = "applied";
-        tripUpdated = true;
-        continue;
-      }
-
-      if (op.kind === "delete_item") {
-        const row = await loadOptionalItemForUpdate(tx, currentTrip.id, op.itemId);
-        if (!row || row.deleted_at !== null) {
-          op.status = "dismissed";
-          conflicts.push({
-            opId: op.opId,
-            message: `"${op.itemTitle}" was already deleted since this proposal was created.`,
-          });
-          continue;
-        }
-        if (row.version !== op.baseVersion) {
-          conflicts.push({
-            opId: op.opId,
-            message: `"${op.itemTitle}" was edited since this proposal was created.`,
-          });
-          continue;
-        }
+      } else if (op.kind === "delete_item") {
+        const row = await loadLiveOpItem(tx, trip.id, op, "already deleted", conflicts);
+        if (!row) continue;
         await itemsRepo.softDelete(tx, row.id);
         liveCount = Math.max(0, liveCount - 1);
         appliedItemIds.push(row.id);
         op.status = "applied";
         itemsMutated = true;
-        continue;
-      }
-
-      if (op.kind === "update_item") {
-        const row = await loadOptionalItemForUpdate(tx, currentTrip.id, op.itemId);
-        if (!row || row.deleted_at !== null) {
-          op.status = "dismissed";
-          conflicts.push({
-            opId: op.opId,
-            message: `"${op.itemTitle}" was deleted since this proposal was created.`,
-          });
-          continue;
-        }
-        if (row.version !== op.baseVersion) {
-          conflicts.push({
-            opId: op.opId,
-            message: `"${op.itemTitle}" was edited since this proposal was created.`,
-          });
-          continue;
-        }
-        const today = dateInZone(currentTrip.time_zone, now.getTime());
-        const beforeDto = itemDto(row, currentTrip.time_zone, today);
-        const effectivePatch = override?.patch ?? op.patch;
-        const hasVerified = hasVerifiedBookingEvidence(op);
-        const verifiedBooking: EmailVerifiedBooking | undefined = hasVerified
-          ? override?.emailVerifiedBooking !== undefined
-            ? override.emailVerifiedBooking
-            : op.emailVerifiedBooking
-          : undefined;
-        const applied = applyAiPatch(beforeDto, effectivePatch, verifiedBooking);
-        if ("errors" in applied) {
-          if (override?.patch) throw invalid(applied.errors);
-          conflicts.push({
-            opId: op.opId,
-            message: applied.errors[0]?.message ?? `"${op.itemTitle}" can no longer be updated with this proposal.`,
-          });
-          continue;
-        }
-        const parsed = itemInputSchema.safeParse(applied.input);
-        if (!parsed.success) {
-          const errs = toFieldErrors(parsed.error);
+      } else if (op.kind === "update_item") {
+        const row = await loadLiveOpItem(tx, trip.id, op, "deleted", conflicts);
+        if (!row) continue;
+        const today = dateInZone(trip.time_zone, now.getTime());
+        const beforeDto = itemDto(row, trip.time_zone, today);
+        const effPatch = override?.patch ?? op.patch;
+        const { hasVerified, verifiedBooking, confirmQuote } = resolveVerifiedState(op, override);
+        const failOrConflict = (errs: FieldError[], fallback: string) => {
           if (override?.patch) throw invalid(errs);
-          conflicts.push({
-            opId: op.opId,
-            message: errs[0]?.message ?? `"${op.itemTitle}" has invalid fields.`,
-          });
+          conflicts.push({ opId: op.opId, message: errs[0]?.message ?? fallback });
+        };
+
+        const applied = applyAiPatch(beforeDto, effPatch, verifiedBooking);
+        if ("errors" in applied) {
+          failOrConflict(applied.errors, `"${op.itemTitle}" can no longer be updated with this proposal.`);
           continue;
         }
-        const schedErrs = scheduleErrors(parsed.data, currentTrip.time_zone);
-        if (schedErrs.length) {
-          if (override?.patch) throw invalid(schedErrs);
-          conflicts.push({ opId: op.opId, message: schedErrs[0]!.message });
+        const checked = validateItemForSave(applied.input, row, trip.time_zone, confirmQuote);
+        if (!checked.ok) {
+          failOrConflict(checked.errors, `"${op.itemTitle}" has invalid fields.`);
           continue;
         }
-        const confirmQuote = Boolean(hasVerified && verifiedBooking?.priceLabel === "quote");
-        const values = toValues(parsed.data, row, confirmQuote);
-        if ("path" in values) {
-          if (override?.patch) throw invalid([values]);
-          conflicts.push({ opId: op.opId, message: values.message });
-          continue;
-        }
-        if (
-          values.booking_status === "booked" &&
-          !canMarkBooked({
-            type: values.type,
-            departure_airport_code: values.departure_airport_code ?? null,
-            departure_local_datetime: values.departure_local_datetime ?? null,
-            departure_time_zone: values.departure_time_zone ?? null,
-            arrival_airport_code: values.arrival_airport_code ?? null,
-            arrival_local_datetime: values.arrival_local_datetime ?? null,
-            arrival_time_zone: values.arrival_time_zone ?? null,
-          })
-        ) {
-          const err = {
-            path: "bookingStatus",
-            code: "flight_incomplete",
-            message: "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
-          };
-          if (override?.patch) throw invalid([err]);
-          conflicts.push({ opId: op.opId, message: err.message });
-          continue;
-        }
-        if (confirmQuote && parsed.data.plannedPrice) {
-          values.price_source = "owner";
-        } else if (priceChanged(beforeDto.plannedPrice, parsed.data.plannedPrice)) {
-          values.price_source = "ai";
-        }
-        if (override?.recordPaid === true) {
-          if (row.paid_amount !== null) {
-            throw invalid([
-              {
-                path: "override.recordPaid",
-                code: "invalid",
-                message: "This item already has a recorded payment.",
-              },
-            ]);
-          }
-          if (effectivePatch.plannedPrice === null || effectivePatch.plannedPrice === undefined) {
-            throw invalid([
-              {
-                path: "override.recordPaid",
-                code: "invalid",
-                message: "Recording as paid requires a confirmed quote price in the email proposal.",
-              },
-            ]);
-          }
-          if (!confirmQuote || !parsed.data.plannedPrice) {
-            throw invalid([
-              {
-                path: "override.recordPaid",
-                code: "invalid",
-                message: "Only email-verified quote proposals with a planned price can be recorded as paid on apply.",
-              },
-            ]);
-          }
-          const paidAmt = trimAmount(parsed.data.plannedPrice.amount);
-          if (!PAID_AMOUNT_PATTERN.test(paidAmt)) {
-            throw invalid([
-              {
-                path: "override.recordPaid",
-                code: "invalid",
-                message: "Paid amount must have at most 12 integer digits and 2 decimal places.",
-              },
-            ]);
-          }
-          values.paid_amount = paidAmt;
-          values.paid_currency = parsed.data.plannedPrice.currency;
-          values.paid_date = today;
-        }
-        if (hasVerified && row.source === "ai") {
-          values.reviewed_at = now;
-        } else if (
+        applyPaidAndPrice(checked.values, checked.data, confirmQuote, today, override, {
+          row,
+          beforeDto,
+          patchPrice: effPatch.plannedPrice,
+        });
+        if (hasVerified && row.source === "ai") checked.values.reviewed_at = now;
+        else if (
           row.source === "ai" &&
           row.reviewed_at !== null &&
-          JSON.stringify(parsed.data) !== JSON.stringify(itemInputSchema.parse(itemInputOf(beforeDto)))
-        ) {
-          values.reviewed_at = null;
-        }
-        const updated = await itemsRepo.updateItemRow(tx, row.id, row.version, values);
+          JSON.stringify(checked.data) !== JSON.stringify(itemInputSchema.parse(itemInputOf(beforeDto)))
+        )
+          checked.values.reviewed_at = null;
+
+        const updated = await itemsRepo.updateItemRow(tx, row.id, row.version, checked.values);
         if (!updated) {
-          conflicts.push({
-            opId: op.opId,
-            message: `"${op.itemTitle}" was edited since this proposal was created.`,
-          });
+          conflicts.push({ opId: op.opId, message: `"${op.itemTitle}" was edited since this proposal was created.` });
           continue;
         }
-        const afterDto = itemDto(updated, currentTrip.time_zone, today);
-        if (placeChanged(parsed.data, row) && wantsAutoPin(afterDto)) {
-          autoPinCandidates.push(updated.id);
-        }
+        if (placeChanged(checked.data, row) && wantsAutoPin(itemDto(updated, trip.time_zone, today)))
+          autoPinIds.push(updated.id);
         appliedItemIds.push(updated.id);
         if (override?.patch) op.patch = override.patch;
-        if (override?.emailVerifiedBooking !== undefined && hasVerified) {
-          if (
-            override.emailVerifiedBooking.bookingStatus !== undefined ||
-            override.emailVerifiedBooking.priceLabel !== undefined ||
-            override.emailVerifiedBooking.confirmationRef !== undefined
-          ) {
-            op.emailVerifiedBooking = override.emailVerifiedBooking;
-          } else {
-            delete op.emailVerifiedBooking;
-          }
-        }
+        syncVerifiedOnOp(op, override, hasVerified);
         op.status = "applied";
         itemsMutated = true;
-        continue;
-      }
+      } else if (op.kind === "add_item") {
+        if (liveCount >= ITEM_CAP) throw new HttpError(409, "item_cap", `A trip can have at most ${ITEM_CAP} events.`);
+        const effItem = override?.item ?? op.item;
+        const { hasVerified, verifiedBooking, confirmQuote } = resolveVerifiedState(op, override);
+        if (verifiedBooking?.bookingStatus === "booked" && effItem.type === "flight" && !flightReadyToBook(effItem))
+          throw invalidField(
+            "bookingStatus",
+            "flight_incomplete",
+            "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
+          );
+        if (verifiedBooking?.priceLabel === "quote" && !effItem.plannedPrice)
+          throw invalidField("plannedPrice", "invalid", "A confirmed quote requires a planned price.");
 
-      if (op.kind === "add_item") {
-        if (liveCount >= ITEM_CAP) {
-          throw new HttpError(409, "item_cap", `A trip can have at most ${ITEM_CAP} events.`);
-        }
-        const effectiveItem = override?.item ?? op.item;
-        const hasVerified = hasVerifiedBookingEvidence(op);
-        const verifiedBooking: EmailVerifiedBooking | undefined = hasVerified
-          ? override?.emailVerifiedBooking !== undefined
-            ? override.emailVerifiedBooking
-            : op.emailVerifiedBooking
-          : undefined;
-        if (
-          verifiedBooking?.bookingStatus === "booked" &&
-          effectiveItem.type === "flight" &&
-          !flightReadyToBook(effectiveItem)
-        ) {
-          throw invalid([
-            {
-              path: "bookingStatus",
-              code: "flight_incomplete",
-              message:
-                "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
-            },
-          ]);
-        }
-        if (verifiedBooking?.priceLabel === "quote" && !effectiveItem.plannedPrice) {
-          throw invalid([
-            { path: "plannedPrice", code: "invalid", message: "A confirmed quote requires a planned price." },
-          ]);
-        }
-        const input = proposedItemToItemInput(effectiveItem, verifiedBooking);
-        const parsed = itemInputSchema.safeParse(input);
-        if (!parsed.success) throw invalid(toFieldErrors(parsed.error));
-        const schedErrs = scheduleErrors(parsed.data, currentTrip.time_zone);
-        if (schedErrs.length) throw invalid(schedErrs);
-        const confirmQuote = Boolean(hasVerified && verifiedBooking?.priceLabel === "quote");
-        const values = toValues(parsed.data, null, confirmQuote);
-        if ("path" in values) throw invalid([values]);
-        if (
-          values.booking_status === "booked" &&
-          !canMarkBooked({
-            type: values.type,
-            departure_airport_code: values.departure_airport_code ?? null,
-            departure_local_datetime: values.departure_local_datetime ?? null,
-            departure_time_zone: values.departure_time_zone ?? null,
-            arrival_airport_code: values.arrival_airport_code ?? null,
-            arrival_local_datetime: values.arrival_local_datetime ?? null,
-            arrival_time_zone: values.arrival_time_zone ?? null,
-          })
-        ) {
-          throw invalid([
-            {
-              path: "bookingStatus",
-              code: "flight_incomplete",
-              message:
-                "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
-            },
-          ]);
-        }
-        const today = dateInZone(currentTrip.time_zone, now.getTime());
-        if (parsed.data.plannedPrice) {
-          values.price_source = confirmQuote ? "owner" : "ai";
-        }
-        if (override?.recordPaid === true) {
-          if (!confirmQuote || !parsed.data.plannedPrice) {
-            throw invalid([
-              {
-                path: "override.recordPaid",
-                code: "invalid",
-                message: "Only email-verified quote proposals with a planned price can be recorded as paid on apply.",
-              },
-            ]);
-          }
-          const paidAmt = trimAmount(parsed.data.plannedPrice.amount);
-          if (!PAID_AMOUNT_PATTERN.test(paidAmt)) {
-            throw invalid([
-              {
-                path: "override.recordPaid",
-                code: "invalid",
-                message: "Paid amount must have at most 12 integer digits and 2 decimal places.",
-              },
-            ]);
-          }
-          values.paid_amount = paidAmt;
-          values.paid_currency = parsed.data.plannedPrice.currency;
-          values.paid_date = today;
-        }
-        if (hasVerified) {
-          values.reviewed_at = now;
-        }
-
-        const inserted = await itemsRepo.insertItem(tx, currentTrip.id, "ai", values);
-        liveCount += 1;
-        aiItemsCreated += 1;
-        appliedItemIds.push(inserted.id);
-        if (wantsAutoPin(itemDto(inserted, currentTrip.time_zone, today))) {
-          autoPinCandidates.push(inserted.id);
-        }
+        const checked = validateItemForSave(
+          ai.proposedItemToItemInput(effItem, verifiedBooking),
+          null,
+          trip.time_zone,
+          confirmQuote,
+        );
+        if (!checked.ok) throw invalid(checked.errors);
+        applyPaidAndPrice(
+          checked.values,
+          checked.data,
+          confirmQuote,
+          dateInZone(trip.time_zone, now.getTime()),
+          override,
+        );
+        if (hasVerified) checked.values.reviewed_at = now;
+        await recordNewItem("ai", checked.values);
         if (override?.item) op.item = override.item;
-        if (override?.emailVerifiedBooking !== undefined && hasVerified) {
-          if (
-            override.emailVerifiedBooking.bookingStatus !== undefined ||
-            override.emailVerifiedBooking.priceLabel !== undefined ||
-            override.emailVerifiedBooking.confirmationRef !== undefined
-          ) {
-            op.emailVerifiedBooking = override.emailVerifiedBooking;
-          } else {
-            delete op.emailVerifiedBooking;
-          }
-        }
+        syncVerifiedOnOp(op, override, hasVerified);
         op.status = "applied";
         itemsMutated = true;
-        continue;
-      }
-
-      if (op.kind === "promote_idea") {
-        const idea = await ideasRepo.loadOptionalIdeaForUpdate(tx, currentTrip.id, op.ideaId);
+      } else if (op.kind === "promote_idea") {
+        const idea = await ideasRepo.loadOptionalIdeaForUpdate(tx, trip.id, op.ideaId);
         if (!idea) {
           op.status = "dismissed";
           conflicts.push({
@@ -597,237 +419,82 @@ export async function applyProposal(
           });
           continue;
         }
-        if (liveCount >= ITEM_CAP) {
-          throw new HttpError(409, "item_cap", `A trip can have at most ${ITEM_CAP} events.`);
-        }
-        const localDate = op.localDate ?? null;
-        const localTime = localDate ? (op.localTime ?? null) : null;
-        const links = idea.links ?? [];
-        const candidate = {
-          type: idea.type,
-          title: idea.title,
-          location: idea.location,
-          notes: idea.notes,
-          links,
-          mapUrl: firstPinnableMapUrl(links),
-          // AI-staged promote_idea can never set `booked` (CHAT-5, IDEA-2).
-          bookingStatus: op.bookingStatus,
-          bookingDueDate: null,
-          plannedPrice:
-            idea.estimated_amount !== null && idea.estimated_currency
-              ? {
-                  amount: trimAmount(idea.estimated_amount),
-                  currency: idea.estimated_currency,
-                  label: "estimate" as const,
-                }
-              : null,
-          paidPrice: null,
-          confirmationRef: null,
-          localDate,
-          localTime,
-          timeZone: null,
-          timeDisambiguation: null,
-          durationMinutes: op.durationMinutes ?? null,
-        };
-        const parsed = itemInputSchema.safeParse(candidate);
-        if (!parsed.success) {
+        if (liveCount >= ITEM_CAP) throw new HttpError(409, "item_cap", `A trip can have at most ${ITEM_CAP} events.`);
+        const checked = validateItemForSave(buildPromoteIdeaCandidate(idea, op), null, trip.time_zone, false);
+        if (!checked.ok) {
           conflicts.push({
             opId: op.opId,
-            message: toFieldErrors(parsed.error)[0]?.message ?? `"${op.ideaTitle}" has invalid fields.`,
+            message: checked.errors[0]?.message ?? `"${op.ideaTitle}" has invalid fields.`,
           });
           continue;
         }
-        const schedErrs = scheduleErrors(parsed.data, currentTrip.time_zone);
-        if (schedErrs.length) {
-          conflicts.push({ opId: op.opId, message: schedErrs[0]!.message });
-          continue;
-        }
-        const values = toValues(parsed.data, null);
-        if ("path" in values) {
-          conflicts.push({ opId: op.opId, message: values.message });
-          continue;
-        }
-        if (parsed.data.plannedPrice) {
-          values.price_source = idea.source === "ai" ? "ai" : "owner";
-        }
-        const inserted = await itemsRepo.insertItem(tx, currentTrip.id, idea.source, values);
-        await ideasRepo.deleteIdeaRow(tx, currentTrip.id, idea.id);
-        liveCount += 1;
-        if (idea.source === "ai") aiItemsCreated += 1;
-        appliedItemIds.push(inserted.id);
-        const today = dateInZone(currentTrip.time_zone, now.getTime());
-        if (wantsAutoPin(itemDto(inserted, currentTrip.time_zone, today))) {
-          autoPinCandidates.push(inserted.id);
-        }
+        if (checked.data.plannedPrice) checked.values.price_source = idea.source === "ai" ? "ai" : "owner";
+        await recordNewItem(idea.source, checked.values);
+        await ideasRepo.deleteIdeaRow(tx, trip.id, idea.id);
         op.status = "applied";
         itemsMutated = true;
-        continue;
-      }
-
-      if (op.kind === "add_ideas") {
-        const existingIdeaCount = await ideasRepo.countIdeas(tx, currentTrip.id);
-        if (existingIdeaCount + op.items.length > MAX_TRIP_IDEAS) {
-          throw invalid([
-            {
-              path: "ops",
-              code: "ideas_cap",
-              message: `A trip can have at most ${MAX_TRIP_IDEAS} saved ideas.`,
-            },
-          ]);
-        }
-        await ideasRepo.insertIdeas(
-          tx,
-          currentTrip.id,
-          op.items.map((item) => ({
-            type: item.type,
-            title: item.title,
-            location: item.location,
-            notes: item.notes,
-            links: [],
-            estimated_amount: item.estimatedPrice?.amount ?? null,
-            estimated_currency: item.estimatedPrice?.currency ?? null,
-            source: "ai" as const,
-          })),
-        );
+      } else if (op.kind === "add_ideas") {
+        if ((await ideasRepo.countIdeas(tx, trip.id)) + op.items.length > MAX_TRIP_IDEAS)
+          throw invalidField("ops", "ideas_cap", `A trip can have at most ${MAX_TRIP_IDEAS} saved ideas.`);
+        const ideaRows = op.items.map((x) => ({
+          type: x.type,
+          title: x.title,
+          location: x.location,
+          notes: x.notes,
+          links: [],
+          estimated_amount: x.estimatedPrice?.amount ?? null,
+          estimated_currency: x.estimatedPrice?.currency ?? null,
+          source: "ai" as const,
+        }));
+        await ideasRepo.insertIdeas(tx, trip.id, ideaRows);
         op.status = "applied";
         itemsMutated = true;
-        continue;
-      }
-
-      if (op.kind === "add_checklist_items") {
-        const existingRows = await checklistRepo.listChecklistItems(tx, currentTrip.id);
-        const seen = new Set(existingRows.map((r) => `${r.category}\u0000${r.label.trim().toLowerCase()}`));
-        const unique = op.items.filter((item) => {
-          const key = `${item.category}\u0000${item.label.trim().toLowerCase()}`;
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
+      } else if (op.kind === "add_checklist_items") {
+        const existing = await checklistRepo.listChecklistItems(tx, trip.id);
+        const keyOf = (c: string, l: string) => `${c}\u0000${l.trim().toLowerCase()}`;
+        const seen = new Set(existing.map((r) => keyOf(r.category, r.label)));
+        const unique = op.items.filter((x) => {
+          const k = keyOf(x.category, x.label);
+          return !seen.has(k) && Boolean(seen.add(k));
         });
-        if (existingRows.length + unique.length > MAX_CHECKLIST_ITEMS) {
-          throw invalid([
-            {
-              path: "ops",
-              code: "checklist_cap",
-              message: `A trip can have at most ${MAX_CHECKLIST_ITEMS} checklist items.`,
-            },
-          ]);
-        }
-        if (unique.length > 0) {
-          const baseOrder = (await checklistRepo.maxChecklistSortOrder(tx, currentTrip.id)) + 1;
-          await checklistRepo.insertChecklistItems(
-            tx,
-            currentTrip.id,
-            unique.map((item, idx) => ({
-              category: item.category,
-              label: item.label,
-              note: item.note,
-              source: "ai" as const,
-              sort_order: baseOrder + idx,
-            })),
-          );
+        if (existing.length + unique.length > MAX_CHECKLIST_ITEMS)
+          throw invalidField("ops", "checklist_cap", `A trip can have at most ${MAX_CHECKLIST_ITEMS} checklist items.`);
+        if (unique.length) {
+          const base = (await checklistRepo.maxChecklistSortOrder(tx, trip.id)) + 1;
+          const rows = unique.map((x, idx) => ({ ...x, source: "ai" as const, sort_order: base + idx }));
+          await checklistRepo.insertChecklistItems(tx, trip.id, rows);
           itemsMutated = true;
         }
         op.status = "applied";
       }
     }
 
-    if (itemsMutated && !tripUpdated) {
-      await bumpTripVersion(tx, currentTrip.id);
-    }
-
-    const status = nextProposalStatus(ops);
-    const updatedProposal = await chatRepo.updateProposal(tx, proposalRow.id, {
-      ops,
-      status,
-      resolvedAt: status === "pending" ? null : now,
-    });
-
-    return {
-      proposal: proposalDto(updatedProposal),
-      appliedItemIds,
-      conflicts,
-    };
+    if (itemsMutated && !tripUpdated) await bumpTripVersion(tx, trip.id);
+    return { proposal: await saveProposal(tx, proposalRow.id, ops, now), appliedItemIds, conflicts };
   });
 
-  if (aiItemsCreated > 0) {
-    await countUsage(db, [{ name: "ai_item_created", count: aiItemsCreated }]);
-  }
-  if (later && autoPinCandidates.length > 0) {
-    later(async () => void (await autoPin(db, tripId, autoPinCandidates)));
-  }
-
+  if (aiItemsCreated > 0) await countUsage(db, [{ name: "ai_item_created", count: aiItemsCreated }]);
+  if (later && autoPinIds.length) later(async () => void (await autoPin(db, tripId, autoPinIds)));
   return response;
 }
 
-export async function dismissProposal(
+export const dismissProposal = (
   db: Kysely<DB>,
   actor: Actor,
   tripId: string,
   proposalId: string,
-  body: DismissProposalRequest = {},
+  body: ai.DismissProposalRequest = {},
   now = new Date(),
-): Promise<DismissProposalResponse> {
-  return db.transaction().execute(async (tx) => {
+): Promise<ai.DismissProposalResponse> =>
+  db.transaction().execute(async (tx) => {
     const { trip } = await requireTripEditor(tx, actor, tripId, true);
-    const proposalRow = await chatRepo.loadProposalForUpdate(tx, trip.id, proposalId);
-    const ops = parseProposalOps(proposalRow.ops_json);
-
-    // GMAIL-5, BOOK-7: pending email- or upload-backed proposals belong strictly to their creator.
-    if (proposalHasVerifiedEvidence(ops) && proposalRow.created_by_user_id !== actor.userId) {
-      throw new HttpError(
-        403,
-        "forbidden",
-        proposalHasEmailEvidence(ops)
-          ? "Only the person whose Gmail was scanned can review or apply this email proposal."
-          : "Only the person who attached this booking can review or apply this proposal.",
-      );
-    }
-
-    if (body.opId !== undefined && body.opIds !== undefined) {
-      throw invalid([{ path: "opIds", code: "invalid", message: "Specify either opId or opIds, not both." }]);
-    }
-
-    let status: ProposalStatus;
-    let changed = false;
-    if (body.opId !== undefined) {
-      const found = ops.find((op) => op.opId === body.opId);
-      if (!found) throw notFound();
-      if (found.status === "pending") {
-        found.status = "dismissed";
-        changed = true;
-      }
-      status = nextProposalStatus(ops);
-    } else if (body.opIds !== undefined) {
-      const idSet = new Set(body.opIds);
-      const matching = ops.filter((op) => idSet.has(op.opId));
-      if (matching.length === 0) throw notFound();
-      for (const op of matching) {
-        if (op.status === "pending") {
-          op.status = "dismissed";
-          changed = true;
-        }
-      }
-      status = nextProposalStatus(ops);
-    } else {
-      for (const op of ops) {
-        if (op.status === "pending") {
-          op.status = "dismissed";
-          changed = true;
-        }
-      }
-      status = "discarded";
-    }
-
-    if (changed) {
-      await bumpTripVersion(tx, trip.id);
-    }
-
-    const updated = await chatRepo.updateProposal(tx, proposalRow.id, {
-      ops,
-      status,
-      resolvedAt: status === "pending" ? null : now,
-    });
-
-    return { proposal: proposalDto(updated) };
+    const row = await chatRepo.loadProposalForUpdate(tx, trip.id, proposalId);
+    const ops = parseProposalOps(row.ops_json);
+    assertCreatorAccess(ops, row.created_by_user_id, actor.userId);
+    const target = selectTargetOps(ops, body);
+    for (const op of target) op.status = "dismissed";
+    const status: ProposalStatus =
+      body.opId === undefined && body.opIds === undefined ? "discarded" : nextProposalStatus(ops);
+    if (target.length) await bumpTripVersion(tx, trip.id);
+    return { proposal: await saveProposal(tx, row.id, ops, now, status) };
   });
-}

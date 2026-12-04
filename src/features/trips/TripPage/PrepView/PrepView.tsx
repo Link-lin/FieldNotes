@@ -12,7 +12,9 @@ import { Tag } from "@/components/ui/Tag/Tag";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { api } from "@/lib/api";
 import { cx } from "@/lib/cx";
+import { focusById } from "@/lib/dom";
 import { CHECKLIST_CATEGORY_LABEL } from "@/lib/format";
+import { useBusyAction } from "@/lib/use-action";
 import styles from "./PrepView.module.css";
 
 type Props = {
@@ -23,109 +25,132 @@ type Props = {
   onSuggestWithAi?: () => void;
 };
 
-type CategoryFilter = "all" | ChecklistCategory;
+type ItemDraft = { label: string; category: ChecklistCategory; note: string };
 
-type EditDraft = {
-  label: string;
-  category: ChecklistCategory;
-  note: string;
-};
+function ChecklistFields({
+  draft,
+  setDraft,
+  labelId,
+  catId,
+  noteId,
+  writeAttr,
+  autoFocusLabel,
+  labelPlaceholder,
+}: {
+  draft: ItemDraft;
+  setDraft: (fn: (prev: ItemDraft) => ItemDraft) => void;
+  labelId: string;
+  catId: string;
+  noteId?: string;
+  writeAttr?: boolean;
+  autoFocusLabel?: boolean;
+  labelPlaceholder?: string;
+}) {
+  return (
+    <>
+      <div className={styles.addRow}>
+        <Field label="Item" htmlFor={labelId} className={styles.labelField}>
+          <input
+            id={labelId}
+            value={draft.label}
+            onChange={(e) => setDraft((d) => ({ ...d, label: e.target.value }))}
+            placeholder={labelPlaceholder}
+            maxLength={200}
+            autoFocus={autoFocusLabel}
+            data-prep-write={writeAttr ? "true" : undefined}
+          />
+        </Field>
+        <Field label="Category" htmlFor={catId} className={styles.catField}>
+          <select
+            id={catId}
+            value={draft.category}
+            onChange={(e) => setDraft((d) => ({ ...d, category: e.target.value as ChecklistCategory }))}
+            data-prep-write={writeAttr ? "true" : undefined}
+          >
+            {CHECKLIST_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {CHECKLIST_CATEGORY_LABEL[cat]}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      {noteId ? (
+        <Field label="Note" htmlFor={noteId}>
+          <input
+            id={noteId}
+            value={draft.note}
+            onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
+            maxLength={500}
+          />
+        </Field>
+      ) : null}
+    </>
+  );
+}
 
-/**
- * PREP-1, PREP-2, PREP-3: Trip packing & pre-trip checklist grouped by category with a progress header,
- * category filter pills, quick-add form, instant checkbox toggles, AI suggestion trigger, inline edit/delete,
- * and viewer read-only mode.
- */
+/** PREP-1, PREP-2, PREP-3: Trip packing & pre-trip checklist grouped by category. */
 export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }: Props) {
   const router = useRouter();
   const toast = useToast();
   const idPrefix = useId();
-
-  const [filter, setFilter] = useState<CategoryFilter>("all");
-  // Optimistic packed overrides keyed by itemId while PATCH is in flight.
-  const [optimisticPacked, setOptimisticPacked] = useState<Record<string, boolean>>({});
-
-  // Quick-add form
-  const [label, setLabel] = useState("");
-  const [category, setCategory] = useState<ChecklistCategory>("gear");
-  const [note, setNote] = useState("");
-  const [addError, setAddError] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-
-  // Inline edit state
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState<EditDraft>({ label: "", category: "other", note: "" });
-  const [editError, setEditError] = useState<string | null>(null);
-  const [editBusy, setEditBusy] = useState(false);
-
-  // Delete busy state
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-
   const fid = (name: string) => `${idPrefix}-${name}`;
+
+  const [filter, setFilter] = useState<"all" | ChecklistCategory>("all");
+  const [optimisticPacked, setOptimisticPacked] = useState<Record<string, boolean>>({});
+  const [addDraft, setAddDraft] = useState<ItemDraft>({ label: "", category: "gear", note: "" });
+  const addAct = useBusyAction();
+  const editAct = useBusyAction();
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<ItemDraft>({ label: "", category: "other", note: "" });
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const effectiveItems = useMemo(
     () => items.map((item) => (item.id in optimisticPacked ? { ...item, packed: optimisticPacked[item.id]! } : item)),
     [items, optimisticPacked],
   );
-
   const totalCount = effectiveItems.length;
   const packedCount = effectiveItems.filter((i) => i.packed).length;
   const progressPct = totalCount > 0 ? Math.round((packedCount / totalCount) * 100) : 0;
 
   const countByCategory = useMemo(() => {
-    const map = new Map<ChecklistCategory, { total: number; packed: number }>();
-    for (const cat of CHECKLIST_CATEGORIES) map.set(cat, { total: 0, packed: 0 });
-    for (const item of effectiveItems) {
-      const entry = map.get(item.category);
-      if (entry) {
-        entry.total += 1;
-        if (item.packed) entry.packed += 1;
-      }
-    }
+    const map = new Map<ChecklistCategory, number>();
+    for (const item of effectiveItems) map.set(item.category, (map.get(item.category) ?? 0) + 1);
     return map;
   }, [effectiveItems]);
 
-  const groups = useMemo(() => {
-    const cats = filter === "all" ? CHECKLIST_CATEGORIES : [filter];
-    return cats
-      .map((cat) => ({
-        category: cat,
-        title: CHECKLIST_CATEGORY_LABEL[cat],
-        items: effectiveItems.filter((i) => i.category === cat),
-      }))
-      .filter((g) => g.items.length > 0);
-  }, [effectiveItems, filter]);
+  const groups = useMemo(
+    () =>
+      (filter === "all" ? CHECKLIST_CATEGORIES : [filter])
+        .map((category) => ({
+          category,
+          title: CHECKLIST_CATEGORY_LABEL[category],
+          items: effectiveItems.filter((i) => i.category === category),
+        }))
+        .filter((g) => g.items.length > 0),
+    [effectiveItems, filter],
+  );
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
-    if (!canEdit || adding) return;
-    setAddError(null);
-
-    const trimmedLabel = label.trim();
-    if (!trimmedLabel) {
-      setAddError("Add a checklist item.");
-      document.getElementById(fid("label"))?.focus();
-      return;
+    if (!canEdit || addAct.busy) return;
+    const label = addDraft.label.trim();
+    if (!label) {
+      addAct.setError("Add a checklist item.");
+      return document.getElementById(fid("label"))?.focus();
     }
-
-    setAdding(true);
-    const res = await api<{ items: ChecklistItemDTO[] }>("POST", `/api/trips/${trip.id}/checklist`, {
-      label: trimmedLabel,
-      category,
-      note: note.trim() || null,
-    });
-    setAdding(false);
-
-    if (!res.ok) {
-      setAddError(res.fields[0]?.message ?? res.message);
-      return;
-    }
-
-    setLabel("");
-    setNote("");
-    if (filter !== "all" && filter !== category) setFilter("all");
+    const created = await addAct.run(() =>
+      api<{ items: ChecklistItemDTO[] }>("POST", `/api/trips/${trip.id}/checklist`, {
+        label,
+        category: addDraft.category,
+        note: addDraft.note.trim() || null,
+      }),
+    );
+    if (!created) return;
+    if (filter !== "all" && filter !== addDraft.category) setFilter("all");
+    setAddDraft((d) => ({ ...d, label: "", note: "" }));
     router.refresh();
-    requestAnimationFrame(() => document.getElementById(fid("label"))?.focus());
+    focusById(fid("label"));
   }
 
   async function togglePacked(item: ChecklistItemDTO) {
@@ -138,47 +163,23 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
       delete copy[item.id];
       return copy;
     });
-    if (!res.ok) {
-      toast({ message: res.message });
-      return;
-    }
+    if (!res.ok) return toast({ message: res.message });
     router.refresh();
-  }
-
-  function startEdit(item: ChecklistItemDTO) {
-    setEditError(null);
-    setEditingId(item.id);
-    setEditDraft({
-      label: item.label,
-      category: item.category,
-      note: item.note ?? "",
-    });
   }
 
   async function submitEdit(e: React.FormEvent, item: ChecklistItemDTO) {
     e.preventDefault();
-    if (!canEdit || editBusy) return;
-    setEditError(null);
-
-    const trimmed = editDraft.label.trim();
-    if (!trimmed) {
-      setEditError("Add a checklist item.");
-      return;
-    }
-
-    setEditBusy(true);
-    const res = await api<ChecklistItemDTO>("PATCH", `/api/trips/${trip.id}/checklist/${item.id}`, {
-      label: trimmed,
-      category: editDraft.category,
-      note: editDraft.note.trim() || null,
-    });
-    setEditBusy(false);
-
-    if (!res.ok) {
-      setEditError(res.fields[0]?.message ?? res.message);
-      return;
-    }
-
+    if (!canEdit || editAct.busy) return;
+    const label = editDraft.label.trim();
+    if (!label) return editAct.setError("Add a checklist item.");
+    const saved = await editAct.run(() =>
+      api<ChecklistItemDTO>("PATCH", `/api/trips/${trip.id}/checklist/${item.id}`, {
+        label,
+        category: editDraft.category,
+        note: editDraft.note.trim() || null,
+      }),
+    );
+    if (!saved) return;
     setEditingId(null);
     router.refresh();
   }
@@ -188,10 +189,7 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
     setDeletingId(item.id);
     const res = await api<void>("DELETE", `/api/trips/${trip.id}/checklist/${item.id}`);
     setDeletingId(null);
-    if (!res.ok) {
-      toast({ message: res.message });
-      return;
-    }
+    if (!res.ok) return toast({ message: res.message });
     if (editingId === item.id) setEditingId(null);
     router.refresh();
   }
@@ -238,51 +236,33 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
         {canEdit ? (
           <Card className={styles.addCard}>
             <form className={styles.addForm} onSubmit={(e) => void handleAdd(e)} noValidate data-prep-add-form>
-              {addError ? (
+              {addAct.error ? (
                 <Banner tone="danger" role="alert">
-                  {addError}
+                  {addAct.error}
                 </Banner>
               ) : null}
-              <div className={styles.addRow}>
-                <Field label="Item" htmlFor={fid("label")} className={styles.labelField}>
-                  <input
-                    id={fid("label")}
-                    value={label}
-                    onChange={(e) => setLabel(e.target.value)}
-                    placeholder="Passport, reef-safe sunscreen, eSIM…"
-                    maxLength={200}
-                    data-prep-write
-                  />
-                </Field>
-                <Field label="Category" htmlFor={fid("category")} className={styles.catField}>
-                  <select
-                    id={fid("category")}
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as ChecklistCategory)}
-                    data-prep-write
-                  >
-                    {CHECKLIST_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {CHECKLIST_CATEGORY_LABEL[cat]}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              </div>
+              <ChecklistFields
+                draft={addDraft}
+                setDraft={setAddDraft}
+                labelId={fid("label")}
+                catId={fid("category")}
+                writeAttr
+                labelPlaceholder="Passport, reef-safe sunscreen, eSIM…"
+              />
               <div className={styles.addBottom}>
                 <Field label="Note (optional)" htmlFor={fid("note")} className={styles.noteField}>
                   <input
                     id={fid("note")}
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
+                    value={addDraft.note}
+                    onChange={(e) => setAddDraft((d) => ({ ...d, note: e.target.value }))}
                     placeholder="Quantity, reminder, or where to pack it"
                     maxLength={500}
                     data-prep-write
                   />
                 </Field>
-                <Button type="submit" variant="fill" disabled={adding} data-prep-write data-prep-add-submit>
+                <Button type="submit" variant="fill" disabled={addAct.busy} data-prep-write data-prep-add-submit>
                   <PlusIcon />
-                  {adding ? "Adding…" : "Add item"}
+                  {addAct.busy ? "Adding…" : "Add item"}
                 </Button>
               </div>
             </form>
@@ -291,17 +271,8 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
 
         {totalCount > 0 ? (
           <div className={styles.filters} role="group" aria-label="Filter checklist by category" data-prep-filters>
-            <button
-              type="button"
-              className={styles.filterPill}
-              aria-pressed={filter === "all"}
-              data-active={filter === "all" ? "true" : undefined}
-              onClick={() => setFilter("all")}
-            >
-              All <span className={styles.pillCount}>{totalCount}</span>
-            </button>
-            {CHECKLIST_CATEGORIES.map((cat) => {
-              const c = countByCategory.get(cat)?.total ?? 0;
+            {(["all", ...CHECKLIST_CATEGORIES] as const).map((cat) => {
+              const count = cat === "all" ? totalCount : (countByCategory.get(cat) ?? 0);
               return (
                 <button
                   key={cat}
@@ -311,8 +282,8 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
                   data-active={filter === cat ? "true" : undefined}
                   onClick={() => setFilter(cat)}
                 >
-                  {CHECKLIST_CATEGORY_LABEL[cat]}
-                  {c > 0 ? <span className={styles.pillCount}>{c}</span> : null}
+                  {cat === "all" ? "All" : CHECKLIST_CATEGORY_LABEL[cat]}
+                  {count > 0 ? <span className={styles.pillCount}>{count}</span> : null}
                 </button>
               );
             })}
@@ -372,73 +343,39 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
                                   if (e.key === "Escape") {
                                     e.preventDefault();
                                     setEditingId(null);
-                                    setEditError(null);
+                                    editAct.setError(null);
                                   }
                                 }}
                                 noValidate
                               >
-                                {editError ? (
+                                {editAct.error ? (
                                   <Banner tone="danger" role="alert">
-                                    {editError}
+                                    {editAct.error}
                                   </Banner>
                                 ) : null}
-                                <div className={styles.addRow}>
-                                  <Field
-                                    label="Item"
-                                    htmlFor={fid(`edit-label-${item.id}`)}
-                                    className={styles.labelField}
-                                  >
-                                    <input
-                                      id={fid(`edit-label-${item.id}`)}
-                                      value={editDraft.label}
-                                      onChange={(e) => setEditDraft((d) => ({ ...d, label: e.target.value }))}
-                                      maxLength={200}
-                                      autoFocus
-                                    />
-                                  </Field>
-                                  <Field
-                                    label="Category"
-                                    htmlFor={fid(`edit-cat-${item.id}`)}
-                                    className={styles.catField}
-                                  >
-                                    <select
-                                      id={fid(`edit-cat-${item.id}`)}
-                                      value={editDraft.category}
-                                      onChange={(e) =>
-                                        setEditDraft((d) => ({ ...d, category: e.target.value as ChecklistCategory }))
-                                      }
-                                    >
-                                      {CHECKLIST_CATEGORIES.map((cat) => (
-                                        <option key={cat} value={cat}>
-                                          {CHECKLIST_CATEGORY_LABEL[cat]}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </Field>
-                                </div>
-                                <Field label="Note" htmlFor={fid(`edit-note-${item.id}`)}>
-                                  <input
-                                    id={fid(`edit-note-${item.id}`)}
-                                    value={editDraft.note}
-                                    onChange={(e) => setEditDraft((d) => ({ ...d, note: e.target.value }))}
-                                    maxLength={500}
-                                  />
-                                </Field>
+                                <ChecklistFields
+                                  draft={editDraft}
+                                  setDraft={setEditDraft}
+                                  labelId={fid(`edit-label-${item.id}`)}
+                                  catId={fid(`edit-cat-${item.id}`)}
+                                  noteId={fid(`edit-note-${item.id}`)}
+                                  autoFocusLabel
+                                />
                                 <div className={styles.editActions}>
                                   <Button
                                     type="button"
                                     variant="quiet"
-                                    disabled={editBusy}
+                                    disabled={editAct.busy}
                                     onClick={() => {
                                       setEditingId(null);
-                                      setEditError(null);
+                                      editAct.setError(null);
                                     }}
                                   >
                                     Cancel
                                   </Button>
-                                  <Button type="submit" variant="fill" disabled={editBusy}>
+                                  <Button type="submit" variant="fill" disabled={editAct.busy}>
                                     <CheckIcon />
-                                    {editBusy ? "Saving…" : "Save"}
+                                    {editAct.busy ? "Saving…" : "Save"}
                                   </Button>
                                 </div>
                               </form>
@@ -455,7 +392,7 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
                                     data-checklist-toggle={item.id}
                                   />
                                   <label htmlFor={checkId} className={styles.itemLabel}>
-                                    <span className={styles.labelLine}>
+                                    <span className="cluster-sm">
                                       <span className={cx(styles.labelText, item.packed && styles.labelDone)}>
                                         {item.label}
                                       </span>
@@ -470,7 +407,15 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
                                       variant="quiet"
                                       className={styles.iconBtn}
                                       disabled={isDeleting}
-                                      onClick={() => startEdit(item)}
+                                      onClick={() => {
+                                        editAct.setError(null);
+                                        setEditingId(item.id);
+                                        setEditDraft({
+                                          label: item.label,
+                                          category: item.category,
+                                          note: item.note ?? "",
+                                        });
+                                      }}
                                       aria-label={`Edit ${item.label}`}
                                       data-prep-write
                                     >

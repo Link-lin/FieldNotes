@@ -4,18 +4,28 @@ import { HttpError } from "./errors";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
-export function json(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", ...NO_STORE } });
+export function json(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json", ...NO_STORE, ...extraHeaders },
+  });
 }
 
 export function noContent(): Response {
   return new Response(null, { status: 204, headers: NO_STORE });
 }
 
+export function redirect302(location: string, cookie?: string): Response {
+  const headers = new Headers({ Location: location, ...NO_STORE });
+  if (cookie) headers.set("Set-Cookie", cookie);
+  return new Response(null, { status: 302, headers });
+}
+
 function errorResponse(err: HttpError): Response {
   return json(
     { error: { code: err.code, message: err.message, ...(err.fields ? { fields: err.fields } : {}) } },
     err.status,
+    err.headers,
   );
 }
 

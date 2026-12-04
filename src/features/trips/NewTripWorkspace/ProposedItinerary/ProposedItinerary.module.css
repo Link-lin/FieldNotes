@@ -4,61 +4,56 @@
   padding-top: var(--space-4);
   border-top: var(--hairline);
 }
-
-.summaryBar {
+.summaryBar, .cardTop {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
+  gap: var(--space-2);
+}
+.summaryBar {
+  align-items: flex-start;
   gap: var(--space-3);
 }
-
 .summaryText {
   display: grid;
   gap: var(--space-1);
 }
-
 .sectionTitle {
   font-size: calc(22px * var(--display-scale));
   line-height: 1.15;
 }
-
-.countNote {
+.countNote, .timing {
   margin: 0;
-  font-size: var(--text-md);
   color: var(--ink-2);
 }
-
+.countNote { font-size: var(--text-md); }
 .days {
   display: grid;
   gap: var(--space-5);
 }
-
-.dayGroup {
+.dayGroup, .list {
   display: grid;
   gap: var(--space-3);
 }
-
-.dayHead {
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dayHead, .badges, .cardActions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
-
+.badges { gap: var(--space-1); }
+.cardActions { margin-left: auto; }
+.actionBtn { background: var(--surface-raised); }
 .dayHeading {
   margin: 0;
   color: var(--ink-2);
 }
-
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-3);
-}
-
 .card {
   display: grid;
   gap: var(--space-2);
@@ -68,44 +63,10 @@
   background: color-mix(in srgb, var(--accent-soft) 36%, var(--surface-raised));
   animation: var(--kf-settle) var(--dur-base) var(--ease-out) both;
 }
-
-.cardTop {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.badges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.cardActions {
-  margin-left: auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.actionBtn {
-  background: var(--surface-raised);
-}
-
 .cardBody {
   display: grid;
   gap: var(--space-1);
 }
-
-.timing {
-  margin: 0;
-  color: var(--ink-2);
-}
-
 .itemTitle {
   margin: 0;
   font-size: var(--text-base);
@@ -113,32 +74,25 @@
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-
-.location {
+.location, .notes {
   margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.location {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
   overflow-wrap: anywhere;
 }
-
 .location svg {
   width: 13px;
   height: 13px;
   flex: none;
   color: var(--ink-3);
 }
-
-.priceRow {
-  padding-top: var(--space-1);
-}
-
+.priceRow { padding-top: var(--space-1); }
 .notes {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
   line-height: 1.45;
   display: -webkit-box;
   -webkit-line-clamp: 3;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   ActiveAiRunDTO,
   ApplyProposalConflict,
@@ -13,22 +13,18 @@ import type {
   TripChatStateDTO,
   TripProposalDTO,
 } from "@/shared/ai-chat";
-import type {
-  GmailBannerStatus,
-  GmailConnectionState,
-  PlanItemDTO,
-  TripDetailDTO,
-  TripExchangeRateDTO,
-  TripExpenseDTO,
-  TripIdeaDTO,
-} from "@/shared/dto";
+import type { GmailBannerStatus, GmailConnectionState, PlanItemDTO, TripDetailDTO, TripIdeaDTO } from "@/shared/dto";
 import { ITEM_FIELDS, itemInputOf } from "@/shared/fields";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { TripDetails } from "@/features/trips/TripDetails/TripDetails";
 import { api, lastWriteAt, markOwnWrite } from "@/lib/api";
+import { useMediaQuery } from "@/lib/client-value";
 import { copyToClipboard } from "@/lib/clipboard";
+import { focusById, focusSoon, scrollBehavior, updateUrlParams } from "@/lib/dom";
 import { clearEventReturn } from "@/lib/event-return";
 import { fmtDay, fmtShort, plural } from "@/lib/format";
+import { useOnline } from "@/lib/map-support";
+import { useGmailBannerToast } from "@/lib/use-action";
 import { useLiveRevision } from "@/lib/use-live-revision";
 import { isAiDraft } from "@/shared/drafts";
 import { shiftLocalTime } from "@/shared/quick-add";
@@ -95,6 +91,7 @@ import { REVIEW_CHANGED, sendReview } from "./review-events";
 import styles from "./TripPage.module.css";
 import { animateDayEnter } from "./day-motion";
 import {
+  dropOptimisticUpsert,
   EMPTY_OPTIMISTIC,
   filterSettledProposals,
   hasOptimisticEntries,
@@ -103,44 +100,60 @@ import {
   opSettlementKey,
   pruneResolvedOptimistic,
   rollbackReviewUpserts,
+  setOptimisticDelete,
+  upsertOptimistic,
   withLiveTripData,
   type OptimisticState,
 } from "./trip-page-state";
 import { useTripPanels } from "./useTripPanels";
 
-const LIT = "data-lit";
-/** A change that lands this soon after this tab saved something is taken to be its own (it says so itself). */
-const OWN_CHANGE_MS = 2500;
-/** How long rows changed elsewhere stay lit. */
-const FRESH_MS = 2400;
+type WhenFields = ReturnType<typeof whenFields>;
+const [LIT, OWN_CHANGE_MS, FRESH_MS] = ["data-lit", 2500, 2400];
 const VALID_ITEM_FIELDS = new Set<string>(ITEM_FIELDS);
-
-const DESKTOP_QUERY = "(min-width: 1061px)";
-const WIDE_DESKTOP_QUERY = "(min-width: 1320px)";
-
-function useMediaQuery(query: string): boolean {
-  return useSyncExternalStore(
-    (callback) => {
-      if (typeof window === "undefined") return () => {};
-      const mql = window.matchMedia(query);
-      mql.addEventListener("change", callback);
-      return () => mql.removeEventListener("change", callback);
-    },
-    () => (typeof window === "undefined" ? false : window.matchMedia(query).matches),
-    () => false,
-  );
-}
+const [DESKTOP_QUERY, WIDE_DESKTOP_QUERY] = ["(min-width: 1061px)", "(min-width: 1320px)"];
 
 function mergeProposalList(list: TripProposalDTO[], updated: TripProposalDTO): TripProposalDTO[] {
-  const stillPending = updated.status === "pending" && updated.ops.some((op) => op.status === "pending");
-  const without = list.filter((p) => p.id !== updated.id);
-  return stillPending ? [...without, updated] : without;
+  const pending = updated.status === "pending" && updated.ops.some((op) => op.status === "pending");
+  const rest = list.filter((p) => p.id !== updated.id);
+  return pending ? [...rest, updated] : rest;
+}
+
+function groupByProposal(
+  items: Array<{ proposalId: string; opId: string }>,
+): Array<{ proposalId: string; opIds: string[] }> {
+  const grouped = new Map<string, string[]>();
+  for (const { proposalId, opId } of items) {
+    const list = grouped.get(proposalId);
+    if (list) list.push(opId);
+    else grouped.set(proposalId, [opId]);
+  }
+  return [...grouped].map(([proposalId, opIds]) => ({ proposalId, opIds }));
+}
+
+function scheduleAfterSwitch(switchedTab: boolean, fn: () => void) {
+  if (switchedTab) requestAnimationFrame(() => requestAnimationFrame(fn));
+  else requestAnimationFrame(fn);
+}
+
+/** Keeps client state synced when an updated SSR prop identity arrives (render-time sync pattern). */
+function useSynced<T>(prop: T): [T, React.Dispatch<React.SetStateAction<T>>];
+function useSynced<S, P>(prop: P, map: (p: P) => S): [S, React.Dispatch<React.SetStateAction<S>>];
+function useSynced<S, P = S>(
+  prop: P,
+  map: (p: P) => S = (p) => p as unknown as S,
+): [S, React.Dispatch<React.SetStateAction<S>>] {
+  const [prev, setPrev] = useState(prop);
+  const [val, setVal] = useState<S>(() => map(prop));
+  if (prop !== prev) {
+    setPrev(prop);
+    setVal(map(prop));
+  }
+  return [val, setVal];
 }
 
 /**
  * A trip on its own page (TRIP-1 to TRIP-10, CHAT-2, CHAT-4): header, highlights, day tabs,
  * timeline and map, costs, bookings, globe location, expandable AI chat dock, and on-trip proposals.
- * This component holds the page state and actions; each part renders itself.
  */
 export function TripPage({
   data,
@@ -175,98 +188,53 @@ export function TripPage({
 }) {
   const router = useRouter();
   const toast = useToast();
+  const online = useOnline();
   const { trip, dayNotes, checklist, ideas } = data;
   const { liveToday, liveTrip } = useLiveTripToday(trip);
-  const packedCount = checklist.filter((c) => c.packed).length;
-  const totalChecklist = checklist.length;
-  const canEdit = mayEdit(trip.role); // events, bookings, notes and AI chat
-  const canManage = mayManage(trip.role); // the trip itself, sharing and deletion
+  const [canEdit, canManage] = [mayEdit(trip.role), mayManage(trip.role)];
   const [duplicateOpen, setDuplicateOpen] = useState(false);
 
-  // Optimistic local timeline state (Milestone 4): instant UI updates while router.refresh() reconciles totals/version.
   const [prevDataItems, setPrevDataItems] = useState(data.items);
   const [optimistic, setOptimistic] = useState<OptimisticState>(EMPTY_OPTIMISTIC);
   if (data.items !== prevDataItems) {
     setPrevDataItems(data.items);
-    if (hasOptimisticEntries(optimistic)) {
-      setOptimistic((prev) => pruneResolvedOptimistic(prev, data.items));
-    }
+    if (hasOptimisticEntries(optimistic)) setOptimistic((prev) => pruneResolvedOptimistic(prev, data.items));
   }
-
-  const [prevDataIdeas, setPrevDataIdeas] = useState(data.ideas);
-  const [promotedIdeaIds, setPromotedIdeaIds] = useState<string[]>([]);
-  if (data.ideas !== prevDataIdeas) {
-    setPrevDataIdeas(data.ideas);
-    if (promotedIdeaIds.length > 0) setPromotedIdeaIds([]);
-  }
+  const [promotedIdeaIds, setPromotedIdeaIds] = useSynced<string[], TripIdeaDTO[]>(data.ideas, () => []);
   const liveIdeas = useMemo(
     () => (promotedIdeaIds.length === 0 ? ideas : ideas.filter((i) => !promotedIdeaIds.includes(i.id))),
     [ideas, promotedIdeaIds],
   );
-
-  const [prevDataRates, setPrevDataRates] = useState(data.exchangeRates);
-  const [exchangeRates, setExchangeRates] = useState<TripExchangeRateDTO[]>(data.exchangeRates);
-  if (data.exchangeRates !== prevDataRates) {
-    setPrevDataRates(data.exchangeRates);
-    setExchangeRates(data.exchangeRates);
-  }
-
-  const [prevDataExpenses, setPrevDataExpenses] = useState(data.expenses);
-  const [expenses, setExpenses] = useState<TripExpenseDTO[]>(data.expenses);
-  if (data.expenses !== prevDataExpenses) {
-    setPrevDataExpenses(data.expenses);
-    setExpenses(data.expenses);
-  }
+  const [exchangeRates, setExchangeRates] = useSynced(data.exchangeRates);
+  const [expenses, setExpenses] = useSynced(data.expenses);
 
   const items = useMemo(() => mergeOptimisticItems(data.items, optimistic), [data.items, optimistic]);
   const liveData = useMemo<TripDetailDTO>(
     () => withLiveTripData(data, items, exchangeRates, expenses),
     [data, items, exchangeRates, expenses],
   );
-
-  async function handleCopyRecommendations() {
-    const text = formatCleanRecommendations(trip, items, liveIdeas);
-    const copied = await copyToClipboard(text);
-    if (copied) {
-      toast({ message: "Copied clean recommendations (no dates, prices, or booking refs).", quiet: true });
-    } else {
-      toast({ message: "Couldn’t access the clipboard. Try Print / Save PDF instead." });
-    }
-  }
-
-  function applySavedItem(saved: PlanItemDTO, created = false) {
-    setOptimistic((prev) => {
-      const nextDeletes = { ...prev.deletes };
-      delete nextDeletes[saved.id];
-      return {
-        deletes: nextDeletes,
-        upserts: {
-          ...prev.upserts,
-          [saved.id]: {
-            item: saved,
-            minVersion: saved.version,
-            created: created || Boolean(prev.upserts[saved.id]?.created),
-            inFlight: false,
-          },
-        },
-      };
-    });
-  }
-
-  // Keep latest live items accessible inside async handlers (e.g., direct-change Undo).
   const itemsRef = useRef(items);
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
 
-  // TRIP-11: the page follows changes made elsewhere (the AI planner, another tab, people it is shared with) on its own.
+  const applySavedItem = (saved: PlanItemDTO, created = false) =>
+    setOptimistic((prev) => upsertOptimistic(prev, saved, { created }));
+
+  async function handleCopyRecommendations() {
+    const copied = await copyToClipboard(formatCleanRecommendations(trip, items, liveIdeas));
+    toast(
+      copied
+        ? { message: "Copied clean recommendations (no dates, prices, or booking refs).", quiet: true }
+        : { message: "Couldn’t access the clipboard. Try Print / Save PDF instead." },
+    );
+  }
+
   useLiveRevision(`/api/trips/${trip.id}/revision`, tripRevision(trip));
 
-  // MAP-2: quietly backfill pins for existing unpinned items using raw fetch so lastWriteAt() stays untouched for TRIP-11.
   const attemptedAutoPinRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!canEdit || !placeLookup) return;
-    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    if (!canEdit || !placeLookup || !online) return;
     const dest = trip.destination.trim();
     const pendingKeys = data.items
       .filter((item) => item.type !== "flight" && Boolean(item.location?.trim()) && !item.mapUrl && !item.coordinates)
@@ -275,66 +243,37 @@ export function TripPage({
       .slice(0, 50);
     if (pendingKeys.length === 0) return;
     for (const key of pendingKeys) attemptedAutoPinRef.current.add(key);
-    void fetch(`/api/trips/${trip.id}/auto-pin`, {
-      method: "POST",
-      credentials: "same-origin",
-    }).catch(() => {});
-  }, [canEdit, placeLookup, trip.id, trip.destination, data.items]);
+    void fetch(`/api/trips/${trip.id}/auto-pin`, { method: "POST", credentials: "same-origin" }).catch(() => {});
+  }, [canEdit, placeLookup, online, trip.id, trip.destination, data.items]);
 
-  // CHAT-2 & CHAT-4: AI chat dock state and pending on-trip proposals (preloaded from SSR for zero-jump first paint).
   const [chatOpen, setChatOpen] = useState(canEdit && initialChatOpen);
   const [chatMessages, setChatMessages] = useState<TripChatMessageDTO[]>([]);
-  const [prevServerProposals, setPrevServerProposals] = useState(data.pendingProposals);
-  const [pendingProposalsState, setPendingProposals] = useState<TripProposalDTO[]>(() =>
-    canEdit ? data.pendingProposals : [],
+  const [pendingProposalsState, setPendingProposals] = useSynced(data.pendingProposals, (list) =>
+    canEdit ? list : [],
   );
   const [settledProposals, setSettledProposals] = useState<{ proposalIds: string[]; opKeys: string[] }>({
     proposalIds: [],
     opKeys: [],
   });
   const settledSets = useMemo(
-    () => ({
-      proposalIds: new Set(settledProposals.proposalIds),
-      opKeys: new Set(settledProposals.opKeys),
-    }),
+    () => ({ proposalIds: new Set(settledProposals.proposalIds), opKeys: new Set(settledProposals.opKeys) }),
     [settledProposals],
   );
   const settledSetsRef = useRef(settledSets);
   useEffect(() => {
     settledSetsRef.current = settledSets;
   }, [settledSets]);
-
-  function markProposalSettled(proposalId: string, opId?: string, clearConflicts = true) {
-    if (opId) {
-      const key = opSettlementKey(proposalId, opId);
-      setSettledProposals((prev) => (prev.opKeys.includes(key) ? prev : { ...prev, opKeys: [...prev.opKeys, key] }));
-      if (clearConflicts) {
-        setProposalConflicts((prev) => prev.filter((c) => c.opId !== opId));
-      }
-      return;
-    }
-    setSettledProposals((prev) =>
-      prev.proposalIds.includes(proposalId) ? prev : { ...prev, proposalIds: [...prev.proposalIds, proposalId] },
-    );
-  }
-
-  if (data.pendingProposals !== prevServerProposals) {
-    setPrevServerProposals(data.pendingProposals);
-    setPendingProposals(canEdit ? data.pendingProposals : []);
-  }
   const pendingProposals = useMemo(
     () => (canEdit ? filterSettledProposals(pendingProposalsState, settledSets) : []),
     [canEdit, pendingProposalsState, settledSets],
   );
+
   const [chatConfigured, setChatConfigured] = useState(aiConfigured);
   const [gmailStatus, setGmailStatus] = useState<GmailConnectionState>(initialGmailStatus);
   const [chatLoaded, setChatLoaded] = useState(false);
-  const [prevTripDetailData, setPrevTripDetailData] = useState(data);
-  const [activeAiRun, setActiveAiRun] = useState<ActiveAiRunDTO | null>(() => (canEdit ? data.activeAiRun : null));
-  if (data !== prevTripDetailData) {
-    setPrevTripDetailData(data);
-    setActiveAiRun(canEdit ? data.activeAiRun : null);
-  }
+  const [activeAiRun, setActiveAiRun] = useSynced<ActiveAiRunDTO | null, TripDetailDTO>(data, (d) =>
+    canEdit ? d.activeAiRun : null,
+  );
   const [proposalBusy, setProposalBusy] = useState(false);
   const [proposalConflicts, setProposalConflicts] = useState<ApplyProposalConflict[]>([]);
   const [chatContext, setChatContext] = useState<AiChatContext | null>(null);
@@ -354,24 +293,31 @@ export function TripPage({
   if (prevWatchedRun !== activeAiRun) {
     const endedWhileClosed = prevWatchedRun !== null && activeAiRun === null && !effectiveChatOpen;
     setPrevWatchedRun(activeAiRun);
-    if (endedWhileClosed) {
-      setChatLoaded(false);
-    }
+    if (endedWhileClosed) setChatLoaded(false);
   }
   const effectiveChatOpenRef = useRef(effectiveChatOpen);
   useEffect(() => {
     effectiveChatOpenRef.current = effectiveChatOpen;
   }, [effectiveChatOpen]);
-  const chatLoading = effectiveChatOpen && !chatLoaded;
 
-  // Defer GET /api/trips/[tripId]/chat until the AI chat dock is actually opened.
+  function markProposalSettled(proposalId: string, opId?: string, clearConflicts = true) {
+    if (opId) {
+      const key = opSettlementKey(proposalId, opId);
+      setSettledProposals((prev) => (prev.opKeys.includes(key) ? prev : { ...prev, opKeys: [...prev.opKeys, key] }));
+      if (clearConflicts) setProposalConflicts((prev) => prev.filter((c) => c.opId !== opId));
+      return;
+    }
+    setSettledProposals((prev) =>
+      prev.proposalIds.includes(proposalId) ? prev : { ...prev, proposalIds: [...prev.proposalIds, proposalId] },
+    );
+  }
+
   useEffect(() => {
     if (!canEdit || !effectiveChatOpen) return;
     let cancelled = false;
     void api<TripChatStateDTO>("GET", `/api/trips/${trip.id}/chat`).then((res) => {
       if (cancelled) return;
       setChatLoaded(true);
-      // Gracefully tolerate 404/network before backend chat routes are mounted or when offline.
       if (!res.ok) return;
       setChatMessages(res.data.messages);
       setPendingProposals(filterSettledProposals(res.data.pendingProposals, settledSetsRef.current));
@@ -382,9 +328,8 @@ export function TripPage({
     return () => {
       cancelled = true;
     };
-  }, [canEdit, trip.id, effectiveChatOpen]);
+  }, [canEdit, trip.id, effectiveChatOpen, setActiveAiRun, setPendingProposals]);
 
-  // CHAT-9: when a background run completes while the dock is closed, show a calm completion toast.
   useEffect(() => {
     const prev = prevActiveRunRef.current;
     prevActiveRunRef.current = activeAiRun;
@@ -413,32 +358,12 @@ export function TripPage({
     }
   }, [activeAiRun, effectiveChatOpen, pendingProposals, toast]);
 
-  // GMAIL-3: show brief feedback toast after returning from Gmail OAuth and clean the query param.
-  const handledGmailBannerRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!initialGmailBanner || handledGmailBannerRef.current === initialGmailBanner) return;
-    handledGmailBannerRef.current = initialGmailBanner;
-    if (initialGmailBanner === "connected") {
-      toast({ message: "Gmail connected. Ready to scan bookings.", quiet: true });
-    } else if (initialGmailBanner === "cancelled") {
-      toast({ message: "Gmail connection was cancelled.", quiet: true });
-    } else if (initialGmailBanner === "error") {
-      toast({ message: "Couldn’t connect Gmail. Try again from Settings.", quiet: true });
-    }
-    const url = new URL(window.location.href);
-    if (url.searchParams.has("gmail")) {
-      url.searchParams.delete("gmail");
-      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-    }
-  }, [initialGmailBanner, toast]);
+  useGmailBannerToast(initialGmailBanner, toast);
 
   function setChatState(next: boolean) {
     if (!canEdit) return;
     setChatOpen(next);
-    const url = new URL(window.location.href);
-    if (next) url.searchParams.set("chat", "1");
-    else url.searchParams.delete("chat");
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    updateUrlParams((p) => (next ? p.set("chat", "1") : p.delete("chat")));
   }
 
   const [routedDriveMinutes, setRoutedDriveMinutes] = useState<Map<string, number>>(() => new Map());
@@ -465,16 +390,8 @@ export function TripPage({
     [trip, items, routedDriveMinutes],
   );
   const itemById = useMemo(() => new Map<string, PlanItemDTO>(items.map((item) => [item.id, item])), [items]);
-
-  const itemDateById = useMemo(
-    () => new Map<string, string | null>(items.map((item) => [item.id, item.timelineDate])),
-    [items],
-  );
-
-  const liveItemVersions = useMemo(
-    () => new Map<string, number>(items.map((item) => [item.id, item.version])),
-    [items],
-  );
+  const itemDateById = useMemo(() => new Map<string, string | null>(items.map((i) => [i.id, i.timelineDate])), [items]);
+  const liveItemVersions = useMemo(() => new Map<string, number>(items.map((i) => [i.id, i.version])), [items]);
 
   const proposalView = useMemo(
     () =>
@@ -496,9 +413,7 @@ export function TripPage({
   const undatedFlights = items.filter((i) => !i.timelineDate && i.flightDetails);
   const [picked, setDay] = useState<string>(initialDay ?? "all");
   const [view, setView] = useState<TripView>(initialView);
-  // Browser Back from a phone event returns to this page without consuming the in-memory marker.
   useEffect(() => clearEventReturn(), []);
-  // A day can vanish after a refresh (its last out-of-range event moved); fall back to Whole trip.
   const day = picked === "all" || days.includes(picked) ? picked : "all";
   const all = day === "all";
   const dayRef = useRef(day);
@@ -511,22 +426,27 @@ export function TripPage({
     chatOpenRef.current = effectiveChatOpen;
   }, [day, view, effectiveChatOpen]);
 
-  // Stop numbers run across the whole trip; a day tab shows the same numbers (TRIP-2).
   const allStops = useMemo(() => tripStops(trip, byDate, liveDays), [trip, byDate, liveDays]);
-  const stops = useMemo(() => {
-    if (all) return allStops;
-    const dayStops = allStops.filter((s) => s.day === day);
-    return withDayStayAnchor(dayStops, day, items, lodgingByNight, allStops);
-  }, [all, allStops, day, items, lodgingByNight]);
+  const stops = useMemo(
+    () =>
+      all
+        ? allStops
+        : withDayStayAnchor(
+            allStops.filter((s) => s.day === day),
+            day,
+            items,
+            lodgingByNight,
+            allStops,
+          ),
+    [all, allStops, day, items, lodgingByNight],
+  );
   const numbers = new Map(allStops.map((s) => [s.id, { n: s.n, need: s.need }]));
   const toBook = items.filter((i) => i.bookingStatus === "needs_booking");
   const overdueCount = toBook.filter((i) => i.bookingDueState === "overdue").length;
 
   const [menuFor, setMenuFor] = useState<string | null>(null);
-  // Deleted this visit and still restorable, so Undo stays reachable after the toast closes.
   const [recentlyDeleted, setRecentlyDeleted] = useState<PlanItemDTO[]>([]);
 
-  // Animate the timeline in from the side of the newly chosen tab (later days from the right).
   const mainRef = useRef<HTMLDivElement>(null);
   const shownDay = useRef(day);
   useLayoutEffect(() => {
@@ -539,29 +459,20 @@ export function TripPage({
 
   function selectDay(d: string, focus: boolean) {
     setDay(d);
-    const url = new URL(window.location.href);
-    if (d === "all") url.searchParams.delete("day");
-    else url.searchParams.set("day", d);
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-    if (focus) requestAnimationFrame(() => document.getElementById(`tab-${d}`)?.focus());
+    updateUrlParams((p) => (d === "all" ? p.delete("day") : p.set("day", d)));
+    if (focus) focusById(`tab-${d}`);
   }
 
   function selectView(next: TripView) {
     setView(next);
-    const url = new URL(window.location.href);
-    if (next === "itinerary") url.searchParams.delete("view");
-    else url.searchParams.set("view", next);
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    updateUrlParams((p) => (next === "itinerary" ? p.delete("view") : p.set("view", next)));
   }
 
-  // Linked highlight: hovering or focusing a row, a stop line or a pin lights all three (MAP-5). The same events,
-  // on a row, a stop line, a day heading, a day label in the stop list or a day tab, point the map at that stop or day.
   const root = useRef<HTMLDivElement>(null);
   const [mapFocus] = useState(createMapFocus);
   useEffect(() => {
     const el = root.current;
     if (!el) return;
-    // A marker for several stops at nearly one place also lights for each of them (data-hl-also).
     const set = (id: string, on: boolean) =>
       el
         .querySelectorAll(`[data-hl="${CSS.escape(id)}"], [data-hl-also~="${CSS.escape(id)}"]`)
@@ -582,7 +493,6 @@ export function TripPage({
   const rowOf = (id: string) =>
     root.current?.querySelector<HTMLElement>(`[data-timeline] [data-hl="${CSS.escape(id)}"]`) ?? null;
 
-  // What a refresh brought that this tab didn't do itself: light those rows and stop lines for a moment, and say what changed.
   const loaded = useRef(data);
   useEffect(() => {
     const before = loaded.current;
@@ -603,7 +513,6 @@ export function TripPage({
     };
   }, [data, toast]);
 
-  // After a delete, focus goes to the next event's menu, else the day's add row (TRIP-8).
   function nextFocusAfter(id: string): string {
     const row = rowOf(id);
     const menus = Array.from(row?.parentElement?.querySelectorAll<HTMLElement>("[data-menu]") ?? []);
@@ -614,54 +523,35 @@ export function TripPage({
     return add ? `[data-add-day="${add.dataset.addDay}"]` : "#trip-title";
   }
 
-  // Focus a restored event's menu button on the exact render that brings it back (avoiding a blind timeout race).
   const pendingRestoreFocusRef = useRef<string | null>(null);
   useEffect(() => {
     const id = pendingRestoreFocusRef.current;
     if (!id || !items.some((item) => item.id === id)) return;
     pendingRestoreFocusRef.current = null;
-    const frame = requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>(`[data-menu="${CSS.escape(id)}"]`)?.focus();
-    });
+    const frame = requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`[data-menu="${CSS.escape(id)}"]`)?.focus(),
+    );
     return () => cancelAnimationFrame(frame);
   }, [items]);
 
   async function restoreEvent(item: PlanItemDTO) {
-    const optimisticRestored: PlanItemDTO = { ...item, version: item.version + 1 };
-    setOptimistic((prev) => {
-      const nextDeletes = { ...prev.deletes };
-      delete nextDeletes[item.id];
-      return {
-        deletes: nextDeletes,
-        upserts: {
-          ...prev.upserts,
-          [item.id]: {
-            item: optimisticRestored,
-            minVersion: optimisticRestored.version,
-            created: true,
-            inFlight: true,
-          },
-        },
-      };
-    });
+    setOptimistic((prev) =>
+      upsertOptimistic(
+        prev,
+        { ...item, version: item.version + 1 },
+        { minVersion: item.version + 1, created: true, inFlight: true },
+      ),
+    );
     setRecentlyDeleted((l) => l.filter((x) => x.id !== item.id));
 
     const back = await api<PlanItemDTO>("POST", `/api/trips/${trip.id}/items/${item.id}/restore`);
     if (!back.ok) {
-      setOptimistic((prev) => {
-        const nextUpserts = { ...prev.upserts };
-        delete nextUpserts[item.id];
-        return { ...prev, upserts: nextUpserts };
-      });
-      if (back.status !== 410) {
-        setRecentlyDeleted((l) => [item, ...l.filter((x) => x.id !== item.id)].slice(0, 10));
-      }
-      toast({ message: back.status === 410 ? `"${item.title}" can no longer be restored.` : back.message });
-      return;
+      setOptimistic((prev) => dropOptimisticUpsert(prev, item.id));
+      if (back.status !== 410) setRecentlyDeleted((l) => [item, ...l.filter((x) => x.id !== item.id)].slice(0, 10));
+      return toast({ message: back.status === 410 ? `"${item.title}" can no longer be restored.` : back.message });
     }
-    applySavedItem(back.data, true);
+    commitTripChange(back.data, true);
     pendingRestoreFocusRef.current = item.id;
-    // Drop the pending focus if the person clicks or tabs away, or if refresh never returns the item.
     const cancel = () => {
       if (pendingRestoreFocusRef.current === item.id) pendingRestoreFocusRef.current = null;
       window.removeEventListener("pointerdown", cancel, true);
@@ -670,69 +560,41 @@ export function TripPage({
     window.addEventListener("pointerdown", cancel, { capture: true, once: true });
     window.addEventListener("keydown", cancel, { capture: true, once: true });
     setTimeout(cancel, 5000);
-    markOwnWrite();
-    router.refresh();
     toast({ message: "Event restored." });
   }
 
   async function deleteEvent(item: PlanItemDTO) {
     setMenuFor(null);
     const after = nextFocusAfter(item.id);
-    setOptimistic((prev) => {
-      const nextUpserts = { ...prev.upserts };
-      delete nextUpserts[item.id];
-      return {
-        deletes: { ...prev.deletes, [item.id]: { version: item.version, inFlight: true } },
-        upserts: nextUpserts,
-      };
-    });
+    setOptimistic((prev) => setOptimisticDelete(prev, item.id, { version: item.version, inFlight: true }));
     setRecentlyDeleted((l) => [item, ...l.filter((x) => x.id !== item.id)].slice(0, 10));
 
     const r = await api<void>("DELETE", `/api/trips/${trip.id}/items/${item.id}`, { expectedVersion: item.version });
     if (!r.ok) {
-      setOptimistic((prev) => {
-        const nextDeletes = { ...prev.deletes };
-        delete nextDeletes[item.id];
-        return { ...prev, deletes: nextDeletes };
-      });
+      setOptimistic((prev) => setOptimisticDelete(prev, item.id, null));
       setRecentlyDeleted((l) => l.filter((x) => x.id !== item.id));
-      toast({ message: r.message });
-      return;
+      return toast({ message: r.message });
     }
-    setOptimistic((prev) => {
-      const cur = prev.deletes[item.id];
-      if (!cur) return prev;
-      return { ...prev, deletes: { ...prev.deletes, [item.id]: { ...cur, inFlight: false } } };
-    });
-    markOwnWrite();
-    router.refresh();
+    setOptimistic((prev) => setOptimisticDelete(prev, item.id, { version: item.version, inFlight: false }));
+    commitTripChange();
     toast({ message: "Event deleted.", actionLabel: "Undo", afterFocus: after, onAction: () => restoreEvent(item) });
   }
 
-  // IMPORT-7 / CHAT-5: events the person has checked lose the AI draft tag; one at a time, or every draft at once, with Undo.
   const drafts = items.filter(isAiDraft);
   const [reviewing, setReviewing] = useState(false);
   async function review(list: PlanItemDTO[], reviewed: boolean): Promise<PlanItemDTO[] | null> {
     const optimisticAt = reviewed ? "1970-01-01T00:00:00.000Z" : null;
     setOptimistic((prev) => {
-      const nextUpserts = { ...prev.upserts };
+      let next = prev;
       for (const item of list) {
-        const willChange = (item.reviewedAt !== null) !== reviewed;
-        const nextItem: PlanItemDTO = {
-          ...item,
-          reviewedAt: optimisticAt,
-          version: willChange ? item.version + 1 : item.version,
-        };
-        const existingUpsert = prev.upserts[item.id];
-        nextUpserts[item.id] = {
-          item: nextItem,
-          minVersion: nextItem.version,
-          created: Boolean(existingUpsert?.created),
-          inFlight: true,
-          rollbackTo: existingUpsert,
-        };
+        const ver = (item.reviewedAt !== null) !== reviewed ? item.version + 1 : item.version;
+        next = upsertOptimistic(
+          next,
+          { ...item, reviewedAt: optimisticAt, version: ver },
+          { minVersion: ver, inFlight: true, rollbackTo: prev.upserts[item.id] },
+        );
       }
-      return { ...prev, upserts: nextUpserts };
+      return next;
     });
 
     const r = await sendReview(trip.id, list, reviewed);
@@ -744,22 +606,15 @@ export function TripPage({
       return null;
     }
     setOptimistic((prev) => {
-      const nextUpserts = { ...prev.upserts };
-      for (const saved of r.data) {
-        nextUpserts[saved.id] = {
-          item: saved,
-          minVersion: saved.version,
-          created: Boolean(prev.upserts[saved.id]?.created),
-          inFlight: false,
-        };
-      }
-      return { ...prev, upserts: nextUpserts };
+      let next = prev;
+      for (const saved of r.data) next = upsertOptimistic(next, saved, { clearDelete: false });
+      return next;
     });
     r.data.forEach((saved) => panels.acceptSaved(saved));
-    markOwnWrite();
-    router.refresh();
+    commitTripChange();
     return r.data;
   }
+
   async function reviewEvents(list: PlanItemDTO[], afterFocus?: string) {
     setMenuFor(null);
     setReviewing(true);
@@ -784,16 +639,10 @@ export function TripPage({
     const r = await api<PlanItemDTO>("POST", `/api/trips/${trip.id}/items/${item.id}/duplicate`, {
       expectedVersion: item.version,
     });
-    if (!r.ok) {
-      toast({ message: r.message });
-      return;
-    }
+    if (!r.ok) return toast({ message: r.message });
     applySavedItem(r.data, true);
-    // From the event view, the copy opens there, ready to change; from a row, focus stays on its menu. The address
-    // changes before the refresh starts, so the refresh doesn't undo it.
     if (fromPanel) panels.go(r.data, true);
-    markOwnWrite();
-    router.refresh();
+    commitTripChange();
     if (fromPanel) toast({ message: "Event duplicated. You're looking at the copy.", quiet: true });
     else {
       toast({ message: "Event duplicated." });
@@ -801,12 +650,10 @@ export function TripPage({
     }
   }
 
-  // A new price defaults to the trip budget's currency first, then the last priced item, then the owner's latest.
   const lastPriced = [...items].filter((i) => i.plannedPrice).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))[0];
   const defaultCurrency =
     trip.budget?.currency ?? lastPriced?.plannedPrice?.currency ?? data.recentCurrencies[0] ?? "USD";
 
-  // Events in the order the current tab shows them, for the panel's Previous and Next.
   const shown =
     view === "bookings"
       ? [...toBook].sort((a, b) => (a.bookingDueDate ?? "9999").localeCompare(b.bookingDueDate ?? "9999"))
@@ -817,6 +664,7 @@ export function TripPage({
           }),
           ...(all ? [...undatedFlights, ...undated] : []),
         ];
+
   const panels = useTripPanels({
     tripId: trip.id,
     items,
@@ -837,7 +685,6 @@ export function TripPage({
     },
   });
 
-  // Sync client-only day, view, and AI dock state if browser history moves outside side-panel transitions.
   useEffect(() => {
     const onPopState = () => {
       if (skipNextNavPopRef.current) {
@@ -854,309 +701,176 @@ export function TripPage({
     return () => window.removeEventListener("popstate", onPopState);
   }, [canEdit]);
 
-  // Move focus cleanly after a proposal card/overlay/bar disappears so keyboard focus never drops to body.
   function focusAfterProposalAction(affectedItemId?: string, fallbackSelector?: string) {
-    requestAnimationFrame(() => {
+    focusSoon(() => {
       const scope = root.current;
-      if (!scope) return;
-      const nextAction = scope.querySelector<HTMLElement>(
-        "[data-proposed-apply]:not([disabled]), [data-proposed-dismiss]:not([disabled]), [data-trip-proposal-banner] button:not([disabled])",
+      if (!scope) return null;
+      return (
+        scope.querySelector<HTMLElement>(
+          "[data-proposed-apply]:not([disabled]), [data-proposed-dismiss]:not([disabled]), [data-trip-proposal-banner] button:not([disabled])",
+        ) ??
+        scope.querySelector<HTMLElement>("[data-proposal-bar]") ??
+        (affectedItemId
+          ? scope.querySelector<HTMLElement>(
+              `[data-timeline] [data-hl="${CSS.escape(affectedItemId)}"] [data-details], [data-timeline] [data-hl="${CSS.escape(affectedItemId)}"] button`,
+            )
+          : null) ??
+        (fallbackSelector ? scope.querySelector<HTMLElement>(fallbackSelector) : null) ??
+        scope.querySelector<HTMLElement>("#trip-title")
       );
-      if (nextAction) {
-        nextAction.focus();
-        return;
-      }
-      const bar = scope.querySelector<HTMLElement>("[data-proposal-bar]");
-      if (bar) {
-        bar.focus();
-        return;
-      }
-      if (affectedItemId) {
-        const rowBtn = scope.querySelector<HTMLElement>(
-          `[data-timeline] [data-hl="${CSS.escape(affectedItemId)}"] [data-details], [data-timeline] [data-hl="${CSS.escape(affectedItemId)}"] button`,
-        );
-        if (rowBtn) {
-          rowBtn.focus();
-          return;
-        }
-      }
-      if (fallbackSelector) {
-        const fallback = scope.querySelector<HTMLElement>(fallbackSelector);
-        if (fallback) {
-          fallback.focus();
-          return;
-        }
-      }
-      scope.querySelector<HTMLElement>("#trip-title")?.focus();
     });
   }
 
-  // CHAT-4: Apply a single proposed op (optionally with an inline user override) or an entire proposal.
-  async function applyProposal(
+  function settleProposalResult(
+    proposal: TripProposalDTO,
+    scopedOpIds?: string[],
+    conflicts: ApplyProposalConflict[] = [],
+  ) {
+    setPendingProposals((prev) => mergeProposalList(prev, proposal));
+    if (proposal.status !== "pending") markProposalSettled(proposal.id);
+    else if (scopedOpIds) {
+      for (const id of scopedOpIds) {
+        if (!conflicts.some((c) => c.opId === id)) markProposalSettled(proposal.id, id, false);
+      }
+    }
+  }
+
+  const updateConflicts = (conflicts: ApplyProposalConflict[], clearSet: Set<string> | null) =>
+    setProposalConflicts((prev) =>
+      clearSet ? [...prev.filter((c) => !clearSet.has(c.opId)), ...conflicts] : conflicts,
+    );
+
+  const postProposal = (proposalId: string, action: "apply" | "dismiss", body: Record<string, unknown>) =>
+    api<ApplyProposalResponse | DismissProposalResponse>(
+      "POST",
+      `/api/trips/${trip.id}/proposals/${proposalId}/${action}`,
+      body,
+    );
+
+  async function handleProposalOp(
+    action: "apply" | "dismiss",
     proposalId: string,
     opId?: string,
     override?: ApplyProposalOverride,
   ): Promise<string | null> {
     const targetOp = opId ? pendingProposals.find((p) => p.id === proposalId)?.ops.find((o) => o.opId === opId) : null;
-    const isDelete = targetOp?.kind === "delete_item";
-    const targetItemId = targetOp?.kind === "update_item" ? targetOp.itemId : undefined;
+    const isDelete = action === "apply" && targetOp?.kind === "delete_item";
+    const targetItemId =
+      targetOp && (targetOp.kind === "update_item" || targetOp.kind === "delete_item") ? targetOp.itemId : undefined;
     const afterDeleteSelector = isDelete ? nextFocusAfter(targetOp.itemId) : undefined;
     setProposalBusy(true);
-    const res = await api<ApplyProposalResponse>(
-      "POST",
-      `/api/trips/${trip.id}/proposals/${proposalId}/apply`,
-      opId ? { opId, ...(override ? { override } : {}) } : {},
+    const res = await postProposal(
+      proposalId,
+      action,
+      opId ? { opId, ...(action === "apply" && override ? { override } : {}) } : {},
     );
     setProposalBusy(false);
     if (!res.ok) {
       if (!override) toast({ message: res.message });
       return res.message;
     }
-    setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
-    if (res.data.proposal.status !== "pending") {
-      markProposalSettled(proposalId);
-    } else if (opId && !res.data.conflicts.some((c) => c.opId === opId)) {
-      markProposalSettled(proposalId, opId, false);
-    }
-    if (res.data.conflicts.length > 0) {
-      setProposalConflicts((prev) => {
-        const nextIds = new Set(res.data.conflicts.map((c) => c.opId));
-        return [...prev.filter((c) => !nextIds.has(c.opId)), ...res.data.conflicts];
-      });
-      if (override) {
-        return res.data.conflicts[0]!.message;
-      }
-    } else if (opId) {
-      setProposalConflicts((prev) => prev.filter((c) => c.opId !== opId));
-    }
-    if (res.data.appliedItemIds.length > 0 || res.data.conflicts.length === 0) {
+    if (action === "dismiss") {
+      setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
+      markProposalSettled(proposalId, opId);
+      if (!opId) updateConflicts([], new Set(res.data.proposal.ops.map((o) => o.opId)));
       markOwnWrite();
-      router.refresh();
+      toast({ message: opId ? "Proposal dismissed." : "Proposal discarded.", quiet: true });
+      focusAfterProposalAction(targetItemId);
+      return null;
+    }
+    const { proposal, conflicts, appliedItemIds } = res.data as ApplyProposalResponse;
+    settleProposalResult(proposal, opId ? [opId] : undefined, conflicts);
+    if (conflicts.length > 0) {
+      updateConflicts(conflicts, new Set(conflicts.map((c) => c.opId)));
+      if (override) return conflicts[0]!.message;
+    } else if (opId) updateConflicts([], new Set([opId]));
+    if (appliedItemIds.length > 0 || conflicts.length === 0) {
+      commitTripChange();
       toast({
         message:
-          res.data.conflicts.length > 0
-            ? `Applied available changes (${res.data.conflicts.length} conflicted with manual edits).`
+          conflicts.length > 0
+            ? `Applied available changes (${conflicts.length} conflicted with manual edits).`
             : opId
               ? "Proposed change applied."
               : "Proposed changes applied.",
         quiet: true,
       });
     }
-    focusAfterProposalAction(isDelete ? undefined : (targetItemId ?? res.data.appliedItemIds[0]), afterDeleteSelector);
+    focusAfterProposalAction(isDelete ? undefined : (targetItemId ?? appliedItemIds[0]), afterDeleteSelector);
     return null;
   }
+  const applyProposal = (pid: string, oid?: string, ov?: ApplyProposalOverride) =>
+    handleProposalOp("apply", pid, oid, ov);
+  const dismissProposal = (pid: string, oid?: string) => handleProposalOp("dismiss", pid, oid);
 
-  // CHAT-4: Dismiss a single proposed op or discard an entire proposal.
-  async function dismissProposal(proposalId: string, opId?: string) {
-    const targetOp = opId ? pendingProposals.find((p) => p.id === proposalId)?.ops.find((o) => o.opId === opId) : null;
-    const targetItemId =
-      targetOp && (targetOp.kind === "update_item" || targetOp.kind === "delete_item") ? targetOp.itemId : undefined;
+  const pendingProposalRequests = (skipOwnerOnly = false) =>
+    pendingProposals
+      .filter((p) => p.status === "pending" && p.ops.some((o) => o.status === "pending"))
+      .map((prop) => {
+        if (
+          !skipOwnerOnly ||
+          canManage ||
+          !prop.ops.some((o) => o.status === "pending" && o.kind === "set_trip_details")
+        )
+          return { proposalId: prop.id };
+        const opIds = prop.ops
+          .filter((o) => o.status === "pending" && o.kind !== "set_trip_details")
+          .map((o) => o.opId);
+        return opIds.length === 0 ? null : { proposalId: prop.id, opIds };
+      })
+      .filter((r): r is { proposalId: string; opIds?: string[] } => r !== null);
+
+  async function runBatchProposal(
+    action: "apply" | "dismiss",
+    requests: Array<{ proposalId: string; opIds?: string[] }>,
+    scopedOpIds: Set<string> | null,
+    options: { refresh?: boolean; partialConflictMsg?: (n: number) => string; successMsg: string },
+  ) {
+    if (requests.length === 0) return;
     setProposalBusy(true);
-    const res = await api<DismissProposalResponse>(
-      "POST",
-      `/api/trips/${trip.id}/proposals/${proposalId}/dismiss`,
-      opId ? { opId } : {},
-    );
-    setProposalBusy(false);
-    if (!res.ok) {
-      toast({ message: res.message });
-      return;
-    }
-    setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
-    markProposalSettled(proposalId, opId);
-    if (!opId) {
-      const opIds = new Set(res.data.proposal.ops.map((o) => o.opId));
-      setProposalConflicts((prev) => prev.filter((c) => !opIds.has(c.opId)));
-    }
-    markOwnWrite();
-    toast({ message: opId ? "Proposal dismissed." : "Proposal discarded.", quiet: true });
-    focusAfterProposalAction(targetItemId);
-  }
-
-  async function applyAllProposals() {
-    const active = pendingProposals.filter((p) => p.status === "pending" && p.ops.some((o) => o.status === "pending"));
-    if (active.length === 0) return;
-    setProposalBusy(true);
-    const allConflicts: ApplyProposalConflict[] = [];
-    let appliedAny = false;
-    let errorMessage: string | null = null;
-
-    for (const prop of active) {
-      const hasOwnerOnly = !canManage && prop.ops.some((o) => o.status === "pending" && o.kind === "set_trip_details");
-      const editableOpIds = hasOwnerOnly
-        ? prop.ops.filter((o) => o.status === "pending" && o.kind !== "set_trip_details").map((o) => o.opId)
-        : null;
-      if (editableOpIds && editableOpIds.length === 0) continue;
-
-      const res = await api<ApplyProposalResponse>(
-        "POST",
-        `/api/trips/${trip.id}/proposals/${prop.id}/apply`,
-        editableOpIds ? { opIds: editableOpIds } : {},
-      );
+    const conflicts: ApplyProposalConflict[] = [];
+    let [succeededAny, errorMessage] = [false, null as string | null];
+    for (const { proposalId, opIds } of requests) {
+      const res = await postProposal(proposalId, action, opIds ? { opIds } : {});
       if (!res.ok) {
         errorMessage = res.message;
         continue;
       }
-      setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
-      if (res.data.proposal.status !== "pending") {
-        markProposalSettled(prop.id);
-      } else if (editableOpIds) {
-        for (const id of editableOpIds) {
-          if (!res.data.conflicts.some((c) => c.opId === id)) markProposalSettled(prop.id, id, false);
-        }
-      }
-      if (res.data.conflicts.length > 0) allConflicts.push(...res.data.conflicts);
-      if (res.data.appliedItemIds.length > 0 || res.data.conflicts.length === 0) appliedAny = true;
-    }
-
-    setProposalBusy(false);
-    setProposalConflicts(allConflicts);
-    if (appliedAny) {
-      markOwnWrite();
-      router.refresh();
-    }
-    if (errorMessage) {
-      toast({ message: errorMessage });
-    } else if (allConflicts.length > 0) {
-      toast({
-        message: appliedAny
-          ? `Applied available changes; ${allConflicts.length} had conflicts.`
-          : "Proposed changes conflicted with manual edits.",
-      });
-    } else if (appliedAny) {
-      toast({ message: "All proposed changes applied.", quiet: true });
-    }
-    focusAfterProposalAction();
-  }
-
-  /** CHAT-11: Apply all applicable ops in one overview group atomically per proposal using `{ opIds }`. */
-  async function applyProposalGroup(group: ProposalOverviewGroup) {
-    if (group.applicableItems.length === 0) return;
-    const byProposal = new Map<string, string[]>();
-    for (const item of group.applicableItems) {
-      const list = byProposal.get(item.proposalId);
-      if (list) list.push(item.opId);
-      else byProposal.set(item.proposalId, [item.opId]);
-    }
-    const groupOpIds = new Set(group.applicableItems.map((i) => i.opId));
-
-    setProposalBusy(true);
-    const groupConflicts: ApplyProposalConflict[] = [];
-    let appliedAny = false;
-    let errorMessage: string | null = null;
-
-    for (const [proposalId, opIds] of byProposal) {
-      const res = await api<ApplyProposalResponse>("POST", `/api/trips/${trip.id}/proposals/${proposalId}/apply`, {
-        opIds,
-      });
-      if (!res.ok) {
-        errorMessage = res.message;
-        continue;
-      }
-      setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
-      if (res.data.proposal.status !== "pending") {
-        markProposalSettled(proposalId);
+      if (action === "apply") {
+        const d = res.data as ApplyProposalResponse;
+        settleProposalResult(d.proposal, opIds, d.conflicts);
+        if (d.conflicts.length > 0) conflicts.push(...d.conflicts);
+        if (d.appliedItemIds.length > 0 || d.conflicts.length === 0) succeededAny = true;
       } else {
-        for (const id of opIds) {
-          if (!res.data.conflicts.some((c) => c.opId === id)) markProposalSettled(proposalId, id, false);
-        }
+        succeededAny = true;
+        settleProposalResult(res.data.proposal, opIds);
       }
-      if (res.data.conflicts.length > 0) groupConflicts.push(...res.data.conflicts);
-      if (res.data.appliedItemIds.length > 0 || res.data.conflicts.length === 0) appliedAny = true;
     }
-
     setProposalBusy(false);
-    setProposalConflicts((prev) => {
-      const remaining = prev.filter((c) => !groupOpIds.has(c.opId));
-      return groupConflicts.length > 0 ? [...remaining, ...groupConflicts] : remaining;
-    });
-    if (appliedAny) {
-      markOwnWrite();
-      router.refresh();
-    }
-    if (errorMessage) {
-      toast({ message: errorMessage });
-    } else if (groupConflicts.length > 0) {
-      toast({
-        message: appliedAny
-          ? `Applied available ${group.shortLabel} changes; ${groupConflicts.length} had conflicts.`
-          : "Proposed changes conflicted with manual edits.",
-      });
-    } else if (appliedAny) {
-      toast({ message: `Applied ${group.shortLabel} changes.`, quiet: true });
+    if (action === "apply") {
+      updateConflicts(conflicts, scopedOpIds);
+      if (succeededAny) commitTripChange();
+      if (errorMessage) toast({ message: errorMessage });
+      else if (conflicts.length > 0) {
+        toast({
+          message: succeededAny
+            ? options.partialConflictMsg!(conflicts.length)
+            : "Proposed changes conflicted with manual edits.",
+        });
+      } else if (succeededAny) toast({ message: options.successMsg, quiet: true });
+    } else {
+      if (!scopedOpIds || succeededAny) updateConflicts([], scopedOpIds);
+      if (succeededAny || !scopedOpIds) commitTripChange(undefined, false, Boolean(succeededAny && options.refresh));
+      toast({ message: errorMessage ?? options.successMsg, quiet: !errorMessage });
     }
     focusAfterProposalAction();
   }
 
-  /** CHAT-11: Dismiss all ops in one overview group atomically per proposal using `{ opIds }`. */
-  async function dismissProposalGroup(group: ProposalOverviewGroup) {
-    if (group.items.length === 0) return;
-    const byProposal = new Map<string, string[]>();
-    for (const item of group.items) {
-      const list = byProposal.get(item.proposalId);
-      if (list) list.push(item.opId);
-      else byProposal.set(item.proposalId, [item.opId]);
-    }
-    const groupOpIds = new Set(group.items.map((i) => i.opId));
-
-    setProposalBusy(true);
-    let dismissedAny = false;
-    let errorMessage: string | null = null;
-    for (const [proposalId, opIds] of byProposal) {
-      const res = await api<DismissProposalResponse>("POST", `/api/trips/${trip.id}/proposals/${proposalId}/dismiss`, {
-        opIds,
-      });
-      if (!res.ok) {
-        errorMessage = res.message;
-        continue;
-      }
-      dismissedAny = true;
-      setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
-      if (res.data.proposal.status !== "pending") {
-        markProposalSettled(proposalId);
-      } else {
-        for (const id of opIds) markProposalSettled(proposalId, id, false);
-      }
-    }
-
-    setProposalBusy(false);
-    if (dismissedAny) {
-      setProposalConflicts((prev) => prev.filter((c) => !groupOpIds.has(c.opId)));
-      markOwnWrite();
-      router.refresh();
-    }
-    toast({ message: errorMessage ?? `Dismissed ${group.shortLabel} proposals.`, quiet: !errorMessage });
-    focusAfterProposalAction();
-  }
-
-  async function discardAllProposals() {
-    const active = pendingProposals.filter((p) => p.status === "pending" && p.ops.some((o) => o.status === "pending"));
-    if (active.length === 0) return;
-    setProposalBusy(true);
-    let errorMessage: string | null = null;
-    for (const prop of active) {
-      const res = await api<DismissProposalResponse>("POST", `/api/trips/${trip.id}/proposals/${prop.id}/dismiss`, {});
-      if (!res.ok) {
-        errorMessage = res.message;
-        continue;
-      }
-      setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
-      markProposalSettled(prop.id);
-    }
-    setProposalBusy(false);
-    setProposalConflicts([]);
-    markOwnWrite();
-    toast({ message: errorMessage ?? "All proposed changes discarded.", quiet: !errorMessage });
-    focusAfterProposalAction();
-  }
-
-  // CHAT-4: Undo a direct-applied AI change (either deleting a newly created item or restoring previous fields).
   async function undoDirectChange(receipt: DirectChangeReceipt): Promise<boolean> {
     const payload = receipt.undoPayload;
     if (!payload) return false;
-
     if (payload.kind === "delete_created") {
-      const live = itemsRef.current.find((candidate) => candidate.id === receipt.itemId);
+      const live = itemsRef.current.find((c) => c.id === receipt.itemId);
       if (live && live.version !== receipt.itemVersion) {
         toast({ message: `"${receipt.title}" was changed manually since the AI added it, so Undo was skipped.` });
         return false;
@@ -1165,29 +879,18 @@ export function TripPage({
         expectedVersion: receipt.itemVersion,
       });
       if (!res.ok) {
-        toast({
-          message: res.status === 409 ? "That event was changed since the AI added it." : res.message,
-        });
+        toast({ message: res.status === 409 ? "That event was changed since the AI added it." : res.message });
         return false;
       }
-      setOptimistic((prev) => {
-        const nextUpserts = { ...prev.upserts };
-        delete nextUpserts[receipt.itemId];
-        return {
-          deletes: {
-            ...prev.deletes,
-            [receipt.itemId]: { version: receipt.itemVersion, inFlight: false },
-          },
-          upserts: nextUpserts,
-        };
-      });
+      setOptimistic((prev) =>
+        setOptimisticDelete(prev, receipt.itemId, { version: receipt.itemVersion, inFlight: false }),
+      );
       markOwnWrite();
       router.refresh();
       toast({ message: `Undid "${receipt.title}".`, quiet: true });
       return true;
     }
 
-    // Restore previous fields via PATCH /api/trips/${tripId}/items/${itemId}/fields.
     const changes: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(payload.before)) {
       if (VALID_ITEM_FIELDS.has(key)) changes[key] = value;
@@ -1195,12 +898,10 @@ export function TripPage({
     const changeKeys = Object.keys(changes);
     if (changeKeys.length === 0) return false;
 
-    let live = itemsRef.current.find((candidate) => candidate.id === receipt.itemId) ?? null;
+    let live = itemsRef.current.find((c) => c.id === receipt.itemId) ?? null;
     if (!live) {
       const detail = await api<TripDetailDTO>("GET", `/api/trips/${trip.id}`);
-      if (detail.ok) {
-        live = detail.data.items.find((candidate) => candidate.id === receipt.itemId) ?? null;
-      }
+      if (detail.ok) live = detail.data.items.find((c) => c.id === receipt.itemId) ?? null;
     }
     if (!live) {
       toast({ message: `"${receipt.title}" is no longer on this trip.` });
@@ -1212,11 +913,7 @@ export function TripPage({
     }
 
     const currentInput = itemInputOf(live) as Record<string, unknown>;
-    const base: Record<string, unknown> = {};
-    for (const key of changeKeys) {
-      base[key] = currentInput[key];
-    }
-
+    const base = Object.fromEntries(changeKeys.map((k) => [k, currentInput[k]]));
     const res = await api<PlanItemDTO>("PATCH", `/api/trips/${trip.id}/items/${receipt.itemId}/fields`, {
       changes,
       base,
@@ -1225,18 +922,13 @@ export function TripPage({
       toast({ message: res.message });
       return false;
     }
-    applySavedItem(res.data);
-    panels.acceptSaved(res.data);
-    markOwnWrite();
-    router.refresh();
+    commitTripChange(res.data);
     toast({ message: `Undid change to "${receipt.title}".`, quiet: true });
     return true;
   }
 
   function handleDirectChange(receipt: DirectChangeReceipt) {
-    markOwnWrite();
-    router.refresh();
-    // When the AI chat dock/sheet is open, the green Applied receipt card with inline Undo is already visible in-thread.
+    commitTripChange();
     if (effectiveChatOpenRef.current) return;
     toast({
       message: receipt.summary,
@@ -1245,98 +937,87 @@ export function TripPage({
     });
   }
 
-  function askAiAboutEvent(item: PlanItemDTO) {
+  const fullDayLabel = (date: string) =>
+    isOutside(trip, date) ? fmtDay(date) : `Day ${dayNumber(trip, date)} · ${fmtDay(date)}`;
+  const dayContextOf = (date: string): AiChatContext => ({ kind: "day", date, label: fullDayLabel(date) });
+
+  function launchAi(context: AiChatContext | null, promptText?: string) {
     if (!canEdit || !chatConfigured) return;
-    const dayLabel = item.timelineDate
-      ? isOutside(trip, item.timelineDate)
-        ? fmtDay(item.timelineDate)
-        : `Day ${dayNumber(trip, item.timelineDate)}`
-      : null;
-    setChatContext({ kind: "event", itemId: item.id, title: item.title, date: item.timelineDate, dayLabel });
     if (!effectiveChatOpen) setChatState(true);
-    setChatFocusRequest((n) => n + 1);
+    if (promptText) {
+      autoPromptSeq.current += 1;
+      setChatContext(null);
+      setAutoPrompt({ id: autoPromptSeq.current, text: promptText, ...(context ? { context } : {}) });
+    } else {
+      setChatContext(context);
+      setChatFocusRequest((n) => n + 1);
+    }
   }
 
-  function askAiAboutDay(date: string) {
-    if (!canEdit || !chatConfigured) return;
-    const label = isOutside(trip, date) ? fmtDay(date) : `Day ${dayNumber(trip, date)} · ${fmtDay(date)}`;
-    setChatContext({ kind: "day", date, label });
-    if (!effectiveChatOpen) setChatState(true);
-    setChatFocusRequest((n) => n + 1);
-  }
+  const askAiAboutEvent = (item: PlanItemDTO) =>
+    launchAi({
+      kind: "event",
+      itemId: item.id,
+      title: item.title,
+      date: item.timelineDate,
+      dayLabel: item.timelineDate
+        ? isOutside(trip, item.timelineDate)
+          ? fmtDay(item.timelineDate)
+          : `Day ${dayNumber(trip, item.timelineDate)}`
+        : null,
+    });
 
   function fillDayWithAi(date: string) {
-    if (!canEdit || !chatConfigured) return;
-    const outsideDay = isOutside(trip, date);
-    const num = dayNumber(trip, date);
-    const label = outsideDay ? fmtDay(date) : `Day ${num} · ${fmtDay(date)}`;
-    const dayPromptTitle = outsideDay ? fmtDay(date) : `Day ${num} (${date})`;
-    autoPromptSeq.current += 1;
-    setChatContext(null);
-    if (!effectiveChatOpen) setChatState(true);
-    setAutoPrompt({
-      id: autoPromptSeq.current,
-      text: `Plan ${dayPromptTitle} around my trip destination, budget, and existing stops.`,
-      context: { kind: "day", date, label },
-    });
+    const title = isOutside(trip, date) ? fmtDay(date) : `Day ${dayNumber(trip, date)} (${date})`;
+    launchAi(dayContextOf(date), `Plan ${title} around my trip destination, budget, and existing stops.`);
+  }
+
+  const askAiToFixWarning = (w: TripSanityWarning) =>
+    launchAi(
+      dayContextOf(w.date),
+      `Please help fix this schedule issue on ${fullDayLabel(w.date)} (${w.date}): ${w.title}. ${w.detail}`,
+    );
+
+  function switchForDate(targetView: TripView, targetDate: string | null, allowUnlisted = true): boolean {
+    let switched = false;
+    if (view !== targetView) {
+      selectView(targetView);
+      switched = true;
+    }
+    if (
+      targetView === "itinerary" &&
+      day !== "all" &&
+      day !== targetDate &&
+      (allowUnlisted || (targetDate && days.includes(targetDate)))
+    ) {
+      selectDay(targetDate ?? "all", false);
+      switched = true;
+    }
+    return switched;
+  }
+
+  function waitForEl(selector: string, onFound: (el: HTMLElement) => void, ready = () => true, attempts = 0) {
+    const el = ready() ? (root.current?.querySelector<HTMLElement>(selector) ?? null) : null;
+    if (el) return onFound(el);
+    if (attempts < 4) requestAnimationFrame(() => waitForEl(selector, onFound, ready, attempts + 1));
   }
 
   function jumpToSanityWarning(warning: TripSanityWarning) {
-    let switchedTab = false;
-    if (view !== "itinerary") {
-      selectView("itinerary");
-      switchedTab = true;
-    }
-    if (day !== "all" && day !== warning.date && days.includes(warning.date)) {
-      selectDay(warning.date, false);
-      switchedTab = true;
-    }
+    const switchedTab = switchForDate("itinerary", warning.date, false);
     const targetItem = warning.itemIds.length > 0 ? (itemById.get(warning.itemIds[0]!) ?? null) : null;
-    const scrollToTarget = (attempts = 0) => {
-      const selector = targetItem
-        ? `[data-timeline] [data-hl="${CSS.escape(targetItem.id)}"]`
-        : `[data-day-section="${CSS.escape(warning.date)}"]`;
-      const el = root.current?.querySelector<HTMLElement>(selector);
-      if (!el) {
-        if (attempts < 4) requestAnimationFrame(() => scrollToTarget(attempts + 1));
-        return;
-      }
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
-      if (targetItem) {
-        panels.openEvent(targetItem, { trigger: `[data-sanity-jump="${warning.id}"]` });
-      }
-    };
-    if (switchedTab) requestAnimationFrame(() => requestAnimationFrame(() => scrollToTarget()));
-    else requestAnimationFrame(() => scrollToTarget());
-  }
-
-  function brainstormIdeasWithAi() {
-    if (!canEdit || !chatConfigured) return;
-    autoPromptSeq.current += 1;
-    setChatContext(null);
-    if (!effectiveChatOpen) setChatState(true);
-    setAutoPrompt({
-      id: autoPromptSeq.current,
-      text: `Brainstorm 4–6 candidate restaurants, sights, or backup activities for ${trip.destination} that fit this trip and save them to my Ideas shortlist.`,
-    });
-  }
-
-  function suggestPrepWithAi() {
-    if (!canEdit || !chatConfigured) return;
-    autoPromptSeq.current += 1;
-    setChatContext(null);
-    if (!effectiveChatOpen) setChatState(true);
-    setAutoPrompt({
-      id: autoPromptSeq.current,
-      text: `Suggest a tailored packing and pre-trip checklist for ${trip.destination} (${trip.startDate} to ${trip.endDate}) based on my itinerary, avoiding items already on my checklist.`,
-    });
+    const selector = targetItem
+      ? `[data-timeline] [data-hl="${CSS.escape(targetItem.id)}"]`
+      : `[data-day-section="${CSS.escape(warning.date)}"]`;
+    scheduleAfterSwitch(switchedTab, () =>
+      waitForEl(selector, (el) => {
+        el.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+        if (targetItem) panels.openEvent(targetItem, { trigger: `[data-sanity-jump="${warning.id}"]` });
+      }),
+    );
   }
 
   function handleIdeaPromoted(item: PlanItemDTO) {
-    applySavedItem(item, true);
-    markOwnWrite();
-    router.refresh();
+    commitTripChange(item, true);
     toast({
       message: `Added "${item.title}" to itinerary.`,
       actionLabel: "Open event",
@@ -1353,58 +1034,26 @@ export function TripPage({
     const res = await api<{ item: PlanItemDTO; deletedIdeaId: string }>(
       "POST",
       `/api/trips/${trip.id}/ideas/${idea.id}/promote`,
-      {
-        localDate: date,
-        localTime: time || null,
-        bookingStatus: "not_required",
-      },
+      { localDate: date, localTime: time || null, bookingStatus: "not_required" },
     );
-    if (!res.ok) {
-      return res.fields[0]?.message ?? res.message;
-    }
+    if (!res.ok) return res.fields[0]?.message ?? res.message;
     setPromotedIdeaIds((prev) => (prev.includes(idea.id) ? prev : [...prev, idea.id]));
     handleIdeaPromoted(res.data.item);
     return null;
   }
 
   function handleQuickAddOptimistic(tempItem: PlanItemDTO) {
-    setOptimistic((prev) => ({
-      ...prev,
-      upserts: {
-        ...prev.upserts,
-        [tempItem.id]: {
-          item: tempItem,
-          minVersion: 0,
-          created: true,
-          inFlight: true,
-        },
-      },
-    }));
+    setOptimistic((prev) =>
+      upsertOptimistic(prev, tempItem, { minVersion: 0, created: true, inFlight: true, clearDelete: false }),
+    );
   }
 
   function handleQuickAddFailed(tempId: string) {
-    setOptimistic((prev) => {
-      if (!(tempId in prev.upserts)) return prev;
-      const nextUpserts = { ...prev.upserts };
-      delete nextUpserts[tempId];
-      return { ...prev, upserts: nextUpserts };
-    });
+    setOptimistic((prev) => dropOptimisticUpsert(prev, tempId));
   }
 
   function handleQuickAddCreated(saved: PlanItemDTO, tempId?: string) {
-    setOptimistic((prev) => {
-      const nextDeletes = { ...prev.deletes };
-      delete nextDeletes[saved.id];
-      const nextUpserts = { ...prev.upserts };
-      if (tempId) delete nextUpserts[tempId];
-      nextUpserts[saved.id] = {
-        item: saved,
-        minVersion: saved.version,
-        created: true,
-        inFlight: false,
-      };
-      return { deletes: nextDeletes, upserts: nextUpserts };
-    });
+    setOptimistic((prev) => upsertOptimistic(prev, saved, { created: true, replaceId: tempId }));
     markOwnWrite();
     router.refresh();
     toast({
@@ -1417,81 +1066,66 @@ export function TripPage({
 
   function resolveSortInstantOptimistic(localDate: string | null, localTime: string | null, itemZone: string | null) {
     if (!localDate || !localTime) return null;
-    const zone = itemZone ?? trip.timeZone;
-    const resolved = resolveLocal(localDate, localTime, zone, null);
+    const resolved = resolveLocal(localDate, localTime, itemZone ?? trip.timeZone, null);
     return resolved.ok ? new Date(resolved.epochMs).toISOString() : null;
+  }
+
+  async function commitTimingUpdate(
+    item: PlanItemDTO,
+    next: WhenFields,
+    optimisticPatch: Partial<PlanItemDTO>,
+    doneMsg: string,
+    undoMsg: string,
+  ) {
+    const start = whenFields(whenDraftOf(item));
+    const optimisticItem: PlanItemDTO = { ...item, ...optimisticPatch, version: item.version + 1 };
+    const prevUpsert = optimistic.upserts[item.id];
+    setOptimistic((prev) =>
+      upsertOptimistic(prev, optimisticItem, {
+        minVersion: optimisticItem.version,
+        inFlight: true,
+        clearDelete: false,
+      }),
+    );
+
+    const res = await saveEventFields(trip.id, item.id, next, start);
+    if (!res.ok) {
+      setOptimistic((prev) => dropOptimisticUpsert(prev, item.id, prevUpsert));
+      return toast({ message: res.message });
+    }
+    commitTripChange(res.item);
+    toast({
+      message: doneMsg,
+      actionLabel: "Undo",
+      onAction: () => {
+        void (async () => {
+          const cur = itemsRef.current.find((x) => x.id === item.id) ?? res.item;
+          const undoRes = await saveEventFields(trip.id, item.id, start, whenFields(whenDraftOf(cur)));
+          if (!undoRes.ok) return toast({ message: undoRes.message });
+          commitTripChange(undoRes.item);
+          toast({ message: undoMsg, quiet: true });
+        })();
+      },
+    });
   }
 
   async function shiftEventTime(item: PlanItemDTO, deltaMinutes: number) {
     if (!canEdit || item.flightDetails || !item.localDate || !item.localTime) return;
     setMenuFor(null);
     const nextTime = shiftLocalTime(item.localTime, deltaMinutes);
-    if (!nextTime) {
-      toast({ message: "Can’t shift past midnight on the same day." });
-      return;
-    }
+    if (!nextTime) return toast({ message: "Can’t shift past midnight on the same day." });
     const start = whenFields(whenDraftOf(item));
-    const next = { ...start, localTime: nextTime, timeDisambiguation: null };
-    const optimisticItem: PlanItemDTO = {
-      ...item,
-      localTime: nextTime,
-      timeDisambiguation: null,
-      sortInstant: resolveSortInstantOptimistic(item.localDate, nextTime, item.timeZone) ?? item.sortInstant,
-      version: item.version + 1,
-    };
-    const prevUpsert = optimistic.upserts[item.id];
-    setOptimistic((prev) => ({
-      ...prev,
-      upserts: {
-        ...prev.upserts,
-        [item.id]: {
-          item: optimisticItem,
-          minVersion: optimisticItem.version,
-          created: Boolean(prevUpsert?.created),
-          inFlight: true,
-        },
+    await commitTimingUpdate(
+      item,
+      { ...start, localTime: nextTime, timeDisambiguation: null },
+      {
+        localTime: nextTime,
+        timeDisambiguation: null,
+        sortInstant: resolveSortInstantOptimistic(item.localDate, nextTime, item.timeZone) ?? item.sortInstant,
       },
-    }));
-
-    const res = await saveEventFields(trip.id, item.id, next, start);
-    if (!res.ok) {
-      setOptimistic((prev) => {
-        const nextUpserts = { ...prev.upserts };
-        if (prevUpsert) nextUpserts[item.id] = prevUpsert;
-        else delete nextUpserts[item.id];
-        return { ...prev, upserts: nextUpserts };
-      });
-      toast({ message: res.message });
-      return;
-    }
-    applySavedItem(res.item);
-    if (panels.item?.id === item.id) panels.acceptSaved(res.item);
-    markOwnWrite();
-    router.refresh();
-    toast({
-      message: `Shifted "${item.title}" to ${nextTime}.`,
-      actionLabel: "Undo",
-      onAction: () => {
-        void (async () => {
-          const cur = itemsRef.current.find((x) => x.id === item.id) ?? res.item;
-          const undoRes = await saveEventFields(
-            trip.id,
-            item.id,
-            whenFields(whenDraftOf(item)),
-            whenFields(whenDraftOf(cur)),
-          );
-          if (!undoRes.ok) {
-            toast({ message: undoRes.message });
-            return;
-          }
-          applySavedItem(undoRes.item);
-          if (panels.item?.id === item.id) panels.acceptSaved(undoRes.item);
-          markOwnWrite();
-          router.refresh();
-          toast({ message: `Restored "${item.title}" to ${item.localTime}.`, quiet: true });
-        })();
-      },
-    });
+      `Shifted "${item.title}" to ${nextTime}.`,
+      `Restored "${item.title}" to ${item.localTime}.`,
+    );
   }
 
   async function moveEventToDay(item: PlanItemDTO, targetDate: string | null) {
@@ -1499,171 +1133,67 @@ export function TripPage({
     setMenuFor(null);
     const start = whenFields(whenDraftOf(item));
     const nextLocalTime = targetDate ? start.localTime : null;
-    const next = {
-      ...start,
-      localDate: targetDate,
-      localTime: nextLocalTime,
-      timeDisambiguation: null,
-    };
-    const optimisticItem: PlanItemDTO = {
-      ...item,
-      localDate: targetDate,
-      timelineDate: targetDate,
-      localTime: nextLocalTime,
-      timeDisambiguation: null,
-      sortInstant: resolveSortInstantOptimistic(targetDate, nextLocalTime, item.timeZone),
-      version: item.version + 1,
-    };
-    const prevUpsert = optimistic.upserts[item.id];
-    setOptimistic((prev) => ({
-      ...prev,
-      upserts: {
-        ...prev.upserts,
-        [item.id]: {
-          item: optimisticItem,
-          minVersion: optimisticItem.version,
-          created: Boolean(prevUpsert?.created),
-          inFlight: true,
-        },
+    await commitTimingUpdate(
+      item,
+      { ...start, localDate: targetDate, localTime: nextLocalTime, timeDisambiguation: null },
+      {
+        localDate: targetDate,
+        timelineDate: targetDate,
+        localTime: nextLocalTime,
+        timeDisambiguation: null,
+        sortInstant: resolveSortInstantOptimistic(targetDate, nextLocalTime, item.timeZone),
       },
-    }));
-
-    const res = await saveEventFields(trip.id, item.id, next, start);
-    if (!res.ok) {
-      setOptimistic((prev) => {
-        const nextUpserts = { ...prev.upserts };
-        if (prevUpsert) nextUpserts[item.id] = prevUpsert;
-        else delete nextUpserts[item.id];
-        return { ...prev, upserts: nextUpserts };
-      });
-      toast({ message: res.message });
-      return;
-    }
-    applySavedItem(res.item);
-    if (panels.item?.id === item.id) panels.acceptSaved(res.item);
-    markOwnWrite();
-    router.refresh();
-    const targetLabel = targetDate ? fmtShort(targetDate) : "Undated";
-    toast({
-      message: `Moved "${item.title}" to ${targetLabel}.`,
-      actionLabel: "Undo",
-      onAction: () => {
-        void (async () => {
-          const cur = itemsRef.current.find((x) => x.id === item.id) ?? res.item;
-          const undoRes = await saveEventFields(
-            trip.id,
-            item.id,
-            whenFields(whenDraftOf(item)),
-            whenFields(whenDraftOf(cur)),
-          );
-          if (!undoRes.ok) {
-            toast({ message: undoRes.message });
-            return;
-          }
-          applySavedItem(undoRes.item);
-          if (panels.item?.id === item.id) panels.acceptSaved(undoRes.item);
-          markOwnWrite();
-          router.refresh();
-          toast({
-            message: `Moved "${item.title}" back to ${item.localDate ? fmtShort(item.localDate) : "Undated"}.`,
-            quiet: true,
-          });
-        })();
-      },
-    });
-  }
-
-  function askAiToFixWarning(warning: TripSanityWarning) {
-    if (!canEdit || !chatConfigured) return;
-    const outsideDay = isOutside(trip, warning.date);
-    const num = dayNumber(trip, warning.date);
-    const label = outsideDay ? fmtDay(warning.date) : `Day ${num} · ${fmtDay(warning.date)}`;
-    autoPromptSeq.current += 1;
-    setChatContext(null);
-    if (!effectiveChatOpen) setChatState(true);
-    setAutoPrompt({
-      id: autoPromptSeq.current,
-      text: `Please help fix this schedule issue on ${label} (${warning.date}): ${warning.title}. ${warning.detail}`,
-      context: { kind: "day", date: warning.date, label },
-    });
-  }
-
-  function handleProposalReceived(proposal: TripProposalDTO) {
-    setPendingProposals((prev) => mergeProposalList(prev, proposal));
-    setProposalConflicts([]);
-  }
-
-  function handleChatCleared() {
-    for (const p of pendingProposals) markProposalSettled(p.id);
-    setChatMessages([]);
-    setPendingProposals([]);
-    setProposalConflicts([]);
+      `Moved "${item.title}" to ${targetDate ? fmtShort(targetDate) : "Undated"}.`,
+      `Moved "${item.title}" back to ${item.localDate ? fmtShort(item.localDate) : "Undated"}.`,
+    );
   }
 
   function navigateToProposalTarget(
     target: { selector: string; date: string | null; view?: TripView; kind?: string },
     focusAction: boolean,
   ) {
-    let switchedTab = false;
-    const targetView: TripView = target.view ?? "itinerary";
-    if (view !== targetView) {
-      selectView(targetView);
-      switchedTab = true;
-    }
-    if (targetView === "itinerary" && target.kind !== "set_trip_details") {
-      if (day !== "all" && target.date !== day) {
-        selectDay(target.date ?? "all", false);
-        switchedTab = true;
-      }
-    }
-
-    const highlightTarget = (attempts = 0) => {
-      const bar = root.current?.querySelector<HTMLElement>("[data-proposal-bar]");
-      if (focusAction && bar?.querySelector("[data-proposal-overview]") && attempts < 4) {
-        requestAnimationFrame(() => highlightTarget(attempts + 1));
-        return;
-      }
-      const el = root.current?.querySelector<HTMLElement>(target.selector);
-      if (!el) {
-        if (attempts < 4) requestAnimationFrame(() => highlightTarget(attempts + 1));
-        return;
-      }
-      if (pulsedElRef.current && pulsedElRef.current !== el) {
-        pulsedElRef.current.removeAttribute("data-proposal-focus");
-      }
-      if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const barIsStickyAbove =
-        Boolean(bar) &&
-        getComputedStyle(bar!).position === "sticky" &&
-        Boolean(bar!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-      if (barIsStickyAbove && bar) {
-        const barHeight = bar.getBoundingClientRect().height;
-        const barClearance = barHeight + 24;
-        const elRect = el.getBoundingClientRect();
-        const idealTop = Math.max(barClearance, (window.innerHeight - elRect.height) / 2);
-        const targetScrollY = Math.max(0, window.scrollY + elRect.top - idealTop);
-        window.scrollTo({ top: targetScrollY, behavior: reduce ? "auto" : "smooth" });
-      } else {
-        el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
-      }
-      el.setAttribute("data-proposal-focus", "true");
-      pulsedElRef.current = el;
-      pulseTimerRef.current = setTimeout(() => {
-        el.removeAttribute("data-proposal-focus");
-        if (pulsedElRef.current === el) pulsedElRef.current = null;
-      }, 1500);
-      if (focusAction) {
-        const actionEl =
-          el.querySelector<HTMLElement>("[data-proposed-apply]:not([disabled]), button:not([disabled])") ?? el;
-        actionEl.focus({ preventScroll: true });
-      }
-    };
-    if (switchedTab) {
-      requestAnimationFrame(() => requestAnimationFrame(() => highlightTarget()));
-    } else {
-      requestAnimationFrame(() => highlightTarget());
-    }
+    const switchedTab = switchForDate(
+      target.view ?? "itinerary",
+      target.kind === "set_trip_details" ? day : target.date,
+      true,
+    );
+    scheduleAfterSwitch(switchedTab, () =>
+      waitForEl(
+        target.selector,
+        (el) => {
+          const bar = root.current?.querySelector<HTMLElement>("[data-proposal-bar]");
+          if (pulsedElRef.current && pulsedElRef.current !== el)
+            pulsedElRef.current.removeAttribute("data-proposal-focus");
+          if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+          const barAbove =
+            bar &&
+            getComputedStyle(bar).position === "sticky" &&
+            Boolean(bar.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+          if (barAbove) {
+            const elRect = el.getBoundingClientRect();
+            const idealTop = Math.max(
+              bar.getBoundingClientRect().height + 24,
+              (window.innerHeight - elRect.height) / 2,
+            );
+            window.scrollTo({ top: Math.max(0, window.scrollY + elRect.top - idealTop), behavior: scrollBehavior() });
+          } else {
+            el.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+          }
+          el.setAttribute("data-proposal-focus", "true");
+          pulsedElRef.current = el;
+          pulseTimerRef.current = setTimeout(() => {
+            el.removeAttribute("data-proposal-focus");
+            if (pulsedElRef.current === el) pulsedElRef.current = null;
+          }, 1500);
+          if (focusAction) {
+            (
+              el.querySelector<HTMLElement>("[data-proposed-apply]:not([disabled]), button:not([disabled])") ?? el
+            ).focus({ preventScroll: true });
+          }
+        },
+        () => !focusAction || !root.current?.querySelector("[data-proposal-bar] [data-proposal-overview]"),
+      ),
+    );
   }
 
   function stepToProposal(nextIndex: number) {
@@ -1680,47 +1210,36 @@ export function TripPage({
     navigateToProposalTarget(item, true);
   }
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
-    };
-  }, []);
+    },
+    [],
+  );
 
   function handleJumpToPlan(closeChat = false) {
-    if (!closeChat && proposalView.orderedTargets.length > 0) {
-      stepToProposal(0);
-      return;
+    if (!closeChat && proposalView.orderedTargets.length > 0) return stepToProposal(0);
+    const nextView = view === "bookings" ? (proposalView.orderedTargets[0]?.view ?? "itinerary") : null;
+    if (closeChat) setChatOpen(false);
+    if (nextView) setView(nextView);
+    if (closeChat || nextView) {
+      updateUrlParams((p) => {
+        if (closeChat) p.delete("chat");
+        if (nextView)
+          if (nextView === "itinerary") p.delete("view");
+          else p.set("view", nextView);
+      });
     }
-    const url = new URL(window.location.href);
-    let urlChanged = false;
-    if (closeChat) {
-      setChatOpen(false);
-      url.searchParams.delete("chat");
-      urlChanged = true;
-    }
-    if (view === "bookings") {
-      const nextView = proposalView.orderedTargets[0]?.view ?? "itinerary";
-      setView(nextView);
-      if (nextView === "itinerary") url.searchParams.delete("view");
-      else url.searchParams.set("view", nextView);
-      urlChanged = true;
-    }
-    if (urlChanged) {
-      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-    }
-    const focusTarget = (attempts = 0) => {
-      const appRoot = document.getElementById("app-root");
-      if (appRoot?.inert && attempts < 4) {
-        requestAnimationFrame(() => focusTarget(attempts + 1));
-        return;
-      }
-      const target = root.current?.querySelector<HTMLElement>("[data-proposal-bar]");
-      if (!target) return;
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
-      target.focus();
-    };
-    requestAnimationFrame(() => focusTarget());
+    requestAnimationFrame(() =>
+      waitForEl(
+        "[data-proposal-bar]",
+        (target) => {
+          target.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
+          target.focus();
+        },
+        () => !document.getElementById("app-root")?.inert,
+      ),
+    );
   }
 
   const ownerOnlyPendingCount = canManage
@@ -1732,12 +1251,6 @@ export function TripPage({
 
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const isWideDesktop = useMediaQuery(WIDE_DESKTOP_QUERY);
-
-  const openPin = (id: string) => {
-    const event = items.find((candidate) => candidate.id === id);
-    if (event) panels.openEvent(event);
-  };
-
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [kbdEventId, setKbdEventId] = useState<string | null>(null);
 
@@ -1746,12 +1259,11 @@ export function TripPage({
   const eventPresentation: "dock" | "panel" = isWideDesktop || (isDesktop && !effectiveChatOpen) ? "dock" : "panel";
   const eventDocked = eventPanelOpen && eventPresentation === "dock";
   const activeEventId = panels.panel?.kind === "event" && panels.panel.open ? panels.panel.id : null;
-  const highlightedEventId = activeEventId ?? kbdEventId;
   const eventModalOpen = eventPanelOpen && !(panels.panel?.kind === "event" && eventDocked);
 
   const onGlobalKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   useEffect(() => {
-    const isEditableElement = (el: HTMLElement | null) =>
+    const isEditable = (el: HTMLElement | null) =>
       Boolean(
         el &&
         (el.tagName === "INPUT" ||
@@ -1766,39 +1278,29 @@ export function TripPage({
     onGlobalKeyRef.current = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
-        // Preserve macOS native Ctrl+K kill-to-end-of-line inside editable controls.
-        if (!e.metaKey && e.ctrlKey && isMac && isEditableElement(target)) return;
+        if (!e.metaKey && e.ctrlKey && isMac && isEditable(target)) return;
         if (!paletteOpen && document.querySelector("[data-modal]:not([data-command-palette])")) return;
         e.preventDefault();
-        setPaletteOpen((open) => !open);
-        return;
+        return setPaletteOpen((open) => !open);
       }
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-      if (e.key !== "j" && e.key !== "k") return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "j" && e.key !== "k")) return;
       if (view !== "itinerary" || paletteOpen || eventModalOpen || shown.length === 0) return;
-
-      if (isEditableElement(target) || target?.closest('[role="dialog"], [role="menu"]')) {
-        return;
-      }
+      if (isEditable(target) || target?.closest('[role="dialog"], [role="menu"]')) return;
 
       const currentId = activeEventId ?? kbdEventId;
       const idx = currentId ? shown.findIndex((item) => item.id === currentId) : -1;
       const delta = e.key === "j" ? 1 : -1;
-      const nextIdx = idx === -1 ? (delta > 0 ? 0 : shown.length - 1) : (idx + delta + shown.length) % shown.length;
-      const targetItem = shown[nextIdx];
+      const targetItem =
+        shown[idx === -1 ? (delta > 0 ? 0 : shown.length - 1) : (idx + delta + shown.length) % shown.length];
       if (!targetItem) return;
 
       e.preventDefault();
       setKbdEventId(targetItem.id);
       mapFocus.set(targetItem.coordinates ? { kind: "event", id: targetItem.id } : null);
       const row = root.current?.querySelector<HTMLElement>(`[data-timeline] [data-hl="${CSS.escape(targetItem.id)}"]`);
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      row?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
-      if (eventDocked && panels.panel?.kind === "event" && panels.panel.open) {
-        panels.go(targetItem);
-      } else {
-        row?.querySelector<HTMLElement>("[data-details]")?.focus({ preventScroll: true });
-      }
+      row?.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
+      if (eventDocked && panels.panel?.kind === "event" && panels.panel.open) panels.go(targetItem);
+      else row?.querySelector<HTMLElement>("[data-details]")?.focus({ preventScroll: true });
     };
   });
   useEffect(() => {
@@ -1806,6 +1308,22 @@ export function TripPage({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  const commitTripChange = (saved?: PlanItemDTO, created = false, refresh = true) => {
+    if (saved) {
+      applySavedItem(saved, created);
+      panels.acceptSaved(saved);
+    }
+    markOwnWrite();
+    if (refresh) router.refresh();
+  };
+
+  const syncSavedEvent = (saved: PlanItemDTO) => commitTripChange(saved);
+
+  const openLodging = (trigger: string) => (itemId: string) => {
+    const found = itemById.get(itemId);
+    if (found) panels.openEvent(found, { trigger });
+  };
 
   const timeline = (
     list: PlanItemDTO[],
@@ -1833,7 +1351,7 @@ export function TripPage({
       freeWindowDate={extra?.freeWindowDate}
       ideas={canEdit ? liveIdeas : undefined}
       onPromoteIdeaAt={canEdit ? promoteIdeaAt : undefined}
-      activeEventId={highlightedEventId}
+      activeEventId={activeEventId ?? kbdEventId}
       proposedAdditions={proposedAdditions}
       editsByItemId={canEdit ? proposalView.editsByItemId : undefined}
       deletesByItemId={canEdit ? proposalView.deletesByItemId : undefined}
@@ -1846,29 +1364,68 @@ export function TripPage({
     />
   );
 
-  const proposalBarNode =
-    canEdit && (proposalView.pendingCount > 0 || proposalConflicts.length > 0) ? (
-      <ProposalBar
-        pendingCount={proposalView.pendingCount}
-        counts={proposalView.counts}
-        overviewGroups={proposalView.overviewGroups}
-        summaries={proposalView.summaries}
-        busy={proposalBusy}
-        conflicts={proposalConflicts}
-        ownerOnlyCount={ownerOnlyPendingCount}
-        isSharedTrip={isSharedTrip}
-        hasEmailEvidence={proposalView.hasEmailEvidence}
-        stepIndex={proposalStepIndex}
-        stepTotal={proposalView.orderedTargets.length}
-        onStepPrev={() => stepToProposal(proposalStepIndex - 1)}
-        onStepNext={() => stepToProposal(proposalStepIndex + 1)}
-        onJumpToTarget={jumpToProposalTarget}
-        onApplyGroup={(group) => void applyProposalGroup(group)}
-        onDismissGroup={(group) => void dismissProposalGroup(group)}
-        onApplyAll={() => void applyAllProposals()}
-        onDiscardAll={() => void discardAllProposals()}
-        onDismissConflicts={() => setProposalConflicts([])}
-      />
+  const nonBookingProposals =
+    view !== "bookings" ? (
+      <>
+        {canEdit && (proposalView.pendingCount > 0 || proposalConflicts.length > 0) ? (
+          <ProposalBar
+            pendingCount={proposalView.pendingCount}
+            counts={proposalView.counts}
+            overviewGroups={proposalView.overviewGroups}
+            summaries={proposalView.summaries}
+            busy={proposalBusy}
+            conflicts={proposalConflicts}
+            ownerOnlyCount={ownerOnlyPendingCount}
+            isSharedTrip={isSharedTrip}
+            hasEmailEvidence={proposalView.hasEmailEvidence}
+            stepIndex={proposalStepIndex}
+            stepTotal={proposalView.orderedTargets.length}
+            onStepPrev={() => stepToProposal(proposalStepIndex - 1)}
+            onStepNext={() => stepToProposal(proposalStepIndex + 1)}
+            onJumpToTarget={jumpToProposalTarget}
+            onApplyGroup={(group: ProposalOverviewGroup) =>
+              void runBatchProposal(
+                "apply",
+                groupByProposal(group.applicableItems),
+                new Set(group.applicableItems.map((i) => i.opId)),
+                {
+                  partialConflictMsg: (n) => `Applied available ${group.shortLabel} changes; ${n} had conflicts.`,
+                  successMsg: `Applied ${group.shortLabel} changes.`,
+                },
+              )
+            }
+            onDismissGroup={(group: ProposalOverviewGroup) =>
+              void runBatchProposal("dismiss", groupByProposal(group.items), new Set(group.items.map((i) => i.opId)), {
+                refresh: true,
+                successMsg: `Dismissed ${group.shortLabel} proposals.`,
+              })
+            }
+            onApplyAll={() =>
+              void runBatchProposal("apply", pendingProposalRequests(true), null, {
+                partialConflictMsg: (n) => `Applied available changes; ${n} had conflicts.`,
+                successMsg: "All proposed changes applied.",
+              })
+            }
+            onDiscardAll={() =>
+              void runBatchProposal("dismiss", pendingProposalRequests(false), null, {
+                successMsg: "All proposed changes discarded.",
+              })
+            }
+            onDismissConflicts={() => setProposalConflicts([])}
+          />
+        ) : null}
+        {canEdit ? (
+          <PrepIdeaProposals
+            trip={trip}
+            checklistOps={view === "ideas" ? [] : proposalView.checklistOps}
+            ideaOps={view === "prep" ? [] : proposalView.ideaOps}
+            promoteIdeaOps={view === "prep" ? [] : proposalView.promoteIdeaOps}
+            busy={proposalBusy}
+            onApply={(pid, oid) => void applyProposal(pid, oid)}
+            onDismiss={(pid, oid) => void dismissProposal(pid, oid)}
+          />
+        ) : null}
+      </>
     ) : null;
 
   return (
@@ -1922,8 +1479,8 @@ export function TripPage({
                 toBook={toBook.length}
                 overdue={overdueCount}
                 ideasCount={liveIdeas.length}
-                packedCount={packedCount}
-                totalChecklist={totalChecklist}
+                packedCount={checklist.filter((c) => c.packed).length}
+                totalChecklist={checklist.length}
                 onSelect={selectView}
               />
               {view === "itinerary" ? <TripHighlights data={liveData} /> : null}
@@ -1939,6 +1496,7 @@ export function TripPage({
               />
             ) : null}
           </div>
+          {nonBookingProposals}
           {view === "bookings" ? (
             <BookingList
               trip={trip}
@@ -1951,66 +1509,42 @@ export function TripPage({
               onOpen={(i) => panels.openEvent(i, { trigger: `[data-task-open="${i.id}"]` })}
             />
           ) : view === "ideas" ? (
-            <>
-              {proposalBarNode}
-              {canEdit ? (
-                <PrepIdeaProposals
-                  trip={trip}
-                  checklistOps={[]}
-                  ideaOps={proposalView.ideaOps}
-                  promoteIdeaOps={proposalView.promoteIdeaOps}
-                  busy={proposalBusy}
-                  onApply={(pid, oid) => void applyProposal(pid, oid)}
-                  onDismiss={(pid, oid) => void dismissProposal(pid, oid)}
-                />
-              ) : null}
-              <IdeasView
-                trip={trip}
-                ideas={liveIdeas}
-                canEdit={canEdit}
-                aiConfigured={chatConfigured}
-                defaultCurrency={defaultCurrency}
-                recentCurrencies={data.recentCurrencies}
-                onBrainstormWithAi={canEdit && chatConfigured ? brainstormIdeasWithAi : undefined}
-                onPromoted={handleIdeaPromoted}
-              />
-            </>
+            <IdeasView
+              trip={trip}
+              ideas={liveIdeas}
+              canEdit={canEdit}
+              aiConfigured={chatConfigured}
+              defaultCurrency={defaultCurrency}
+              recentCurrencies={data.recentCurrencies}
+              onBrainstormWithAi={
+                canEdit && chatConfigured
+                  ? () =>
+                      launchAi(
+                        null,
+                        `Brainstorm 4–6 candidate restaurants, sights, or backup activities for ${trip.destination} that fit this trip and save them to my Ideas shortlist.`,
+                      )
+                  : undefined
+              }
+              onPromoted={handleIdeaPromoted}
+            />
           ) : view === "prep" ? (
-            <>
-              {proposalBarNode}
-              {canEdit ? (
-                <PrepIdeaProposals
-                  trip={trip}
-                  checklistOps={proposalView.checklistOps}
-                  ideaOps={[]}
-                  promoteIdeaOps={[]}
-                  busy={proposalBusy}
-                  onApply={(pid, oid) => void applyProposal(pid, oid)}
-                  onDismiss={(pid, oid) => void dismissProposal(pid, oid)}
-                />
-              ) : null}
-              <PrepView
-                trip={trip}
-                items={checklist}
-                canEdit={canEdit}
-                aiConfigured={chatConfigured}
-                onSuggestWithAi={canEdit && chatConfigured ? suggestPrepWithAi : undefined}
-              />
-            </>
+            <PrepView
+              trip={trip}
+              items={checklist}
+              canEdit={canEdit}
+              aiConfigured={chatConfigured}
+              onSuggestWithAi={
+                canEdit && chatConfigured
+                  ? () =>
+                      launchAi(
+                        null,
+                        `Suggest a tailored packing and pre-trip checklist for ${trip.destination} (${trip.startDate} to ${trip.endDate}) based on my itinerary, avoiding items already on my checklist.`,
+                      )
+                  : undefined
+              }
+            />
           ) : (
             <>
-              {proposalBarNode}
-              {canEdit ? (
-                <PrepIdeaProposals
-                  trip={trip}
-                  checklistOps={proposalView.checklistOps}
-                  ideaOps={proposalView.ideaOps}
-                  promoteIdeaOps={proposalView.promoteIdeaOps}
-                  busy={proposalBusy}
-                  onApply={(pid, oid) => void applyProposal(pid, oid)}
-                  onDismiss={(pid, oid) => void dismissProposal(pid, oid)}
-                />
-              ) : null}
               {canEdit && drafts.length ? (
                 <DraftsNote
                   count={drafts.length}
@@ -2041,26 +1575,19 @@ export function TripPage({
                         lodgingNights={lodgingByNight.get(liveToday) ?? []}
                         lodgingByNight={lodgingByNight}
                         onOpenEvent={(i) => panels.openEvent(i, { trigger: "[data-today-focus]" })}
-                        onOpenLodging={(itemId) => {
-                          const found = itemById.get(itemId);
-                          if (found) panels.openEvent(found, { trigger: "[data-today-stay]" });
-                        }}
+                        onOpenLodging={openLodging("[data-today-stay]")}
                       />
                     ) : null}
                     {(all ? days : [day]).map((d) => {
                       const list = byDate.get(d) ?? [];
                       const timed = list.filter((i) => i.sortInstant);
                       const unscheduled = list.filter((i) => !i.sortInstant);
-                      const dayAdditions = canEdit ? (proposalView.additionsByDate.get(d) ?? []) : [];
-                      const { timed: proposedTimed, unscheduled: proposedUnscheduled } =
-                        splitProposedAdditions(dayAdditions);
+                      const { timed: proposedTimed, unscheduled: proposedUnscheduled } = splitProposedAdditions(
+                        canEdit ? (proposalView.additionsByDate.get(d) ?? []) : [],
+                      );
                       const hasTimed = timed.length > 0 || proposedTimed.length > 0;
                       const hasUnscheduled = unscheduled.length > 0 || proposedUnscheduled.length > 0;
-                      const dayProposedCount = canEdit ? (proposalView.pendingCountByDate.get(d) ?? 0) : 0;
                       const outside = isOutside(trip, d);
-                      const continuingLodging = continuingLodgingForDate(lodgingByNight, d);
-                      const dayNote = dayNotes[d] ?? null;
-                      const dayFreeWindows = computeDayFreeWindows(timed);
                       return (
                         <DaySection
                           key={d}
@@ -2075,18 +1602,15 @@ export function TripPage({
                           }
                           outside={outside}
                           empty={!hasTimed && !hasUnscheduled}
-                          dayNote={dayNote}
+                          dayNote={dayNotes[d] ?? null}
                           tripId={trip.id}
                           tripZone={trip.timeZone}
                           date={d}
                           canEditDayNote={canEdit}
                           onDayNoteSaved={() => router.refresh()}
-                          continuingLodging={continuingLodging}
-                          onOpenLodging={(itemId) => {
-                            const found = itemById.get(itemId);
-                            if (found) panels.openEvent(found, { trigger: `[data-stay-item="${itemId}"]` });
-                          }}
-                          proposedCount={dayProposedCount}
+                          continuingLodging={continuingLodgingForDate(lodgingByNight, d)}
+                          onOpenLodging={(itemId) => openLodging(`[data-stay-item="${itemId}"]`)(itemId)}
+                          proposedCount={canEdit ? (proposalView.pendingCountByDate.get(d) ?? 0) : 0}
                           onAdd={canEdit ? () => panels.openAdd(d, `[data-add-day="${d}"]`) : undefined}
                           onQuickAddOptimistic={canEdit ? handleQuickAddOptimistic : undefined}
                           onQuickAddCreated={canEdit ? handleQuickAddCreated : undefined}
@@ -2103,7 +1627,7 @@ export function TripPage({
                           }
                           onAskDayAi={
                             canEdit && chatConfigured && (hasTimed || hasUnscheduled)
-                              ? () => askAiAboutDay(d)
+                              ? () => launchAi(dayContextOf(d))
                               : undefined
                           }
                           addKey={d}
@@ -2113,7 +1637,7 @@ export function TripPage({
                             <>
                               {hasTimed
                                 ? timeline(timed, true, proposedTimed, {
-                                    freeWindows: dayFreeWindows,
+                                    freeWindows: computeDayFreeWindows(timed),
                                     freeWindowDate: d,
                                   })
                                 : null}
@@ -2130,27 +1654,32 @@ export function TripPage({
                         </DaySection>
                       );
                     })}
-                    {all &&
-                    (undatedFlights.length > 0 || (canEdit && proposalView.undatedFlightAdditions.length > 0)) ? (
-                      <DaySection
-                        title="Undated flights"
-                        meta="No departure date yet"
-                        note="Flights still to be scheduled. Edit one to add a planned date or its times."
-                        proposedCount={canEdit ? proposalView.undatedFlightAdditions.length : 0}
-                      >
-                        {timeline(undatedFlights, false, canEdit ? proposalView.undatedFlightAdditions : [])}
-                      </DaySection>
-                    ) : null}
-                    {all && (undated.length > 0 || (canEdit && proposalView.undatedOtherAdditions.length > 0)) ? (
-                      <DaySection
-                        title="Undated"
-                        meta="No date yet"
-                        note="These events have no date. Edit one to place it on a day."
-                        proposedCount={canEdit ? proposalView.undatedOtherAdditions.length : 0}
-                      >
-                        {timeline(undated, false, canEdit ? proposalView.undatedOtherAdditions : [])}
-                      </DaySection>
-                    ) : null}
+                    {[
+                      {
+                        title: "Undated flights",
+                        note: "Flights still to be scheduled. Edit one to add a planned date or its times.",
+                        list: undatedFlights,
+                        additions: proposalView.undatedFlightAdditions,
+                      },
+                      {
+                        title: "Undated",
+                        note: "These events have no date. Edit one to place it on a day.",
+                        list: undated,
+                        additions: proposalView.undatedOtherAdditions,
+                      },
+                    ].map((s) =>
+                      all && (s.list.length > 0 || (canEdit && s.additions.length > 0)) ? (
+                        <DaySection
+                          key={s.title}
+                          title={s.title}
+                          meta="No date yet"
+                          note={s.note}
+                          proposedCount={canEdit ? s.additions.length : 0}
+                        >
+                          {timeline(s.list, false, canEdit ? s.additions : [])}
+                        </DaySection>
+                      ) : null,
+                    )}
                     {canEdit && recentlyDeleted.length ? (
                       <RecentlyDeleted items={recentlyDeleted} onRestore={restoreEvent} />
                     ) : null}
@@ -2163,8 +1692,7 @@ export function TripPage({
                     onSetBudget={() => panels.openTrip("budget", "[data-set-budget]")}
                     onExchangeRatesChanged={(nextRates) => {
                       setExchangeRates(nextRates);
-                      markOwnWrite();
-                      router.refresh();
+                      commitTripChange();
                     }}
                     onExpensesChanged={(nextExpenses) => {
                       setExpenses(nextExpenses);
@@ -2178,7 +1706,10 @@ export function TripPage({
                   stops={stops}
                   items={all ? items : undefined}
                   focus={mapFocus}
-                  onPin={openPin}
+                  onPin={(id) => {
+                    const event = items.find((c) => c.id === id);
+                    if (event) panels.openEvent(event);
+                  }}
                   mapsKey={mapsKey}
                   vectorTileUrl={vectorTileUrl}
                   vectorGlyphsUrl={vectorGlyphsUrl}
@@ -2227,28 +1758,17 @@ export function TripPage({
           onGo={(event) => panels.go(event)}
           onClose={() => void panels.close()}
           onExited={panels.exited}
-          onSaved={(saved) => {
-            applySavedItem(saved);
-            panels.acceptSaved(saved);
-            markOwnWrite();
-            router.refresh();
-          }}
+          onSaved={syncSavedEvent}
           onCreated={(saved) => {
             applySavedItem(saved, true);
             panels.created(saved);
-            markOwnWrite();
-            router.refresh();
+            commitTripChange();
             toast({
               message: `Event added${saved.coordinates?.source === "map_link" ? " and pinned on the map" : saved.mapUrl && !saved.coordinates ? ". The map link has no coordinates the app can read, so it is not on the map" : ""}.`,
               quiet: true,
             });
           }}
-          onNotesSaved={(saved) => {
-            applySavedItem(saved);
-            panels.acceptSaved(saved);
-            markOwnWrite();
-            router.refresh();
-          }}
+          onNotesSaved={syncSavedEvent}
           onDuplicate={(i) => void duplicateEvent(i, true)}
           onDelete={(i) => void panels.close().then(() => deleteEvent(i))}
           onAskAi={canEdit && chatConfigured ? askAiAboutEvent : undefined}
@@ -2270,7 +1790,7 @@ export function TripPage({
           onGmailExpired={() => setGmailStatus("expired")}
           hasItems={items.length > 0}
           pendingProposalCount={proposalView.pendingCount}
-          loading={chatLoading}
+          loading={effectiveChatOpen && !chatLoaded}
           activeRun={activeAiRun}
           onActiveRunChange={setActiveAiRun}
           onRunCancelled={() => {
@@ -2284,9 +1804,17 @@ export function TripPage({
           focusRequest={chatFocusRequest}
           onDockWidthChange={setDockWidth}
           onDirectChange={handleDirectChange}
-          onProposal={handleProposalReceived}
+          onProposal={(proposal) => {
+            setPendingProposals((prev) => mergeProposalList(prev, proposal));
+            setProposalConflicts([]);
+          }}
           onUndoDirectChange={undoDirectChange}
-          onCleared={handleChatCleared}
+          onCleared={() => {
+            for (const p of pendingProposals) markProposalSettled(p.id);
+            setChatMessages([]);
+            setPendingProposals([]);
+            setProposalConflicts([]);
+          }}
           onClose={() => setChatState(false)}
           onJumpToPlan={handleJumpToPlan}
         />

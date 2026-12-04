@@ -27,11 +27,8 @@ import { canEdit } from "@/shared/roles";
 import { dateInZone, dueState } from "@/shared/time";
 import { buildStatusTrip, selectStatusTrip } from "@/shared/trip-status";
 
-const byDue = (a: BookingTaskDTO, b: BookingTaskDTO) => {
-  const x = a.dueDate ?? "9999";
-  const y = b.dueDate ?? "9999";
-  return x < y ? -1 : x > y ? 1 : 0;
-};
+const byDue = (a: BookingTaskDTO, b: BookingTaskDTO) =>
+  (a.dueDate ?? "9999") < (b.dueDate ?? "9999") ? -1 : (a.dueDate ?? "9999") > (b.dueDate ?? "9999") ? 1 : 0;
 
 type VisibleTrip = Awaited<ReturnType<typeof visibleTrips>>[number];
 
@@ -41,7 +38,7 @@ const accessOf = (actor: Actor, r: VisibleTrip): { role: Role; primaryOwner: boo
     ? { role: "owner", primaryOwner: true }
     : { role: r.member_role ?? "viewer", primaryOwner: false };
 
-const iso = (v: Date | string) => (v instanceof Date ? v.toISOString() : new Date(v).toISOString());
+const iso = (v: Date | string) => (v instanceof Date ? v : new Date(v)).toISOString();
 
 async function loadDraftDashboardInfo(
   db: Kysely<DB>,
@@ -55,12 +52,9 @@ async function loadDraftDashboardInfo(
   ]);
   const parsed = draftRow ? parsePersistedDraft(draftRow.state_json) : null;
   const aiRunning = Boolean(runningRow);
-  if (!aiRunning && !hasMeaningfulDraftContent(parsed)) {
-    return { summary: null, stamp: "draft:none" };
-  }
+  if (!aiRunning && !hasMeaningfulDraftContent(parsed)) return { summary: null, stamp: "draft:none" };
   const updatedAt = iso(draftRow?.updated_at ?? runningRow!.updated_at);
-  const itemCount = parsed?.draftItems.length ?? 0;
-  const messageCount = parsed?.messages.length ?? 0;
+  const [itemCount, messageCount] = [parsed?.draftItems.length ?? 0, parsed?.messages.length ?? 0];
   return {
     summary: {
       title: parsed?.title.trim() || null,
@@ -93,19 +87,17 @@ export async function getDashboardRevision(db: Kysely<DB>, actor: Actor): Promis
  */
 export async function getDashboard(db: Kysely<DB>, actor: Actor, now = new Date()): Promise<DashboardDTO> {
   let rows = await visibleTrips(db, actor);
-  const editableTripIds = rows.filter((r) => canEdit(accessOf(actor, r).role)).map((r) => r.id);
-  const { runningTripIds, reconciled } = await getRunningTripIdsForDashboard(db, editableTripIds);
-  if (reconciled) {
-    rows = await visibleTrips(db, actor);
-  }
+  const editableIds = rows.filter((r) => canEdit(accessOf(actor, r).role)).map((r) => r.id);
+  const { runningTripIds, reconciled } = await getRunningTripIdsForDashboard(db, editableIds);
+  if (reconciled) rows = await visibleTrips(db, actor);
   const trips = rows.map((r) => ({
     ...tripSummary(r, accessOf(actor, r), now),
     ...(runningTripIds.has(r.id) ? { aiRunning: true } : {}),
   }));
-  const owned = new Map(rows.filter((r) => canEdit(accessOf(actor, r).role)).map((r) => [r.id, r]));
-  const ownerBookingTasks: BookingTaskDTO[] = (await openBookingItems(db, [...owned.keys()]))
+  const editableById = new Map(rows.filter((r) => canEdit(accessOf(actor, r).role)).map((r) => [r.id, r]));
+  const ownerBookingTasks: BookingTaskDTO[] = (await openBookingItems(db, [...editableById.keys()]))
     .map((i) => {
-      const trip = owned.get(i.trip_id)!;
+      const trip = editableById.get(i.trip_id)!;
       const today = dateInZone(trip.time_zone, now.getTime());
       return {
         tripId: trip.id,
@@ -122,13 +114,13 @@ export async function getDashboard(db: Kysely<DB>, actor: Actor, now = new Date(
   if (featured) {
     const today = dateInZone(featured.timeZone, now.getTime());
     const items = (await liveItems(db, featured.id))
-      .map((row) => itemDto(row, featured.timeZone, today))
+      .map((r) => itemDto(r, featured.timeZone, today))
       .sort(compareItems);
     statusTrip = buildStatusTrip(featured, items, today);
   }
-  const ownedTripIds = rows.filter((r) => accessOf(actor, r).role === "owner").map((r) => r.id);
+  const ownedIds = rows.filter((r) => accessOf(actor, r).role === "owner").map((r) => r.id);
   const [recordedSpending, recent, draftInfo] = await Promise.all([
-    recordedSpendingByYear(db, ownedTripIds),
+    recordedSpendingByYear(db, ownedIds),
     actor.isOwner ? recentCurrencies(db, actor.userId) : Promise.resolve([]),
     loadDraftDashboardInfo(db, actor),
   ]);

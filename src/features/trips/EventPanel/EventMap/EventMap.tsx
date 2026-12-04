@@ -1,14 +1,14 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import type { PlanItemDTO } from "@/shared/dto";
 import { embedTarget, googleEmbedUrl, googleSearchUrl } from "@/shared/map-links";
 import { greatCircleArc, greatCircleSegments } from "@/shared/route-geometry";
 import { ButtonLink } from "@/components/ui/Button/Button";
 import { PinIcon } from "@/components/ui/Icon/icons";
-import { useClientValue } from "@/lib/client-value";
-import { canUseWebGL, getOnlineSnapshot, subscribeOnline } from "@/lib/map-support";
+import { useVectorMapStatus } from "@/lib/map-support";
+import { unwrapLon } from "@/lib/use-maplibre";
 import type { EventMapMarker } from "./VectorEventMap";
 import styles from "./EventMap.module.css";
 
@@ -16,6 +16,8 @@ const LazyVectorEventMap = dynamic(() => import("./VectorEventMap").then((m) => 
   ssr: false,
   loading: () => <div className={styles.skeleton} aria-busy="true" aria-label="Loading map" />,
 });
+
+const Attribution = "Vector map · OpenFreeMap · © OpenStreetMap contributors";
 
 function LoadingMapFrame() {
   return (
@@ -27,120 +29,127 @@ function LoadingMapFrame() {
   );
 }
 
-type Props = {
+function UnpinnedFallback({
+  title,
+  note,
+  href,
+  linkLabel,
+}: {
+  title: string;
+  note: string;
+  href?: string | null;
+  linkLabel?: string;
+}) {
+  return (
+    <div className={styles.unpinnedCard}>
+      <p className={styles.placeLine}>
+        <PinIcon /> {title}
+      </p>
+      <p className="note">{note}</p>
+      {href ? (
+        <div>
+          <ButtonLink variant="quiet" external href={href}>
+            {linkLabel} ↗
+          </ButtonLink>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** MAP-8: vector mini-map for pinned events/flights, Google Embed fallback, and offline fallbacks. */
+export function EventMap({
+  item,
+  destination,
+  mapsKey,
+  vectorTileUrl,
+  vectorGlyphsUrl,
+}: {
   item: PlanItemDTO;
   destination: string;
   mapsKey: string | null;
   vectorTileUrl?: string;
   vectorGlyphsUrl?: string;
-};
-
-function unwrapLon(lon: number, refLon: number): number {
-  let d = lon - refLon;
-  while (d > 180) d -= 360;
-  while (d < -180) d += 360;
-  return refLon + d;
-}
-
-/**
- * MAP-8: theme-matched vector mini-map for pinned events and flights (with bundled airport
- * great-circle arcs, zero Google key required), plus Google Embed fallback for unpinned
- * location-only events when configured and clean offline fallbacks.
- */
-export function EventMap({ item, destination, mapsKey, vectorTileUrl, vectorGlyphsUrl }: Props) {
-  const online = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, () => true);
-  const mounted = useClientValue(() => true, false);
-  const webglReady = useClientValue(canUseWebGL, false);
-  const [tileFailed, setTileFailed] = useState(false);
+}) {
+  const { mounted, canVector, onTileFailed } = useVectorMapStatus();
   const [loaded, setLoaded] = useState(false);
 
-  useEffect(() => {
-    const recover = () => setTileFailed(false);
-    window.addEventListener("online", recover);
-    return () => window.removeEventListener("online", recover);
-  }, []);
+  const renderVector = (
+    center: [number, number],
+    zoom: number,
+    markers: EventMapMarker[],
+    ariaLabel: string,
+    caption: string,
+    extra?: {
+      bounds?: [[number, number], [number, number]];
+      flightArcSegments?: Array<Array<[number, number]>>;
+      flightArrowSegment?: [[number, number], [number, number]];
+    },
+  ) => (
+    <figure className={styles.map}>
+      <div className={styles.frame}>
+        <LazyVectorEventMap
+          center={center}
+          zoom={zoom}
+          bounds={extra?.bounds}
+          markers={markers}
+          flightArcSegments={extra?.flightArcSegments}
+          flightArrowSegment={extra?.flightArrowSegment}
+          ariaLabel={ariaLabel}
+          vectorTileUrl={vectorTileUrl}
+          vectorGlyphsUrl={vectorGlyphsUrl}
+          onTileFailed={onTileFailed}
+        />
+      </div>
+      <figcaption className="note">{caption}</figcaption>
+    </figure>
+  );
 
-  const canVector = online && webglReady && !tileFailed;
-
-  // 1. Flight with bundled departure and/or arrival airport coordinates.
   if (item.type === "flight" && item.flightDetails) {
-    const dep = item.flightDetails.departure;
-    const arr = item.flightDetails.arrival;
-    const depCoord = dep.coordinates ?? null;
-    const arrCoord = arr.coordinates ?? null;
+    const [dep, arr] = [item.flightDetails.departure, item.flightDetails.arrival];
+    const [depCoord, arrCoord] = [dep.coordinates ?? null, arr.coordinates ?? null];
 
     if (depCoord && arrCoord) {
-      const fromLatLon: [number, number] = [depCoord.latitude, depCoord.longitude];
-      const toLatLon: [number, number] = [arrCoord.latitude, arrCoord.longitude];
-      const segments = greatCircleSegments(fromLatLon, toLatLon, 40);
-      const refLon = depCoord.longitude;
-
-      const allUnwrappedLons: number[] = [];
-      const allLats: number[] = [];
-      for (const seg of segments) {
-        for (const [lon, lat] of seg) {
-          allUnwrappedLons.push(unwrapLon(lon, refLon));
-          allLats.push(lat);
-        }
-      }
-      const bounds: [[number, number], [number, number]] = [
-        [Math.min(...allUnwrappedLons), Math.min(...allLats)],
-        [Math.max(...allUnwrappedLons), Math.max(...allLats)],
+      if (!mounted) return <LoadingMapFrame />;
+      const [fromLatLon, toLatLon]: [[number, number], [number, number]] = [
+        [depCoord.latitude, depCoord.longitude],
+        [arrCoord.latitude, arrCoord.longitude],
       ];
-      const centerLon = (bounds[0][0] + bounds[1][0]) / 2;
-      const centerLat = (bounds[0][1] + bounds[1][1]) / 2;
-
+      const segments = greatCircleSegments(fromLatLon, toLatLon, 40);
+      const pts = segments.flat();
+      const lons = pts.map(([lon]) => unwrapLon(lon, depCoord.longitude));
+      const lats = pts.map(([, lat]) => lat);
+      const bounds: [[number, number], [number, number]] = [
+        [Math.min(...lons), Math.min(...lats)],
+        [Math.max(...lons), Math.max(...lats)],
+      ];
       const fullArc = greatCircleArc(fromLatLon, toLatLon, 40);
       const midIdx = Math.max(0, Math.min(fullArc.length - 2, Math.floor(fullArc.length / 2) - 1));
-      const arrowSeg: [[number, number], [number, number]] = [fullArc[midIdx]!, fullArc[midIdx + 1]!];
-
-      const markers: EventMapMarker[] = [
-        {
-          lat: depCoord.latitude,
-          lon: depCoord.longitude,
-          label: dep.airportCode ?? "Departure",
-          badge: dep.airportCode ?? "DEP",
-          kind: "airport",
-        },
-        {
-          lat: arrCoord.latitude,
-          lon: arrCoord.longitude,
-          label: arr.airportCode ?? "Arrival",
-          badge: arr.airportCode ?? "ARR",
-          kind: "airport",
-        },
-      ];
-
-      if (!mounted) {
-        return <LoadingMapFrame />;
-      }
-
       if (canVector) {
-        return (
-          <figure className={styles.map}>
-            <div className={styles.frame}>
-              <LazyVectorEventMap
-                center={[centerLon, centerLat]}
-                zoom={3}
-                bounds={bounds}
-                markers={markers}
-                flightArcSegments={segments}
-                flightArrowSegment={arrowSeg}
-                ariaLabel={`Flight route map from ${dep.airportCode ?? "departure"} to ${arr.airportCode ?? "arrival"}`}
-                vectorTileUrl={vectorTileUrl}
-                vectorGlyphsUrl={vectorGlyphsUrl}
-                onTileFailed={() => setTileFailed(true)}
-              />
-            </div>
-            <figcaption className="note">
-              Vector map · OpenFreeMap · © OpenStreetMap contributors · Great-circle flight arc ({dep.airportCode} →{" "}
-              {arr.airportCode})
-            </figcaption>
-          </figure>
+        return renderVector(
+          [(bounds[0][0] + bounds[1][0]) / 2, (bounds[0][1] + bounds[1][1]) / 2],
+          3,
+          [
+            {
+              lat: depCoord.latitude,
+              lon: depCoord.longitude,
+              label: dep.airportCode ?? "Departure",
+              badge: dep.airportCode ?? "DEP",
+              kind: "airport",
+            },
+            {
+              lat: arrCoord.latitude,
+              lon: arrCoord.longitude,
+              label: arr.airportCode ?? "Arrival",
+              badge: arr.airportCode ?? "ARR",
+              kind: "airport",
+            },
+          ],
+          `Flight route map from ${dep.airportCode ?? "departure"} to ${arr.airportCode ?? "arrival"}`,
+          `${Attribution} · Great-circle flight arc (${dep.airportCode} → ${arr.airportCode})`,
+          { bounds, flightArcSegments: segments, flightArrowSegment: [fullArc[midIdx]!, fullArc[midIdx + 1]!] },
         );
       }
-
-      // Offline / non-WebGL flight arc fallback.
       return (
         <figure className={styles.map}>
           <div
@@ -166,89 +175,55 @@ export function EventMap({ item, destination, mapsKey, vectorTileUrl, vectorGlyp
     const oneCoord = depCoord ?? arrCoord;
     const oneCode = depCoord ? dep.airportCode : arr.airportCode;
     if (oneCoord) {
-      if (!mounted) {
-        return <LoadingMapFrame />;
-      }
+      if (!mounted) return <LoadingMapFrame />;
       if (canVector) {
-        return (
-          <figure className={styles.map}>
-            <div className={styles.frame}>
-              <LazyVectorEventMap
-                center={[oneCoord.longitude, oneCoord.latitude]}
-                zoom={11}
-                markers={[
-                  {
-                    lat: oneCoord.latitude,
-                    lon: oneCoord.longitude,
-                    label: oneCode ?? item.title,
-                    badge: oneCode ?? "AIR",
-                    kind: "airport",
-                  },
-                ]}
-                ariaLabel={`Map centered on ${oneCode ?? "airport"}`}
-                vectorTileUrl={vectorTileUrl}
-                vectorGlyphsUrl={vectorGlyphsUrl}
-                onTileFailed={() => setTileFailed(true)}
-              />
-            </div>
-            <figcaption className="note">Vector map · OpenFreeMap · © OpenStreetMap contributors</figcaption>
-          </figure>
+        return renderVector(
+          [oneCoord.longitude, oneCoord.latitude],
+          11,
+          [
+            {
+              lat: oneCoord.latitude,
+              lon: oneCoord.longitude,
+              label: oneCode ?? item.title,
+              badge: oneCode ?? "AIR",
+              kind: "airport",
+            },
+          ],
+          `Map centered on ${oneCode ?? "airport"}`,
+          Attribution,
         );
       }
       return (
-        <div className={styles.unpinnedCard}>
-          <p className={styles.placeLine}>
-            <PinIcon /> {oneCode ?? "Airport"}
-          </p>
-          <p className="note">Airport location loaded from bundled data · interactive map returns when back online.</p>
-        </div>
+        <UnpinnedFallback
+          title={oneCode ?? "Airport"}
+          note="Airport location loaded from bundled data · interactive map returns when back online."
+        />
       );
     }
   }
 
-  // 2. Pinned non-flight event (`item.coordinates` present).
   if (item.coordinates) {
-    if (!mounted) {
-      return <LoadingMapFrame />;
-    }
+    if (!mounted) return <LoadingMapFrame />;
     const { latitude, longitude } = item.coordinates;
     if (canVector) {
-      return (
-        <figure className={styles.map}>
-          <div className={styles.frame}>
-            <LazyVectorEventMap
-              center={[longitude, latitude]}
-              zoom={15}
-              markers={[{ lat: latitude, lon: longitude, label: item.location ?? item.title, kind: "pin" }]}
-              ariaLabel={`Map showing ${item.location ?? item.title}`}
-              vectorTileUrl={vectorTileUrl}
-              vectorGlyphsUrl={vectorGlyphsUrl}
-              onTileFailed={() => setTileFailed(true)}
-            />
-          </div>
-          <figcaption className="note">Vector map · OpenFreeMap · © OpenStreetMap contributors</figcaption>
-        </figure>
+      return renderVector(
+        [longitude, latitude],
+        15,
+        [{ lat: latitude, lon: longitude, label: item.location ?? item.title, kind: "pin" }],
+        `Map showing ${item.location ?? item.title}`,
+        Attribution,
       );
     }
-    const href = item.mapUrl ?? (item.location ? googleSearchUrl(item.location) : null);
     return (
-      <div className={styles.unpinnedCard}>
-        <p className={styles.placeLine}>
-          <PinIcon /> {item.location ?? item.title}
-        </p>
-        <p className="note">Pinned on map · interactive map returns when back online.</p>
-        {href ? (
-          <div>
-            <ButtonLink variant="quiet" external href={href}>
-              Open in {item.mapProvider ?? "Google Maps"} ↗
-            </ButtonLink>
-          </div>
-        ) : null}
-      </div>
+      <UnpinnedFallback
+        title={item.location ?? item.title}
+        note="Pinned on map · interactive map returns when back online."
+        href={item.mapUrl ?? (item.location ? googleSearchUrl(item.location) : null)}
+        linkLabel={`Open in ${item.mapProvider ?? "Google Maps"}`}
+      />
     );
   }
 
-  // 3. Unpinned event with location text only (or incomplete flight with airport code).
   const target = embedTarget(item, destination);
   if (!target) {
     return (
@@ -265,18 +240,12 @@ export function EventMap({ item, destination, mapsKey, vectorTileUrl, vectorGlyp
         ? googleSearchUrl(target.q)
         : googleSearchUrl(`${target.origin} to ${target.destination}`);
     return (
-      <div className={styles.unpinnedCard}>
-        <p className={styles.placeLine}>
-          <PinIcon />{" "}
-          {item.location ?? (target.mode === "place" ? target.q : `${target.origin} → ${target.destination}`)}
-        </p>
-        <p className="note">Not pinned on the map yet. Edit Place &amp; map below to drop or search for a pin.</p>
-        <div>
-          <ButtonLink variant="quiet" external href={externalHref}>
-            Open in Google Maps ↗
-          </ButtonLink>
-        </div>
-      </div>
+      <UnpinnedFallback
+        title={item.location ?? (target.mode === "place" ? target.q : `${target.origin} → ${target.destination}`)}
+        note="Not pinned on the map yet. Edit Place & map below to drop or search for a pin."
+        href={externalHref}
+        linkLabel="Open in Google Maps"
+      />
     );
   }
 

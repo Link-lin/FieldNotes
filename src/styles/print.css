@@ -3,23 +3,15 @@
  * Intentionally unlayered so print resets win cleanly over every theme (Paper, Instrument, Archipelago).
  */
 @media print {
-  @page {
-    margin: 14mm 12mm;
-  }
-
-  html,
-  body {
+  @page { margin: 14mm 12mm; }
+  html, body {
     width: 100%;
     max-width: 100%;
     overflow-x: hidden;
     background: #fff !important;
     color: #111 !important;
   }
-
-  body::before {
-    display: none !important;
-  }
-
+  body::before { display: none !important; }
   [data-print-hide],
   [data-chat-dock],
   [data-fab],
@@ -30,25 +22,14 @@
   [role="dialog"] {
     display: none !important;
   }
-
   /* Hide interactive map chrome while keeping the printable itinerary full-width and readable. */
-  [data-map-panel] {
-    display: none !important;
-  }
-
+  [data-map-panel] { display: none !important; }
   /* Strip shadows, transforms, and theme decorations for crisp paper/PDF output. */
-  section,
-  article,
-  aside,
-  header,
-  div,
-  button,
-  li {
+  section, article, aside, header, div, button, li {
     box-shadow: none !important;
     animation: none !important;
     transition: none !important;
   }
-
   /* Ensure timeline & day sections stay strictly inside A4/Letter page margins (zero overflow). */
   [data-timeline] {
     margin-left: 12px !important;
@@ -56,7 +37,6 @@
     border-left: 1px solid #bbb !important;
     max-width: calc(100% - 12px) !important;
   }
-
   [data-day-section] {
     max-width: 100%;
     background: #fff !important;
@@ -66,67 +46,47 @@
     padding: 12px 0 6px !important;
     color: #111 !important;
   }
-
   [data-day-section]:first-child {
     border-top: 0 !important;
     padding-top: 0 !important;
   }
-
   [data-day-section] > div:first-child {
     break-after: avoid;
     page-break-after: avoid;
   }
-
   /* Neutralize theme accents into crisp print monochrome. */
   [data-stop-num] {
     background: #fff !important;
     color: #111 !important;
     border: 1.5px solid #111 !important;
   }
-
   [data-tag] {
     background: #fff !important;
     color: #222 !important;
     border: 1px solid #777 !important;
   }
-
   [data-flight-card] {
     background: #f7f7f7 !important;
     color: #111 !important;
     border: 1px solid #888 !important;
   }
-
   [data-flight-card] * {
     color: #111 !important;
     border-color: #bbb !important;
   }
-
   [data-stay-strip] button {
     background: #f7f7f7 !important;
     border: 1px solid #999 !important;
     color: #111 !important;
   }
-
   [data-day-note] {
     background: #f7f7f7 !important;
     border-left: 3px solid #444 !important;
     color: #222 !important;
   }
-
-  [data-print-ref],
-  [data-confirmation-ref] {
-    color: #111 !important;
-  }
-
-  [data-print-ref] code {
-    color: #111 !important;
-  }
-
-  [data-day-section][data-outside="true"] .mono,
-  h1 em {
-    color: #333 !important;
-  }
-
+  [data-print-ref], [data-confirmation-ref] { color: #111 !important; }
+  [data-print-ref] code { color: #111 !important; }
+  [data-day-section][data-outside="true"] .mono, h1 em { color: #333 !important; }
   a {
     color: #111 !important;
     text-decoration: none !important;

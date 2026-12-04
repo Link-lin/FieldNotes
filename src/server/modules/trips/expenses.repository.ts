@@ -9,35 +9,23 @@ import type { ExpenseCategory, Role, TripMemberSummaryDTO } from "@/shared/dto";
 import { emailKey } from "@/shared/email";
 
 const ROLE_RANK: Record<Role, number> = { viewer: 0, editor: 1, owner: 2 };
+const displayName = () => sql<string>`coalesce(nullif(trim("User".name), ''), 'Member')`.as("name");
 
-/**
- * M13: returns ONLY the trip's allowlisted creator (`owner_user_id`, if non-null and in `TRIP_OWNER_EMAILS`)
- * and accepted collaborators (`accepted_at IS NOT NULL AND revoked_at IS NULL`) joined to `"User"`.
- * Never exposes raw email addresses, pending invitations, link labels, or revoked users.
- */
+/** M13: returns ONLY the trip's allowlisted creator and accepted collaborators joined to `"User"`. */
 export async function listActiveTripMembers(db: Conn, tripId: string): Promise<TripMemberSummaryDTO[]> {
   if (!isUuid(tripId)) return [];
-
   const [creatorRow, memberRows] = await Promise.all([
     db
       .selectFrom("trips")
       .innerJoin("User", "User.id", "trips.owner_user_id")
-      .select([
-        "User.id as id",
-        "User.email as email",
-        sql<string>`coalesce(nullif(trim("User".name), ''), 'Member')`.as("name"),
-      ])
+      .select(["User.id as id", "User.email as email", displayName()])
       .where("trips.id", "=", tripId)
       .where("trips.owner_user_id", "is not", null)
       .executeTakeFirst(),
     db
       .selectFrom("trip_viewers")
       .innerJoin("User", "User.id", "trip_viewers.viewer_user_id")
-      .select([
-        "User.id as id",
-        sql<string>`coalesce(nullif(trim("User".name), ''), 'Member')`.as("name"),
-        "trip_viewers.role as role",
-      ])
+      .select(["User.id as id", displayName(), "trip_viewers.role as role"])
       .where("trip_viewers.trip_id", "=", tripId)
       .where("trip_viewers.status", "=", "accepted")
       .where("trip_viewers.accepted_at", "is not", null)
@@ -47,33 +35,27 @@ export async function listActiveTripMembers(db: Conn, tripId: string): Promise<T
   ]);
 
   const byId = new Map<string, { member: TripMemberSummaryDTO; isCreator: boolean }>();
-  if (creatorRow?.email && ownerEmails().has(emailKey(normalizeEmail(creatorRow.email)))) {
-    byId.set(creatorRow.id, {
-      member: { id: creatorRow.id, name: creatorRow.name, role: "owner" },
-      isCreator: true,
-    });
-  }
+  if (creatorRow?.email && ownerEmails().has(emailKey(normalizeEmail(creatorRow.email))))
+    byId.set(creatorRow.id, { member: { id: creatorRow.id, name: creatorRow.name, role: "owner" }, isCreator: true });
   for (const row of memberRows) {
     const existing = byId.get(row.id);
-    if (!existing || ROLE_RANK[row.role] > ROLE_RANK[existing.member.role]) {
+    if (!existing || ROLE_RANK[row.role] > ROLE_RANK[existing.member.role])
       byId.set(row.id, {
         member: { id: row.id, name: row.name, role: row.role },
         isCreator: existing?.isCreator ?? false,
       });
-    }
   }
-
   return [...byId.values()]
-    .sort((a, b) => {
-      if (a.isCreator !== b.isCreator) return a.isCreator ? -1 : 1;
-      const rankDiff = ROLE_RANK[b.member.role] - ROLE_RANK[a.member.role];
-      if (rankDiff !== 0) return rankDiff;
-      return a.member.name.localeCompare(b.member.name) || a.member.id.localeCompare(b.member.id);
-    })
-    .map((entry) => entry.member);
+    .sort(
+      (a, b) =>
+        (a.isCreator !== b.isCreator ? (a.isCreator ? -1 : 1) : 0) ||
+        ROLE_RANK[b.member.role] - ROLE_RANK[a.member.role] ||
+        a.member.name.localeCompare(b.member.name) ||
+        a.member.id.localeCompare(b.member.id),
+    )
+    .map((e) => e.member);
 }
 
-/** M13: count of live standalone expenses for a trip. */
 export async function countLiveExpenses(db: Conn, tripId: string): Promise<number> {
   const row = await db
     .selectFrom("trip_expenses")
@@ -84,9 +66,8 @@ export async function countLiveExpenses(db: Conn, tripId: string): Promise<numbe
   return Number(row?.n ?? 0);
 }
 
-/** M13: live standalone expenses for a trip, ordered newest expense date first. */
-export async function listLiveExpenses(db: Conn, tripId: string): Promise<TripExpenseRow[]> {
-  return db
+export const listLiveExpenses = (db: Conn, tripId: string): Promise<TripExpenseRow[]> =>
+  db
     .selectFrom("trip_expenses")
     .selectAll()
     .where("trip_id", "=", tripId)
@@ -94,9 +75,7 @@ export async function listLiveExpenses(db: Conn, tripId: string): Promise<TripEx
     .orderBy("expense_date", "desc")
     .orderBy("created_at", "desc")
     .execute();
-}
 
-/** Locks and returns one live standalone expense of the trip; 404 when missing or soft-deleted. */
 export async function loadExpenseForUpdate(tx: Tx, tripId: string, expenseId: string): Promise<TripExpenseRow> {
   if (!isUuid(expenseId)) throw notFound();
   const row = await tx
@@ -121,26 +100,24 @@ export type InsertExpenseValues = {
   notes: string | null;
 };
 
-export async function insertExpense(tx: Tx, tripId: string, values: InsertExpenseValues): Promise<TripExpenseRow> {
-  return tx
+export const insertExpense = (tx: Tx, tripId: string, values: InsertExpenseValues): Promise<TripExpenseRow> =>
+  tx
     .insertInto("trip_expenses")
     .values({ ...values, trip_id: tripId })
     .returningAll()
     .executeTakeFirstOrThrow();
-}
 
-export async function updateExpenseRow(
+export const updateExpenseRow = (
   tx: Tx,
   expenseId: string,
   values: Partial<InsertExpenseValues>,
-): Promise<TripExpenseRow> {
-  return tx
+): Promise<TripExpenseRow> =>
+  tx
     .updateTable("trip_expenses")
     .set({ ...values, updated_at: sql`now()` })
     .where("id", "=", expenseId)
     .returningAll()
     .executeTakeFirstOrThrow();
-}
 
 export async function softDeleteExpense(tx: Tx, expenseId: string): Promise<void> {
   await tx

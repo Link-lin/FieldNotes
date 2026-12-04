@@ -21,23 +21,55 @@
     --kf-dot-fade: dot-fade;
     --kf-wave-drift: wave-drift;
   }
-
-  @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
   @keyframes fade-in { from { opacity: 0; } }
-  @keyframes pop-in { from { opacity: 0; transform: scale(0.94) translateY(6px); } }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.94) translateY(6px);
+    }
+  }
   @keyframes grow { from { transform: scaleX(0); } }
   @keyframes march { to { stroke-dashoffset: -26; } }
-  @keyframes fly { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(6px); } }
-  @keyframes stamp-in { from { opacity: 0; transform: rotate(-10deg) scale(1.7); } 60% { opacity: 1; } }
+  @keyframes fly {
+    0%, 100% { transform: translateX(0); }
+    50% { transform: translateX(6px); }
+  }
+  @keyframes stamp-in {
+    from {
+      opacity: 0;
+      transform: rotate(-10deg) scale(1.7);
+    }
+    60% { opacity: 1; }
+  }
   @keyframes blink { 50% { opacity: 0.25; } }
   @keyframes fade-out { to { opacity: 0; } }
   @keyframes panel-in { from { transform: translateX(100%); } }
   @keyframes panel-out { to { transform: translateX(100%); } }
-  @keyframes settle { from { opacity: 0; transform: translateY(6px) scale(0.99); } }
-  @keyframes flag-wave { 0% { transform: rotate(-10deg); } 50% { transform: rotate(8deg); } 100% { transform: rotate(0deg); } }
-  @keyframes dot-fade { from { opacity: 0.25; } to { opacity: 1; } }
-  @keyframes wave-drift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-80px, 0, 0); } }
-
+  @keyframes settle {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.99);
+    }
+  }
+  @keyframes flag-wave {
+    0% { transform: rotate(-10deg); }
+    50% { transform: rotate(8deg); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes dot-fade {
+    from { opacity: 0.25; }
+    to { opacity: 1; }
+  }
+  @keyframes wave-drift {
+    from { transform: translate3d(0, 0, 0); }
+    to { transform: translate3d(-80px, 0, 0); }
+  }
   /* Let clicks pass through the crossfade overlay to the live page (so rapid clicks are never swallowed). */
   ::view-transition,
   ::view-transition-group(*),
@@ -46,15 +78,15 @@
   ::view-transition-new(*) {
     pointer-events: none;
   }
-
-  ::view-transition-old(root),
-  ::view-transition-new(root) {
+  ::view-transition-old(root), ::view-transition-new(root) {
     animation-duration: 280ms;
     animation-timing-function: var(--ease-out);
   }
-
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation: none !important; transition: none !important; }
+    *, *::before, *::after {
+      animation: none !important;
+      transition: none !important;
+    }
     ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
   }
 }

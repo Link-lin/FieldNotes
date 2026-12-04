@@ -7,7 +7,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-
 .list {
   list-style: none;
   margin: 0;
@@ -15,7 +14,6 @@
   display: grid;
   gap: var(--space-2);
 }
-
 .group {
   display: grid;
   gap: var(--space-2);
@@ -24,7 +22,6 @@
   border-radius: var(--radius-md);
   background: var(--surface-raised);
 }
-
 .groupHead {
   display: flex;
   flex-wrap: wrap;
@@ -32,73 +29,53 @@
   justify-content: space-between;
   gap: var(--space-2) var(--space-3);
 }
-
-.groupMeta {
+.groupMeta, .groupActions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  min-width: 0;
 }
-
+.groupMeta { min-width: 0; }
+.groupActions { flex: none; }
 .groupTitle {
   font-size: var(--text-md);
   font-weight: 700;
   color: var(--ink);
 }
-
 .groupSub {
   color: var(--ink-3);
   font-size: var(--text-xs);
 }
-
-.warnBadge {
+.warnBadge, .ownerOnlyBadge {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
-  border: var(--stroke) solid var(--danger-ink);
   border-radius: var(--radius-pill);
-  background: var(--danger-soft);
-  color: var(--danger-ink);
   font-size: max(var(--text-2xs), var(--label-min));
   font-weight: var(--label-weight-strong);
 }
-
+.warnBadge {
+  border: var(--stroke) solid var(--danger-ink);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
 .warnBadge svg {
   width: var(--text-xs);
   height: var(--text-xs);
   flex: none;
 }
-
 .ownerOnlyBadge {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--space-1) var(--space-2);
   border: var(--stroke) solid var(--caution-ink);
-  border-radius: var(--radius-pill);
   background: var(--caution-soft);
   color: var(--caution-ink);
-  font-size: max(var(--text-2xs), var(--label-min));
-  font-weight: var(--label-weight-strong);
 }
-
-.groupActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  flex: none;
-}
-
 .chips {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-2);
 }
-
-.chip,
-.chipStatic {
+.chip, .chipStatic {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -112,50 +89,30 @@
   font-size: var(--text-sm);
   text-align: left;
 }
-
 .chip {
   transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
-
 .chip:hover {
   border-color: var(--ink);
   background: var(--accent-soft);
 }
-
 .chip[data-destructive="true"] {
   border-color: var(--danger-ink);
   background: var(--danger-soft);
   color: var(--danger-ink);
 }
-
 .chipBadge {
   color: var(--ink-3);
   font-size: var(--text-2xs);
   flex: none;
 }
-
-.chip[data-destructive="true"] .chipBadge {
-  color: var(--danger-ink);
-}
-
+.chip[data-destructive="true"] .chipBadge { color: var(--danger-ink); }
 .chipLabel {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-
 @media (max-width: 600px) {
-  .groupActions {
-    width: 100%;
-  }
-
-  .groupActions > button {
-    flex: 1 1 auto;
-  }
+  .groupActions { width: 100%; }
+  .groupActions > button { flex: 1 1 auto; }
 }
-
-@media (pointer: coarse) {
-  .chip,
-  .groupActions > button {
-    min-height: 44px;
-  }
-}
+@media (pointer: coarse) { .chip, .groupActions > button { min-height: 44px; } }

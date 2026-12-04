@@ -5,15 +5,17 @@
   align-content: center;
   justify-items: start;
 }
-.eyebrow { color: var(--ink-3); letter-spacing: var(--track-hero); }
+.eyebrow {
+  color: var(--ink-3);
+  letter-spacing: var(--track-hero);
+}
 .title {
   font-size: clamp(calc(34px * var(--display-scale)), calc(4.2vw * var(--display-scale)), calc(58px * var(--display-scale)));
 }
-.lede { color: var(--ink-2); max-width: 46ch; font-size: var(--text-lg); }
-.draftCard {
-  max-width: 440px;
+.lede {
+  color: var(--ink-2);
+  max-width: 46ch;
+  font-size: var(--text-lg);
 }
-
-@media (max-width: 1060px) {
-  .hero { padding: var(--space-4) 0; }
-}
+.draftCard { max-width: 440px; }
+@media (max-width: 1060px) { .hero { padding: var(--space-4) 0; } }

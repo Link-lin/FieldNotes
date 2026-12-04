@@ -1,4 +1,9 @@
-.nav { display: flex; align-items: center; min-width: 0; max-width: 100%; }
+.nav {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
 .control { max-width: 100%; }
 .count {
   display: inline-grid;
@@ -21,17 +26,18 @@
   white-space: nowrap;
 }
 :global([role="group"]:not([data-thumb-ready="true"])) .overdue[data-selected="true"],
-:global([data-seg-overlay="true"]) .overdue { color: var(--seg-danger-on-thumb); }
-
+:global([data-seg-overlay="true"]) .overdue {
+  color: var(--seg-danger-on-thumb);
+}
 @media (max-width: 600px) {
-  .nav { margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter); width: auto; }
-  .nav .control,
-  .nav .control > [data-seg-overlay="true"] {
-    width: 100%;
+  .nav {
+    margin: 0 calc(-1 * var(--gutter));
+    padding: 0 var(--gutter);
+    width: auto;
   }
+  .nav .control, .nav .control > [data-seg-overlay="true"] { width: 100%; }
   /* Beat SegmentedControl's .stretchMobile .item (flex: 1) so tabs size proportionally to their content without clipping. */
-  .nav .control > button,
-  .nav .control > [data-seg-overlay="true"] > span {
+  .nav .control > button, .nav .control > [data-seg-overlay="true"] > span {
     flex: 1 1 auto;
     min-width: auto;
     gap: 4px;
