@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import type { TripSummaryDTO } from "@/shared/dto";
 import { EditSection } from "@/components/ui/EditSection/EditSection";
 import { Field, FieldGrid } from "@/components/ui/Field/Field";
 import { dateRangeLabel, plural } from "@/lib/format";
@@ -9,17 +10,24 @@ import { newlyOutside } from "../date-range";
 import { saveTripFields, tripFailure } from "../../trip-edit";
 
 type Dates = { startDate: string; endDate: string };
-type Props = { tripId: string; dates: Dates; dayCount: number; itemDates: string[] };
+type Props = {
+  tripId: string;
+  dates: Dates;
+  dayCount: number;
+  itemDates: string[];
+  onSaved?: (trip: TripSummaryDTO) => void;
+};
 
 /** DASH-6: the trip's start and end, edited in place. Events keep their dates; those the new range leaves out are counted. */
-export function DatesSection({ tripId, dates, dayCount, itemDates }: Props) {
+export function DatesSection({ tripId, dates, dayCount, itemDates, onSaved }: Props) {
   const router = useRouter();
   const field = useInlineField<Dates>({
     read: () => ({ startDate: dates.startDate, endDate: dates.endDate }),
     save: async (next, start) => {
       const r = await saveTripFields(tripId, next, start);
       if (!r.ok) return tripFailure(r);
-      router.refresh();
+      if (onSaved) onSaved(r.trip);
+      else router.refresh();
       const out = newlyOutside(itemDates, start, next);
       return {
         ok: true,

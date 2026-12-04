@@ -1,0 +1,22 @@
+.wrap {
+  display: inline;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.wrap[data-link-pending="true"] {
+  opacity: 0.72;
+}
+.dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  vertical-align: middle;
+  border-radius: var(--radius-pill);
+  background: var(--accent-ink);
+  animation: var(--kf-blink) 0.9s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    animation: none;
+  }
+}

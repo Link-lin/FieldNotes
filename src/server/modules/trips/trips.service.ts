@@ -115,22 +115,47 @@ export async function getTripDetail(
   if (canEdit && (await reconcileOrphanedAiRuns(db, access.trip.id))) access = await requireTripRead(db, actor, tripId);
   const { trip, role } = access;
   const edRole = role === "owner" ? "owner" : "editor";
-  const [itemRows, notes, checklist, ideas, rates, expenses, members, recent, pendingProposals, activeAiRun] =
-    await Promise.all([
-      itemsRepo.liveItems(db, trip.id),
-      listDayNotes(db, trip.id),
-      listChecklistItems(db, trip.id),
-      listIdeas(db, trip.id, actor.userId),
-      rateRepo.listExchangeRates(db, trip.id),
-      listLiveExpenses(db, trip.id),
-      listActiveTripMembers(db, trip.id),
-      role === "owner" ? recentCurrencies(db, actor.userId) : Promise.resolve([]),
-      canEdit ? getAccessiblePendingProposals(db, trip.id, actor.userId) : Promise.resolve([]),
-      canEdit ? getActiveAiRunForTrip(db, trip.id, actor.userId, edRole) : Promise.resolve(null),
-    ]);
+  const [
+    itemRows,
+    notes,
+    checklist,
+    ideas,
+    rates,
+    expenses,
+    members,
+    recent,
+    pendingProposals,
+    activeAiRun,
+    sharedRow,
+  ] = await Promise.all([
+    itemsRepo.liveItems(db, trip.id),
+    listDayNotes(db, trip.id),
+    listChecklistItems(db, trip.id),
+    listIdeas(db, trip.id, actor.userId),
+    rateRepo.listExchangeRates(db, trip.id),
+    listLiveExpenses(db, trip.id),
+    listActiveTripMembers(db, trip.id),
+    role === "owner" ? recentCurrencies(db, actor.userId) : Promise.resolve([]),
+    canEdit ? getAccessiblePendingProposals(db, trip.id, actor.userId) : Promise.resolve([]),
+    canEdit ? getActiveAiRunForTrip(db, trip.id, actor.userId, edRole) : Promise.resolve(null),
+    db
+      .selectFrom("trip_viewers")
+      .select("id")
+      .where("trip_id", "=", trip.id)
+      .where("status", "in", ["accepted", "pending"])
+      .where((eb) => eb.or([eb("viewer_user_id", "is", null), eb("viewer_user_id", "!=", actor.userId)]))
+      .limit(1)
+      .executeTakeFirst(),
+  ]);
   const { today, ...summary } = moneySummaryOf(trip, itemRows, expenses, rates, now);
+  const tripSummaryDto = {
+    ...mapper.tripSummary(trip, access, now),
+    version: trip.version,
+    budget: summary.budget,
+    today,
+  };
   return {
-    trip: { ...mapper.tripSummary(trip, access, now), version: trip.version, budget: summary.budget, today },
+    trip: tripSummaryDto,
     ...summary,
     dayNotes: mapper.dayNotesDto(notes),
     checklist: checklist.map(checklistItemDto),
@@ -140,6 +165,7 @@ export async function getTripDetail(
     activeAiRun,
     members,
     currentUserId: actor.userId,
+    isSharedTrip: Boolean(sharedRow) || (!tripSummaryDto.primaryOwner && !tripSummaryDto.creatorGone),
   };
 }
 

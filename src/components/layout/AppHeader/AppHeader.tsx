@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LinkPending } from "@/components/ui/LinkPending/LinkPending";
 import { Logo } from "@/components/ui/Logo/Logo";
 import { AccountMenu } from "./AccountMenu/AccountMenu";
 import styles from "./AppHeader.module.css";
@@ -20,7 +21,7 @@ export function AppHeader({ name, email, ownedCount, sharedCount, signOut }: Pro
       <div className={styles.right}>
         <nav className={`mono ${styles.nav}`} aria-label="Main">
           <Link href="/" className={styles.atlas}>
-            Atlas
+            <LinkPending>Atlas</LinkPending>
           </Link>
         </nav>
         <AccountMenu name={name} email={email} ownedCount={ownedCount} sharedCount={sharedCount} signOut={signOut} />

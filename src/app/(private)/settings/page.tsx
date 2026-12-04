@@ -4,7 +4,7 @@ import { currentSession, pageActor } from "@/server/auth/session";
 import { wechatEnabled } from "@/server/auth/wechat";
 import { getDb } from "@/server/core/db/client";
 import { getAccountPreferences } from "@/server/modules/account/account.service";
-import { getDashboard } from "@/server/modules/dashboard/dashboard.service";
+import { tripRoleCountsForPage } from "@/server/modules/dashboard/dashboard.service";
 import { getGmailStatus } from "@/server/modules/gmail/gmail.service";
 import { SettingsPage } from "@/features/settings/SettingsPage/SettingsPage";
 import type { GmailBannerStatus } from "@/shared/dto";
@@ -28,10 +28,10 @@ export default async function SettingsRoute({
   const apple = appleEnabled();
   const wechat = wechatEnabled();
   const db = getDb();
-  const [params, session, dash, gmailStatus, preferences, linkedRows] = await Promise.all([
+  const [params, session, counts, gmailStatus, preferences, linkedRows] = await Promise.all([
     searchParams,
     currentSession(),
-    getDashboard(db, actor),
+    tripRoleCountsForPage(actor),
     getGmailStatus(db, actor.userId),
     getAccountPreferences(db, actor),
     apple || wechat
@@ -61,8 +61,8 @@ export default async function SettingsRoute({
     <SettingsPage
       name={user?.name ?? actor.email ?? "You"}
       email={user?.email ?? actor.email ?? ""}
-      ownedCount={dash.trips.filter((t) => t.role === "owner").length}
-      sharedCount={dash.trips.filter((t) => t.role !== "owner").length}
+      ownedCount={counts.ownedCount}
+      sharedCount={counts.sharedCount}
       gmailStatus={gmailStatus}
       gmailBanner={gmailBanner}
       preferences={preferences}

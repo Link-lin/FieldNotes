@@ -89,64 +89,68 @@ export function DeleteAccountDialog({
       fallbackFocus={returnFocus}
       subtitle="This signs you out and removes your sign-in identity. Trips shared with you stop being visible to you, and you leave them."
     >
-      {loadError ? (
-        <div className={styles.loadError}>
-          <FormError>{loadError}</FormError>
-          <Button variant="quiet" onClick={reload}>
-            Try again
-          </Button>
-        </div>
-      ) : trips === null ? (
-        <p className="muted" role="status">
-          Checking your trips…
-        </p>
-      ) : trips.length ? (
-        <section className={styles.section} aria-labelledby={`${id}-trips`}>
-          <h3 id={`${id}-trips`} className={styles.heading}>
-            Trips you own
-          </h3>
-          <p className="note">
-            Choose what happens to each one. A trip nobody else owns needs a new owner, or it can be deleted for
-            everyone.
-          </p>
-          <ul className={styles.trips}>
-            {trips.map((t) => (
-              <OwnedTripChoice
-                key={t.id}
-                trip={t}
-                choice={choiceFor(t)}
-                onChange={(c) => setChoices((all) => ({ ...all, [t.id]: c }))}
-              />
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {deleting.length ? (
-        <Banner tone="danger">
-          {deleting.length === 1 ? "This trip" : `These ${plural(deleting.length, "trip")}`} will be permanently deleted
-          for everyone {deleting.length === 1 ? "it is" : "they are"} shared with:{" "}
-          {deleting.map((t) => t.title).join(", ")}.
-        </Banner>
-      ) : null}
-      <Field label="Type DELETE to confirm" htmlFor="acct-confirm">
-        <input
-          id="acct-confirm"
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
-          autoComplete="off"
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? "acct-err" : undefined}
-        />
-      </Field>
-      {error ? <FormError id="acct-err">{error}</FormError> : null}
-      <ModalActions>
-        <Button variant="quiet" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button variant="dangerFill" onClick={deleteAccount} disabled={busy || trips === null}>
-          {busy ? "Deleting…" : "Delete my account"}
-        </Button>
-      </ModalActions>
+      {(close) => (
+        <>
+          {loadError ? (
+            <div className={styles.loadError}>
+              <FormError>{loadError}</FormError>
+              <Button variant="quiet" onClick={reload}>
+                Try again
+              </Button>
+            </div>
+          ) : trips === null ? (
+            <p className="muted" role="status">
+              Checking your trips…
+            </p>
+          ) : trips.length ? (
+            <section className={styles.section} aria-labelledby={`${id}-trips`}>
+              <h3 id={`${id}-trips`} className={styles.heading}>
+                Trips you own
+              </h3>
+              <p className="note">
+                Choose what happens to each one. A trip nobody else owns needs a new owner, or it can be deleted for
+                everyone.
+              </p>
+              <ul className={styles.trips}>
+                {trips.map((t) => (
+                  <OwnedTripChoice
+                    key={t.id}
+                    trip={t}
+                    choice={choiceFor(t)}
+                    onChange={(c) => setChoices((all) => ({ ...all, [t.id]: c }))}
+                  />
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {deleting.length ? (
+            <Banner tone="danger">
+              {deleting.length === 1 ? "This trip" : `These ${plural(deleting.length, "trip")}`} will be permanently
+              deleted for everyone {deleting.length === 1 ? "it is" : "they are"} shared with:{" "}
+              {deleting.map((t) => t.title).join(", ")}.
+            </Banner>
+          ) : null}
+          <Field label="Type DELETE to confirm" htmlFor="acct-confirm">
+            <input
+              id="acct-confirm"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              autoComplete="off"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? "acct-err" : undefined}
+            />
+          </Field>
+          {error ? <FormError id="acct-err">{error}</FormError> : null}
+          <ModalActions>
+            <Button variant="quiet" onClick={close}>
+              Cancel
+            </Button>
+            <Button variant="dangerFill" onClick={deleteAccount} disabled={busy || trips === null}>
+              {busy ? "Deleting…" : "Delete my account"}
+            </Button>
+          </ModalActions>
+        </>
+      )}
     </Modal>
   );
 }

@@ -44,9 +44,14 @@
   background: transparent;
   color: var(--ink-2);
   text-align: left;
-  transition: color 0.28s var(--ease-out), border-color 0.28s var(--ease-out), background-color 0.28s var(--ease-out);
+  transition:
+    color var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out),
+    transform var(--button-press-dur) var(--ease-out);
 }
 .key:last-child { scroll-snap-align: end; }
+.key:active { transform: scale(0.97); }
 .key:hover {
   color: var(--ink);
   border-bottom-color: var(--control-border);
@@ -193,6 +198,7 @@
   color: var(--ink);
 }
 :global([data-theme="archipelago"]) .key:hover { border-bottom-color: transparent; }
+:global([data-theme="archipelago"]) .key:active { transform: none; }
 :global([data-theme="archipelago"]) .key::before {
   content: "";
   position: absolute;
@@ -214,6 +220,8 @@
 }
 :global([data-theme="archipelago"]) .key:hover .island { transform: translateY(-2px); }
 :global([data-theme="archipelago"]) .key[aria-selected="true"] .island { transform: translateY(-4px); }
+:global([data-theme="archipelago"]) .key:active .island { transform: translateY(1px) scale(0.97); }
+:global([data-theme="archipelago"]) .key:active .date { transform: translateY(1px); }
 :global([data-theme="archipelago"]) .flag {
   transform-origin: 44px 26px;
   animation: var(--kf-flag-wave) 420ms var(--ease-spring) 1 both;

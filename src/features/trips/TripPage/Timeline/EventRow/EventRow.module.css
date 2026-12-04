@@ -5,6 +5,10 @@
   gap: var(--space-1);
   padding-block: var(--timeline-row-py);
   isolation: isolate;
+  transition: transform var(--button-press-dur) var(--ease-out);
+}
+.event:has(.open:active) {
+  transform: scale(0.992);
 }
 .event:first-child { padding-top: var(--timeline-row-py-first); }
 .event + .event { border-top: var(--timeline-row-divider); }

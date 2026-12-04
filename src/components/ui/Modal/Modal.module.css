@@ -6,8 +6,12 @@
   place-items: center;
   padding: var(--space-4);
   background: var(--scrim);
-  animation: var(--kf-fade-in) 0.2s;
+  animation: var(--kf-fade-in) var(--dur-fast) var(--ease-out) both;
   overflow: auto;
+}
+.backdrop[data-state="closing"] {
+  animation: var(--kf-fade-out) var(--dur-fast) var(--ease-out) both;
+  pointer-events: none;
 }
 .sheet {
   width: min(580px, 100%);
@@ -20,7 +24,10 @@
   padding: 22px;
   display: grid;
   gap: 14px;
-  animation: var(--kf-pop-in) 0.28s both;
+  animation: var(--kf-pop-in) var(--dur-base) var(--pop-ease) both;
+}
+.backdrop[data-state="closing"] .sheet {
+  animation: var(--kf-pop-out) var(--dur-fast) var(--ease-out) both;
 }
 .title { font-size: 28px; }
 .subtitle {

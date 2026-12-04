@@ -43,12 +43,14 @@ export function BookingTask({
   canEdit,
   onOpen,
   onDateSaved,
+  onItemUpdated,
   emptyFocus,
 }: {
   task: BookingRow;
   canEdit: boolean;
   onOpen: () => void;
   onDateSaved: (itemId: string, version: number) => void;
+  onItemUpdated?: (item: PlanItemDTO) => void;
   emptyFocus: string;
 }) {
   const router = useRouter();
@@ -156,7 +158,8 @@ export function BookingTask({
     const booked = await send("booked", null, extra);
     if (!booked) return;
     setMode("idle");
-    router.refresh();
+    if (onItemUpdated) onItemUpdated(booked);
+    else router.refresh();
     toast({
       message: `Marked "${task.itemTitle}" booked.`,
       actionLabel: "Undo",
@@ -169,7 +172,8 @@ export function BookingTask({
           restoreSnapshot: beforeSnapshot,
         });
         if (!back.ok) return toast({ message: back.message });
-        router.refresh();
+        if (onItemUpdated) onItemUpdated(back.data);
+        else router.refresh();
         toast({ message: `"${task.itemTitle}" is back on the booking list.` });
         pollFocus(`[data-book="${task.itemId}"]`);
       },
@@ -182,7 +186,8 @@ export function BookingTask({
     if (!done) return;
     setMode("idle");
     onDateSaved(task.itemId, done.version);
-    router.refresh();
+    if (onItemUpdated) onItemUpdated(done);
+    else router.refresh();
     toast({
       message: due
         ? `"${task.itemTitle}": book by ${fmtShort(due)}.`

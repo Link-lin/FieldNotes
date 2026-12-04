@@ -10,12 +10,16 @@ import styles from "./CoverView.module.css";
 export function CoverView({ title, cover, onClose }: { title: string; cover: TripCoverDTO; onClose: () => void }) {
   return (
     <Modal title={title} subtitle="Cover" onClose={onClose} triggerSelector="[data-cover-open]">
-      <TripCover cover={cover} size="full" alt={`The cover of ${title}`} className={styles.image} />
-      <ModalActions>
-        <Button variant="fill" onClick={onClose}>
-          Close
-        </Button>
-      </ModalActions>
+      {(close) => (
+        <>
+          <TripCover cover={cover} size="full" alt={`The cover of ${title}`} className={styles.image} />
+          <ModalActions>
+            <Button variant="fill" onClick={close}>
+              Close
+            </Button>
+          </ModalActions>
+        </>
+      )}
     </Modal>
   );
 }

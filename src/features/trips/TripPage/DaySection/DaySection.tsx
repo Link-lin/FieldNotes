@@ -52,7 +52,7 @@ export function DaySection({
   tripZone?: string;
   date?: string;
   canEditDayNote?: boolean;
-  onDayNoteSaved?: () => void;
+  onDayNoteSaved?: (date: string, saved: TripDayNoteDTO) => void;
   continuingLodging?: LodgingNight[];
   onOpenLodging?: (itemId: string) => void;
   onAdd?: () => void;
@@ -101,7 +101,7 @@ export function DaySection({
     setSavingNote(false);
     if (!res.ok) return setNoteError(res.message);
     setEditingNote(false);
-    onDayNoteSaved?.();
+    onDayNoteSaved?.(date, res.data);
     focusSoon(() => triggerRef.current);
   }
 

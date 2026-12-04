@@ -69,10 +69,16 @@ export function MapPanel({
 }) {
   const all = day === "all";
   const online = useOnline();
+  const [prevDay, setPrevDay] = useState(day);
   const [showRoad, setShowRoad] = useState(false);
   const [mapMode, setMapMode] = useState<"vector" | "outline">("vector");
   const [travelMode, setTravelMode] = useState<TravelMode>("drive");
   const [highlightedLegIndex, setHighlightedLegIndex] = useState<number | null>(null);
+  if (day !== prevDay) {
+    setPrevDay(day);
+    if (showRoad) setShowRoad(false);
+    if (highlightedLegIndex !== null) setHighlightedLegIndex(null);
+  }
   const [stopsExpanded, setStopsExpanded] = useState(false);
   const [routeCacheTick, setRouteCacheTick] = useState(0);
   const lastDriveSigRef = useRef("");
@@ -204,7 +210,6 @@ export function MapPanel({
           <GoogleRoadMap key={day} stops={stops} apiKey={mapsKey} />
         ) : (
           <DayMapStage
-            key={day}
             stops={stops}
             routeLegs={legPlan.vectorRouteLegs}
             flightArcs={flightArcs}

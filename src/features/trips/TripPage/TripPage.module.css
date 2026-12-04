@@ -7,7 +7,7 @@
   width: 100%;
   display: grid;
   gap: var(--space-7);
-  animation: var(--kf-rise) 0.5s both;
+  animation: var(--kf-settle) var(--dur-base) var(--ease-out) both;
 }
 .hero, .heading {
   display: grid;

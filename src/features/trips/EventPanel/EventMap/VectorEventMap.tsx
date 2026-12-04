@@ -153,7 +153,9 @@ export function VectorEventMap({
     setGeoJsonSource(map, "route", arcGeoJson);
     const nextHome = computeHome(map);
     homeRef.current = nextHome;
-    map.jumpTo({ center: nextHome.center, zoom: nextHome.zoom });
+    const duration = prefersReducedMotion() ? 0 : 280;
+    if (duration === 0) map.jumpTo({ center: nextHome.center, zoom: nextHome.zoom });
+    else map.easeTo({ center: nextHome.center, zoom: nextHome.zoom, duration, essential: true });
     const raf = requestAnimationFrame(syncViewport);
     return () => cancelAnimationFrame(raf);
   }, [targetKey, arcGeoJson, computeHome, syncViewport]);
@@ -181,13 +183,18 @@ export function VectorEventMap({
               <span
                 key={`${marker.badge ?? idx}-${marker.lat}`}
                 className={styles.airportAnchor}
-                style={{ left: x, top: y }}
+                style={{ transform: `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)` }}
               >
                 <span className={styles.airportDot} />
                 <span className={styles.airportBadge}>{marker.badge}</span>
               </span>
             ) : (
-              <span key={`pin-${idx}`} className={styles.pinMarker} style={{ left: x, top: y }} title={marker.label} />
+              <span
+                key={`pin-${idx}`}
+                className={styles.pinMarker}
+                style={{ transform: `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)` }}
+                title={marker.label}
+              />
             ),
           )}
       </div>

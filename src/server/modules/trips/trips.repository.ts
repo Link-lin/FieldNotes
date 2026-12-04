@@ -1,10 +1,38 @@
 import "server-only";
-import { sql, type Updateable } from "kysely";
+import { sql, type ExpressionBuilder, type Updateable } from "kysely";
 import type { Conn, Tx } from "@/server/core/db/client";
-import type { TripRow, TripsTable } from "@/server/core/db/schema";
+import type { DB, TripRow, TripsTable } from "@/server/core/db/schema";
 import type { Actor } from "@/server/auth/actor";
 
 /** SQL for trips. No access checks here: services call auth/access first. */
+
+function memberRoleExpr(actor: Actor) {
+  return (eb: ExpressionBuilder<DB, "trips">) =>
+    eb
+      .selectFrom("trip_viewers")
+      .select("trip_viewers.role")
+      .whereRef("trip_viewers.trip_id", "=", "trips.id")
+      .where("trip_viewers.viewer_user_id", "=", actor.userId)
+      .where("trip_viewers.status", "=", "accepted")
+      .orderBy(sql`case trip_viewers.role when 'owner' then 2 when 'editor' then 1 else 0 end`, "desc")
+      .limit(1)
+      .as("member_role");
+}
+
+function visibleTripFilter(actor: Actor) {
+  return (eb: ExpressionBuilder<DB, "trips">) =>
+    eb.or([
+      eb.and([eb("trips.owner_user_id", "=", actor.userId), eb.val(actor.isOwner)]),
+      eb.exists(
+        eb
+          .selectFrom("trip_viewers")
+          .select("trip_viewers.id")
+          .whereRef("trip_viewers.trip_id", "=", "trips.id")
+          .where("trip_viewers.viewer_user_id", "=", actor.userId)
+          .where("trip_viewers.status", "=", "accepted"),
+      ),
+    ]);
+}
 
 /**
  * Trips you created (while still on the allowlist) plus trips with an accepted grant, with the creator's
@@ -20,31 +48,22 @@ export async function visibleTrips(
     .leftJoin("User", "User.id", "trips.owner_user_id")
     .selectAll("trips")
     .select("User.name as owner_name")
-    .select((eb) =>
-      eb
-        .selectFrom("trip_viewers")
-        .select("trip_viewers.role")
-        .whereRef("trip_viewers.trip_id", "=", "trips.id")
-        .where("trip_viewers.viewer_user_id", "=", actor.userId)
-        .where("trip_viewers.status", "=", "accepted")
-        .orderBy(sql`case trip_viewers.role when 'owner' then 2 when 'editor' then 1 else 0 end`, "desc")
-        .limit(1)
-        .as("member_role"),
-    )
-    .where((eb) =>
-      eb.or([
-        eb.and([eb("trips.owner_user_id", "=", actor.userId), eb.val(actor.isOwner)]),
-        eb.exists(
-          eb
-            .selectFrom("trip_viewers")
-            .select("trip_viewers.id")
-            .whereRef("trip_viewers.trip_id", "=", "trips.id")
-            .where("trip_viewers.viewer_user_id", "=", actor.userId)
-            .where("trip_viewers.status", "=", "accepted"),
-        ),
-      ]),
-    )
+    .select(memberRoleExpr(actor))
+    .where(visibleTripFilter(actor))
     .orderBy("trips.start_date")
+    .execute();
+}
+
+/** Lightweight role-only projection for PrivateLayout and Settings header counts. */
+export async function visibleTripRoles(
+  db: Conn,
+  actor: Actor,
+): Promise<Array<{ owner_user_id: string | null; member_role: "viewer" | "editor" | "owner" | null }>> {
+  return db
+    .selectFrom("trips")
+    .select("trips.owner_user_id")
+    .select(memberRoleExpr(actor))
+    .where(visibleTripFilter(actor))
     .execute();
 }
 

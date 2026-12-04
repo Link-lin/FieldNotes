@@ -213,6 +213,11 @@ export function VectorDayMap({
     projectedFlightArrows: [] as Array<{ id: string; x: number; y: number; angleDeg: number }>,
   });
   const [openLead, setOpenLead] = useState<string | null>(null);
+  const [prevLayoutKey, setPrevLayoutKey] = useState(stopsLayoutKey);
+  if (stopsLayoutKey !== prevLayoutKey) {
+    setPrevLayoutKey(stopsLayoutKey);
+    if (openLead !== null) setOpenLead(null);
+  }
 
   const syncViewport = useCallback(() => {
     const [map, el] = [mapRef.current, containerRef.current];
@@ -252,7 +257,7 @@ export function VectorDayMap({
   }, []);
 
   useEffect(() => {
-    if (!hasStops || !containerRef.current) return;
+    if (!containerRef.current) return;
     let lastW = containerRef.current.getBoundingClientRect().width || 400;
     const mounted = mountMapLibreMap({
       container: containerRef.current,
@@ -268,7 +273,11 @@ export function VectorDayMap({
       },
       onViewport: syncViewport,
       onResize: (map, w) => {
-        if (!tookOverRef.current && w > 0 && Math.abs(w - lastW) > 12) {
+        if (w <= 0) {
+          lastW = 0;
+          return;
+        }
+        if (!tookOverRef.current && Math.abs(w - lastW) > 12) {
           lastW = w;
           const next = initialCameraFor(map, r.stops.current, r.core.current, r.median.current, w);
           homeRef.current = next;
@@ -292,7 +301,7 @@ export function VectorDayMap({
     });
     return mounted.cleanup;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasStops, vectorTileUrl, vectorGlyphsUrl, syncViewport]);
+  }, [vectorTileUrl, vectorGlyphsUrl, syncViewport]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -305,15 +314,25 @@ export function VectorDayMap({
 
   useEffect(() => {
     const [map, el] = [mapRef.current, containerRef.current];
-    if (!map || !el || !hasStops) return;
+    if (!map || !el) return;
+    if (!hasStops) {
+      mountedLayoutKeyRef.current = "";
+      return;
+    }
     if (mountedLayoutKeyRef.current === null || mountedLayoutKeyRef.current === stopsLayoutKey) {
       mountedLayoutKeyRef.current = stopsLayoutKey;
       return;
     }
     mountedLayoutKeyRef.current = stopsLayoutKey;
+    tookOverRef.current = false;
     setGeoJsonSource(map, "route", routeGeoJson);
     setGeoJsonSource(map, "flight-arc", flightArcGeoJson);
-    homeRef.current = initialCameraFor(map, stops, coreIndices, medianLon, el.getBoundingClientRect().width || 400);
+    map.resize();
+    const nextHome = initialCameraFor(map, stops, coreIndices, medianLon, el.getBoundingClientRect().width || 400);
+    homeRef.current = nextHome;
+    const duration = prefersReducedMotion() ? 0 : 380;
+    if (duration === 0) map.jumpTo({ center: nextHome.center, zoom: nextHome.zoom });
+    else map.easeTo({ center: nextHome.center, zoom: nextHome.zoom, duration, essential: true });
     const raf = requestAnimationFrame(syncViewport);
     return () => cancelAnimationFrame(raf);
   }, [hasStops, stopsLayoutKey, stops, coreIndices, medianLon, routeGeoJson, flightArcGeoJson, syncViewport]);
@@ -394,8 +413,6 @@ export function VectorDayMap({
   }, [focus, stops, coreIdSet, medianLon]);
 
   useDismissOpenCluster(openLead, listRef, setOpenLead);
-
-  if (!stops.length) return <MapEmptyState />;
 
   const [mapW, mapH] = [viewport.w || 400, viewport.h || 340];
   const projected =
@@ -482,7 +499,13 @@ export function VectorDayMap({
         holdRef.current = false;
       }}
     >
-      <div className={styles.stage} role="group" aria-label="Interactive vector street and terrain map of stops.">
+      {!stops.length ? <MapEmptyState /> : null}
+      <div
+        className={styles.stage}
+        hidden={!stops.length}
+        role="group"
+        aria-label="Interactive vector street and terrain map of stops."
+      >
         <div ref={containerRef} className={styles.mapCanvas} />
         <div ref={overlayRef} className={styles.overlay}>
           {viewport.w > 0 &&
@@ -528,7 +551,9 @@ export function VectorDayMap({
                   key={lead.id}
                   type="button"
                   className={styles.pin}
-                  style={{ left: d.x, top: d.y }}
+                  style={{
+                    transform: `translate3d(${d.x.toFixed(1)}px, ${d.y.toFixed(1)}px, 0) translate(-50%, -50%)`,
+                  }}
                   data-hl={lead.id}
                   data-hl-also={alsoIds}
                   data-lit={litId !== null && d.together.some((s) => s.id === litId) ? "" : undefined}

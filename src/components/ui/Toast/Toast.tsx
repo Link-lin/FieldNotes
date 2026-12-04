@@ -2,7 +2,15 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { dismissToast, EMPTY_TOAST_STATE, enqueueToast, type ToastSpec, type ToastState } from "./toast-queue";
+import { prefersReducedMotion } from "@/lib/dom";
+import {
+  dismissToast,
+  EMPTY_TOAST_STATE,
+  enqueueToast,
+  type ActiveToast,
+  type ToastSpec,
+  type ToastState,
+} from "./toast-queue";
 import styles from "./Toast.module.css";
 
 export type { ToastSpec };
@@ -20,11 +28,21 @@ function resolveFocusTarget(afterFocus: ToastSpec["afterFocus"]): HTMLElement | 
 /** Status toasts; foreground action toasts take focus, quiet toasts never steal focus or displace Undo. */
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<ToastState>(EMPTY_TOAST_STATE);
+  const [exitingToast, setExitingToast] = useState<ActiveToast | null>(null);
   const toast = state.current;
   const box = useRef<HTMLDivElement>(null);
   const action = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seq = useRef(0);
+
+  const clearExit = useCallback(() => {
+    if (exitTimer.current) {
+      clearTimeout(exitTimer.current);
+      exitTimer.current = null;
+    }
+    setExitingToast(null);
+  }, []);
 
   const close = useCallback((refocus: boolean, forceReturn = false) => {
     const had = Boolean(box.current?.contains(document.activeElement));
@@ -36,7 +54,16 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           (closing.quiet ? null : document.querySelector<HTMLElement>("h1[tabindex]"));
         if (next) requestAnimationFrame(() => next.focus());
       }
-      return dismissToast(cur);
+      const nextState = dismissToast(cur);
+      if (closing && !nextState.current && !prefersReducedMotion()) {
+        setExitingToast(closing);
+        if (exitTimer.current) clearTimeout(exitTimer.current);
+        exitTimer.current = setTimeout(() => {
+          exitTimer.current = null;
+          setExitingToast(null);
+        }, 180);
+      }
+      return nextState;
     });
   }, []);
 
@@ -56,13 +83,21 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   );
 
   const show = useCallback(
-    (t: ToastSpec) =>
+    (t: ToastSpec) => {
+      clearExit();
       setState((cur) => {
         seq.current += 1;
         return enqueueToast(cur, t, seq.current);
-      }),
-    [],
+      });
+    },
+    [clearExit],
   );
+
+  useEffect(() => {
+    return () => {
+      if (exitTimer.current) clearTimeout(exitTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -73,32 +108,41 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     };
   }, [toast, arm]);
 
-  const toastNode = toast ? (
+  const displayed = toast ?? exitingToast;
+  const isClosing = !toast && Boolean(exitingToast);
+  const toastNode = displayed ? (
     <div
       className={styles.toast}
       data-toast
-      ref={box}
-      key={toast.key}
+      data-state={isClosing ? "closing" : "open"}
+      inert={isClosing || undefined}
+      ref={isClosing ? undefined : box}
+      key={displayed.key}
+      onAnimationEnd={(e) => {
+        if (isClosing && e.target === e.currentTarget) clearExit();
+      }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
+        if (!isClosing && e.key === "Escape") {
           e.stopPropagation();
           close(true);
         }
       }}
     >
-      <span>{toast.message}</span>
-      {toast.actionLabel ? (
+      <span>{displayed.message}</span>
+      {displayed.actionLabel ? (
         <button
           type="button"
-          ref={action}
+          ref={isClosing ? undefined : action}
+          disabled={isClosing}
           onClick={() => {
-            const fn = toast.onAction;
-            const returnToSwitch = Boolean(toast.quiet && toast.afterFocus);
+            if (isClosing) return;
+            const fn = displayed.onAction;
+            const returnToSwitch = Boolean(displayed.quiet && displayed.afterFocus);
             close(returnToSwitch, returnToSwitch);
             fn?.();
           }}
         >
-          {toast.actionLabel}
+          {displayed.actionLabel}
         </button>
       ) : null}
     </div>
@@ -106,9 +150,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   const portalSlot =
     typeof document !== "undefined"
-      ? toast?.placement === "after-theme"
+      ? displayed?.placement === "after-theme"
         ? (document.getElementById("theme-toast-slot") ?? document.getElementById("header-toast-slot"))
-        : toast?.placement === "after-header"
+        : displayed?.placement === "after-header"
           ? document.getElementById("header-toast-slot")
           : null
       : null;

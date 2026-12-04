@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { LatLon, MoneyDTO, TripDetailDTO } from "@/shared/dto";
+import type { LatLon, MoneyDTO, TripDetailDTO, TripSummaryDTO } from "@/shared/dto";
 import { Button } from "@/components/ui/Button/Button";
 import { Field } from "@/components/ui/Field/Field";
 import { InlineEdit } from "@/components/ui/InlineEdit/InlineEdit";
@@ -40,6 +40,7 @@ export function TripDetails({
   guardRef,
   onClose,
   onCreated,
+  onTripSaved,
   onExited,
 }: {
   trip: Trip | null;
@@ -54,6 +55,7 @@ export function TripDetails({
   guardRef?: React.RefObject<(() => boolean) | null>;
   onClose: () => void;
   onCreated?: (tripId: string) => void;
+  onTripSaved?: (trip: TripSummaryDTO, extra?: { budget?: MoneyDTO | null; immediateRefresh?: boolean }) => void;
   onExited: () => void;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -201,13 +203,30 @@ export function TripDetails({
             as="h2"
             headingId={titleId}
             className={styles.title}
+            onSaved={onTripSaved ? (saved) => onTripSaved(saved) : undefined}
           />
-          <DestinationField trip={trip} />
+          <DestinationField trip={trip} onSaved={onTripSaved ? (saved) => onTripSaved(saved) : undefined} />
         </header>
-        <DatesSection tripId={trip.id} dates={trip} dayCount={trip.dayCount} itemDates={itemDates} />
-        <ZoneSection tripId={trip.id} zone={trip.timeZone} version={trip.version} />
+        <DatesSection
+          tripId={trip.id}
+          dates={trip}
+          dayCount={trip.dayCount}
+          itemDates={itemDates}
+          onSaved={onTripSaved ? (saved) => onTripSaved(saved) : undefined}
+        />
+        <ZoneSection
+          tripId={trip.id}
+          zone={trip.timeZone}
+          version={trip.version}
+          onSaved={onTripSaved ? (saved) => onTripSaved(saved, { immediateRefresh: true }) : undefined}
+        />
         <SectionFrame title="Budget">
-          <BudgetField trip={trip} recentCurrencies={recentCurrencies} startOpen={focus === "budget"} />
+          <BudgetField
+            trip={trip}
+            recentCurrencies={recentCurrencies}
+            startOpen={focus === "budget"}
+            onSaved={onTripSaved ? (saved, budget) => onTripSaved(saved, { budget }) : undefined}
+          />
           <p className="note">
             Individual item prices stay exact in their own currency; you can add display-only exchange rates under
             Planned costs.
@@ -221,8 +240,9 @@ export function TripDetails({
           fallbackCenter={fallbackCenter}
           vectorTileUrl={vectorTileUrl}
           vectorGlyphsUrl={vectorGlyphsUrl}
+          onSaved={onTripSaved ? (saved) => onTripSaved(saved) : undefined}
         />
-        <CoverSection trip={trip} />
+        <CoverSection trip={trip} onSaved={onTripSaved ? (saved) => onTripSaved(saved) : undefined} />
         <section className={styles.danger} aria-labelledby={`${titleId}-danger`}>
           <h3 id={`${titleId}-danger`}>Delete this trip</h3>
           <p className="note">
@@ -240,14 +260,15 @@ export function TripDetails({
   );
 }
 
-function DestinationField({ trip }: { trip: Trip }) {
+function DestinationField({ trip, onSaved }: { trip: Trip; onSaved?: (trip: TripSummaryDTO) => void }) {
   const router = useRouter();
   const field = useInlineField({
     read: () => trip.destination,
     save: async (next, start) => {
       const r = await saveTripFields(trip.id, { destination: next }, { destination: start });
       if (!r.ok) return tripFailure(r);
-      router.refresh();
+      if (onSaved) onSaved(r.trip);
+      else router.refresh();
       return {
         ok: true,
         note:
@@ -297,10 +318,12 @@ function BudgetField({
   trip,
   recentCurrencies,
   startOpen,
+  onSaved,
 }: {
   trip: Trip;
   recentCurrencies: string[];
   startOpen: boolean;
+  onSaved?: (trip: TripSummaryDTO, budget: MoneyDTO | null) => void;
 }) {
   const router = useRouter();
   const field = useInlineField({
@@ -312,10 +335,12 @@ function BudgetField({
     save: async (next, start) => {
       const money = (d: { amount: string; currency: string }): MoneyDTO | null =>
         d.amount.trim() ? { amount: d.amount.trim(), currency: d.currency } : null;
-      const r = await saveTripFields(trip.id, { budget: money(next) }, { budget: money(start) });
+      const nextMoney = money(next);
+      const r = await saveTripFields(trip.id, { budget: nextMoney }, { budget: money(start) });
       if (!r.ok) return tripFailure(r);
-      router.refresh();
-      return { ok: true, note: money(next) ? undefined : "Budget removed." };
+      if (onSaved) onSaved(r.trip, nextMoney);
+      else router.refresh();
+      return { ok: true, note: nextMoney ? undefined : "Budget removed." };
     },
   });
   const b = trip.budget;

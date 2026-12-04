@@ -1,0 +1,29 @@
+.wrap {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--gutter) var(--space-10);
+  display: grid;
+  gap: var(--space-6);
+}
+.titleBar,
+.card {
+  background: var(--surface-raised);
+  border: var(--stroke) solid var(--rule);
+  opacity: 0.72;
+  animation: var(--kf-blink) 1.5s ease-in-out infinite;
+}
+.titleBar {
+  width: 180px;
+  height: 40px;
+  border-radius: var(--radius-md);
+}
+.card {
+  height: 180px;
+  border-radius: var(--radius-2xl);
+}
+@media (prefers-reduced-motion: reduce) {
+  .titleBar,
+  .card {
+    animation: none;
+  }
+}

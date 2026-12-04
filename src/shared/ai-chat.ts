@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { flightReadyToBook } from "./booking";
-import { CHECKLIST_CATEGORIES, IDEA_TYPES, type GmailConnectionState } from "./dto";
+import { CHECKLIST_CATEGORIES, IDEA_TYPES, type GmailConnectionState, type PlanItemDTO } from "./dto";
 import { MAX_URL_LENGTH, parseWebUrl } from "./map-links";
 import { trimAmount } from "./money";
 import * as p from "./schema-primitives";
@@ -610,6 +610,7 @@ export type ApplyProposalConflict = { opId: string; message: string };
 export type ApplyProposalResponse = {
   proposal: TripProposalDTO;
   appliedItemIds: string[];
+  appliedItems?: PlanItemDTO[];
   conflicts: ApplyProposalConflict[];
 };
 

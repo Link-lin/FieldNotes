@@ -1,34 +1,59 @@
 import type { TripProposalDTO } from "@/shared/ai-chat";
-import type { PlanItemDTO, TripDetailDTO, TripExchangeRateDTO, TripExpenseDTO } from "@/shared/dto";
+import type {
+  MoneyDTO,
+  PlanItemDTO,
+  TripDetailDTO,
+  TripExchangeRateDTO,
+  TripExpenseDTO,
+  TripSummaryDTO,
+} from "@/shared/dto";
 import { budgetComparisonOf, convertedBudgetComparisonOf, paidTotalsOf, plannedTotalsOf } from "@/shared/money";
 import { comparePlanItems } from "@/shared/trip-insights";
 import type { TripView } from "./TripViewNav/TripViewNav";
 
 /**
  * Recomputes derived money totals and converted budget comparison whenever optimistic items,
- * standalone expenses, or per-trip exchange rates change on the client, keeping `0 ms` UI parity with the server.
+ * standalone expenses, per-trip exchange rates, or trip budget change on the client, keeping `0 ms` UI parity with the server.
  */
 export function withLiveTripData(
   data: TripDetailDTO,
   items: PlanItemDTO[],
   exchangeRates: TripExchangeRateDTO[],
   expenses: TripExpenseDTO[] = data.expenses,
+  trip: TripDetailDTO["trip"] = data.trip,
 ): TripDetailDTO {
   const itemsChanged = items !== data.items;
   const ratesChanged = exchangeRates !== data.exchangeRates;
   const expensesChanged = expenses !== data.expenses;
-  if (!itemsChanged && !ratesChanged && !expensesChanged) return data;
+  const tripChanged = trip !== data.trip;
+  if (!itemsChanged && !ratesChanged && !expensesChanged && !tripChanged) return data;
   const plannedTotals = itemsChanged ? plannedTotalsOf(items) : data.plannedTotals;
   const paidTotals = itemsChanged || expensesChanged ? paidTotalsOf(items, expenses) : data.paidTotals;
   return {
     ...data,
+    trip,
     items,
     expenses,
     plannedTotals,
     paidTotals,
-    budgetComparison: itemsChanged ? budgetComparisonOf(data.trip.budget, plannedTotals) : data.budgetComparison,
+    budgetComparison:
+      itemsChanged || tripChanged ? budgetComparisonOf(trip.budget, plannedTotals) : data.budgetComparison,
     exchangeRates,
-    convertedBudgetComparison: convertedBudgetComparisonOf(data.trip.budget, plannedTotals, paidTotals, exchangeRates),
+    convertedBudgetComparison: convertedBudgetComparisonOf(trip.budget, plannedTotals, paidTotals, exchangeRates),
+  };
+}
+
+/** Merges a saved TripSummaryDTO (plus optional updated budget) onto the trip header/detail state immediately. */
+export function mergeTripSummary(
+  current: TripDetailDTO["trip"],
+  summary: TripSummaryDTO,
+  budget?: MoneyDTO | null,
+): TripDetailDTO["trip"] {
+  return {
+    ...current,
+    ...summary,
+    version: current.version + 1,
+    ...(budget !== undefined ? { budget } : {}),
   };
 }
 
@@ -220,4 +245,93 @@ export function setOptimisticDelete(
   const upserts = { ...state.upserts };
   delete upserts[id];
   return { deletes: { ...state.deletes, [id]: entry }, upserts };
+}
+
+/** Applies newly created/updated/deleted items returned by a proposal apply response into the optimistic store. */
+export function applyProposalItemsToOptimistic(
+  state: OptimisticState,
+  appliedItems: readonly PlanItemDTO[],
+  deletedItems: ReadonlyArray<{ id: string; version: number }>,
+  existingIds: ReadonlySet<string>,
+): OptimisticState {
+  let next = state;
+  for (const item of appliedItems) {
+    next = upsertOptimistic(next, item, { created: !existingIds.has(item.id) });
+  }
+  for (const del of deletedItems) {
+    next = setOptimisticDelete(next, del.id, { version: del.version, inFlight: false });
+  }
+  return next;
+}
+
+/** Marks overdue booking items as cleared in-flight while preserving prior optimistic state for rollback. */
+export function startOptimisticClearOverdue(state: OptimisticState, snapshot: readonly PlanItemDTO[]): OptimisticState {
+  let next = state;
+  for (const item of snapshot) {
+    next = upsertOptimistic(
+      next,
+      { ...item, bookingDueDate: null, bookingDueState: null, version: item.version + 1 },
+      { minVersion: item.version + 1, inFlight: true, rollbackTo: next.upserts[item.id] },
+    );
+  }
+  return next;
+}
+
+/** Rolls back failed in-flight clear-overdue upserts while preserving any earlier unresolved upserts. */
+export function rollbackOptimisticClearOverdue(
+  state: OptimisticState,
+  snapshot: readonly PlanItemDTO[],
+): OptimisticState {
+  return rollbackReviewUpserts(state, snapshot);
+}
+
+/** Reconciles server-cleared overdue items and rolls back any snapshot item absent from `cleared`. */
+export function reconcileClearOverdue(
+  state: OptimisticState,
+  snapshot: readonly PlanItemDTO[],
+  cleared: ReadonlyArray<{ itemId: string; version: number }>,
+): OptimisticState {
+  const clearedById = new Map(cleared.map((c) => [c.itemId, c]));
+  const nextUpserts = { ...state.upserts };
+  let changed = false;
+
+  for (const orig of snapshot) {
+    const entry = clearedById.get(orig.id);
+    const cur = nextUpserts[orig.id];
+    if (entry) {
+      changed = true;
+      nextUpserts[orig.id] = {
+        item: { ...orig, bookingDueDate: null, bookingDueState: null, version: entry.version },
+        minVersion: entry.version,
+        created: Boolean(cur?.rollbackTo?.created ?? cur?.created),
+        inFlight: false,
+      };
+    } else if (cur?.inFlight) {
+      changed = true;
+      if (cur.rollbackTo) nextUpserts[orig.id] = cur.rollbackTo;
+      else delete nextUpserts[orig.id];
+    }
+  }
+
+  return changed ? { ...state, upserts: nextUpserts } : state;
+}
+
+/** Preserves in-flight optimistic temp entries (`opt-prep-*` / `opt-idea-*`) when incoming SSR props arrive. */
+export function reconcilePendingTemps<T extends { id: string }>(
+  serverItems: readonly T[],
+  currentItems: readonly T[],
+  tempPrefix: string,
+): T[] {
+  const temps = currentItems.filter((item) => item.id.startsWith(tempPrefix));
+  if (temps.length === 0) return [...serverItems];
+  return [...serverItems, ...temps];
+}
+
+/** Replaces an optimistic temp entry with the persisted record, guarding against concurrent refresh races. */
+export function reconcileAddedItem<T extends { id: string }>(prev: readonly T[], tempId: string, created: T): T[] {
+  if (prev.some((item) => item.id === tempId)) {
+    return prev.map((item) => (item.id === tempId ? created : item));
+  }
+  if (prev.some((item) => item.id === created.id)) return [...prev];
+  return [...prev, created];
 }

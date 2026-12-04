@@ -40,10 +40,12 @@
   overflow: hidden;
 }
 .progressFill {
+  width: 100%;
   height: 100%;
   background: var(--positive-ink);
   border-radius: var(--radius-pill);
-  transition: width var(--dur-base) var(--ease-out);
+  transform-origin: left center;
+  transition: transform var(--dur-base) var(--ease-out);
 }
 .introActions, .filters {
   display: flex;

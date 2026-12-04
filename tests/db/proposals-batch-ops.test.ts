@@ -175,6 +175,9 @@ describe("batch opIds on proposal apply and dismiss (CHAT-11)", () => {
     const body = (await editorRes.json()) as ApplyProposalResponse;
     expect(body.conflicts).toEqual([]);
     expect(body.appliedItemIds).toHaveLength(3);
+    expect(body.appliedItems).toHaveLength(2);
+    expect(body.appliedItems?.find((i) => i.id === day1Existing.id)?.localTime).toBe("08:30");
+    expect(body.appliedItems?.some((i) => i.title === "Day 1 Matcha Cafe")).toBe(true);
     expect(body.proposal.status).toBe("pending");
     expect(body.proposal.ops.find((o) => o.opId === "op-d1-add")?.status).toBe("applied");
     expect(body.proposal.ops.find((o) => o.opId === "op-d1-upd")?.status).toBe("applied");

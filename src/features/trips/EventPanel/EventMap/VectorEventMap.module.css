@@ -24,6 +24,8 @@
 .plane { fill: var(--accent-ink); }
 .pinMarker {
   position: absolute;
+  left: 0;
+  top: 0;
   width: 18px;
   height: 18px;
   border-radius: 50%;
@@ -34,6 +36,8 @@
 }
 .airportAnchor {
   position: absolute;
+  left: 0;
+  top: 0;
   width: 0;
   height: 0;
 }

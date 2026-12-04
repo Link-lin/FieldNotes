@@ -95,6 +95,17 @@ export function mountMapLibreMap(opts: MountMapOpts): { map: MapLibreMap; cleanu
   const width = opts.container.getBoundingClientRect().width || 400;
   if (opts.initCamera) map.jumpTo(opts.initCamera(map, width));
 
+  let vpRaf = 0;
+  const scheduleViewport = opts.onViewport
+    ? () => {
+        if (vpRaf) return;
+        vpRaf = requestAnimationFrame(() => {
+          vpRaf = 0;
+          opts.onViewport?.();
+        });
+      }
+    : undefined;
+
   const extraCleanup = opts.onMount?.(map);
   if (opts.onSyncSources) map.on("style.load", () => opts.onSyncSources?.(map));
   map.on("load", () => {
@@ -107,14 +118,14 @@ export function mountMapLibreMap(opts: MountMapOpts): { map: MapLibreMap; cleanu
   map.on("error", (e: ErrorEvent & { sourceId?: string }) => {
     if (!loadedTile && (!e.sourceId || e.sourceId === "openmaptiles")) opts.onTileFailed?.();
   });
-  if (opts.onViewport) {
-    for (const ev of ["move", "zoom", "resize"] as const) map.on(ev, opts.onViewport);
+  if (scheduleViewport) {
+    for (const ev of ["move", "zoom", "resize"] as const) map.on(ev, scheduleViewport);
   }
 
   const ro = new ResizeObserver(() => {
     map.resize();
     opts.onResize?.(map, opts.container.getBoundingClientRect().width);
-    opts.onViewport?.();
+    scheduleViewport?.();
   });
   ro.observe(opts.container);
 
@@ -125,6 +136,7 @@ export function mountMapLibreMap(opts: MountMapOpts): { map: MapLibreMap; cleanu
   return {
     map,
     cleanup: () => {
+      if (vpRaf) cancelAnimationFrame(vpRaf);
       extraCleanup?.();
       observer.disconnect();
       ro.disconnect();
