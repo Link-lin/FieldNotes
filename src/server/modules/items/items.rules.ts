@@ -5,13 +5,8 @@ import { flightReadyToBook } from "@/shared/booking";
 import type { FieldError } from "@/shared/dto";
 import { cleanMapUrl, coordinatesFromMapUrl, mapLinkFromInput } from "@/shared/map-links";
 import { trimAmount } from "@/shared/money";
-import type { ItemInput } from "@/shared/schemas";
+import { itemInputSchema, toFieldErrors, type ItemInput } from "@/shared/schemas";
 import { resolveLocal } from "@/shared/time";
-
-/*
- * Pure rules for plan items: schedule checks that need time-zone data, when a map link is
- * re-read (MAP-2), when an AI price stays unverified (BUDGET-4), and input to column values.
- */
 
 export type Values = Omit<Insertable<PlanItemsTable>, "trip_id" | "source">;
 
@@ -35,29 +30,18 @@ export function scheduleErrors(input: ItemInput, tripZone: string): FieldError[]
     return r.ok ? r.epochMs : null;
   };
   if (input.type === "flight") {
-    const d = input.departure;
-    const a = input.arrival;
-    const dep =
-      d.localDateTime && d.timeZone
+    const [dep, arr] = ([input.departure, input.arrival] as const).map((ep, idx) =>
+      ep.localDateTime && ep.timeZone
         ? check(
-            d.localDateTime.slice(0, 10),
-            d.localDateTime.slice(11),
-            d.timeZone,
-            d.timeDisambiguation,
-            "departure.localDateTime",
+            ep.localDateTime.slice(0, 10),
+            ep.localDateTime.slice(11),
+            ep.timeZone,
+            ep.timeDisambiguation,
+            `${idx ? "arrival" : "departure"}.localDateTime`,
           )
-        : null;
-    const arr =
-      a.localDateTime && a.timeZone
-        ? check(
-            a.localDateTime.slice(0, 10),
-            a.localDateTime.slice(11),
-            a.timeZone,
-            a.timeDisambiguation,
-            "arrival.localDateTime",
-          )
-        : null;
-    if (dep !== null && arr !== null && arr <= dep)
+        : null,
+    );
+    if (dep !== null && arr !== null && arr! <= dep!)
       errors.push({
         path: "arrival.localDateTime",
         code: "arrival_before_departure",
@@ -69,7 +53,7 @@ export function scheduleErrors(input: ItemInput, tripZone: string): FieldError[]
   return errors;
 }
 
-type FlightColumns =
+type FlightCols =
   | "type"
   | "departure_airport_code"
   | "departure_local_datetime"
@@ -78,24 +62,20 @@ type FlightColumns =
   | "arrival_local_datetime"
   | "arrival_time_zone";
 
-/** FLIGHT-2 on a stored row: any other event can be marked Booked; a flight needs both airports, local times and zones. */
-export function canMarkBooked(row: Pick<PlanItemRow, FlightColumns>): boolean {
-  return (
-    row.type !== "flight" ||
-    flightReadyToBook({
-      departure: {
-        airportCode: row.departure_airport_code,
-        localDateTime: row.departure_local_datetime,
-        timeZone: row.departure_time_zone,
-      },
-      arrival: {
-        airportCode: row.arrival_airport_code,
-        localDateTime: row.arrival_local_datetime,
-        timeZone: row.arrival_time_zone,
-      },
-    })
-  );
-}
+export const canMarkBooked = (r: Pick<PlanItemRow, FlightCols>): boolean =>
+  r.type !== "flight" ||
+  flightReadyToBook({
+    departure: {
+      airportCode: r.departure_airport_code,
+      localDateTime: r.departure_local_datetime,
+      timeZone: r.departure_time_zone,
+    },
+    arrival: {
+      airportCode: r.arrival_airport_code,
+      localDateTime: r.arrival_local_datetime,
+      timeZone: r.arrival_time_zone,
+    },
+  });
 
 type MapColumns = {
   map_url: string | null;
@@ -104,22 +84,14 @@ type MapColumns = {
   pin_source: "lookup" | null;
 };
 const NO_PIN: MapColumns = { map_url: null, latitude: null, longitude: null, pin_source: null };
-const blankText = (v: string | null | undefined) => (v ?? "").trim();
 
-function mapFields(input: ItemInput, current: PlanItemRow | null): MapColumns | FieldError {
-  const raw = input.mapUrl;
-  const kept: MapColumns | null = current
-    ? {
-        map_url: current.map_url,
-        latitude: current.latitude,
-        longitude: current.longitude,
-        pin_source: current.pin_source,
-      }
+function mapFields(input: ItemInput, cur: PlanItemRow | null): MapColumns | FieldError {
+  const kept = cur
+    ? { map_url: cur.map_url, latitude: cur.latitude, longitude: cur.longitude, pin_source: cur.pin_source }
     : null;
-  // MAP-2: only a changed link is re-read; re-sending the stored link never re-pins.
-  if (kept && (raw ?? null) === kept.map_url) return kept;
-  if (!raw) return NO_PIN;
-  const clean = cleanMapUrl(mapLinkFromInput(raw));
+  if (kept && (input.mapUrl ?? null) === kept.map_url) return kept;
+  if (!input.mapUrl) return NO_PIN;
+  const clean = cleanMapUrl(mapLinkFromInput(input.mapUrl));
   if (!clean)
     return {
       path: "mapUrl",
@@ -128,7 +100,6 @@ function mapFields(input: ItemInput, current: PlanItemRow | null): MapColumns | 
         "Use a full https link (at most 2048 characters) without a user name, or coordinates such as 35.0116, 135.7681.",
     };
   if (kept && clean === kept.map_url) return kept;
-  // A link a person saves is theirs, whoever found it.
   const c = coordinatesFromMapUrl(clean);
   return {
     map_url: clean,
@@ -138,8 +109,7 @@ function mapFields(input: ItemInput, current: PlanItemRow | null): MapColumns | 
   };
 }
 
-/** Columns that record when or how a row changed, or what it was made from, rather than what the event says. */
-const BOOKKEEPING = new Set<string>([
+const BOOKKEEPING = new Set([
   "id",
   "trip_id",
   "version",
@@ -151,32 +121,25 @@ const BOOKKEEPING = new Set<string>([
   "is_copy",
 ]);
 
-/**
- * Whether a write changed what an event says, or where its price or pin came from, rather than only its version: a
- * title saved again with a trailing space is trimmed back and changes nothing. Compares the rows as stored before and after.
- */
-export function contentChanged(before: PlanItemRow, after: PlanItemRow): boolean {
-  return (Object.keys(after) as Array<keyof PlanItemRow>).some(
+export const contentChanged = (before: PlanItemRow, after: PlanItemRow): boolean =>
+  (Object.keys(after) as Array<keyof PlanItemRow>).some(
     (k) => !BOOKKEEPING.has(k) && JSON.stringify(before[k]) !== JSON.stringify(after[k]),
   );
-}
 
-/** An automatic pin (MAP-2) belongs to the place name it was found for: a new name drops it, and the lookup runs again. */
 export const placeChanged = (
   input: Pick<ItemInput, "location">,
   current: Pick<PlanItemRow, "location"> | null,
-): boolean => !current || blankText(input.location) !== blankText(current.location);
+): boolean => !current || (input.location ?? "").trim() !== (current.location ?? "").trim();
 
-function priceFields(input: ItemInput, current: PlanItemRow | null, confirmPrice: boolean) {
+function priceFields(input: ItemInput, cur: PlanItemRow | null, confirmPrice: boolean) {
   const p = input.plannedPrice;
   if (!p) return { planned_amount: null, planned_currency: null, price_label: null, price_source: null };
-  // BUDGET-4: an AI price stays "unverified" until the owner saves a different amount, currency or label.
   const unchangedAi =
-    current?.price_source === "ai" &&
-    current.planned_amount !== null &&
-    trimAmount(current.planned_amount) === trimAmount(p.amount) &&
-    current.planned_currency === p.currency &&
-    current.price_label === p.label;
+    cur?.price_source === "ai" &&
+    cur.planned_amount !== null &&
+    trimAmount(cur.planned_amount) === trimAmount(p.amount) &&
+    cur.planned_currency === p.currency &&
+    cur.price_label === p.label;
   return {
     planned_amount: p.amount,
     planned_currency: p.currency,
@@ -185,11 +148,31 @@ function priceFields(input: ItemInput, current: PlanItemRow | null, confirmPrice
   };
 }
 
+const NULL_NON_FLIGHT = {
+  local_date: null,
+  local_time: null,
+  time_zone: null,
+  time_disambiguation: null,
+  duration_minutes: null,
+};
+const NULL_FLIGHT = {
+  planned_departure_date: null,
+  airline: null,
+  flight_number: null,
+  departure_airport_code: null,
+  departure_local_datetime: null,
+  departure_time_zone: null,
+  departure_disambiguation: null,
+  arrival_airport_code: null,
+  arrival_local_datetime: null,
+  arrival_time_zone: null,
+  arrival_disambiguation: null,
+};
+
 export function toValues(input: ItemInput, current: PlanItemRow | null, confirmPrice = false): Values | FieldError {
   let map = mapFields(input, current);
   if ("path" in map) return map;
   if (current && map.pin_source === "lookup" && placeChanged(input, current)) map = NO_PIN;
-  const status = input.bookingStatus;
   const base = {
     type: input.type,
     title: input.title,
@@ -197,8 +180,8 @@ export function toValues(input: ItemInput, current: PlanItemRow | null, confirmP
     notes: input.notes,
     links: JSON.stringify(input.links),
     ...map,
-    booking_status: status,
-    booking_due_date: status === "needs_booking" ? input.bookingDueDate : null,
+    booking_status: input.bookingStatus,
+    booking_due_date: input.bookingStatus === "needs_booking" ? input.bookingDueDate : null,
     ...priceFields(input, current, confirmPrice),
     paid_amount: input.paidPrice ? input.paidPrice.amount : null,
     paid_currency: input.paidPrice ? input.paidPrice.currency : null,
@@ -209,11 +192,7 @@ export function toValues(input: ItemInput, current: PlanItemRow | null, confirmP
   if (input.type === "flight") {
     return {
       ...base,
-      local_date: null,
-      local_time: null,
-      time_zone: null,
-      time_disambiguation: null,
-      duration_minutes: null,
+      ...NULL_NON_FLIGHT,
       planned_departure_date: input.departure.localDateTime ? null : input.plannedDepartureDate,
       airline: input.airline,
       flight_number: input.flightNumber,
@@ -229,21 +208,25 @@ export function toValues(input: ItemInput, current: PlanItemRow | null, confirmP
   }
   return {
     ...base,
+    ...NULL_FLIGHT,
     local_date: input.localDate,
     local_time: input.localDate ? input.localTime : null,
     time_zone: input.timeZone,
     time_disambiguation: input.localTime ? input.timeDisambiguation : null,
     duration_minutes: input.durationMinutes,
-    planned_departure_date: null,
-    airline: null,
-    flight_number: null,
-    departure_airport_code: null,
-    departure_local_datetime: null,
-    departure_time_zone: null,
-    departure_disambiguation: null,
-    arrival_airport_code: null,
-    arrival_local_datetime: null,
-    arrival_time_zone: null,
-    arrival_disambiguation: null,
   };
+}
+
+export function validateItemValues(
+  candidate: unknown,
+  tripZone: string,
+  current: PlanItemRow | null = null,
+  confirmPrice = false,
+): { ok: true; data: ItemInput; values: Values } | { ok: false; errors: FieldError[] } {
+  const parsed = itemInputSchema.safeParse(candidate);
+  if (!parsed.success) return { ok: false, errors: toFieldErrors(parsed.error) };
+  const errs = scheduleErrors(parsed.data, tripZone);
+  if (errs.length) return { ok: false, errors: errs };
+  const values = toValues(parsed.data, current, confirmPrice);
+  return "path" in values ? { ok: false, errors: [values] } : { ok: true, data: parsed.data, values };
 }

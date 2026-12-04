@@ -8,18 +8,8 @@ import { isUuid } from "@/server/core/http/request";
 import type { IdeaType } from "@/shared/dto";
 import { emailKey } from "@/shared/email";
 
-/** SQL for per-trip candidate shortlist ideas (IDEA-1, IDEA-2, IDEA-4). Services enforce access checks first. */
+export type TripIdeaWithStarsRow = TripIdeaRow & { star_count: number; starred_by_me: boolean };
 
-export type TripIdeaWithStarsRow = TripIdeaRow & {
-  star_count: number;
-  starred_by_me: boolean;
-};
-
-/**
- * Resolve the trip's creator user ID iff they are currently on the owner allowlist.
- * Mirrors `tripAccess` in `src/server/auth/access.ts` so revoked/non-allowlisted creators
- * and downgraded/revoked editors do not inflate `starCount`.
- */
 async function allowlistedCreatorIdForTrip(db: Conn, tripId: string): Promise<string | null> {
   if (!isUuid(tripId)) return null;
   const row = await db
@@ -28,13 +18,12 @@ async function allowlistedCreatorIdForTrip(db: Conn, tripId: string): Promise<st
     .select(["trips.owner_user_id", "User.email"])
     .where("trips.id", "=", tripId)
     .executeTakeFirst();
-  if (!row?.email) return null;
-  return ownerEmails().has(emailKey(normalizeEmail(row.email))) ? row.owner_user_id : null;
+  return row?.email && ownerEmails().has(emailKey(normalizeEmail(row.email))) ? row.owner_user_id : null;
 }
 
 function activeStarVoterSql(tripId: string, creatorId: string | null) {
   const eb = expressionBuilder<DB, "trip_idea_stars">();
-  const acceptedEditorGrant = eb.exists(
+  const acceptedEditor = eb.exists(
     eb
       .selectFrom("trip_viewers")
       .select("trip_viewers.id")
@@ -43,14 +32,12 @@ function activeStarVoterSql(tripId: string, creatorId: string | null) {
       .where("trip_viewers.status", "=", "accepted")
       .where("trip_viewers.role", "in", ["owner", "editor"]),
   );
-  if (!creatorId) return acceptedEditorGrant;
-  return eb.or([eb("trip_idea_stars.user_id", "=", creatorId), acceptedEditorGrant]);
+  return creatorId ? eb.or([eb("trip_idea_stars.user_id", "=", creatorId), acceptedEditor]) : acceptedEditor;
 }
 
 export async function listIdeas(db: Conn, tripId: string, viewerUserId?: string): Promise<TripIdeaWithStarsRow[]> {
   if (!isUuid(tripId)) return [];
-  const creatorId = await allowlistedCreatorIdForTrip(db, tripId);
-  const starVoter = activeStarVoterSql(tripId, creatorId);
+  const starVoter = activeStarVoterSql(tripId, await allowlistedCreatorIdForTrip(db, tripId));
   const rows = await db
     .selectFrom("trip_ideas")
     .selectAll("trip_ideas")
@@ -77,7 +64,6 @@ export async function listIdeas(db: Conn, tripId: string, viewerUserId?: string)
     .where("trip_id", "=", tripId)
     .orderBy("created_at", "asc")
     .execute();
-
   return rows.map(({ raw_star_count, raw_starred_by_me, ...rest }) => ({
     ...rest,
     star_count: Number(raw_star_count ?? 0),
@@ -85,7 +71,7 @@ export async function listIdeas(db: Conn, tripId: string, viewerUserId?: string)
   }));
 }
 
-export async function countIdeas(db: Conn, tripId: string): Promise<number> {
+export async function countIdeas(db: Conn, tripId: string) {
   const row = await db
     .selectFrom("trip_ideas")
     .select((eb) => eb.fn.countAll<number>().as("n"))
@@ -105,59 +91,25 @@ export type NewIdeaValues = {
   source: "manual" | "ai";
 };
 
-export async function insertIdea(tx: Tx, tripId: string, values: NewIdeaValues): Promise<TripIdeaRow> {
-  return tx
-    .insertInto("trip_ideas")
-    .values({
-      trip_id: tripId,
-      type: values.type,
-      title: values.title,
-      location: values.location,
-      notes: values.notes,
-      links: JSON.stringify(values.links),
-      estimated_amount: values.estimated_amount,
-      estimated_currency: values.estimated_currency,
-      source: values.source,
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-}
-
 export async function insertIdeas(tx: Tx, tripId: string, items: readonly NewIdeaValues[]): Promise<TripIdeaRow[]> {
-  if (items.length === 0) return [];
-  return tx
-    .insertInto("trip_ideas")
-    .values(
-      items.map((values) => ({
-        trip_id: tripId,
-        type: values.type,
-        title: values.title,
-        location: values.location,
-        notes: values.notes,
-        links: JSON.stringify(values.links),
-        estimated_amount: values.estimated_amount,
-        estimated_currency: values.estimated_currency,
-        source: values.source,
-      })),
-    )
-    .returningAll()
-    .execute();
+  if (!items.length) return [];
+  const rows = items.map((v) => ({ ...v, trip_id: tripId, links: JSON.stringify(v.links) }));
+  return tx.insertInto("trip_ideas").values(rows).returningAll().execute();
 }
 
-export async function loadOptionalIdeaForUpdate(
-  tx: Tx,
-  tripId: string,
-  ideaId: string,
-): Promise<TripIdeaRow | undefined> {
-  if (!isUuid(ideaId)) return undefined;
-  return tx
-    .selectFrom("trip_ideas")
-    .selectAll()
-    .where("id", "=", ideaId)
-    .where("trip_id", "=", tripId)
-    .forUpdate()
-    .executeTakeFirst();
-}
+export const insertIdea = async (tx: Tx, tripId: string, values: NewIdeaValues) =>
+  (await insertIdeas(tx, tripId, [values]))[0]!;
+
+export const loadOptionalIdeaForUpdate = (tx: Tx, tripId: string, ideaId: string) =>
+  isUuid(ideaId)
+    ? tx
+        .selectFrom("trip_ideas")
+        .selectAll()
+        .where("id", "=", ideaId)
+        .where("trip_id", "=", tripId)
+        .forUpdate()
+        .executeTakeFirst()
+    : Promise.resolve(undefined);
 
 export async function loadIdeaForUpdate(tx: Tx, tripId: string, ideaId: string): Promise<TripIdeaRow> {
   const row = await loadOptionalIdeaForUpdate(tx, tripId, ideaId);
@@ -165,43 +117,35 @@ export async function loadIdeaForUpdate(tx: Tx, tripId: string, ideaId: string):
   return row;
 }
 
-export async function updateIdeaRow(
-  tx: Tx,
-  tripId: string,
-  ideaId: string,
-  patch: Pick<
-    Updateable<TripIdeasTable>,
-    "type" | "title" | "location" | "notes" | "links" | "estimated_amount" | "estimated_currency"
-  >,
-): Promise<TripIdeaRow | undefined> {
-  if (!isUuid(ideaId)) return undefined;
-  return tx
-    .updateTable("trip_ideas")
-    .set({ ...patch, updated_at: sql`now()` })
-    .where("id", "=", ideaId)
-    .where("trip_id", "=", tripId)
-    .returningAll()
-    .executeTakeFirst();
-}
+type IdeaPatch = Pick<
+  Updateable<TripIdeasTable>,
+  "type" | "title" | "location" | "notes" | "links" | "estimated_amount" | "estimated_currency"
+>;
+export const updateIdeaRow = (tx: Tx, tripId: string, ideaId: string, patch: IdeaPatch) =>
+  isUuid(ideaId)
+    ? tx
+        .updateTable("trip_ideas")
+        .set({ ...patch, updated_at: sql`now()` })
+        .where("id", "=", ideaId)
+        .where("trip_id", "=", tripId)
+        .returningAll()
+        .executeTakeFirst()
+    : Promise.resolve(undefined);
 
-export async function deleteIdeaRow(tx: Tx, tripId: string, ideaId: string): Promise<boolean> {
-  if (!isUuid(ideaId)) return false;
-  const deleted = await tx
-    .deleteFrom("trip_ideas")
-    .where("id", "=", ideaId)
-    .where("trip_id", "=", tripId)
-    .returning("id")
-    .executeTakeFirst();
-  return Boolean(deleted);
-}
+export const deleteIdeaRow = async (tx: Tx, tripId: string, ideaId: string) =>
+  isUuid(ideaId)
+    ? Boolean(
+        await tx
+          .deleteFrom("trip_ideas")
+          .where("id", "=", ideaId)
+          .where("trip_id", "=", tripId)
+          .returning("id")
+          .executeTakeFirst(),
+      )
+    : false;
 
-export async function getIdeaStarStats(
-  db: Conn,
-  tripId: string,
-  ideaId: string,
-  viewerUserId: string,
-): Promise<{ star_count: number; starred_by_me: boolean }> {
-  const creatorId = await allowlistedCreatorIdForTrip(db, tripId);
+export async function getIdeaStarStats(db: Conn, tripId: string, ideaId: string, viewerUserId: string) {
+  const starVoter = activeStarVoterSql(tripId, await allowlistedCreatorIdForTrip(db, tripId));
   const row = await db
     .selectFrom("trip_idea_stars")
     .select((eb) => [
@@ -209,30 +153,27 @@ export async function getIdeaStarStats(
       sql<boolean>`coalesce(bool_or(user_id = ${viewerUserId}), false)`.as("starred_by_me"),
     ])
     .where("idea_id", "=", ideaId)
-    .where(activeStarVoterSql(tripId, creatorId))
+    .where(starVoter)
     .executeTakeFirst();
-  return {
-    star_count: Number(row?.star_count ?? 0),
-    starred_by_me: Boolean(row?.starred_by_me),
-  };
+  return { star_count: Number(row?.star_count ?? 0), starred_by_me: Boolean(row?.starred_by_me) };
 }
 
-export async function insertIdeaStar(tx: Tx, ideaId: string, userId: string): Promise<boolean> {
-  const inserted = await tx
-    .insertInto("trip_idea_stars")
-    .values({ idea_id: ideaId, user_id: userId })
-    .onConflict((oc) => oc.columns(["idea_id", "user_id"]).doNothing())
-    .returning("idea_id")
-    .executeTakeFirst();
-  return Boolean(inserted);
-}
+export const insertIdeaStar = async (tx: Tx, ideaId: string, userId: string) =>
+  Boolean(
+    await tx
+      .insertInto("trip_idea_stars")
+      .values({ idea_id: ideaId, user_id: userId })
+      .onConflict((oc) => oc.columns(["idea_id", "user_id"]).doNothing())
+      .returning("idea_id")
+      .executeTakeFirst(),
+  );
 
-export async function deleteIdeaStar(tx: Tx, ideaId: string, userId: string): Promise<boolean> {
-  const deleted = await tx
-    .deleteFrom("trip_idea_stars")
-    .where("idea_id", "=", ideaId)
-    .where("user_id", "=", userId)
-    .returning("idea_id")
-    .executeTakeFirst();
-  return Boolean(deleted);
-}
+export const deleteIdeaStar = async (tx: Tx, ideaId: string, userId: string) =>
+  Boolean(
+    await tx
+      .deleteFrom("trip_idea_stars")
+      .where("idea_id", "=", ideaId)
+      .where("user_id", "=", userId)
+      .returning("idea_id")
+      .executeTakeFirst(),
+  );

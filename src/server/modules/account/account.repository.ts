@@ -6,7 +6,6 @@ import type { Theme } from "@/shared/theme";
 import type { Person } from "./account.rules";
 
 type Conn = Kysely<DB> | Transaction<DB>;
-
 export type OwnedTripRow = {
   id: string;
   title: string;
@@ -17,12 +16,7 @@ export type OwnedTripRow = {
   creator_email: string | null;
 };
 
-/**
- * The trips a person owns: those they created, and those where they hold an accepted owner grant. Pass
- * lock=true inside a transaction to lock them, in start-date order, so the choices made about them cannot
- * race another owner's change.
- */
-export async function ownedTripRows(db: Conn, userId: string, lock = false): Promise<OwnedTripRow[]> {
+export function ownedTripRows(db: Conn, userId: string, lock = false): Promise<OwnedTripRow[]> {
   let q = db
     .selectFrom("trips")
     .leftJoin("User as creator", "creator.id", "trips.owner_user_id")
@@ -55,20 +49,9 @@ export async function ownedTripRows(db: Conn, userId: string, lock = false): Pro
   return q.execute();
 }
 
-/**
- * Locks the account's own row. Creating a trip for them (through its foreign key) and being made an owner
- * (see `promoteToOwner`) both need a lock on this row that conflicts with this one, so nothing can be handed to
- * an account while it is being deleted, and a deletion waits for what is already in flight. False if the
- * account is already gone.
- */
-export async function lockUserForDeletion(tx: Transaction<DB>, userId: string): Promise<boolean> {
-  return Boolean(await tx.selectFrom("User").select("id").where("id", "=", userId).forUpdate().executeTakeFirst());
-}
+export const lockUserForDeletion = async (tx: Transaction<DB>, userId: string) =>
+  Boolean(await tx.selectFrom("User").select("id").where("id", "=", userId).forUpdate().executeTakeFirst());
 
-/**
- * Makes an accepted person an owner: share-locks their account row, so they can't finish deleting their account
- * between now and commit, and changes the grant only while it is still theirs and accepted. False if it isn't.
- */
 export async function promoteToOwner(tx: Transaction<DB>, grantId: string, userId: string): Promise<boolean> {
   await tx.selectFrom("User").select("id").where("id", "=", userId).forShare().execute();
   const row = await tx
@@ -82,7 +65,6 @@ export async function promoteToOwner(tx: Transaction<DB>, grantId: string, userI
   return Boolean(row);
 }
 
-/** The accepted grants on these trips other than the given account's, with who and since when. */
 export async function acceptedPeople(
   db: Conn,
   tripIds: string[],
@@ -98,7 +80,6 @@ export async function acceptedPeople(
     .orderBy("accepted_at")
     .orderBy("id")
     .execute();
-  // Accepted rows always carry a user and an acceptance time (a table check), which the column types can't say.
   return rows.map((r) => ({
     id: r.id,
     tripId: r.trip_id,
@@ -109,22 +90,12 @@ export async function acceptedPeople(
   }));
 }
 
-/** THEME-1: the account's saved theme, or null if the account no longer exists. */
-export async function readUserTheme(db: Conn, userId: string): Promise<Theme | null> {
-  const row = await db.selectFrom("User").select("theme").where("id", "=", userId).executeTakeFirst();
-  return row ? row.theme : null;
-}
+export const readUserTheme = async (db: Conn, userId: string): Promise<Theme | null> =>
+  (await db.selectFrom("User").select("theme").where("id", "=", userId).executeTakeFirst())?.theme ?? null;
 
-/** THEME-3: saves the account's theme and returns it, or null if the account no longer exists. */
-export async function writeUserTheme(db: Conn, userId: string, theme: Theme): Promise<Theme | null> {
-  const row = await db
-    .updateTable("User")
-    .set({ theme })
-    .where("id", "=", userId)
-    .returning("theme")
-    .executeTakeFirst();
-  return row ? row.theme : null;
-}
+export const writeUserTheme = async (db: Conn, userId: string, theme: Theme): Promise<Theme | null> =>
+  (await db.updateTable("User").set({ theme }).where("id", "=", userId).returning("theme").executeTakeFirst())?.theme ??
+  null;
 
 export type UserPreferencesRow = {
   email: string | null;
@@ -132,17 +103,13 @@ export type UserPreferencesRow = {
   reminder_lead_days: ReminderLeadDays;
 };
 
-/** BOOK-5: reads the account's booking reminder preferences and email availability. */
-export async function readUserPreferences(db: Conn, userId: string): Promise<UserPreferencesRow | null> {
-  const row = await db
+export const readUserPreferences = async (db: Conn, userId: string): Promise<UserPreferencesRow | null> =>
+  (await db
     .selectFrom("User")
     .select(["email", "booking_reminders_enabled", "reminder_lead_days"])
     .where("id", "=", userId)
-    .executeTakeFirst();
-  return row ?? null;
-}
+    .executeTakeFirst()) ?? null;
 
-/** BOOK-5: updates the account's booking reminder preferences and returns the updated row. */
 export async function writeUserPreferences(
   db: Conn,
   userId: string,

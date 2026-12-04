@@ -1,359 +1,191 @@
 import "server-only";
+import { createIntervalGate, resolveCustomUpstream, TtlLruCache } from "@/server/core/lru";
 import { haversineKm } from "@/shared/map-links";
-import {
-  greatCircleArc,
-  MAX_ROUTED_KM,
-  MIN_ROUTED_KM,
-  roundRouteCoord,
-  type RouteLegRequest,
-  type RouteLegResult,
-  type TravelMode,
-} from "@/shared/route-geometry";
+import * as rg from "@/shared/route-geometry";
 
-const MAX_CACHE = 1000;
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const NEGATIVE_CACHE_TTL_MS = 30 * 1000;
-const UPSTREAM_TIMEOUT_MS = 5000;
-const PUBLIC_OSM_MIN_INTERVAL_MS = 1000;
-const DEFAULT_OSM_CAR_BASE = "https://routing.openstreetmap.de/routed-car";
-const DEFAULT_OSM_FOOT_BASE = "https://routing.openstreetmap.de/routed-foot";
-const DEFAULT_OSRM_FALLBACK_BASE = "https://router.project-osrm.org";
-const LEG_CONCURRENCY = 5;
+const [CACHE_TTL_MS, NEGATIVE_TTL_MS, UPSTREAM_TIMEOUT_MS, LEG_CONCURRENCY] = [24 * 60 * 60 * 1000, 30 * 1000, 5000, 5];
+const [DEFAULT_OSM_CAR, DEFAULT_OSM_FOOT, DEFAULT_OSRM_FALLBACK] = [
+  "https://routing.openstreetmap.de/routed-car",
+  "https://routing.openstreetmap.de/routed-foot",
+  "https://router.project-osrm.org",
+];
 
-type CacheEntry = {
-  result: RouteLegResult;
-  expiresAt: number;
-};
-
-const globalForRouteCache = globalThis as unknown as {
-  __fnRouteCache?: Map<string, CacheEntry>;
-  __fnPublicRouteGate?: Promise<void>;
-  __fnPublicLastReqMs?: number;
-};
-
-function routeCache(): Map<string, CacheEntry> {
-  return (globalForRouteCache.__fnRouteCache ??= new Map());
-}
+const cloneResult = (res: rg.RouteLegResult): rg.RouteLegResult => ({
+  ...res,
+  coordinates: res.coordinates.map(([lon, lat]) => [lon, lat]),
+});
+const routeCache = new TtlLruCache<string, rg.RouteLegResult>({
+  maxSize: 1000,
+  globalKey: "__fnRouteCache",
+  clone: cloneResult,
+});
+const publicRouteGate = createIntervalGate(1000, "__fnPublicRouteGateState");
 
 /** Clears the in-memory route cache and public upstream rate gate; for tests. */
 export function clearRouteCacheForTests(): void {
-  routeCache().clear();
-  globalForRouteCache.__fnPublicRouteGate = undefined;
-  globalForRouteCache.__fnPublicLastReqMs = undefined;
+  routeCache.clear();
+  publicRouteGate.reset();
 }
 
-/** Enforces `>= 1000 ms` spacing between public OSM requests (only when no custom base/Geoapify key is set). */
-async function waitForPublicRouteSlot(): Promise<void> {
-  const prev = globalForRouteCache.__fnPublicRouteGate ?? Promise.resolve();
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  globalForRouteCache.__fnPublicRouteGate = prev.then(() => gate);
-  await prev;
-  try {
-    const now = Date.now();
-    const last = globalForRouteCache.__fnPublicLastReqMs;
-    if (last !== undefined) {
-      const waitMs = PUBLIC_OSM_MIN_INTERVAL_MS - (now - last);
-      if (waitMs > 0) {
-        await new Promise<void>((r) => setTimeout(r, waitMs));
-      }
-    }
-    globalForRouteCache.__fnPublicLastReqMs = Date.now();
-  } finally {
-    release();
-  }
-}
+const cacheKey = (mode: rg.TravelMode, from: readonly [number, number], to: readonly [number, number]) =>
+  `${mode}:${rg.roundRouteCoord(from[0]).toFixed(4)},${rg.roundRouteCoord(from[1]).toFixed(4)}->${rg.roundRouteCoord(to[0]).toFixed(4)},${rg.roundRouteCoord(to[1]).toFixed(4)}`;
 
-function cacheKey(mode: TravelMode, from: readonly [number, number], to: readonly [number, number]): string {
-  return `${mode}:${roundRouteCoord(from[0]).toFixed(4)},${roundRouteCoord(from[1]).toFixed(4)}->${roundRouteCoord(to[0]).toFixed(4)},${roundRouteCoord(to[1]).toFixed(4)}`;
-}
-
-function cloneResult(res: RouteLegResult): RouteLegResult {
-  return {
-    ...res,
-    coordinates: res.coordinates.map(([lon, lat]) => [lon, lat]),
-  };
-}
-
-function getCached(key: string, now = Date.now()): RouteLegResult | null {
-  const cache = routeCache();
-  const entry = cache.get(key);
-  if (!entry) return null;
-  if (now >= entry.expiresAt) {
-    cache.delete(key);
-    return null;
-  }
-  // Refresh LRU order on hit.
-  cache.delete(key);
-  cache.set(key, entry);
-  return cloneResult(entry.result);
-}
-
-function setCached(key: string, result: RouteLegResult, ttlMs: number, now = Date.now()): void {
-  const cache = routeCache();
-  if (cache.has(key)) cache.delete(key);
-  while (cache.size >= MAX_CACHE) {
-    const oldest = cache.keys().next().value;
-    if (oldest === undefined) break;
-    cache.delete(oldest);
-  }
-  cache.set(key, { result: cloneResult(result), expiresAt: now + ttlMs });
-}
-
-function straightFallback(
+const straightFallback = (
   from: readonly [number, number],
   to: readonly [number, number],
   distanceKm: number,
-): RouteLegResult {
-  return {
-    coordinates: [
-      [from[1], from[0]],
-      [to[1], to[0]],
-    ],
-    distanceKm,
-    durationMinutes: null,
-    routed: false,
-    provider: "straight",
-  };
-}
+  coordinates: Array<[number, number]> = [
+    [from[1], from[0]],
+    [to[1], to[0]],
+  ],
+): rg.RouteLegResult => ({ coordinates, distanceKm, durationMinutes: null, routed: false, provider: "straight" });
 
-function isValidCoordPair(value: unknown): value is [number, number] {
-  return (
-    Array.isArray(value) &&
-    value.length >= 2 &&
-    typeof value[0] === "number" &&
-    typeof value[1] === "number" &&
-    Number.isFinite(value[0]) &&
-    Number.isFinite(value[1]) &&
-    Math.abs(value[0]) <= 180 &&
-    Math.abs(value[1]) <= 90
-  );
-}
+const isCoordPair = (v: unknown): v is [number, number] =>
+  Array.isArray(v) &&
+  v.length >= 2 &&
+  typeof v[0] === "number" &&
+  typeof v[1] === "number" &&
+  Number.isFinite(v[0]) &&
+  Number.isFinite(v[1]) &&
+  Math.abs(v[0]) <= 180 &&
+  Math.abs(v[1]) <= 90;
 
-function parseGeoJsonLineCoords(geometry: unknown): Array<[number, number]> | null {
+function parseGeoJsonCoords(geometry: unknown): Array<[number, number]> | null {
   if (!geometry || typeof geometry !== "object") return null;
   const g = geometry as { type?: unknown; coordinates?: unknown };
   if (g.type === "LineString" && Array.isArray(g.coordinates)) {
-    const coords = g.coordinates.filter(isValidCoordPair).map(([lon, lat]): [number, number] => [lon, lat]);
+    const coords = g.coordinates.filter(isCoordPair).map(([lon, lat]): [number, number] => [lon, lat]);
     return coords.length >= 2 ? coords : null;
   }
   if (g.type === "MultiLineString" && Array.isArray(g.coordinates)) {
-    const coords: Array<[number, number]> = [];
-    for (const part of g.coordinates) {
-      if (!Array.isArray(part)) continue;
-      for (const pt of part) {
-        if (isValidCoordPair(pt)) coords.push([pt[0], pt[1]]);
-      }
-    }
+    const coords = g.coordinates.flatMap((p) =>
+      Array.isArray(p) ? p.filter(isCoordPair).map(([lon, lat]): [number, number] => [lon, lat]) : [],
+    );
     return coords.length >= 2 ? coords : null;
   }
   return null;
 }
 
-type UpstreamTarget =
-  | { kind: "geoapify"; apiKey: string }
-  | { kind: "custom"; baseUrl: string }
-  | { kind: "public" }
-  | { kind: "disabled" };
-
-function resolveUpstreamTarget(): UpstreamTarget {
-  const geoapifyKey = process.env.GEOAPIFY_API_KEY?.trim();
-  if (geoapifyKey) return { kind: "geoapify", apiKey: geoapifyKey };
-
-  const raw = process.env.ROUTING_BASE_URL?.trim();
-  if (!raw) return { kind: "public" };
-  if (raw.toLowerCase() === "off") return { kind: "disabled" };
+async function fetchJson(url: string): Promise<unknown | null> {
   try {
-    const parsed = new URL(raw);
-    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password) {
-      return { kind: "disabled" };
-    }
-    return { kind: "custom", baseUrl: raw.replace(/\/+$/, "").replace(/\/route\/v1$/, "") };
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      cache: "no-store",
+      headers: { Accept: "application/json", "User-Agent": "FieldNotes/1.0" },
+    });
+    return res.ok ? await res.json() : null;
   } catch {
-    return { kind: "disabled" };
+    return null;
   }
 }
 
+function buildRouted(
+  geometry: unknown,
+  distM: unknown,
+  timeS: unknown,
+  fallbackKm: number,
+  provider: "geoapify" | "osrm",
+): rg.RouteLegResult | null {
+  const coordinates = parseGeoJsonCoords(geometry);
+  if (!coordinates) return null;
+  return {
+    coordinates,
+    distanceKm: typeof distM === "number" && Number.isFinite(distM) && distM >= 0 ? distM / 1000 : fallbackKm,
+    durationMinutes: typeof timeS === "number" && Number.isFinite(timeS) && timeS >= 0 ? Math.round(timeS / 60) : null,
+    routed: true,
+    provider,
+  };
+}
+
 async function fetchGeoapifyLeg(
-  mode: TravelMode,
+  mode: rg.TravelMode,
   from: readonly [number, number],
   to: readonly [number, number],
   apiKey: string,
   fallbackKm: number,
-): Promise<RouteLegResult | null> {
-  const geoMode = mode === "walk" ? "walk" : "drive";
-  const url = `https://api.geoapify.com/v1/routing?waypoints=${from[0]},${from[1]}|${to[0]},${to[1]}&mode=${geoMode}&apiKey=${encodeURIComponent(apiKey)}`;
-
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-      cache: "no-store",
-      headers: { Accept: "application/json", "User-Agent": "FieldNotes/1.0" },
-    });
-  } catch {
-    return null;
-  }
-  if (!res.ok) return null;
-
-  let data: unknown;
-  try {
-    data = await res.json();
-  } catch {
-    return null;
-  }
-  if (!data || typeof data !== "object" || !("features" in data) || !Array.isArray(data.features)) return null;
-  const feature = data.features[0] as
-    { geometry?: unknown; properties?: { distance?: unknown; time?: unknown } } | undefined;
-  if (!feature) return null;
-
-  const coordinates = parseGeoJsonLineCoords(feature.geometry);
-  if (!coordinates) return null;
-
-  const distM = feature.properties?.distance;
-  const timeS = feature.properties?.time;
-  const distanceKm = typeof distM === "number" && Number.isFinite(distM) && distM >= 0 ? distM / 1000 : fallbackKm;
-  const durationMinutes =
-    typeof timeS === "number" && Number.isFinite(timeS) && timeS >= 0 ? Math.round(timeS / 60) : null;
-
-  return {
-    coordinates,
-    distanceKm,
-    durationMinutes,
-    routed: true,
-    provider: "geoapify",
-  };
+) {
+  const data = await fetchJson(
+    `https://api.geoapify.com/v1/routing?waypoints=${from[0]},${from[1]}|${to[0]},${to[1]}&mode=${mode === "walk" ? "walk" : "drive"}&apiKey=${encodeURIComponent(apiKey)}`,
+  );
+  const feat =
+    data && typeof data === "object" && "features" in data && Array.isArray(data.features)
+      ? (data.features[0] as { geometry?: unknown; properties?: { distance?: unknown; time?: unknown } } | undefined)
+      : undefined;
+  return feat
+    ? buildRouted(feat.geometry, feat.properties?.distance, feat.properties?.time, fallbackKm, "geoapify")
+    : null;
 }
 
 async function fetchOsrmLeg(
-  mode: TravelMode,
+  mode: rg.TravelMode,
   from: readonly [number, number],
   to: readonly [number, number],
   baseUrl: string,
   fallbackKm: number,
-): Promise<RouteLegResult | null> {
-  const profile = mode === "walk" ? "foot" : "driving";
-  const url = `${baseUrl}/route/v1/${profile}/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson`;
-
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-      cache: "no-store",
-      headers: { Accept: "application/json", "User-Agent": "FieldNotes/1.0" },
-    });
-  } catch {
-    return null;
-  }
-  if (!res.ok) return null;
-
-  let data: unknown;
-  try {
-    data = await res.json();
-  } catch {
-    return null;
-  }
+) {
+  const data = await fetchJson(
+    `${baseUrl}/route/v1/${mode === "walk" ? "foot" : "driving"}/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson`,
+  );
   if (!data || typeof data !== "object") return null;
   const parsed = data as { code?: unknown; routes?: unknown };
-  if (parsed.code !== "Ok" || !Array.isArray(parsed.routes)) return null;
-  const firstRoute = parsed.routes[0] as { geometry?: unknown; distance?: unknown; duration?: unknown } | undefined;
-  if (!firstRoute) return null;
-
-  const coordinates = parseGeoJsonLineCoords(firstRoute.geometry);
-  if (!coordinates) return null;
-
-  const distM = firstRoute.distance;
-  const durS = firstRoute.duration;
-  const distanceKm = typeof distM === "number" && Number.isFinite(distM) && distM >= 0 ? distM / 1000 : fallbackKm;
-  const durationMinutes = typeof durS === "number" && Number.isFinite(durS) && durS >= 0 ? Math.round(durS / 60) : null;
-
-  return {
-    coordinates,
-    distanceKm,
-    durationMinutes,
-    routed: true,
-    provider: "osrm",
-  };
+  const route =
+    parsed.code === "Ok" && Array.isArray(parsed.routes)
+      ? (parsed.routes[0] as { geometry?: unknown; distance?: unknown; duration?: unknown } | undefined)
+      : undefined;
+  return route ? buildRouted(route.geometry, route.distance, route.duration, fallbackKm, "osrm") : null;
 }
 
-/**
- * Resolves one anonymous coordinate leg (`[lat, lon] -> [lat, lon]`) via Geoapify or OSRM,
- * rounding coordinates to 4 decimal places (~11 m), short-circuiting same-spot (`< 0.03 km`) and
- * inter-island/air (`> 250 km`) gaps, gating public OSM servers to `>= 1 req/s`, and caching successes
- * for 24h and transient failures for 30s without throwing.
- */
-export async function resolveRouteLeg(mode: TravelMode, leg: RouteLegRequest): Promise<RouteLegResult> {
+/** Resolves one anonymous leg (`[lat, lon] -> [lat, lon]`) via Geoapify or OSRM with caching and `>= 1 req/s` gating on public OSM. */
+export async function resolveRouteLeg(mode: rg.TravelMode, leg: rg.RouteLegRequest): Promise<rg.RouteLegResult> {
   const { from, to } = leg;
   const straightKm = haversineKm(from, to);
+  if (straightKm < rg.MIN_ROUTED_KM) return straightFallback(from, to, straightKm);
+  if (straightKm > rg.MAX_ROUTED_KM) return straightFallback(from, to, straightKm, rg.greatCircleArc(from, to));
 
-  if (straightKm < MIN_ROUTED_KM) {
-    return straightFallback(from, to, straightKm);
-  }
-  if (straightKm > MAX_ROUTED_KM) {
-    return {
-      coordinates: greatCircleArc(from, to),
-      distanceKm: straightKm,
-      durationMinutes: null,
-      routed: false,
-      provider: "straight",
-    };
-  }
-
-  const roundedFrom: [number, number] = [roundRouteCoord(from[0]), roundRouteCoord(from[1])];
-  const roundedTo: [number, number] = [roundRouteCoord(to[0]), roundRouteCoord(to[1])];
-
+  const roundedFrom: [number, number] = [rg.roundRouteCoord(from[0]), rg.roundRouteCoord(from[1])];
+  const roundedTo: [number, number] = [rg.roundRouteCoord(to[0]), rg.roundRouteCoord(to[1])];
   const key = cacheKey(mode, roundedFrom, roundedTo);
-  const cached = getCached(key);
+  const cached = routeCache.get(key);
   if (cached) return cached;
 
-  const target = resolveUpstreamTarget();
-  if (target.kind === "disabled") {
-    return straightFallback(from, to, straightKm);
-  }
+  const geoKey = process.env.GEOAPIFY_API_KEY?.trim();
+  const custom = resolveCustomUpstream(process.env.ROUTING_BASE_URL);
+  if (!geoKey && custom.kind === "disabled") return straightFallback(from, to, straightKm);
 
-  let routed: RouteLegResult | null = null;
-  if (target.kind === "geoapify") {
-    routed = await fetchGeoapifyLeg(mode, roundedFrom, roundedTo, target.apiKey, straightKm);
-  } else if (target.kind === "custom") {
-    routed = await fetchOsrmLeg(mode, roundedFrom, roundedTo, target.baseUrl, straightKm);
-  } else {
-    await waitForPublicRouteSlot();
-    if (mode === "walk") {
-      routed = await fetchOsrmLeg("walk", roundedFrom, roundedTo, DEFAULT_OSM_FOOT_BASE, straightKm);
-    } else {
-      routed = await fetchOsrmLeg("drive", roundedFrom, roundedTo, DEFAULT_OSM_CAR_BASE, straightKm);
+  let routed: rg.RouteLegResult | null = null;
+  if (geoKey) routed = await fetchGeoapifyLeg(mode, roundedFrom, roundedTo, geoKey, straightKm);
+  else if (custom.kind === "custom")
+    routed = await fetchOsrmLeg(mode, roundedFrom, roundedTo, custom.baseUrl.replace(/\/route\/v1$/, ""), straightKm);
+  else {
+    await publicRouteGate.wait();
+    if (mode === "walk") routed = await fetchOsrmLeg("walk", roundedFrom, roundedTo, DEFAULT_OSM_FOOT, straightKm);
+    else {
+      routed = await fetchOsrmLeg("drive", roundedFrom, roundedTo, DEFAULT_OSM_CAR, straightKm);
       if (!routed) {
-        await waitForPublicRouteSlot();
-        routed = await fetchOsrmLeg("drive", roundedFrom, roundedTo, DEFAULT_OSRM_FALLBACK_BASE, straightKm);
+        await publicRouteGate.wait();
+        routed = await fetchOsrmLeg("drive", roundedFrom, roundedTo, DEFAULT_OSRM_FALLBACK, straightKm);
       }
     }
   }
 
-  if (routed) {
-    setCached(key, routed, CACHE_TTL_MS);
-    return cloneResult(routed);
-  }
-
-  const fallback = straightFallback(from, to, straightKm);
-  setCached(key, fallback, NEGATIVE_CACHE_TTL_MS);
-  return cloneResult(fallback);
+  const res = routed ?? straightFallback(from, to, straightKm);
+  routeCache.set(key, res, routed ? CACHE_TTL_MS : NEGATIVE_TTL_MS);
+  return cloneResult(res);
 }
 
 /** Resolves a bounded list of legs concurrently (at most 5 in flight at once), preserving order. */
-export async function resolveRouteLegs(mode: TravelMode, legs: readonly RouteLegRequest[]): Promise<RouteLegResult[]> {
-  const results = new Array<RouteLegResult>(legs.length);
+export async function resolveRouteLegs(
+  mode: rg.TravelMode,
+  legs: readonly rg.RouteLegRequest[],
+): Promise<rg.RouteLegResult[]> {
+  const results = new Array<rg.RouteLegResult>(legs.length);
   let nextIndex = 0;
-  const workerCount = Math.min(LEG_CONCURRENCY, legs.length);
-
-  async function worker(): Promise<void> {
+  const worker = async () => {
     while (nextIndex < legs.length) {
       const idx = nextIndex++;
       results[idx] = await resolveRouteLeg(mode, legs[idx]!);
     }
-  }
-
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  };
+  await Promise.all(Array.from({ length: Math.min(LEG_CONCURRENCY, legs.length) }, worker));
   return results;
 }

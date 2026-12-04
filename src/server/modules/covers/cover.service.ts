@@ -31,23 +31,16 @@ export async function coverParts(form: FormData): Promise<CoverParts> {
 const ratio = (img: { width: number; height: number }) =>
   Math.max(img.width, img.height) / Math.min(img.width, img.height);
 
+const imgErr = (path: "full" | "small", code: string, message: string) => invalid([{ path, code, message }]);
+
 /** One part as stored, without metadata; 422 when it isn't a JPEG of a size and shape the app keeps. */
 function checkedImage(path: "full" | "small", bytes: Uint8Array, maxEdge: number): CleanJpeg {
   const img = cleanJpeg(bytes);
-  if (!img) throw invalid([{ path, code: "invalid_image", message: "This isn't a JPEG image the app can store." }]);
-  if (Math.max(img.width, img.height) > maxEdge || Math.min(img.width, img.height) < COVER_RULES.minSide) {
-    throw invalid([
-      {
-        path,
-        code: "image_size",
-        message: `The image must be ${COVER_RULES.minSide} to ${maxEdge} pixels on each side.`,
-      },
-    ]);
-  }
+  if (!img) throw imgErr(path, "invalid_image", "This isn't a JPEG image the app can store.");
+  if (Math.max(img.width, img.height) > maxEdge || Math.min(img.width, img.height) < COVER_RULES.minSide)
+    throw imgErr(path, "image_size", `The image must be ${COVER_RULES.minSide} to ${maxEdge} pixels on each side.`);
   if (ratio(img) > COVER_RULES.maxRatio)
-    throw invalid([
-      { path, code: "image_shape", message: "The image can be at most three times as long as it is wide." },
-    ]);
+    throw imgErr(path, "image_shape", "The image can be at most three times as long as it is wide.");
   return img;
 }
 
@@ -69,11 +62,8 @@ export async function setTripCover(
     small.width > full.width ||
     small.height > full.height ||
     Math.abs(small.width / small.height / (full.width / full.height) - 1) > COVER_RULES.sameShape
-  ) {
-    throw invalid([
-      { path: "small", code: "image_shape", message: "The small image must be a smaller copy of the full one." },
-    ]);
-  }
+  )
+    throw imgErr("small", "image_shape", "The small image must be a smaller copy of the full one.");
   const hash = createHash("sha256").update(full.bytes).digest("hex");
   return db.transaction().execute(async (tx) => {
     const access = await requireTripOwner(tx, actor, tripId, true);

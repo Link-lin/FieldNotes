@@ -7,12 +7,11 @@ import { emailKey } from "@/shared/email";
 type Conn = Kysely<DB> | Transaction<DB>;
 export type InvitationRow = Selectable<TripViewersTable>;
 
-/** The trip's entries, oldest first, with the name of the account that accepted each (for a link entry, to show who joined). */
-export async function tripInvitations(
+export const tripInvitations = (
   db: Conn,
   tripId: string,
-): Promise<Array<InvitationRow & { joined_name: string | null }>> {
-  return db
+): Promise<Array<InvitationRow & { joined_name: string | null }>> =>
+  db
     .selectFrom("trip_viewers")
     .leftJoin("User", "User.id", "trip_viewers.viewer_user_id")
     .selectAll("trip_viewers")
@@ -21,13 +20,7 @@ export async function tripInvitations(
     .orderBy("trip_viewers.created_at")
     .orderBy("trip_viewers.id")
     .execute();
-}
 
-/**
- * The trip's entry for this person, however the address is spelled: Gmail dots, "+tags" and
- * googlemail.com count as the same address, so one person never gets two entries. An accepted entry
- * wins if (from before this rule) there are several.
- */
 export async function invitationForEmail(
   tx: Transaction<DB>,
   tripId: string,
@@ -47,60 +40,47 @@ export async function invitationForEmail(
   return rows.find((r) => r.status === "accepted") ?? rows[0];
 }
 
-export async function insertInvitation(
-  tx: Transaction<DB>,
-  tripId: string,
-  email: string,
-  role: Role,
-  hash: Buffer,
-  expiresAt: Date,
-): Promise<InvitationRow> {
-  return tx
+const insertViewer = (tx: Transaction<DB>, values: Record<string, unknown>): Promise<InvitationRow> =>
+  tx
     .insertInto("trip_viewers")
-    .values({
-      trip_id: tripId,
-      invitee_email_normalized: email,
-      role,
-      status: "pending",
-      invitation_token_hash: hash,
-      expires_at: expiresAt,
-    })
+    .values(values as never)
     .returningAll()
     .executeTakeFirstOrThrow();
-}
 
-/** An invitation by link: a label instead of an address, for someone the owner will message themselves. */
-export async function insertLinkInvitation(
+export const insertInvitation = (
   tx: Transaction<DB>,
-  tripId: string,
+  trip_id: string,
+  invitee_email_normalized: string,
+  role: Role,
+  invitation_token_hash: Buffer,
+  expires_at: Date,
+) =>
+  insertViewer(tx, { trip_id, invitee_email_normalized, role, status: "pending", invitation_token_hash, expires_at });
+
+export const insertLinkInvitation = (
+  tx: Transaction<DB>,
+  trip_id: string,
   label: string,
   role: Role,
-  hash: Buffer,
-  expiresAt: Date,
-): Promise<InvitationRow> {
-  return tx
-    .insertInto("trip_viewers")
-    .values({ trip_id: tripId, label, role, status: "pending", invitation_token_hash: hash, expires_at: expiresAt })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-}
+  invitation_token_hash: Buffer,
+  expires_at: Date,
+) => insertViewer(tx, { trip_id, label, role, status: "pending", invitation_token_hash, expires_at });
 
-/** Reissue: a new token, expiry and the chosen role in the same row. Any previous link and binding stop working. */
-export async function reissueInvitation(
+export const reissueInvitation = (
   tx: Transaction<DB>,
   id: string,
   role: Role,
-  hash: Buffer,
-  expiresAt: Date,
+  invitation_token_hash: Buffer,
+  expires_at: Date,
   now: Date,
-): Promise<InvitationRow> {
-  return tx
+) =>
+  tx
     .updateTable("trip_viewers")
     .set({
       role,
       status: "pending",
-      invitation_token_hash: hash,
-      expires_at: expiresAt,
+      invitation_token_hash,
+      expires_at,
       viewer_user_id: null,
       accepted_at: null,
       revoked_at: null,
@@ -109,33 +89,19 @@ export async function reissueInvitation(
     .where("id", "=", id)
     .returningAll()
     .executeTakeFirstOrThrow();
-}
 
-/** Locks one entry of the trip; undefined when it does not exist. */
-export async function invitationForUpdate(
-  tx: Transaction<DB>,
-  tripId: string,
-  id: string,
-): Promise<InvitationRow | undefined> {
-  return tx
+export const invitationForUpdate = (tx: Transaction<DB>, tripId: string, id: string) =>
+  tx
     .selectFrom("trip_viewers")
     .selectAll()
     .where("id", "=", id)
     .where("trip_id", "=", tripId)
     .forUpdate()
     .executeTakeFirst();
-}
 
-/**
- * Sets an entry's role. The change applies to the person's next request. It deliberately leaves `updated_at`
- * alone: for a pending entry that column marks when its link was last issued, which the email cooldown reads,
- * and a role change must not make a new link look recent.
- */
-export async function setInvitationRole(tx: Transaction<DB>, id: string, role: Role): Promise<InvitationRow> {
-  return tx.updateTable("trip_viewers").set({ role }).where("id", "=", id).returningAll().executeTakeFirstOrThrow();
-}
+export const setInvitationRole = (tx: Transaction<DB>, id: string, role: Role) =>
+  tx.updateTable("trip_viewers").set({ role }).where("id", "=", id).returningAll().executeTakeFirstOrThrow();
 
-/** Revoke a pending or accepted entry. Returns false when no such entry exists on the trip. */
 export async function revokeInvitationRow(
   tx: Transaction<DB>,
   tripId: string,
@@ -150,27 +116,26 @@ export async function revokeInvitationRow(
     .forUpdate()
     .executeTakeFirst();
   if (!row) return false;
-  if (row.status !== "revoked") {
+  if (row.status !== "revoked")
     await tx
       .updateTable("trip_viewers")
       .set({ status: "revoked", invitation_token_hash: null, revoked_at: now, updated_at: now })
       .where("id", "=", id)
       .execute();
-  }
   return true;
 }
 
-export async function invitationByHash(db: Conn, hash: Buffer, lock = false): Promise<InvitationRow | undefined> {
+export function invitationByHash(db: Conn, hash: Buffer, lock = false) {
   let q = db.selectFrom("trip_viewers").selectAll().where("invitation_token_hash", "=", hash);
   if (lock) q = q.forUpdate();
   return q.executeTakeFirst();
 }
 
-export async function markAccepted(tx: Transaction<DB>, id: string, userId: string, now: Date): Promise<void> {
-  await tx
+export const markAccepted = (tx: Transaction<DB>, id: string, userId: string, now: Date) =>
+  tx
     .updateTable("trip_viewers")
     .set({ status: "accepted", viewer_user_id: userId, accepted_at: now, updated_at: now })
     .where("id", "=", id)
     .where("status", "=", "pending")
-    .execute();
-}
+    .execute()
+    .then(() => undefined);

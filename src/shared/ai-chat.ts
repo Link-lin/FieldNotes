@@ -1,31 +1,11 @@
 import { z } from "zod";
 import { flightReadyToBook } from "./booking";
-import { isCurrencyCode } from "./currencies";
 import { CHECKLIST_CATEGORIES, IDEA_TYPES, type GmailConnectionState } from "./dto";
 import { MAX_URL_LENGTH, parseWebUrl } from "./map-links";
-import { AMOUNT_PATTERN, PAID_AMOUNT_PATTERN, trimAmount } from "./money";
+import { trimAmount } from "./money";
+import * as p from "./schema-primitives";
 import type { ItemInput } from "./schemas";
-import {
-  canonicalTimeZone,
-  isDate,
-  isLocalDateTime,
-  isTime,
-  isTimeZone,
-  MAX_TRIP_DAYS,
-  withinTripLength,
-} from "./time";
-
-/*
- * Shared contract for the in-app AI Planner (CHAT-1 to CHAT-7):
- * pure TypeScript types and Zod schemas shared by the server engine, API routes,
- * /trips/new split workspace, and trip-page AI chat dock & proposals.
- * Zero server-only or React imports.
- */
-
-// Disable Zod JIT `new Function` compilation in browsers so production CSP without `'unsafe-eval'` never throws EvalError.
-if (typeof window !== "undefined") {
-  z.config({ jitless: true });
-}
+import { MAX_TRIP_DAYS, withinTripLength } from "./time";
 
 export const MAX_CHAT_MESSAGE_CHARS = 8000;
 export const MAX_DRAFT_CHAT_MESSAGES = 60;
@@ -33,326 +13,189 @@ export const MAX_DRAFT_ITEMS = 100;
 export const MAX_INITIAL_ITEMS = 250;
 export const MAX_INITIAL_MESSAGES = 100;
 
-const noNul = (v: string) => !v.includes("\u0000");
-const NO_NUL_MSG = { message: "Remove unsupported control characters." };
-const dateStr = z.string().refine(isDate, { message: "Use a real date (YYYY-MM-DD)." });
-const timeStr = z.string().refine(isTime, { message: "Use a 24-hour time (HH:MM)." });
-const localDateTime = z.string().refine(isLocalDateTime, { message: "Use a local date and time (YYYY-MM-DDTHH:MM)." });
-const zone = z
-  .string()
-  .max(100)
-  .refine(isTimeZone, { message: "Choose a valid time zone." })
-  .transform(canonicalTimeZone);
-const currency = z.string().refine(isCurrencyCode, { message: "Choose a real currency code, like USD." });
-const amount = z.string().regex(AMOUNT_PATTERN, { message: "Use zero or more, with up to 4 decimals." });
-const paidAmount = z.string().regex(PAID_AMOUNT_PATTERN, { message: "Use zero or more, with up to 2 decimals." });
-const optionalText = (max: number) =>
-  z
-    .string()
-    .max(max)
-    .nullable()
-    .optional()
-    .transform((v) => (v === undefined || v === null || v.trim() === "" ? null : v.trim()));
-const requiredNoNulText = (max: number, emptyMessage = "This field is required.") =>
-  z
-    .string()
-    .refine(noNul, NO_NUL_MSG)
-    .trim()
-    .min(1, { message: emptyMessage })
-    .max(max, { message: `Keep it to ${max} characters or fewer.` });
-const optionalNoNulText = (max: number) =>
-  z
-    .string()
-    .refine(noNul, NO_NUL_MSG)
-    .trim()
-    .max(max, { message: `Keep it to ${max} characters or fewer.` })
-    .nullable()
-    .optional()
-    .transform((v) => (v == null || v === "" ? null : v));
+const tStr = (max: number, msg?: string) =>
+  msg ? z.string().trim().min(1, { message: msg }).max(max) : z.string().trim().min(1).max(max);
+const maxStr = (max: number) => z.string().max(max);
+const nOptStr = (max: number) => z.string().max(max).nullable().optional();
 
-export const aiMoneySchema = z.object({ amount, currency }).strict();
+export const aiMoneySchema = p.moneySchema;
 export type AiMoney = z.infer<typeof aiMoneySchema>;
-
-export const aiIdeaMoneySchema = z.object({ amount: paidAmount, currency }).strict();
-
-/** GMAIL-1, GMAIL-3: per-user Gmail connection state exposed to AI Planner controls. */
+export const aiIdeaMoneySchema = p.paidMoneySchema;
 export const gmailConnectionStateSchema = z.enum(["disconnected", "connected", "expired"]);
 
-/** GMAIL-4, GMAIL-6: server-verified metadata for a Gmail message read during the current AI turn. */
-export const emailEvidenceSchema = z
-  .object({
-    messageId: z.string().trim().min(1).max(128),
-    subject: z.string().max(300),
-    sender: z.string().max(200),
-    date: z.string().max(100),
-    pdfFilenames: z.array(requiredNoNulText(120)).max(10).optional(),
-  })
-  .strict();
+export const emailEvidenceSchema = p.strictObj({
+  messageId: tStr(128),
+  subject: maxStr(300),
+  sender: maxStr(200),
+  date: maxStr(100),
+  pdfFilenames: z.array(p.requiredNoNulText(120)).max(10).optional(),
+});
 export type EmailEvidence = z.infer<typeof emailEvidenceSchema>;
 
-/** BOOK-7, CHAT-12: transient user-uploaded booking PDF or pasted confirmation text sent on a chat turn. */
-export const bookingAttachmentSchema = z
-  .object({
-    kind: z.enum(["pdf", "text"]),
-    label: z.string().trim().min(1).max(120),
-    text: z.string().trim().min(1).max(24_000),
-  })
-  .strict();
+export const bookingAttachmentSchema = p.strictObj({
+  kind: z.enum(["pdf", "text"]),
+  label: tStr(120),
+  text: tStr(24_000),
+});
 export type BookingAttachment = z.infer<typeof bookingAttachmentSchema>;
 
-/** BOOK-7, CHAT-12: server-verified metadata stored on proposal ops sourced from an uploaded PDF or pasted text. */
-export const uploadEvidenceSchema = z
-  .object({
-    kind: z.enum(["pdf", "text"]),
-    label: z.string().trim().min(1).max(120),
-  })
-  .strict();
+export const uploadEvidenceSchema = p.strictObj({ kind: z.enum(["pdf", "text"]), label: tStr(120) });
 export type UploadEvidence = z.infer<typeof uploadEvidenceSchema>;
 
-/** True when an add/update proposal op carries server-verified Gmail or uploaded booking evidence. */
-export function hasVerifiedBookingEvidence(op: {
-  emailEvidence?: EmailEvidence;
-  uploadEvidence?: UploadEvidence;
-}): boolean {
-  return Boolean(op.emailEvidence || op.uploadEvidence);
-}
+export const hasVerifiedBookingEvidence = (op: { emailEvidence?: EmailEvidence; uploadEvidence?: UploadEvidence }) =>
+  Boolean(op.emailEvidence || op.uploadEvidence);
 
-/**
- * GMAIL-4, GMAIL-6, BOOK-7: optional verified booking state, price label, and confirmation reference
- * carried ONLY alongside server-verified `emailEvidence` or `uploadEvidence` on proposal ops.
- */
-export const emailVerifiedBookingSchema = z
-  .object({
-    bookingStatus: z.literal("booked").optional(),
-    priceLabel: z.enum(["estimate", "quote"]).optional(),
-    confirmationRef: requiredNoNulText(80).optional(),
-  })
-  .strict();
+export const emailVerifiedBookingSchema = p.strictObj({
+  bookingStatus: z.literal("booked").optional(),
+  priceLabel: z.enum(["estimate", "quote"]).optional(),
+  confirmationRef: p.requiredNoNulText(80).optional(),
+});
 export type EmailVerifiedBooking = z.infer<typeof emailVerifiedBookingSchema>;
 
-const aiLinkSchema = z
-  .object({
-    label: z.string().trim().min(1).max(80),
-    url: z
-      .string()
-      .max(MAX_URL_LENGTH)
-      .refine((u) => parseWebUrl(u) !== null, { message: "Use an http or https link." }),
-  })
-  .strict();
-
-const aiFlightEndpointSchema = z
-  .object({
-    airportCode: z
-      .string()
-      .transform((v) => v.trim().toUpperCase())
-      .pipe(z.string().regex(/^[A-Z0-9]{3,4}$/, { message: "Use a three- or four-character airport code." }))
-      .nullable()
-      .optional()
-      .transform((v) => v ?? null),
-    localDateTime: localDateTime
-      .nullable()
-      .optional()
-      .transform((v) => v ?? null),
-    timeZone: zone
-      .nullable()
-      .optional()
-      .transform((v) => v ?? null),
-  })
-  .strict();
-
-const aiCommonItemFields = {
-  title: z.string().trim().min(1, { message: "Describe what it is." }).max(200),
-  location: optionalText(500),
-  notes: optionalText(5000),
+const aiLinkSchema = p.strictObj({
+  label: tStr(80),
+  url: maxStr(MAX_URL_LENGTH).refine((u) => parseWebUrl(u) !== null, { message: "Use an http or https link." }),
+});
+const EMPTY_EP = { airportCode: null, localDateTime: null, timeZone: null };
+const commonItemProps = {
+  title: tStr(200, "Describe what it is."),
+  location: p.optionalTextOpt(500),
+  notes: p.optionalTextOpt(5000),
   links: z.array(aiLinkSchema).max(20).default([]),
-  plannedPrice: aiMoneySchema
-    .nullable()
-    .optional()
-    .transform((v) => v ?? null),
+  plannedPrice: p.nullableOpt(aiMoneySchema),
 };
-
-const aiProposedFlightSchema = z
-  .object({
-    type: z.literal("flight"),
-    bookingStatus: z.literal("needs_booking").default("needs_booking"),
-    plannedDepartureDate: dateStr
-      .nullable()
-      .optional()
-      .transform((v) => v ?? null),
-    airline: optionalText(120),
-    flightNumber: optionalText(24),
-    departure: aiFlightEndpointSchema.default({ airportCode: null, localDateTime: null, timeZone: null }),
-    arrival: aiFlightEndpointSchema.default({ airportCode: null, localDateTime: null, timeZone: null }),
-    ...aiCommonItemFields,
+const flightEp = p
+  .strictObj({
+    airportCode: p.nullableOpt(p.airportCode),
+    localDateTime: p.nullableOpt(p.localDateTime),
+    timeZone: p.nullableOpt(p.zone),
   })
-  .strict();
+  .default(EMPTY_EP);
 
-const aiProposedOtherItemSchema = z
-  .object({
-    type: z.enum(["lodging", "transport", "meal", "activity", "other"]),
-    bookingStatus: z.enum(["needs_booking", "not_required"]).default("not_required"),
-    localDate: dateStr
-      .nullable()
-      .optional()
-      .transform((v) => v ?? null),
-    localTime: timeStr
-      .nullable()
-      .optional()
-      .transform((v) => v ?? null),
-    timeZone: zone
-      .nullable()
-      .optional()
-      .transform((v) => v ?? null),
-    durationMinutes: z
-      .number()
-      .int()
-      .min(1)
-      .max(20160)
-      .nullable()
-      .optional()
-      .transform((v) => v ?? null),
-    ...aiCommonItemFields,
-  })
-  .strict();
-
-/**
- * Validated item proposed by the AI Planner (CHAT-4, CHAT-5).
- * Never accepts `booked`, `bookingDueDate`, `mapUrl`, `coordinates`, or price `label: "quote"`.
- */
 export const aiProposedItemSchema = z
-  .discriminatedUnion("type", [aiProposedFlightSchema, aiProposedOtherItemSchema])
+  .discriminatedUnion("type", [
+    p.strictObj({
+      type: z.literal("flight"),
+      bookingStatus: z.literal("needs_booking").default("needs_booking"),
+      plannedDepartureDate: p.nullableOpt(p.dateStr),
+      airline: p.optionalTextOpt(120),
+      flightNumber: p.optionalTextOpt(24),
+      departure: flightEp,
+      arrival: flightEp,
+      ...commonItemProps,
+    }),
+    p.strictObj({
+      type: z.enum(["lodging", "transport", "meal", "activity", "other"]),
+      bookingStatus: z.enum(["needs_booking", "not_required"]).default("not_required"),
+      localDate: p.nullableOpt(p.dateStr),
+      localTime: p.nullableOpt(p.timeStr),
+      timeZone: p.nullableOpt(p.zone),
+      durationMinutes: p.nullableOpt(z.number().int().min(1).max(20160)),
+      ...commonItemProps,
+    }),
+  ])
   .superRefine((item, ctx) => {
-    const add = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });
     if (item.type === "flight") {
-      for (const side of ["departure", "arrival"] as const) {
-        const ep = item[side];
-        if (ep.localDateTime && !ep.timeZone) add([side, "timeZone"], "Add the airport's time zone.");
-      }
-      if (item.plannedDepartureDate && item.departure.localDateTime) {
-        add(["plannedDepartureDate"], "Use either a planned date or the exact departure time.");
-      }
-    } else if (item.localTime && !item.localDate) {
-      add(["localTime"], "A time needs a date.");
-    }
+      for (const side of ["departure", "arrival"] as const)
+        if (item[side].localDateTime && !item[side].timeZone)
+          p.issue(ctx, [side, "timeZone"], "Add the airport's time zone.");
+      if (item.plannedDepartureDate && item.departure.localDateTime)
+        p.issue(ctx, ["plannedDepartureDate"], "Use either a planned date or the exact departure time.");
+    } else if (item.localTime && !item.localDate) p.issue(ctx, ["localTime"], "A time needs a date.");
   });
 
 export type AiProposedItem = z.infer<typeof aiProposedItemSchema>;
 export type AiProposedItemInput = z.input<typeof aiProposedItemSchema>;
 
-/**
- * Converts a validated AI-proposed item into an ItemInput.
- * Only when server-verified `emailVerified` is explicitly provided (GMAIL-4) may `bookingStatus`
- * become `booked` or `plannedPrice.label` become `quote`.
- */
+/** Converts a validated AI-proposed item into an ItemInput. */
 export function proposedItemToItemInput(item: AiProposedItem, emailVerified?: EmailVerifiedBooking | null): ItemInput {
-  const priceLabel = emailVerified?.priceLabel === "quote" ? ("quote" as const) : ("estimate" as const);
-  const plannedPrice = item.plannedPrice ? { ...item.plannedPrice, label: priceLabel } : null;
-  const bookingStatus = emailVerified?.bookingStatus === "booked" ? ("booked" as const) : item.bookingStatus;
-  const confirmationRef = emailVerified?.confirmationRef ?? null;
-  if (item.type === "flight") {
-    return {
-      type: "flight",
-      title: item.title,
-      location: item.location,
-      notes: item.notes,
-      links: item.links,
-      mapUrl: null,
-      bookingStatus,
-      bookingDueDate: null,
-      plannedPrice,
-      paidPrice: null,
-      confirmationRef,
-      plannedDepartureDate: item.plannedDepartureDate,
-      airline: item.airline,
-      flightNumber: item.flightNumber,
-      departure: { ...item.departure, timeDisambiguation: null },
-      arrival: { ...item.arrival, timeDisambiguation: null },
-    };
-  }
-  return {
-    type: item.type,
+  const base = {
     title: item.title,
     location: item.location,
     notes: item.notes,
     links: item.links,
     mapUrl: null,
-    bookingStatus,
+    bookingStatus: emailVerified?.bookingStatus === "booked" ? ("booked" as const) : item.bookingStatus,
     bookingDueDate: null,
-    plannedPrice,
+    plannedPrice: item.plannedPrice
+      ? {
+          ...item.plannedPrice,
+          label: emailVerified?.priceLabel === "quote" ? ("quote" as const) : ("estimate" as const),
+        }
+      : null,
     paidPrice: null,
-    confirmationRef,
-    localDate: item.localDate,
-    localTime: item.localTime,
-    timeZone: item.timeZone,
-    timeDisambiguation: null,
-    durationMinutes: item.durationMinutes,
+    confirmationRef: emailVerified?.confirmationRef ?? null,
   };
+  if (item.type === "flight") {
+    const { plannedDepartureDate, airline, flightNumber, departure, arrival } = item;
+    return {
+      ...base,
+      type: "flight",
+      plannedDepartureDate,
+      airline,
+      flightNumber,
+      departure: { ...departure, timeDisambiguation: null },
+      arrival: { ...arrival, timeDisambiguation: null },
+    };
+  }
+  const { type, localDate, localTime, timeZone, durationMinutes } = item;
+  return { ...base, type, localDate, localTime, timeZone, timeDisambiguation: null, durationMinutes };
 }
 
-const endpointPatchSchema = z
-  .object({
-    airportCode: z.string().max(4).nullable().optional(),
-    localDateTime: z.string().max(16).nullable().optional(),
-    timeZone: z.string().max(100).nullable().optional(),
-  })
-  .strict();
+const endpointPatchSchema = p.strictObj({
+  airportCode: nOptStr(4),
+  localDateTime: nOptStr(16),
+  timeZone: nOptStr(100),
+});
 
-/**
- * Shared AI item patch schema (CHAT-5), used by both server `applyAiPatch` and client proposal DTOs.
- * `null` clears an optional field; an omitted field is left alone. Never allows `Booked`, `mapUrl`,
- * `coordinates`, `bookingDueDate`, or switching to `flight`.
- */
-export const aiItemPatchSchema = z
-  .object({
-    title: z.string().max(200).optional(),
-    type: z
-      .enum(["lodging", "transport", "meal", "activity", "other"], {
-        message:
-          "An item can't become a flight, and a flight can't become another type. Delete it and add the right one.",
-      })
-      .optional(),
-    location: z.string().max(500).nullable().optional(),
-    notes: z.string().max(5000).nullable().optional(),
-    links: z
-      .array(z.object({ label: z.string().max(80), url: z.string().max(MAX_URL_LENGTH) }).strict())
-      .max(20)
-      .optional(),
-    plannedPrice: z
-      .object({ amount: z.string().max(40), currency: z.string().max(3) })
-      .strict()
-      .nullable()
-      .optional(),
-    localDate: z.string().max(10).nullable().optional(),
-    localTime: z.string().max(5).nullable().optional(),
-    timeZone: z.string().max(100).nullable().optional(),
-    durationMinutes: z.number().int().nullable().optional(),
-    bookingStatus: z.enum(["Needs booking", "Not required"]).optional(),
-    flightDetails: z
-      .object({
-        plannedDepartureDate: z.string().max(10).nullable().optional(),
-        airline: z.string().max(120).nullable().optional(),
-        flightNumber: z.string().max(24).nullable().optional(),
-        departure: endpointPatchSchema.optional(),
-        arrival: endpointPatchSchema.optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-
+/** Shared AI item patch schema (CHAT-5). */
+export const aiItemPatchSchema = p.strictObj({
+  title: maxStr(200).optional(),
+  type: z
+    .enum(["lodging", "transport", "meal", "activity", "other"], {
+      message:
+        "An item can't become a flight, and a flight can't become another type. Delete it and add the right one.",
+    })
+    .optional(),
+  location: nOptStr(500),
+  notes: nOptStr(5000),
+  links: z
+    .array(p.strictObj({ label: maxStr(80), url: maxStr(MAX_URL_LENGTH) }))
+    .max(20)
+    .optional(),
+  plannedPrice: p
+    .strictObj({ amount: maxStr(40), currency: maxStr(3) })
+    .nullable()
+    .optional(),
+  localDate: nOptStr(10),
+  localTime: nOptStr(5),
+  timeZone: nOptStr(100),
+  durationMinutes: z.number().int().nullable().optional(),
+  bookingStatus: z.enum(["Needs booking", "Not required"]).optional(),
+  flightDetails: p
+    .strictObj({
+      plannedDepartureDate: nOptStr(10),
+      airline: nOptStr(120),
+      flightNumber: nOptStr(24),
+      departure: endpointPatchSchema.optional(),
+      arrival: endpointPatchSchema.optional(),
+    })
+    .optional(),
+});
 export type AiItemPatchDTO = z.infer<typeof aiItemPatchSchema>;
 
 export const proposalOpStatusSchema = z.enum(["pending", "applied", "dismissed"]);
 export type ProposalOpStatus = z.infer<typeof proposalOpStatusSchema>;
+const opIdSchema = tStr(64);
+const opSchema = <K extends string, T extends z.ZodRawShape>(kind: K, shape: T) =>
+  p.strictObj({ opId: opIdSchema, kind: z.literal(kind), status: proposalOpStatusSchema, ...shape });
 
-const opIdSchema = z.string().trim().min(1).max(64);
-
-const setTripDetailsFieldShape = {
-  title: z.string().trim().min(1).max(120).optional(),
-  destination: z.string().trim().min(1).max(160).optional(),
-  startDate: dateStr.optional(),
-  endDate: dateStr.optional(),
-  timeZone: zone.optional(),
+const tripDetailsFields = {
+  title: tStr(120).optional(),
+  destination: tStr(160).optional(),
+  startDate: p.dateStr.optional(),
+  endDate: p.dateStr.optional(),
+  timeZone: p.zone.optional(),
   budget: aiMoneySchema.nullable().optional(),
 };
 
@@ -367,252 +210,124 @@ function validateSetTripDetailsFields(
   },
   ctx: z.RefinementCtx,
 ) {
-  const hasChange =
-    op.title !== undefined ||
-    op.destination !== undefined ||
-    op.startDate !== undefined ||
-    op.endDate !== undefined ||
-    op.timeZone !== undefined ||
-    op.budget !== undefined;
-  if (!hasChange) {
-    ctx.addIssue({ code: "custom", path: [], message: "Specify at least one trip detail to update." });
-  }
+  if ([op.title, op.destination, op.startDate, op.endDate, op.timeZone, op.budget].every((v) => v === undefined))
+    p.issue(ctx, [], "Specify at least one trip detail to update.");
   if (op.startDate && op.endDate) {
-    if (op.startDate > op.endDate) {
-      ctx.addIssue({ code: "custom", path: ["endDate"], message: "The trip can't end before it starts." });
-    } else if (!withinTripLength(op.startDate, op.endDate)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["endDate"],
-        message: `A trip can be at most ${MAX_TRIP_DAYS} days long.`,
-      });
-    }
+    if (op.startDate > op.endDate) p.issue(ctx, ["endDate"], "The trip can't end before it starts.");
+    else if (!withinTripLength(op.startDate, op.endDate))
+      p.issue(ctx, ["endDate"], `A trip can be at most ${MAX_TRIP_DAYS} days long.`);
   }
 }
 
-export const setTripDetailsOverrideSchema = z
-  .object(setTripDetailsFieldShape)
-  .strict()
-  .superRefine(validateSetTripDetailsFields);
+export const setTripDetailsOverrideSchema = p.strictObj(tripDetailsFields).superRefine(validateSetTripDetailsFields);
 export type SetTripDetailsOverride = z.infer<typeof setTripDetailsOverrideSchema>;
-
-export const setTripDetailsOpSchema = z
-  .object({
-    opId: opIdSchema,
-    kind: z.literal("set_trip_details"),
-    status: proposalOpStatusSchema,
-    ...setTripDetailsFieldShape,
-  })
-  .strict()
-  .superRefine(validateSetTripDetailsFields);
+export const setTripDetailsOpSchema = opSchema("set_trip_details", tripDetailsFields).superRefine(
+  validateSetTripDetailsFields,
+);
 export type SetTripDetailsOp = z.infer<typeof setTripDetailsOpSchema>;
 
-function validateVerifiedItemEvidence(
-  op: {
-    item: AiProposedItem;
-    emailEvidence?: EmailEvidence;
-    uploadEvidence?: UploadEvidence;
-    emailVerifiedBooking?: EmailVerifiedBooking;
-  },
-  ctx: z.RefinementCtx,
-) {
-  if (op.emailEvidence && op.uploadEvidence) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["uploadEvidence"],
-      message: "Specify either emailEvidence or uploadEvidence, not both.",
-    });
-  }
-  if (op.emailVerifiedBooking !== undefined) {
-    if (!hasVerifiedBookingEvidence(op)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["emailVerifiedBooking"],
-        message: "Verified booking details require emailEvidence or uploadEvidence.",
-      });
-    }
-    if (
-      op.emailVerifiedBooking.bookingStatus === "booked" &&
-      op.item.type === "flight" &&
-      !flightReadyToBook(op.item)
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["emailVerifiedBooking", "bookingStatus"],
-        message: "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
-      });
-    }
-    if (op.emailVerifiedBooking.priceLabel === "quote" && !op.item.plannedPrice) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["emailVerifiedBooking", "priceLabel"],
-        message: "A confirmed quote requires a planned price.",
-      });
-    }
-  }
+type EvidenceBag = {
+  emailEvidence?: EmailEvidence;
+  uploadEvidence?: UploadEvidence;
+  emailVerifiedBooking?: EmailVerifiedBooking;
+};
+function checkEvidencePair(op: EvidenceBag, ctx: z.RefinementCtx) {
+  if (op.emailEvidence && op.uploadEvidence)
+    p.issue(ctx, ["uploadEvidence"], "Specify either emailEvidence or uploadEvidence, not both.");
+  if (op.emailVerifiedBooking !== undefined && !hasVerifiedBookingEvidence(op))
+    p.issue(ctx, ["emailVerifiedBooking"], "Verified booking details require emailEvidence or uploadEvidence.");
 }
 
-export const addItemOpSchema = z
-  .object({
-    opId: opIdSchema,
-    kind: z.literal("add_item"),
-    status: proposalOpStatusSchema,
-    item: aiProposedItemSchema,
-    emailEvidence: emailEvidenceSchema.optional(),
-    uploadEvidence: uploadEvidenceSchema.optional(),
-    emailVerifiedBooking: emailVerifiedBookingSchema.optional(),
-  })
-  .strict()
-  .superRefine(validateVerifiedItemEvidence);
+function validateVerifiedItemEvidence(op: EvidenceBag & { item: AiProposedItem }, ctx: z.RefinementCtx) {
+  checkEvidencePair(op, ctx);
+  if (op.emailVerifiedBooking?.bookingStatus === "booked" && op.item.type === "flight" && !flightReadyToBook(op.item))
+    p.issue(
+      ctx,
+      ["emailVerifiedBooking", "bookingStatus"],
+      "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
+    );
+  if (op.emailVerifiedBooking?.priceLabel === "quote" && !op.item.plannedPrice)
+    p.issue(ctx, ["emailVerifiedBooking", "priceLabel"], "A confirmed quote requires a planned price.");
+}
+
+const evidenceFields = {
+  emailEvidence: emailEvidenceSchema.optional(),
+  uploadEvidence: uploadEvidenceSchema.optional(),
+  emailVerifiedBooking: emailVerifiedBookingSchema.optional(),
+};
+
+export const addItemOpSchema = opSchema("add_item", { item: aiProposedItemSchema, ...evidenceFields }).superRefine(
+  validateVerifiedItemEvidence,
+);
 export type AddItemOp = z.infer<typeof addItemOpSchema>;
 
-export const proposalFieldChangeSchema = z
-  .object({
-    field: z.string().trim().min(1).max(60),
-    before: z.string().max(1000).nullable(),
-    after: z.string().max(1000).nullable(),
-  })
-  .strict();
+export const proposalFieldChangeSchema = p.strictObj({
+  field: tStr(60),
+  before: maxStr(1000).nullable(),
+  after: maxStr(1000).nullable(),
+});
 export type ProposalFieldChange = z.infer<typeof proposalFieldChangeSchema>;
 
-export const updateItemOpSchema = z
-  .object({
-    opId: opIdSchema,
-    kind: z.literal("update_item"),
-    status: proposalOpStatusSchema,
-    itemId: z.string().uuid(),
-    itemTitle: z.string().trim().min(1).max(200),
-    baseVersion: z.number().int().min(1),
-    patch: aiItemPatchSchema,
-    changes: z.array(proposalFieldChangeSchema).max(30),
-    emailEvidence: emailEvidenceSchema.optional(),
-    uploadEvidence: uploadEvidenceSchema.optional(),
-    emailVerifiedBooking: emailVerifiedBookingSchema.optional(),
-  })
-  .strict()
-  .superRefine((op, ctx) => {
-    if (op.emailEvidence && op.uploadEvidence) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["uploadEvidence"],
-        message: "Specify either emailEvidence or uploadEvidence, not both.",
-      });
-    }
-    const hasVerifiedChange =
-      op.emailVerifiedBooking?.bookingStatus !== undefined ||
-      op.emailVerifiedBooking?.priceLabel !== undefined ||
-      op.emailVerifiedBooking?.confirmationRef !== undefined;
-    if (Object.keys(op.patch).length === 0 && !hasVerifiedChange) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["patch"],
-        message: "Nothing to change: send at least one field.",
-      });
-    }
-    if (op.emailVerifiedBooking !== undefined && !hasVerifiedBookingEvidence(op)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["emailVerifiedBooking"],
-        message: "Verified booking details require emailEvidence or uploadEvidence.",
-      });
-    }
-  });
+const hasVerifiedBookingChange = (b?: EmailVerifiedBooking) =>
+  b?.bookingStatus !== undefined || b?.priceLabel !== undefined || b?.confirmationRef !== undefined;
+
+const existingTargetFields = { itemId: z.string().uuid(), itemTitle: tStr(200), baseVersion: z.number().int().min(1) };
+
+export const updateItemOpSchema = opSchema("update_item", {
+  ...existingTargetFields,
+  patch: aiItemPatchSchema,
+  changes: z.array(proposalFieldChangeSchema).max(30),
+  ...evidenceFields,
+}).superRefine((op, ctx) => {
+  checkEvidencePair(op, ctx);
+  if (!Object.keys(op.patch).length && !hasVerifiedBookingChange(op.emailVerifiedBooking))
+    p.issue(ctx, ["patch"], "Nothing to change: send at least one field.");
+});
 export type UpdateItemOp = z.infer<typeof updateItemOpSchema>;
 
-export const deleteItemOpSchema = z
-  .object({
-    opId: opIdSchema,
-    kind: z.literal("delete_item"),
-    status: proposalOpStatusSchema,
-    itemId: z.string().uuid(),
-    itemTitle: z.string().trim().min(1).max(200),
-    baseVersion: z.number().int().min(1),
-    reason: z.string().trim().min(1).max(300).optional(),
-  })
-  .strict();
+export const deleteItemOpSchema = opSchema("delete_item", { ...existingTargetFields, reason: tStr(300).optional() });
 export type DeleteItemOp = z.infer<typeof deleteItemOpSchema>;
 
-/** PREP-3: AI-staged checklist item additions (1–40 items; deduplicated case-insensitively per category on apply). */
-export const addChecklistItemsOpSchema = z
-  .object({
-    opId: opIdSchema,
-    kind: z.literal("add_checklist_items"),
-    status: proposalOpStatusSchema,
-    items: z
-      .array(
-        z
-          .object({
-            category: z.enum(CHECKLIST_CATEGORIES).default("other"),
-            label: requiredNoNulText(200, "Add a checklist item."),
-            note: optionalNoNulText(500),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(40),
-  })
-  .strict();
+export const addChecklistItemsOpSchema = opSchema("add_checklist_items", {
+  items: z
+    .array(
+      p.strictObj({
+        category: z.enum(CHECKLIST_CATEGORIES).default("other"),
+        label: p.requiredNoNulText(200, "Add a checklist item."),
+        note: p.optionalNoNulText(500),
+      }),
+    )
+    .min(1)
+    .max(40),
+});
 export type AddChecklistItemsOp = z.infer<typeof addChecklistItemsOpSchema>;
 
-/** IDEA-2: AI-staged candidate ideas (1–20 non-flight items; enforces 100-idea cap). */
-export const addIdeasOpSchema = z
-  .object({
-    opId: opIdSchema,
-    kind: z.literal("add_ideas"),
-    status: proposalOpStatusSchema,
-    items: z
-      .array(
-        z
-          .object({
-            type: z.enum(IDEA_TYPES).default("activity"),
-            title: requiredNoNulText(200, "Give the idea a title."),
-            location: optionalNoNulText(500),
-            notes: optionalNoNulText(5000),
-            estimatedPrice: aiIdeaMoneySchema
-              .nullable()
-              .optional()
-              .transform((v) => v ?? null),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(20),
-  })
-  .strict();
+export const addIdeasOpSchema = opSchema("add_ideas", {
+  items: z
+    .array(
+      p.strictObj({
+        type: z.enum(IDEA_TYPES).default("activity"),
+        title: p.requiredNoNulText(200, "Give the idea a title."),
+        location: p.optionalNoNulText(500),
+        notes: p.optionalNoNulText(5000),
+        estimatedPrice: p.nullableOpt(aiIdeaMoneySchema),
+      }),
+    )
+    .min(1)
+    .max(20),
+});
 export type AddIdeasOp = z.infer<typeof addIdeasOpSchema>;
 
-/** IDEA-2: AI-staged promotion of an existing trip idea into the live itinerary (never `booked`). */
-export const promoteIdeaOpSchema = z
-  .object({
-    opId: opIdSchema,
-    kind: z.literal("promote_idea"),
-    status: proposalOpStatusSchema,
-    ideaId: z.string().uuid(),
-    ideaTitle: requiredNoNulText(200),
-    localDate: dateStr
-      .nullable()
-      .optional()
-      .transform((v) => v ?? null),
-    localTime: timeStr
-      .nullable()
-      .optional()
-      .transform((v) => v ?? null),
-    durationMinutes: z
-      .number()
-      .int()
-      .min(1)
-      .max(20160)
-      .nullable()
-      .optional()
-      .transform((v) => v ?? null),
-    bookingStatus: z.enum(["not_required", "needs_booking"]).default("not_required"),
-  })
-  .strict()
-  .superRefine((val, ctx) => {
-    if (val.localTime && !val.localDate) {
-      ctx.addIssue({ code: "custom", path: ["localTime"], message: "A time needs a date." });
-    }
-  });
+export const promoteIdeaOpSchema = opSchema("promote_idea", {
+  ideaId: z.string().uuid(),
+  ideaTitle: p.requiredNoNulText(200),
+  localDate: p.nullableOpt(p.dateStr),
+  localTime: p.nullableOpt(p.timeStr),
+  durationMinutes: p.nullableOpt(z.number().int().min(1).max(20160)),
+  bookingStatus: z.enum(["not_required", "needs_booking"]).default("not_required"),
+}).superRefine((val, ctx) => {
+  if (val.localTime && !val.localDate) p.issue(ctx, ["localTime"], "A time needs a date.");
+});
 export type PromoteIdeaOp = z.infer<typeof promoteIdeaOpSchema>;
 
 export const proposalOpSchema = z.discriminatedUnion("kind", [
@@ -629,66 +344,52 @@ export type ProposalOp = z.infer<typeof proposalOpSchema>;
 export const proposalStatusSchema = z.enum(["pending", "applied", "discarded"]);
 export type ProposalStatus = z.infer<typeof proposalStatusSchema>;
 
-export const tripProposalDtoSchema = z
-  .object({
-    id: z.string().uuid(),
-    tripId: z.string().uuid(),
-    messageId: z.string().uuid().nullable(),
-    status: proposalStatusSchema,
-    summary: z.string().trim().min(1).max(300),
-    ops: z.array(proposalOpSchema),
-    createdAt: z.string(),
-    resolvedAt: z.string().nullable(),
-  })
-  .strict();
+export const tripProposalDtoSchema = p.strictObj({
+  id: z.string().uuid(),
+  tripId: z.string().uuid(),
+  messageId: z.string().uuid().nullable(),
+  status: proposalStatusSchema,
+  summary: tStr(300),
+  ops: z.array(proposalOpSchema),
+  createdAt: z.string(),
+  resolvedAt: z.string().nullable(),
+});
 export type TripProposalDTO = z.infer<typeof tripProposalDtoSchema>;
 
 export const directChangeUndoPayloadSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("delete_created") }).strict(),
-  z.object({ kind: z.literal("restore_fields"), before: z.record(z.string(), z.unknown()) }).strict(),
+  p.strictObj({ kind: z.literal("delete_created") }),
+  p.strictObj({ kind: z.literal("restore_fields"), before: z.record(z.string(), z.unknown()) }),
 ]);
 export type DirectChangeUndoPayload = z.infer<typeof directChangeUndoPayloadSchema>;
 
-export const directChangeReceiptSchema = z
-  .object({
-    kind: z.enum(["add_item", "update_item"]),
-    itemId: z.string().uuid(),
-    title: z.string().trim().min(1).max(200),
-    summary: z.string().trim().min(1).max(300),
-    itemVersion: z.number().int().min(1),
-    undoPayload: directChangeUndoPayloadSchema.optional(),
-  })
-  .strict();
+export const directChangeReceiptSchema = p.strictObj({
+  kind: z.enum(["add_item", "update_item"]),
+  itemId: z.string().uuid(),
+  title: tStr(200),
+  summary: tStr(300),
+  itemVersion: z.number().int().min(1),
+  undoPayload: directChangeUndoPayloadSchema.optional(),
+});
 export type DirectChangeReceipt = z.infer<typeof directChangeReceiptSchema>;
 
-export const chatMessageMetadataSchema = z
-  .object({
-    directChanges: z.array(directChangeReceiptSchema).max(20).optional(),
-    proposalId: z.string().uuid().optional(),
-  })
-  .strict();
+export const chatMessageMetadataSchema = p.strictObj({
+  directChanges: z.array(directChangeReceiptSchema).max(20).optional(),
+  proposalId: z.string().uuid().optional(),
+});
 export type ChatMessageMetadata = z.infer<typeof chatMessageMetadataSchema>;
 
 export const chatRoleSchema = z.enum(["user", "assistant"]);
 export type ChatRole = z.infer<typeof chatRoleSchema>;
-
-export const chatMessageInputSchema = z
-  .object({
-    role: chatRoleSchema,
-    content: z.string().trim().min(1).max(MAX_CHAT_MESSAGE_CHARS),
-  })
-  .strict();
+export const chatMessageInputSchema = p.strictObj({ role: chatRoleSchema, content: tStr(MAX_CHAT_MESSAGE_CHARS) });
 export type ChatMessageInput = z.infer<typeof chatMessageInputSchema>;
 
-export const tripChatMessageDtoSchema = z
-  .object({
-    id: z.string().uuid(),
-    role: chatRoleSchema,
-    content: z.string(),
-    metadata: chatMessageMetadataSchema.nullable(),
-    createdAt: z.string(),
-  })
-  .strict();
+export const tripChatMessageDtoSchema = p.strictObj({
+  id: z.string().uuid(),
+  role: chatRoleSchema,
+  content: z.string(),
+  metadata: chatMessageMetadataSchema.nullable(),
+  createdAt: z.string(),
+});
 export type TripChatMessageDTO = z.infer<typeof tripChatMessageDtoSchema>;
 
 export type ActiveAiRunDTO = {
@@ -697,10 +398,9 @@ export type ActiveAiRunDTO = {
   currentStep: string | null;
   currentDetail: string | null;
   startedAt: string;
-  canStream: boolean; // false if gmailUsed && run.userId !== actor.userId
-  canCancel: boolean; // true for creator or trip owner
+  canStream: boolean;
+  canCancel: boolean;
 };
-
 export type TripChatStateDTO = {
   aiConfigured: boolean;
   gmailStatus: GmailConnectionState;
@@ -708,7 +408,6 @@ export type TripChatStateDTO = {
   pendingProposals: TripProposalDTO[];
   activeRun: ActiveAiRunDTO | null;
 };
-
 export type DraftTripState = {
   title: string;
   destination: string;
@@ -718,200 +417,125 @@ export type DraftTripState = {
   budget: AiMoney | null;
 };
 
-export const draftTripStatePartialSchema = z
-  .object({
-    title: z.string().max(120).optional(),
-    destination: z.string().max(160).optional(),
-    startDate: z.string().max(10).optional(),
-    endDate: z.string().max(10).optional(),
-    timeZone: z.string().max(100).optional(),
-    budget: aiMoneySchema.nullable().optional(),
-  })
-  .strict();
+const draftTripBase = (tMax = 200, dMax = 200, dateMax = 20) => ({
+  title: maxStr(tMax).optional(),
+  destination: maxStr(dMax).optional(),
+  startDate: maxStr(dateMax).optional(),
+  endDate: maxStr(dateMax).optional(),
+  timeZone: maxStr(100).optional(),
+  budget: aiMoneySchema.nullable().optional(),
+});
+export const draftTripStatePartialSchema = p.strictObj(draftTripBase(120, 160, 10));
 
-export const placeDtoSchema = z
-  .object({
-    id: z.string().max(120),
-    label: z.string().max(200),
-    latitude: z.number().min(-90).max(90),
-    longitude: z.number().min(-180).max(180),
-    kind: z.enum(["city", "country"]),
-    timeZones: z.array(z.string().max(100)).max(50),
-  })
-  .strict();
+export const placeDtoSchema = p.strictObj({
+  id: maxStr(120),
+  label: maxStr(200),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  kind: z.enum(["city", "country"]),
+  timeZones: z.array(maxStr(100)).max(50),
+});
 
-export const draftChatHistoryMessageSchema = z
-  .object({
-    role: chatRoleSchema,
-    content: z.string().trim().min(1).max(MAX_CHAT_MESSAGE_CHARS),
-  })
-  .strict();
-
+export const draftChatHistoryMessageSchema = chatMessageInputSchema;
 export const draftDetailFieldSchema = z.enum(["title", "destination", "startDate", "endDate", "timeZone", "budget"]);
 export type DraftDetailField = z.infer<typeof draftDetailFieldSchema>;
 
-export const persistedDraftProposedDetailsSchema = z
-  .object({
-    summary: z.string().max(500),
-    title: z.string().max(200).optional(),
-    destination: z.string().max(200).optional(),
-    startDate: z.string().max(20).optional(),
-    endDate: z.string().max(20).optional(),
-    timeZone: z.string().max(100).optional(),
-    budget: aiMoneySchema.nullable().optional(),
-  })
-  .strict();
+export const persistedDraftProposedDetailsSchema = p.strictObj({ summary: maxStr(500), ...draftTripBase() });
 export type PersistedDraftProposedDetails = z.infer<typeof persistedDraftProposedDetailsSchema>;
 
-export const persistedDraftItemSchema = z
-  .object({
-    clientId: z.string().min(1).max(64),
-    item: aiProposedItemSchema,
-    emailEvidence: emailEvidenceSchema.optional(),
-    uploadEvidence: uploadEvidenceSchema.optional(),
-    emailVerifiedBooking: emailVerifiedBookingSchema.optional(),
-  })
-  .strict()
+export const persistedDraftItemSchema = p
+  .strictObj({ clientId: z.string().min(1).max(64), item: aiProposedItemSchema, ...evidenceFields })
   .superRefine(validateVerifiedItemEvidence);
 export type PersistedDraftItem = z.infer<typeof persistedDraftItemSchema>;
 
-export const persistedNewTripDraftSchema = z
-  .object({
-    title: z.string().max(200),
-    destination: z.string().max(200),
-    startDate: z.string().max(20),
-    endDate: z.string().max(20),
-    chosenZone: z.string().max(100).nullable(),
-    zoneTouched: z.boolean(),
-    place: placeDtoSchema.nullable().optional(),
-    budgetAmount: z.string().max(40),
-    budgetCurrency: z.string().max(10),
-    touchedFields: z.array(draftDetailFieldSchema).max(6),
-    proposedDetails: persistedDraftProposedDetailsSchema.nullable(),
-    draftItems: z.array(persistedDraftItemSchema).max(MAX_INITIAL_ITEMS),
-    messages: z.array(draftChatHistoryMessageSchema).max(MAX_INITIAL_MESSAGES),
-  })
-  .strict();
+export const persistedNewTripDraftSchema = p.strictObj({
+  title: maxStr(200),
+  destination: maxStr(200),
+  startDate: maxStr(20),
+  endDate: maxStr(20),
+  chosenZone: maxStr(100).nullable(),
+  zoneTouched: z.boolean(),
+  place: placeDtoSchema.nullable().optional(),
+  budgetAmount: maxStr(40),
+  budgetCurrency: maxStr(10),
+  touchedFields: z.array(draftDetailFieldSchema).max(6),
+  proposedDetails: persistedDraftProposedDetailsSchema.nullable(),
+  draftItems: z.array(persistedDraftItemSchema).max(MAX_INITIAL_ITEMS),
+  messages: z.array(draftChatHistoryMessageSchema).max(MAX_INITIAL_MESSAGES),
+});
 export type PersistedNewTripDraft = z.infer<typeof persistedNewTripDraftSchema>;
-
 export type NewTripDraftStateDTO = {
   draft: PersistedNewTripDraft | null;
   updatedAt: string | null;
   activeRun: ActiveAiRunDTO | null;
 };
 
-/**
- * CHAT-10: pure helper matching `NewTripWorkspace.handleDraftProposal` semantics so both the
- * server background draft run manager and the client UI apply staged draft proposal ops identically.
- */
+/** CHAT-10: pure helper matching `NewTripWorkspace.handleDraftProposal` semantics. */
 export function applyProposalOpsToDraftState(
   state: PersistedNewTripDraft,
   summary: string,
   ops: readonly ProposalOp[],
 ): PersistedNewTripDraft {
-  let title = state.title;
-  let destination = state.destination;
-  let startDate = state.startDate;
-  let endDate = state.endDate;
-  let chosenZone = state.chosenZone;
-  let place = state.place;
-  let budgetAmount = state.budgetAmount;
-  let budgetCurrency = state.budgetCurrency;
-  let proposedDetails = state.proposedDetails ? { ...state.proposedDetails } : null;
+  const fields = {
+    title: state.title,
+    destination: state.destination,
+    startDate: state.startDate,
+    endDate: state.endDate,
+    chosenZone: state.chosenZone,
+  };
+  let { place, budgetAmount, budgetCurrency, proposedDetails } = state;
   let draftItems = [...state.draftItems];
   const touched = new Set(state.touchedFields);
+  const keys = [
+    ["title", "title", true],
+    ["destination", "destination", true],
+    ["startDate", "startDate", false],
+    ["endDate", "endDate", false],
+    ["timeZone", "chosenZone", false],
+  ] as const;
 
   for (const op of ops) {
     if (op.kind === "set_trip_details") {
-      const conflicts: Partial<SetTripDetailsOp> = {};
-
-      if (op.title !== undefined) {
-        if (!touched.has("title") || !title.trim()) {
-          title = op.title;
-        } else if (title.trim() !== op.title) {
-          conflicts.title = op.title;
-        }
-      }
-      if (op.destination !== undefined) {
-        if (!touched.has("destination") || !destination.trim()) {
-          destination = op.destination;
-          place = null;
-        } else if (destination.trim() !== op.destination) {
-          conflicts.destination = op.destination;
-        }
-      }
-      if (op.startDate !== undefined) {
-        if (!touched.has("startDate") || !startDate) {
-          startDate = op.startDate;
-        } else if (startDate !== op.startDate) {
-          conflicts.startDate = op.startDate;
-        }
-      }
-      if (op.endDate !== undefined) {
-        if (!touched.has("endDate") || !endDate) {
-          endDate = op.endDate;
-        } else if (endDate !== op.endDate) {
-          conflicts.endDate = op.endDate;
-        }
-      }
-      if (op.timeZone !== undefined) {
-        if (!touched.has("timeZone") && !state.zoneTouched) {
-          chosenZone = op.timeZone;
-        } else if (chosenZone !== op.timeZone) {
-          conflicts.timeZone = op.timeZone;
-        }
+      const conflicts: Record<string, unknown> = {};
+      for (const [k, sk, req] of keys) {
+        const val = op[k];
+        if (val === undefined) continue;
+        const cur = fields[sk];
+        const canSet =
+          k === "timeZone"
+            ? !touched.has("timeZone") && !state.zoneTouched
+            : !touched.has(k) || !(req ? cur?.trim() : cur);
+        if (canSet) {
+          fields[sk] = val;
+          if (k === "destination") place = null;
+        } else if ((req ? cur?.trim() : cur) !== val) conflicts[k] = val;
       }
       if (op.budget !== undefined) {
+        const curKey = budgetAmount.trim() ? `${trimAmount(budgetAmount)}:${budgetCurrency}` : "";
+        const nextKey = op.budget ? `${trimAmount(op.budget.amount)}:${op.budget.currency}` : "";
         if (!touched.has("budget") || !budgetAmount.trim()) {
-          if (op.budget === null) {
-            budgetAmount = "";
-          } else {
-            budgetAmount = trimAmount(op.budget.amount);
-            budgetCurrency = op.budget.currency;
-          }
-        } else {
-          const curKey = budgetAmount.trim() ? `${trimAmount(budgetAmount)}:${budgetCurrency}` : "";
-          const nextKey = op.budget ? `${trimAmount(op.budget.amount)}:${op.budget.currency}` : "";
-          if (curKey !== nextKey) conflicts.budget = op.budget;
-        }
+          budgetAmount = op.budget ? trimAmount(op.budget.amount) : "";
+          if (op.budget) budgetCurrency = op.budget.currency;
+        } else if (curKey !== nextKey) conflicts.budget = op.budget;
       }
-
-      if (Object.keys(conflicts).length > 0) {
-        proposedDetails = {
-          summary: summary.slice(0, 500),
-          title: conflicts.title !== undefined ? conflicts.title : proposedDetails?.title,
-          destination: conflicts.destination !== undefined ? conflicts.destination : proposedDetails?.destination,
-          startDate: conflicts.startDate !== undefined ? conflicts.startDate : proposedDetails?.startDate,
-          endDate: conflicts.endDate !== undefined ? conflicts.endDate : proposedDetails?.endDate,
-          timeZone: conflicts.timeZone !== undefined ? conflicts.timeZone : proposedDetails?.timeZone,
-          budget: conflicts.budget !== undefined ? conflicts.budget : proposedDetails?.budget,
-        };
-      }
+      if (Object.keys(conflicts).length)
+        proposedDetails = { ...proposedDetails, summary: summary.slice(0, 500), ...conflicts };
     } else if (op.kind === "add_item") {
-      const nextEntry: PersistedDraftItem = {
+      const entry: PersistedDraftItem = {
         clientId: op.opId,
         item: op.item,
         ...(op.emailEvidence ? { emailEvidence: op.emailEvidence } : {}),
         ...(op.uploadEvidence ? { uploadEvidence: op.uploadEvidence } : {}),
         ...(op.emailVerifiedBooking ? { emailVerifiedBooking: op.emailVerifiedBooking } : {}),
       };
-      const idx = draftItems.findIndex((entry) => entry.clientId === op.opId);
-      if (idx >= 0) {
-        draftItems[idx] = nextEntry;
-      } else if (draftItems.length < MAX_INITIAL_ITEMS) {
-        draftItems.push(nextEntry);
-      }
-    } else if (op.kind === "delete_item") {
-      draftItems = draftItems.filter((entry) => entry.clientId !== op.itemId);
-    }
+      const idx = draftItems.findIndex((e) => e.clientId === op.opId);
+      if (idx >= 0) draftItems[idx] = entry;
+      else if (draftItems.length < MAX_INITIAL_ITEMS) draftItems.push(entry);
+    } else if (op.kind === "delete_item") draftItems = draftItems.filter((e) => e.clientId !== op.itemId);
   }
 
   return {
-    title,
-    destination,
-    startDate,
-    endDate,
-    chosenZone,
+    ...fields,
     zoneTouched: state.zoneTouched,
     ...(place !== undefined ? { place } : {}),
     budgetAmount,
@@ -923,149 +547,75 @@ export function applyProposalOpsToDraftState(
   };
 }
 
-export const draftChatRequestSchema = z
-  .object({
-    messages: z.array(chatMessageInputSchema).min(1).max(MAX_DRAFT_CHAT_MESSAGES),
-    draftTrip: draftTripStatePartialSchema.default({}),
-    draftItems: z
-      .array(
-        z
-          .object({
-            opId: opIdSchema,
-            item: aiProposedItemSchema,
-          })
-          .strict(),
-      )
-      .max(MAX_DRAFT_ITEMS)
-      .default([]),
-    draftSnapshot: persistedNewTripDraftSchema.optional(),
-    bookingAttachment: bookingAttachmentSchema.optional(),
-  })
-  .strict();
+export const draftChatRequestSchema = p.strictObj({
+  messages: z.array(chatMessageInputSchema).min(1).max(MAX_DRAFT_CHAT_MESSAGES),
+  draftTrip: draftTripStatePartialSchema.default({}),
+  draftItems: z
+    .array(p.strictObj({ opId: opIdSchema, item: aiProposedItemSchema }))
+    .max(MAX_DRAFT_ITEMS)
+    .default([]),
+  draftSnapshot: persistedNewTripDraftSchema.optional(),
+  bookingAttachment: bookingAttachmentSchema.optional(),
+});
 export type DraftChatRequest = z.infer<typeof draftChatRequestSchema>;
 
-export const tripChatPostSchema = z
-  .object({
-    message: z.string().trim().max(MAX_CHAT_MESSAGE_CHARS).default(""),
+export const tripChatPostSchema = p
+  .strictObj({
+    message: maxStr(MAX_CHAT_MESSAGE_CHARS).trim().default(""),
     bookingAttachment: bookingAttachmentSchema.optional(),
   })
-  .strict()
   .superRefine((val, ctx) => {
-    if (!val.message && !val.bookingAttachment) {
-      ctx.addIssue({ code: "custom", path: ["message"], message: "Write a message first." });
-    }
+    if (!val.message && !val.bookingAttachment) p.issue(ctx, ["message"], "Write a message first.");
   });
 export const tripChatRequestSchema = tripChatPostSchema;
 export type TripChatPostRequest = z.infer<typeof tripChatPostSchema>;
 
-export const applyProposalOverrideSchema = z
-  .object({
+export const applyProposalOverrideSchema = p
+  .strictObj({
     item: aiProposedItemSchema.optional(),
     patch: aiItemPatchSchema.optional(),
     tripDetails: setTripDetailsOverrideSchema.optional(),
-    /** GMAIL-4: allowed only when overriding an op that carries server-verified `emailEvidence`. */
     emailVerifiedBooking: emailVerifiedBookingSchema.optional(),
-    /** GMAIL-8: explicit user opt-in to record a verified quote's planned price as paid on apply. */
     recordPaid: z.boolean().optional(),
   })
-  .strict()
   .superRefine((val, ctx) => {
-    const payloadCount = [val.item !== undefined, val.patch !== undefined, val.tripDetails !== undefined].filter(
-      Boolean,
-    ).length;
-    if (payloadCount > 1) {
-      ctx.addIssue({
-        code: "custom",
-        path: [],
-        message: "Specify at most one of item, patch, or tripDetails in override.",
-      });
-    }
-    if (payloadCount === 0 && val.emailVerifiedBooking === undefined && val.recordPaid === undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: [],
-        message: "Specify at least one override field.",
-      });
-    }
-    if (val.patch !== undefined) {
-      const hasVerifiedChange =
-        val.emailVerifiedBooking?.bookingStatus !== undefined ||
-        val.emailVerifiedBooking?.priceLabel !== undefined ||
-        val.emailVerifiedBooking?.confirmationRef !== undefined;
-      if (Object.keys(val.patch).length === 0 && !hasVerifiedChange && val.recordPaid !== true) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["patch"],
-          message: "Nothing to change: send at least one field.",
-        });
-      }
-    }
-    if (val.tripDetails !== undefined && (val.emailVerifiedBooking !== undefined || val.recordPaid !== undefined)) {
-      ctx.addIssue({
-        code: "custom",
-        path: val.recordPaid !== undefined ? ["recordPaid"] : ["emailVerifiedBooking"],
-        message: "emailVerifiedBooking and recordPaid cannot be used with tripDetails overrides.",
-      });
+    const { item, patch, tripDetails: td, emailVerifiedBooking: evb, recordPaid: rp } = val;
+    const count = [item, patch, td].filter((v) => v !== undefined).length;
+    if (count > 1) p.issue(ctx, [], "Specify at most one of item, patch, or tripDetails in override.");
+    if (!count && evb === undefined && rp === undefined) p.issue(ctx, [], "Specify at least one override field.");
+    if (patch !== undefined && !Object.keys(patch).length && !hasVerifiedBookingChange(evb) && rp !== true)
+      p.issue(ctx, ["patch"], "Nothing to change: send at least one field.");
+    if (td !== undefined && (evb !== undefined || rp !== undefined)) {
+      const path = rp !== undefined ? ["recordPaid"] : ["emailVerifiedBooking"];
+      p.issue(ctx, path, "emailVerifiedBooking and recordPaid cannot be used with tripDetails overrides.");
     }
   });
 export type ApplyProposalOverride = z.infer<typeof applyProposalOverrideSchema>;
 
-export const applyProposalRequestSchema = z
-  .object({
-    opId: opIdSchema.optional(),
-    opIds: z.array(opIdSchema).min(1).max(100).optional(),
-    override: applyProposalOverrideSchema.optional(),
-  })
-  .strict()
-  .superRefine((val, ctx) => {
-    if (val.opId !== undefined && val.opIds !== undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["opIds"],
-        message: "Specify either opId or opIds, not both.",
-      });
-    }
-    if (val.override !== undefined && val.opId === undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["opId"],
-        message: "An override requires a single opId.",
-      });
-    }
-  });
-export type ApplyProposalRequest = z.infer<typeof applyProposalRequestSchema>;
-
-export type ApplyProposalConflict = {
-  opId: string;
-  message: string;
+const opTargetFields = { opId: opIdSchema.optional(), opIds: z.array(opIdSchema).min(1).max(100).optional() };
+const checkExclusiveOpTargets = (val: { opId?: string; opIds?: string[] }, ctx: z.RefinementCtx) => {
+  if (val.opId !== undefined && val.opIds !== undefined)
+    p.issue(ctx, ["opIds"], "Specify either opId or opIds, not both.");
 };
 
+export const applyProposalRequestSchema = p
+  .strictObj({ ...opTargetFields, override: applyProposalOverrideSchema.optional() })
+  .superRefine((val, ctx) => {
+    checkExclusiveOpTargets(val, ctx);
+    if (val.override !== undefined && val.opId === undefined)
+      p.issue(ctx, ["opId"], "An override requires a single opId.");
+  });
+export type ApplyProposalRequest = z.infer<typeof applyProposalRequestSchema>;
+export type ApplyProposalConflict = { opId: string; message: string };
 export type ApplyProposalResponse = {
   proposal: TripProposalDTO;
   appliedItemIds: string[];
   conflicts: ApplyProposalConflict[];
 };
 
-export const dismissProposalRequestSchema = z
-  .object({
-    opId: opIdSchema.optional(),
-    opIds: z.array(opIdSchema).min(1).max(100).optional(),
-  })
-  .strict()
-  .superRefine((val, ctx) => {
-    if (val.opId !== undefined && val.opIds !== undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["opIds"],
-        message: "Specify either opId or opIds, not both.",
-      });
-    }
-  });
+export const dismissProposalRequestSchema = p.strictObj(opTargetFields).superRefine(checkExclusiveOpTargets);
 export type DismissProposalRequest = z.infer<typeof dismissProposalRequestSchema>;
-
-export type DismissProposalResponse = {
-  proposal: TripProposalDTO;
-};
+export type DismissProposalResponse = { proposal: TripProposalDTO };
 
 export const toolStatusStepSchema = z.enum([
   "searching_gmail",
@@ -1077,37 +627,24 @@ export const toolStatusStepSchema = z.enum([
 export type ToolStatusStep = z.infer<typeof toolStatusStepSchema>;
 
 export const aiStreamEventSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("run_started"), runId: z.string().uuid() }).strict(),
-  z.object({ type: z.literal("token"), text: z.string() }).strict(),
-  z
-    .object({
-      type: z.literal("tool_status"),
-      step: toolStatusStepSchema,
-      detail: z.string().min(1).max(160),
-      count: z.number().int().min(1).max(100).optional(),
-      total: z.number().int().min(1).max(100).optional(),
-    })
-    .strict(),
-  z.object({ type: z.literal("direct_change"), receipt: directChangeReceiptSchema }).strict(),
-  z.object({ type: z.literal("proposal"), proposal: tripProposalDtoSchema }).strict(),
-  z
-    .object({
-      type: z.literal("draft_proposal"),
-      summary: z.string().trim().min(1).max(300),
-      ops: z.array(proposalOpSchema),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("done"),
-      message: z.union([
-        tripChatMessageDtoSchema,
-        z.object({ role: z.literal("assistant"), content: z.string() }).strict(),
-      ]),
-    })
-    .strict(),
-  z.object({ type: z.literal("gmail_expired"), message: z.string() }).strict(),
-  z.object({ type: z.literal("cancelled"), runId: z.string().uuid() }).strict(),
-  z.object({ type: z.literal("error"), code: z.string(), message: z.string() }).strict(),
+  p.strictObj({ type: z.literal("run_started"), runId: z.string().uuid() }),
+  p.strictObj({ type: z.literal("token"), text: z.string() }),
+  p.strictObj({
+    type: z.literal("tool_status"),
+    step: toolStatusStepSchema,
+    detail: z.string().min(1).max(160),
+    count: z.number().int().min(1).max(100).optional(),
+    total: z.number().int().min(1).max(100).optional(),
+  }),
+  p.strictObj({ type: z.literal("direct_change"), receipt: directChangeReceiptSchema }),
+  p.strictObj({ type: z.literal("proposal"), proposal: tripProposalDtoSchema }),
+  p.strictObj({ type: z.literal("draft_proposal"), summary: tStr(300), ops: z.array(proposalOpSchema) }),
+  p.strictObj({
+    type: z.literal("done"),
+    message: z.union([tripChatMessageDtoSchema, p.strictObj({ role: z.literal("assistant"), content: z.string() })]),
+  }),
+  p.strictObj({ type: z.literal("gmail_expired"), message: z.string() }),
+  p.strictObj({ type: z.literal("cancelled"), runId: z.string().uuid() }),
+  p.strictObj({ type: z.literal("error"), code: z.string(), message: z.string() }),
 ]);
 export type AiStreamEvent = z.infer<typeof aiStreamEventSchema>;

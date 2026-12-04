@@ -92,38 +92,20 @@ export async function recordedSpendingByYear(db: Conn, ownedTripIds: readonly st
   const res = await sql<{ year: string; currency: string; total: string; paid_count: number }>`
     select year, currency, sum(amt)::text as total, count(*)::int as paid_count
     from (
-      select to_char(paid_date, 'YYYY') as year,
-             paid_currency as currency,
-             paid_amount as amt
+      select to_char(paid_date, 'YYYY') as year, paid_currency as currency, paid_amount as amt
       from plan_items
-      where trip_id = any(${ownedTripIds}::uuid[])
-        and deleted_at is null
-        and paid_amount is not null
-        and paid_currency is not null
-        and paid_date is not null
+      where trip_id = any(${ownedTripIds}::uuid[]) and deleted_at is null and paid_amount is not null and paid_currency is not null and paid_date is not null
       union all
-      select substring(expense_date, 1, 4) as year,
-             currency,
-             amount as amt
-      from trip_expenses
-      where trip_id = any(${ownedTripIds}::uuid[])
-        and deleted_at is null
+      select substring(expense_date, 1, 4) as year, currency, amount as amt
+      from trip_expenses where trip_id = any(${ownedTripIds}::uuid[]) and deleted_at is null
     ) spending
-    group by year, currency
-    order by year desc, currency asc`.execute(db);
+    group by year, currency order by year desc, currency asc`.execute(db);
 
   const byYear = new Map<string, YearlySpendingDTO>();
   for (const row of res.rows) {
     let entry = byYear.get(row.year);
-    if (!entry) {
-      entry = { year: row.year, totals: [] };
-      byYear.set(row.year, entry);
-    }
-    entry.totals.push({
-      currency: row.currency,
-      total: trimAmount(row.total),
-      paidCount: row.paid_count,
-    });
+    if (!entry) byYear.set(row.year, (entry = { year: row.year, totals: [] }));
+    entry.totals.push({ currency: row.currency, total: trimAmount(row.total), paidCount: row.paid_count });
   }
   return [...byYear.values()];
 }

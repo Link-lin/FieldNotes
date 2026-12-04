@@ -9,9 +9,8 @@ import type { ChatMessageInput, ChatMessageMetadata, ProposalOp } from "@/shared
 
 export const MAX_STORED_MESSAGE_CHARS = 20_000;
 
-function clampContent(content: string): string {
-  return content.length <= MAX_STORED_MESSAGE_CHARS ? content : `${content.slice(0, MAX_STORED_MESSAGE_CHARS - 1)}…`;
-}
+const clampContent = (c: string) =>
+  c.length <= MAX_STORED_MESSAGE_CHARS ? c : `${c.slice(0, MAX_STORED_MESSAGE_CHARS - 1)}…`;
 
 /** Latest `limit` messages for a trip, returned in chronological order (`created_at ASC, id ASC`). */
 export async function recentMessages(db: Conn, tripId: string, limit = 100): Promise<TripChatMessageRow[]> {
@@ -23,11 +22,10 @@ export async function recentMessages(db: Conn, tripId: string, limit = 100): Pro
     .orderBy("id", "desc")
     .limit(limit)
     .execute();
-  rows.reverse();
-  return rows;
+  return rows.reverse();
 }
 
-export async function insertMessage(
+export const insertMessage = (
   db: Conn,
   input: {
     tripId: string;
@@ -37,8 +35,8 @@ export async function insertMessage(
     metadata?: ChatMessageMetadata | null;
     createdAt?: Date;
   },
-): Promise<TripChatMessageRow> {
-  return db
+): Promise<TripChatMessageRow> =>
+  db
     .insertInto("trip_chat_messages")
     .values({
       trip_id: input.tripId,
@@ -50,7 +48,6 @@ export async function insertMessage(
     })
     .returningAll()
     .executeTakeFirstOrThrow();
-}
 
 /** Inserts initial draft conversation messages inside `createTrip`, staggered by 1 ms to preserve exact order. */
 export async function insertInitialMessages(
@@ -62,23 +59,19 @@ export async function insertInitialMessages(
 ): Promise<void> {
   if (!messages.length) return;
   const baseMs = baseTime.getTime();
-  await tx
-    .insertInto("trip_chat_messages")
-    .values(
-      messages.map((m, index) => ({
-        trip_id: tripId,
-        user_id: m.role === "user" ? userId : null,
-        role: m.role,
-        content: clampContent(m.content),
-        metadata_json: null,
-        created_at: new Date(baseMs + index),
-      })),
-    )
-    .execute();
+  const rows = messages.map((m, i) => ({
+    trip_id: tripId,
+    user_id: m.role === "user" ? userId : null,
+    role: m.role,
+    content: clampContent(m.content),
+    metadata_json: null,
+    created_at: new Date(baseMs + i),
+  }));
+  await tx.insertInto("trip_chat_messages").values(rows).execute();
 }
 
-export async function pendingProposals(db: Conn, tripId: string): Promise<TripProposalRow[]> {
-  return db
+export const pendingProposals = (db: Conn, tripId: string): Promise<TripProposalRow[]> =>
+  db
     .selectFrom("trip_proposals")
     .selectAll()
     .where("trip_id", "=", tripId)
@@ -86,7 +79,6 @@ export async function pendingProposals(db: Conn, tripId: string): Promise<TripPr
     .orderBy("created_at", "asc")
     .orderBy("id", "asc")
     .execute();
-}
 
 export async function loadProposalForUpdate(tx: Tx, tripId: string, proposalId: string): Promise<TripProposalRow> {
   if (!isUuid(proposalId)) throw notFound();
@@ -101,17 +93,11 @@ export async function loadProposalForUpdate(tx: Tx, tripId: string, proposalId: 
   return row;
 }
 
-export async function insertProposal(
+export const insertProposal = (
   db: Conn,
-  input: {
-    tripId: string;
-    createdByUserId: string;
-    messageId: string | null;
-    summary: string;
-    ops: ProposalOp[];
-  },
-): Promise<TripProposalRow> {
-  return db
+  input: { tripId: string; createdByUserId: string; messageId: string | null; summary: string; ops: ProposalOp[] },
+): Promise<TripProposalRow> =>
+  db
     .insertInto("trip_proposals")
     .values({
       trip_id: input.tripId,
@@ -123,41 +109,29 @@ export async function insertProposal(
     })
     .returningAll()
     .executeTakeFirstOrThrow();
-}
 
 export async function linkProposalsToMessage(db: Conn, proposalIds: string[], messageId: string): Promise<void> {
-  if (!proposalIds.length) return;
-  await db.updateTable("trip_proposals").set({ message_id: messageId }).where("id", "in", proposalIds).execute();
+  if (proposalIds.length)
+    await db.updateTable("trip_proposals").set({ message_id: messageId }).where("id", "in", proposalIds).execute();
 }
 
-export async function updateProposal(
+export const updateProposal = (
   tx: Tx,
   proposalId: string,
   input: { ops: ProposalOp[]; status: ProposalStatus; resolvedAt: Date | null },
-): Promise<TripProposalRow> {
-  return tx
+): Promise<TripProposalRow> =>
+  tx
     .updateTable("trip_proposals")
-    .set({
-      ops_json: JSON.stringify(input.ops),
-      status: input.status,
-      resolved_at: input.resolvedAt,
-    })
+    .set({ ops_json: JSON.stringify(input.ops), status: input.status, resolved_at: input.resolvedAt })
     .where("id", "=", proposalId)
     .returningAll()
     .executeTakeFirstOrThrow();
-}
 
 /** Deletes all chat messages and proposals for a trip for a clean fresh start (CHAT-6). */
 export async function clearTripChatRows(tx: Tx, tripId: string): Promise<number> {
-  const deletedProposals = await tx
-    .deleteFrom("trip_proposals")
-    .where("trip_id", "=", tripId)
-    .returning("id")
-    .execute();
-  const deletedMessages = await tx
-    .deleteFrom("trip_chat_messages")
-    .where("trip_id", "=", tripId)
-    .returning("id")
-    .execute();
-  return deletedProposals.length + deletedMessages.length;
+  const [p, m] = await Promise.all([
+    tx.deleteFrom("trip_proposals").where("trip_id", "=", tripId).returning("id").execute(),
+    tx.deleteFrom("trip_chat_messages").where("trip_id", "=", tripId).returning("id").execute(),
+  ]);
+  return p.length + m.length;
 }
