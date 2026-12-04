@@ -50,6 +50,17 @@
   stroke-linejoin: round;
 }
 
+.flightArrowHalo {
+  fill: var(--surface-raised);
+  stroke: var(--surface-raised);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+.flightArrow {
+  fill: var(--ink-2);
+}
+
 .leaderHalo {
   stroke: var(--surface-raised);
   stroke-width: 3.5;
@@ -116,6 +127,23 @@
 .need {
   background: var(--accent-fill);
   color: var(--on-accent);
+}
+
+.stayDot {
+  background: var(--surface-raised);
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.stayDot.need {
+  background: var(--surface-raised);
+  color: var(--accent-ink);
+  border-color: var(--accent-fill);
+}
+
+.stayDot svg {
+  width: 12px;
+  height: 12px;
 }
 
 .pin:hover .dot,
@@ -267,6 +295,11 @@
 }
 
 @media (pointer: coarse) {
+  .pin {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .reset {
     min-height: 44px;
   }
@@ -286,14 +319,54 @@
   animation: var(--kf-settle) 0.2s var(--ease-out) both;
 }
 
-.stopsHead {
+.stopsHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
   margin: 0 0 var(--space-1);
   padding: 0 var(--space-2);
+}
+
+.stopsHead {
+  margin: 0;
   color: var(--ink-3);
   font: var(--label-weight-strong) max(10px, var(--label-min)) var(--label-font);
   letter-spacing: var(--label-tracking);
   text-transform: var(--label-transform);
   font-variant-numeric: tabular-nums;
+}
+
+.clusterZoom {
+  flex: none;
+  padding: 2px var(--space-2);
+  border: var(--stroke) solid var(--control-border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-inset);
+  color: var(--ink);
+  font: 600 max(var(--text-2xs), var(--label-min)) / 1.2 var(--font-body);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out);
+}
+
+.clusterZoom:hover,
+.clusterZoom:focus-visible {
+  border-color: var(--ink);
+  background: var(--accent-wash);
+}
+
+.clusterZoom:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .clusterZoom {
+    min-height: 44px;
+    padding-inline: var(--space-3);
+  }
 }
 
 .stops ul {
@@ -304,7 +377,7 @@
   list-style: none;
 }
 
-.stops button {
+.stops li button {
   width: 100%;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -321,13 +394,29 @@
   cursor: pointer;
 }
 
-.stops button:hover,
-.stops button:focus-visible {
+.stops li button:hover,
+.stops li button:focus-visible {
   background: var(--accent-wash);
 }
 
-.stops button > :first-child {
+.stops li button > :first-child {
   grid-row: span 2;
+}
+
+.stayBadge {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: var(--stroke) solid var(--control-border);
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+
+.stayBadge svg {
+  width: 13px;
+  height: 13px;
 }
 
 .stopsDay {

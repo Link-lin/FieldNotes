@@ -53,6 +53,7 @@ type MapPalette = {
   routeDash?: number[];
   routeCasing?: string;
   routeCasingWidth?: number;
+  flightArc: string;
 };
 
 const PALETTES: Record<Theme, MapPalette> = {
@@ -85,6 +86,7 @@ const PALETTES: Record<Theme, MapPalette> = {
     routeLine: "#3A3026",
     routeWidth: 2.5,
     routeDash: [3, 2.5],
+    flightArc: "#23414B",
   },
   instrument: {
     land: "#ECECE8",
@@ -116,6 +118,7 @@ const PALETTES: Record<Theme, MapPalette> = {
     routeWidth: 2.5,
     routeCasing: "#161614",
     routeCasingWidth: 4.5,
+    flightArc: "#4A4A45",
   },
   archipelago: {
     land: "#F3DFA6",
@@ -148,6 +151,7 @@ const PALETTES: Record<Theme, MapPalette> = {
     routeDash: [2, 2],
     routeCasing: "#1F2340",
     routeCasingWidth: 4.5,
+    flightArc: "#1F2340",
   },
 };
 
@@ -427,6 +431,18 @@ export function buildThemeMapStyle(
         "line-dasharray": p.railDash,
       },
     },
+    {
+      id: "flight-arc-line",
+      type: "line",
+      source: "flight-arc",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": p.flightArc,
+        "line-width": 2,
+        "line-dasharray": [5, 4],
+        "line-opacity": 0.72,
+      },
+    },
     ...(p.routeCasing
       ? [
           {
@@ -620,6 +636,10 @@ export function buildThemeMapStyle(
         url: tileJsonUrl,
       },
       route: {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      },
+      "flight-arc": {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
       },

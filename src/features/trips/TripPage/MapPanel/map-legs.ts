@@ -1,6 +1,9 @@
+import type { PlanItemDTO } from "@/shared/dto";
 import { haversineKm } from "@/shared/map-links";
 import {
   curvedGroundFallback,
+  greatCircleArc,
+  greatCircleSegments,
   isGroundLegRoutable,
   MIN_ROUTED_KM,
   roundRouteCoord,
@@ -118,12 +121,14 @@ export function buildMapLegPlan(
       else allHaveDuration = false;
       totalKm += distanceKm;
 
-      if (effectiveMode === "drive" && routed && durationMinutes !== null) {
-        driveDurations.set(`${prev.id}->${s.id}`, durationMinutes);
-      } else if (effectiveMode !== "drive" && routable) {
-        const driveCached = getCachedRoute(routeLegCacheKey("drive", prev, s));
-        if (driveCached?.routed && driveCached.durationMinutes !== null) {
-          driveDurations.set(`${prev.id}->${s.id}`, driveCached.durationMinutes);
+      if (!prev.stayAnchor) {
+        if (effectiveMode === "drive" && routed && durationMinutes !== null) {
+          driveDurations.set(`${prev.id}->${s.id}`, durationMinutes);
+        } else if (effectiveMode !== "drive" && routable) {
+          const driveCached = getCachedRoute(routeLegCacheKey("drive", prev, s));
+          if (driveCached?.routed && driveCached.durationMinutes !== null) {
+            driveDurations.set(`${prev.id}->${s.id}`, driveCached.durationMinutes);
+          }
         }
       }
 
@@ -219,4 +224,63 @@ export function formatMapDistanceNote(
   const shownKm = mapMode === "outline" ? legPlan.straightTotalKm : legPlan.totalKm;
   if (shownKm <= 0) return null;
   return `About ${formatKm(shownKm)} in straight lines between stops on the same day. Flights are not counted.`;
+}
+
+export type VectorFlightArc = {
+  id: string;
+  depCode: string;
+  arrCode: string;
+  segments: Array<Array<[number, number]>>;
+  arrowSegment: [[number, number], [number, number]];
+};
+
+const MIN_FLIGHT_ARC_KM = 20;
+const MAX_FLIGHT_ARC_KM = 1_600;
+const MAX_FLIGHT_ARC_ANCHOR_KM = 800;
+
+/**
+ * Builds regional/inter-island great-circle flight arcs (20–1,600 km, both endpoints within 800 km
+ * of at least one framed core stop) for `Whole trip` vector maps while excluding transoceanic legs.
+ */
+export function buildWholeTripFlightArcs(
+  items: readonly PlanItemDTO[],
+  framedCoreStops: readonly Stop[],
+): VectorFlightArc[] {
+  if (framedCoreStops.length === 0) return [];
+  const arcs: VectorFlightArc[] = [];
+
+  for (const item of items) {
+    if (item.type !== "flight" || !item.flightDetails || !item.timelineDate || !item.coordinates) continue;
+    const dep = item.flightDetails.departure.coordinates;
+    const arr = item.flightDetails.arrival.coordinates;
+    if (!dep || !arr) continue;
+
+    const fromLatLon: [number, number] = [dep.latitude, dep.longitude];
+    const toLatLon: [number, number] = [arr.latitude, arr.longitude];
+    const km = haversineKm(fromLatLon, toLatLon);
+    if (km < MIN_FLIGHT_ARC_KM || km > MAX_FLIGHT_ARC_KM) continue;
+
+    const withinTrip = (pt: [number, number]) =>
+      framedCoreStops.some((stop) => haversineKm(pt, [stop.lat, stop.lon]) <= MAX_FLIGHT_ARC_ANCHOR_KM);
+    if (!withinTrip(fromLatLon) || !withinTrip(toLatLon)) continue;
+
+    const points = greatCircleArc(fromLatLon, toLatLon, 32);
+    const segments = greatCircleSegments(fromLatLon, toLatLon, 32);
+    const midIdx = Math.max(0, Math.min(points.length - 2, Math.floor((points.length - 1) / 2)));
+    const a = points[midIdx]!;
+    const bRaw = points[midIdx + 1]!;
+    let bLon = bRaw[0];
+    if (bLon - a[0] > 180) bLon -= 360;
+    else if (bLon - a[0] < -180) bLon += 360;
+
+    arcs.push({
+      id: item.id,
+      depCode: item.flightDetails.departure.airportCode ?? "",
+      arrCode: item.flightDetails.arrival.airportCode ?? "",
+      segments,
+      arrowSegment: [a, [bLon, bRaw[1]]],
+    });
+  }
+
+  return arcs;
 }

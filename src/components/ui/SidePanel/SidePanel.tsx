@@ -100,13 +100,17 @@ export function SidePanel({
 
   // Docked non-modal presentation: focus initial control when opening, and unmount immediately on close.
   const wasDockOpen = useRef(false);
+  const openerRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!isDock) {
       wasDockOpen.current = false;
+      openerRef.current = null;
       return;
     }
     if (open && !wasDockOpen.current) {
       wasDockOpen.current = true;
+      const active = document.activeElement;
+      openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
       const target =
         dockOpts.current.initialFocus?.() ?? ref.current?.querySelector<HTMLElement>("[data-panel-close]") ?? null;
       target?.focus();
@@ -114,6 +118,8 @@ export function SidePanel({
     }
     if (!open && wasDockOpen.current) {
       wasDockOpen.current = false;
+      const opener = openerRef.current;
+      openerRef.current = null;
       const inside = Boolean(ref.current?.contains(document.activeElement)) || document.activeElement === document.body;
       exited.current?.();
       if (inside) {
@@ -121,7 +127,11 @@ export function SidePanel({
           const sel = dockOpts.current.triggerSelector;
           const trig = sel ? document.querySelector<HTMLElement>(sel) : null;
           const visible = (el: HTMLElement | null) => !!el && el.isConnected && el.getClientRects().length > 0;
-          const fallback = visible(trig) ? trig : (dockOpts.current.fallbackFocus?.() ?? null);
+          const fallback = visible(trig)
+            ? trig
+            : visible(opener)
+              ? opener
+              : (dockOpts.current.fallbackFocus?.() ?? null);
           fallback?.focus();
         });
       }

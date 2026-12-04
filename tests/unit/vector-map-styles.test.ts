@@ -41,6 +41,7 @@ describe("VectorDayMap theme styles and privacy transform", () => {
         url: DEFAULT_VECTOR_TILE_URL,
       });
       expect(style.sources.route).toMatchObject({ type: "geojson" });
+      expect(style.sources["flight-arc"]).toMatchObject({ type: "geojson" });
 
       const layerIds = new Set<string>();
       for (const layer of style.layers) {
@@ -60,6 +61,7 @@ describe("VectorDayMap theme styles and privacy transform", () => {
       }
 
       expect(layerIds.has("route-line")).toBe(true);
+      expect(layerIds.has("flight-arc-line")).toBe(true);
       expect(layerIds.has("water")).toBe(true);
       expect(layerIds.has("water-shoreline")).toBe(true);
       expect(layerIds.has("building")).toBe(true);
@@ -93,6 +95,12 @@ describe("VectorDayMap theme styles and privacy transform", () => {
     expect(paintOf(archipelago, "route-casing")?.["line-color"]).toBe("#1F2340");
     expect(paintOf(paper, "route-line")?.["line-opacity"]).toContain(0.78);
     expect(paintOf(instrument, "route-casing")?.["line-opacity"]).toContain(0.78);
+
+    expect(paintOf(paper, "flight-arc-line")?.["line-color"]).toBe("#23414B");
+    expect(paintOf(instrument, "flight-arc-line")?.["line-color"]).toBe("#4A4A45");
+    expect(paintOf(archipelago, "flight-arc-line")?.["line-color"]).toBe("#1F2340");
+    expect(paintOf(paper, "flight-arc-line")?.["line-dasharray"]).toEqual([5, 4]);
+    expect(paintOf(instrument, "flight-arc-line")?.["line-opacity"]).toBe(0.72);
 
     const minZoomOf = (style: ReturnType<typeof buildThemeMapStyle>, id: string) =>
       (style.layers.find((l) => l.id === id) as { minzoom?: number } | undefined)?.minzoom;

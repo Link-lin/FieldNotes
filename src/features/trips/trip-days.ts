@@ -1,7 +1,7 @@
 import type { LatLon, PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { haversineKm } from "@/shared/map-links";
 import { addDays, dateRange } from "@/shared/time";
-import { durationText } from "@/shared/trip-insights";
+import { durationText, continuingLodgingForDate, type LodgingNight } from "@/shared/trip-insights";
 import { flightRoute, selectUpNextItem } from "@/shared/trip-status";
 import { fmtDay } from "@/lib/format";
 
@@ -22,6 +22,7 @@ export type Stop = {
   need: boolean;
   day: string;
   dayLabel: string;
+  stayAnchor?: boolean;
 };
 
 export const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -77,6 +78,54 @@ export function straightLineKm(stops: Stop[]): number {
     if (p && p.day === s.day && !p.flight && !s.flight) km += haversineKm([p.lat, p.lon], [s.lat, s.lon]);
   });
   return km;
+}
+
+/**
+ * PLAN-6 / MAP-3: on single-day views, prepends the continuing hotel stay (with coordinates) as a
+ * non-event origin anchor so morning ground routing starts from where the traveler is staying,
+ * unless the day already includes that stay, begins with a flight arrival, or starts within 0.03 km.
+ */
+export function withDayStayAnchor(
+  dayStops: readonly Stop[],
+  day: string,
+  allItems: readonly PlanItemDTO[],
+  lodgingByNight: ReadonlyMap<string, LodgingNight[]>,
+  allStops: readonly Stop[],
+): Stop[] {
+  const continuing = continuingLodgingForDate(lodgingByNight, day);
+  if (continuing.length === 0) return [...dayStops];
+
+  const stayItem = continuing
+    .map((stay) => allItems.find((item) => item.id === stay.itemId))
+    .find((item): item is PlanItemDTO & { coordinates: NonNullable<PlanItemDTO["coordinates"]> } =>
+      Boolean(item?.coordinates),
+    );
+  if (!stayItem) return [...dayStops];
+
+  const first = dayStops[0];
+  if (
+    dayStops.some((s) => s.id === stayItem.id) ||
+    first?.flight === true ||
+    (first !== undefined &&
+      haversineKm([first.lat, first.lon], [stayItem.coordinates.latitude, stayItem.coordinates.longitude]) <= 0.03)
+  ) {
+    return [...dayStops];
+  }
+
+  const anchor: Stop = {
+    id: stayItem.id,
+    n: allStops.find((s) => s.id === stayItem.id)?.n ?? 0,
+    name: stopLabel(stayItem),
+    lat: stayItem.coordinates.latitude,
+    lon: stayItem.coordinates.longitude,
+    flight: false,
+    airport: null,
+    need: stayItem.bookingStatus === "needs_booking",
+    day,
+    dayLabel: first?.dayLabel ?? day,
+    stayAnchor: true,
+  };
+  return [anchor, ...dayStops];
 }
 
 function itemFallbackCoord(item: PlanItemDTO): LatLon | null {
