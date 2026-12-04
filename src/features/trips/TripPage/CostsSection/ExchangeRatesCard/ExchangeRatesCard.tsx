@@ -17,22 +17,13 @@ import { cx } from "@/lib/cx";
 import { fmtShort, plural } from "@/lib/format";
 import styles from "./ExchangeRatesCard.module.css";
 
-type RefreshResponse = {
-  exchangeRates: TripExchangeRateDTO[];
-  convertedBudgetComparison: ConvertedBudgetComparisonDTO | null;
-  updatedCurrencies: string[];
-  unavailableCurrencies: string[];
-};
-
 type SaveResponse = {
   exchangeRates: TripExchangeRateDTO[];
   convertedBudgetComparison: ConvertedBudgetComparisonDTO | null;
 };
+type RefreshResponse = SaveResponse & { updatedCurrencies: string[]; unavailableCurrencies: string[] };
 
-/**
- * BUDGET-10: Display-only multi-currency converted budget overview card and owner FX editor.
- * Stored item prices and per-currency cards remain exact and unconverted below.
- */
+/** BUDGET-10: Display-only multi-currency converted budget overview card and owner FX editor. */
 export function ExchangeRatesCard({
   trip,
   plannedTotals,
@@ -61,17 +52,18 @@ export function ExchangeRatesCard({
 
   if (!budget) return null;
   const budgetCurrency = budget.currency;
-
-  const foreignCurrencySet = new Set<string>();
-  for (const t of plannedTotals) if (t.currency !== budgetCurrency) foreignCurrencySet.add(t.currency);
-  for (const p of paidTotals) if (p.currency !== budgetCurrency) foreignCurrencySet.add(p.currency);
-  for (const r of exchangeRates) if (r.fromCurrency !== budgetCurrency) foreignCurrencySet.add(r.fromCurrency);
-
+  const foreignCurrencySet = new Set<string>([
+    ...plannedTotals.map((t) => t.currency),
+    ...paidTotals.map((p) => p.currency),
+    ...exchangeRates.map((r) => r.fromCurrency),
+  ]);
+  foreignCurrencySet.delete(budgetCurrency);
   if (foreignCurrencySet.size === 0) return null;
 
-  const foreignCurrencies = [...foreignCurrencySet].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const foreignCurrencies = [...foreignCurrencySet].sort();
   const activeRates = exchangeRates.filter((r) => r.toCurrency === budgetCurrency);
   const savedByCurrency = new Map(activeRates.map((r) => [r.fromCurrency, r]));
+  const busy = refreshing || saving;
 
   const conv: ConvertedBudgetComparisonDTO = comparison ?? {
     currency: budgetCurrency,
@@ -84,157 +76,112 @@ export function ExchangeRatesCard({
     convertedCurrencies: [],
     missingCurrencies: [],
   };
-
   const budgetNum = Number(conv.budget);
   const plannedNum = Number(conv.convertedPlanned);
   const pct = Math.min(100, budgetNum > 0 ? (plannedNum / budgetNum) * 100 : plannedNum > 0 ? 100 : 0);
 
-  function openEditor() {
-    const initial: Record<string, string> = {};
-    for (const cur of foreignCurrencies) {
-      initial[cur] = savedByCurrency.get(cur)?.rate ?? "";
-    }
-    setDrafts(initial);
+  const closeEditor = () => {
+    setEditing(false);
     setErrors({});
     setFormError(null);
-    setEditing(true);
-  }
+  };
 
-  function toggleEditor() {
-    if (editing) {
-      setEditing(false);
-      setErrors({});
-      setFormError(null);
-    } else {
-      openEditor();
-    }
+  function clearErr(cur: string) {
+    setErrors((prev) => {
+      if (!(cur in prev)) return prev;
+      const next = { ...prev };
+      delete next[cur];
+      return next;
+    });
   }
 
   async function handleRefresh() {
-    if (!canManage || refreshing || saving) return;
+    if (!canManage || busy) return;
     setRefreshing(true);
     setFormError(null);
     const res = await api<RefreshResponse>("POST", `/api/trips/${trip.id}/exchange-rates/refresh`, {});
     setRefreshing(false);
-    if (!res.ok) {
-      toast({ message: res.message });
-      return;
-    }
+    if (!res.ok) return toast({ message: res.message });
     onExchangeRatesChanged(res.data.exchangeRates);
     if (editing) {
       const updatedMap = new Map(
         res.data.exchangeRates.filter((r) => r.toCurrency === budgetCurrency).map((r) => [r.fromCurrency, r.rate]),
       );
-      setDrafts((prev) => {
-        const next = { ...prev };
-        for (const cur of foreignCurrencies) {
-          if (updatedMap.has(cur)) next[cur] = updatedMap.get(cur)!;
-        }
-        return next;
-      });
+      setDrafts((prev) => ({
+        ...prev,
+        ...Object.fromEntries(foreignCurrencies.filter((c) => updatedMap.has(c)).map((c) => [c, updatedMap.get(c)!])),
+      }));
     }
-    const { updatedCurrencies, unavailableCurrencies } = res.data;
-    if (updatedCurrencies.length > 0 && unavailableCurrencies.length === 0) {
-      toast({ message: `Updated reference rates for ${updatedCurrencies.join(", ")}.`, quiet: true });
-    } else if (updatedCurrencies.length > 0 && unavailableCurrencies.length > 0) {
-      toast({
-        message: `Updated ${updatedCurrencies.join(", ")}; reference rates unavailable for ${unavailableCurrencies.join(", ")}.`,
-      });
-    } else if (unavailableCurrencies.length > 0) {
-      toast({
-        message: `Reference rates unavailable for ${unavailableCurrencies.join(", ")}. Enter a manual rate instead.`,
-      });
-    } else {
-      toast({ message: "Exchange rates are up to date.", quiet: true });
-    }
+    const { updatedCurrencies: up, unavailableCurrencies: un } = res.data;
+    if (up.length && !un.length) toast({ message: `Updated reference rates for ${up.join(", ")}.`, quiet: true });
+    else if (up.length && un.length)
+      toast({ message: `Updated ${up.join(", ")}; reference rates unavailable for ${un.join(", ")}.` });
+    else if (un.length)
+      toast({ message: `Reference rates unavailable for ${un.join(", ")}. Enter a manual rate instead.` });
+    else toast({ message: "Exchange rates are up to date.", quiet: true });
   }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    if (!canManage || saving || refreshing) return;
-
+    if (!canManage || busy) return;
     const nextErrors: Record<string, string> = {};
     const toPut: Array<{ fromCurrency: string; toCurrency: string; rate: string }> = [];
     const toDelete: string[] = [];
-
     for (const cur of foreignCurrencies) {
       const raw = (drafts[cur] ?? "").trim();
       if (!raw) {
         if (savedByCurrency.has(cur)) toDelete.push(cur);
-        continue;
-      }
-      if (!isPositiveRate(raw)) {
-        nextErrors[cur] = "Enter a positive rate with up to 10 decimal places.";
-        continue;
-      }
-      toPut.push({ fromCurrency: cur, toCurrency: budgetCurrency, rate: raw });
+      } else if (!isPositiveRate(raw)) nextErrors[cur] = "Enter a positive rate with up to 10 decimal places.";
+      else toPut.push({ fromCurrency: cur, toCurrency: budgetCurrency, rate: raw });
     }
-
-    if (Object.keys(nextErrors).length > 0) {
+    if (Object.keys(nextErrors).length) {
       setErrors(nextErrors);
       setFormError("Fix the highlighted exchange rates.");
       return;
     }
-
-    if (toPut.length === 0 && toDelete.length === 0) {
-      setEditing(false);
-      return;
-    }
+    if (!toPut.length && !toDelete.length) return setEditing(false);
 
     setSaving(true);
     setErrors({});
     setFormError(null);
-
     const prevRates = [...exchangeRates];
     const replacedSet = new Set([...toDelete, ...toPut.map((p) => p.fromCurrency)]);
     const nowIso = new Date().toISOString();
-    const optimisticRates: TripExchangeRateDTO[] = [
-      ...prevRates.filter((r) => !(r.toCurrency === budgetCurrency && replacedSet.has(r.fromCurrency))),
-      ...toPut.map((p) => ({
-        fromCurrency: p.fromCurrency,
-        toCurrency: p.toCurrency,
-        rate: trimAmount(p.rate),
-        source: "manual" as const,
-        fetchedAt: null,
-        updatedAt: nowIso,
-      })),
-    ].sort((a, b) => (a.fromCurrency < b.fromCurrency ? -1 : a.fromCurrency > b.fromCurrency ? 1 : 0));
-    onExchangeRatesChanged(optimisticRates);
+    onExchangeRatesChanged(
+      [
+        ...prevRates.filter((r) => !(r.toCurrency === budgetCurrency && replacedSet.has(r.fromCurrency))),
+        ...toPut.map((p) => ({
+          ...p,
+          rate: trimAmount(p.rate),
+          source: "manual" as const,
+          fetchedAt: null,
+          updatedAt: nowIso,
+        })),
+      ].sort((a, b) => a.fromCurrency.localeCompare(b.fromCurrency)),
+    );
 
+    const reqs: Array<() => Promise<{ ok: true; data: SaveResponse } | { ok: false; message: string }>> = [
+      ...(toPut.length
+        ? [() => api<SaveResponse>("PUT", `/api/trips/${trip.id}/exchange-rates`, { rates: toPut })]
+        : []),
+      ...toDelete.map(
+        (cur) => () => api<SaveResponse>("DELETE", `/api/trips/${trip.id}/exchange-rates/${encodeURIComponent(cur)}`),
+      ),
+    ];
     let latestRates: TripExchangeRateDTO[] | null = null;
-
-    if (toPut.length > 0) {
-      const putRes = await api<SaveResponse>("PUT", `/api/trips/${trip.id}/exchange-rates`, { rates: toPut });
-      if (!putRes.ok) {
-        setSaving(false);
-        onExchangeRatesChanged(prevRates);
-        setFormError(putRes.message);
-        return;
-      }
-      latestRates = putRes.data.exchangeRates;
-    }
-
-    for (const cur of toDelete) {
-      const delRes = await api<SaveResponse>(
-        "DELETE",
-        `/api/trips/${trip.id}/exchange-rates/${encodeURIComponent(cur)}`,
-      );
-      if (!delRes.ok) {
+    for (const runReq of reqs) {
+      const res = await runReq();
+      if (!res.ok) {
         setSaving(false);
         onExchangeRatesChanged(latestRates ?? prevRates);
-        setFormError(delRes.message);
-        return;
+        return setFormError(res.message);
       }
-      latestRates = delRes.data.exchangeRates;
+      latestRates = res.data.exchangeRates;
     }
-
     setSaving(false);
     if (latestRates) onExchangeRatesChanged(latestRates);
     setEditing(false);
-    toast({
-      message: toPut.length > 0 ? "Saved exchange rates." : "Cleared exchange rate.",
-      quiet: true,
-    });
+    toast({ message: toPut.length ? "Saved exchange rates." : "Cleared exchange rate.", quiet: true });
   }
 
   return (
@@ -243,19 +190,20 @@ export function ExchangeRatesCard({
         <span className={cx("mono", styles.eyebrow)}>All currencies · display-only in {conv.currency}</span>
         {canManage ? (
           <div className={styles.controls}>
-            <Button
-              variant="outline"
-              disabled={refreshing || saving}
-              onClick={() => void handleRefresh()}
-              data-fx-refresh
-            >
+            <Button variant="outline" disabled={busy} onClick={() => void handleRefresh()} data-fx-refresh>
               {refreshing ? "Fetching…" : "Fetch reference rates"}
             </Button>
             <Button
               variant="quiet"
               aria-expanded={editing}
-              disabled={refreshing || saving}
-              onClick={toggleEditor}
+              disabled={busy}
+              onClick={() => {
+                if (editing) return closeEditor();
+                setDrafts(Object.fromEntries(foreignCurrencies.map((c) => [c, savedByCurrency.get(c)?.rate ?? ""])));
+                setErrors({});
+                setFormError(null);
+                setEditing(true);
+              }}
               data-fx-edit-toggle
             >
               {editing ? "Close editor" : "Edit rates"}
@@ -268,11 +216,9 @@ export function ExchangeRatesCard({
         <b className={styles.total}>~{formatMoney(conv.convertedPlanned, conv.currency)}</b>
         <span className={cx("mono", styles.headlineSub)}>Estimated planned total</span>
       </div>
-
       <div className={styles.budgetBar} data-over={conv.over} aria-hidden="true">
         <i style={{ width: `${pct}%` }} />
       </div>
-
       <span className={styles.budgetText} data-over={conv.over}>
         {conv.over
           ? `Over budget by ~${formatMoney(conv.remaining, conv.currency)} (budget ${formatMoney(conv.budget, conv.currency)})`
@@ -311,7 +257,6 @@ export function ExchangeRatesCard({
             : "waiting for a trip owner to set exchange rates."}
         </p>
       ) : null}
-
       {conv.unverifiedCount > 0 ? (
         <p className="note">Includes {plural(conv.unverifiedCount, "unverified AI estimate")}.</p>
       ) : null}
@@ -325,7 +270,6 @@ export function ExchangeRatesCard({
             {foreignCurrencies.map((cur) => {
               const err = errors[cur];
               const errId = err ? `fx-err-${cur}` : undefined;
-              const hasSaved = savedByCurrency.has(cur);
               return (
                 <div key={cur} className={styles.editorItem}>
                   <div className={styles.editorRow}>
@@ -344,30 +288,19 @@ export function ExchangeRatesCard({
                       aria-invalid={err ? "true" : undefined}
                       aria-describedby={errId}
                       onChange={(e) => {
-                        const value = e.target.value;
-                        setDrafts((prev) => ({ ...prev, [cur]: value }));
-                        if (errors[cur]) {
-                          setErrors((prev) => {
-                            const next = { ...prev };
-                            delete next[cur];
-                            return next;
-                          });
-                        }
+                        setDrafts((prev) => ({ ...prev, [cur]: e.target.value }));
+                        clearErr(cur);
                       }}
                       data-fx-input={cur}
                     />
                     <span className={cx("mono", styles.editorSuffix)}>{budgetCurrency}</span>
-                    {hasSaved ? (
+                    {savedByCurrency.has(cur) ? (
                       <Button
                         variant="quiet"
-                        disabled={saving || refreshing}
+                        disabled={busy}
                         onClick={() => {
                           setDrafts((prev) => ({ ...prev, [cur]: "" }));
-                          setErrors((prev) => {
-                            const next = { ...prev };
-                            delete next[cur];
-                            return next;
-                          });
+                          clearErr(cur);
                         }}
                         data-fx-clear={cur}
                       >
@@ -390,18 +323,10 @@ export function ExchangeRatesCard({
             </p>
           ) : null}
           <div className={styles.editorActions}>
-            <Button variant="fill" type="submit" disabled={saving || refreshing} data-fx-save>
+            <Button variant="fill" type="submit" disabled={busy} data-fx-save>
               {saving ? "Saving…" : "Save rates"}
             </Button>
-            <Button
-              variant="quiet"
-              disabled={saving || refreshing}
-              onClick={() => {
-                setEditing(false);
-                setErrors({});
-                setFormError(null);
-              }}
-            >
+            <Button variant="quiet" disabled={busy} onClick={closeEditor}>
               Cancel
             </Button>
           </div>

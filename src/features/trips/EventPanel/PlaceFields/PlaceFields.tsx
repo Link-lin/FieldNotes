@@ -16,28 +16,7 @@ const LazyPinPickerMap = dynamic(() => import("./PinPickerMap/PinPickerMap").the
   loading: () => <div className={styles.pickerSkeleton} aria-busy="true" aria-label="Loading pin picker map" />,
 });
 
-type Props = {
-  value: PlaceDraft;
-  onChange: (patch: Partial<PlaceDraft>) => void;
-  error: (path: string) => string | undefined;
-  /** Whether place lookup (Geoapify) is set up: Find place on map, and automatic pins for a new place name (MAP-2). */
-  placeLookup: boolean;
-  isFlight: boolean;
-  tripDestination: string;
-  /** Optional fallback center from the trip's globe point. */
-  tripAtlasLocation?: LatLon | null;
-  /** Optional day-aware fallback center overriding `tripAtlasLocation` when placing an unpinned stop. */
-  fallbackCenter?: LatLon | null;
-  vectorTileUrl?: string;
-  vectorGlyphsUrl?: string;
-  /** The event's other links; a map provider's can become its map link. */
-  links: Array<{ label: string; url: string }>;
-  /** The map link of a pin found automatically from the place name, if the event has one. */
-  autoPin: string | null;
-  disabled?: boolean;
-};
-
-/** Where an event is (MAP-1, MAP-2): its place name, a lookup of that name, interactive pin drag, and the map link or coordinates that pin it. */
+/** Event place input, optional Geoapify lookup, interactive pin drag, and map link/coordinates. */
 export function PlaceFields({
   value: v,
   onChange,
@@ -52,7 +31,21 @@ export function PlaceFields({
   links,
   autoPin,
   disabled = false,
-}: Props) {
+}: {
+  value: PlaceDraft;
+  onChange: (patch: Partial<PlaceDraft>) => void;
+  error: (path: string) => string | undefined;
+  placeLookup: boolean;
+  isFlight: boolean;
+  tripDestination: string;
+  tripAtlasLocation?: LatLon | null;
+  fallbackCenter?: LatLon | null;
+  vectorTileUrl?: string;
+  vectorGlyphsUrl?: string;
+  links: Array<{ label: string; url: string }>;
+  autoPin: string | null;
+  disabled?: boolean;
+}) {
   const [initialMapUrl] = useState(v.mapUrl);
   const [finding, setFinding] = useState(false);
   const [matches, setMatches] = useState<PlaceLookupCandidate[]>([]);
@@ -82,31 +75,32 @@ export function PlaceFields({
     });
     if (mine !== request.current) return;
     setFinding(false);
-    if (!result.ok) {
-      setMessage(result.message);
-      return;
-    }
+    if (!result.ok) return setMessage(result.message);
     setQuery(location);
     setMatches(result.data.candidates);
     setChosen(result.data.suggestedIndex ?? null);
     if (!result.data.candidates.length) setMessage("No matching place found. Try a more specific place name.");
   }
 
-  // MAP-2: say before saving whether the map field will pin the stop (the server decides on save).
   const mapText = v.mapUrl.trim();
   const pin = mapText ? (parseCoordinateText(mapText) ?? coordinatesFromMapUrl(mapText)) : null;
-  const autoPinned = !!autoPin && mapText === autoPin;
   const hint = !mapText
     ? placeLookup
       ? "Use Find place on map above, or paste a Google Maps, Apple Maps or OpenStreetMap link. Coordinates also work. Left empty, a place name with one clear match is pinned automatically after saving."
       : "Paste a Google Maps, Apple Maps or OpenStreetMap link. Coordinates also work."
-    : autoPinned
+    : autoPin && mapText === autoPin
       ? "Pinned automatically from the place name. Paste another link or coordinates to move the pin, or clear this field to remove it."
       : pin
         ? `Pins the stop at ${pin[0].toFixed(5)}, ${pin[1].toFixed(5)}.`
         : "This link has no coordinates the app can read, so the event won't be on the day map. Try Find place on map above.";
   const imported = links.filter((l) => providerLabel(l.url) && l.url.startsWith("https://") && l.url !== v.mapUrl);
   const match = chosen === null ? null : (matches[chosen] ?? null);
+  const fallbackCoord = fallbackCenter ?? tripAtlasLocation;
+  const centerFallback: [number, number] | null = match
+    ? [match.latitude, match.longitude]
+    : fallbackCoord
+      ? [fallbackCoord.latitude, fallbackCoord.longitude]
+      : null;
 
   return (
     <FieldGrid>
@@ -129,7 +123,6 @@ export function PlaceFields({
           onChange={(e) => {
             request.current++;
             setFinding(false);
-            // A pin found for the old name (here or automatically) doesn't belong to the new one.
             const stale = (lookupUrl && v.mapUrl === lookupUrl) || (autoPin && v.mapUrl === autoPin);
             onChange({ location: e.target.value, ...(stale ? { mapUrl: "" } : {}) });
             setLookupUrl(null);
@@ -170,11 +163,10 @@ export function PlaceFields({
                 variant="outline"
                 disabled={!match}
                 onClick={() => {
-                  if (match) {
-                    const url = openStreetMapPointUrl(match.latitude, match.longitude);
-                    setLookupUrl(url);
-                    onChange({ mapUrl: url });
-                  }
+                  if (!match) return;
+                  const url = openStreetMapPointUrl(match.latitude, match.longitude);
+                  setLookupUrl(url);
+                  onChange({ mapUrl: url });
                 }}
               >
                 Use this location
@@ -238,7 +230,7 @@ export function PlaceFields({
                 disabled={disabled}
                 aria-expanded={pickerOpen}
                 data-pin-picker-toggle
-                onClick={() => setPickerOpen((open) => !open)}
+                onClick={() => setPickerOpen((o) => !o)}
               >
                 {pickerOpen ? "Hide map picker" : "Adjust or drop pin on map"}
               </Button>
@@ -260,15 +252,7 @@ export function PlaceFields({
           {pin || pickerOpen ? (
             <LazyPinPickerMap
               pin={pin}
-              fallbackCenter={
-                match
-                  ? [match.latitude, match.longitude]
-                  : fallbackCenter
-                    ? [fallbackCenter.latitude, fallbackCenter.longitude]
-                    : tripAtlasLocation
-                      ? [tripAtlasLocation.latitude, tripAtlasLocation.longitude]
-                      : null
-              }
+              fallbackCenter={centerFallback}
               vectorTileUrl={vectorTileUrl}
               vectorGlyphsUrl={vectorGlyphsUrl}
               disabled={disabled}

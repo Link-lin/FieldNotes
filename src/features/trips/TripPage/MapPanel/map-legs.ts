@@ -26,22 +26,16 @@ export function routeLegCacheKey(
   return `${mode}:${roundRouteCoord(from.lat).toFixed(4)},${roundRouteCoord(from.lon).toFixed(4)}->${roundRouteCoord(to.lat).toFixed(4)},${roundRouteCoord(to.lon).toFixed(4)}`;
 }
 
-/**
- * Accepts a cross-day connector only when the routing engine verified a drivable road (`routed: true`)
- * without excessive detours or open-water/ferry jumps (`> 15 km` between consecutive geometry points).
- */
+/** Accepts a cross-day connector only when verified as a drivable road without open-water jumps (> 15 km). */
 export function isSafeInterDayOverlandRoute(
   cached: RouteLegResult | null,
   straightKm: number,
 ): cached is RouteLegResult {
-  if (!cached || !cached.routed || cached.coordinates.length < 2) return false;
-  if (cached.distanceKm > straightKm * 4 + 25) return false;
+  if (!cached || !cached.routed || cached.coordinates.length < 2 || cached.distanceKm > straightKm * 4 + 25)
+    return false;
   for (let i = 1; i < cached.coordinates.length; i++) {
-    const a = cached.coordinates[i - 1]!;
-    const b = cached.coordinates[i]!;
-    if (haversineKm([a[1], a[0]], [b[1], b[0]]) > MAX_INTERDAY_SEGMENT_JUMP_KM) {
-      return false;
-    }
+    const [a, b] = [cached.coordinates[i - 1]!, cached.coordinates[i]!];
+    if (haversineKm([a[1], a[0]], [b[1], b[0]]) > MAX_INTERDAY_SEGMENT_JUMP_KM) return false;
   }
   return true;
 }
@@ -61,12 +55,7 @@ export type MapLegPlan = {
   dayCount: number;
 };
 
-/**
- * Computes StopList, PathStrip, and VectorDayMap leg geometry. Single-day totals, PathStrip, and
- * PLAN-8 drive durations strictly evaluate same-day ground legs; Whole trip routes exclusively in
- * drive mode and folds drawn cross-day overland connectors (`interDay: true`) into distance, duration,
- * and leg-count totals while keeping StopList and PLAN-8 drive durations strictly same-day.
- */
+/** Computes StopList, PathStrip, and VectorDayMap leg geometry. */
 export function buildMapLegPlan(
   stops: readonly Stop[],
   all: boolean,
@@ -81,37 +70,40 @@ export function buildMapLegPlan(
   const seenUncached = new Set<string>();
   const driveDurations = new Map<string, number>();
 
-  let nextLegIndex = 0;
-  let groundCount = 0;
-  let routedCount = 0;
-  let totalKm = 0;
-  let straightTotalKm = 0;
-  let totalDurationMin = 0;
-  let allHaveDuration = true;
+  const queueUncached = (key: string, prev: Stop, s: Stop) => {
+    if (seenUncached.has(key)) return;
+    seenUncached.add(key);
+    uncached.push({
+      key,
+      from: [roundRouteCoord(prev.lat), roundRouteCoord(prev.lon)],
+      to: [roundRouteCoord(s.lat), roundRouteCoord(s.lon)],
+    });
+  };
+
+  let [nextLegIndex, groundCount, routedCount, totalKm, straightTotalKm, totalDurationMin, allHaveDuration] = [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    true,
+  ];
 
   for (let i = 0; i < stops.length; i++) {
     const s = stops[i]!;
     const prev = i > 0 ? stops[i - 1]! : undefined;
-    const sameDayGround = Boolean(prev && prev.day === s.day && !s.flight);
     const chip = all && (!prev || prev.day !== s.day);
 
-    if (sameDayGround && prev) {
+    if (prev && prev.day === s.day && !s.flight) {
       const legIndex = nextLegIndex++;
       groundCount += 1;
       const straightKm = haversineKm([prev.lat, prev.lon], [s.lat, s.lon]);
       straightTotalKm += straightKm;
-
       const routable = isGroundLegRoutable([prev.lat, prev.lon], [s.lat, s.lon]);
       const key = routeLegCacheKey(effectiveMode, prev, s);
       const cached = routable ? getCachedRoute(key) : null;
-      if (routable && !cached && !seenUncached.has(key)) {
-        seenUncached.add(key);
-        uncached.push({
-          key,
-          from: [roundRouteCoord(prev.lat), roundRouteCoord(prev.lon)],
-          to: [roundRouteCoord(s.lat), roundRouteCoord(s.lon)],
-        });
-      }
+      if (routable && !cached) queueUncached(key, prev, s);
 
       const routed = cached?.routed ?? false;
       const distanceKm = cached ? cached.distanceKm : straightKm;
@@ -122,21 +114,16 @@ export function buildMapLegPlan(
       totalKm += distanceKm;
 
       if (!prev.stayAnchor) {
-        if (effectiveMode === "drive" && routed && durationMinutes !== null) {
-          driveDurations.set(`${prev.id}->${s.id}`, durationMinutes);
-        } else if (effectiveMode !== "drive" && routable) {
-          const driveCached = getCachedRoute(routeLegCacheKey("drive", prev, s));
-          if (driveCached?.routed && driveCached.durationMinutes !== null) {
-            driveDurations.set(`${prev.id}->${s.id}`, driveCached.durationMinutes);
-          }
-        }
+        const drive =
+          effectiveMode === "drive" ? cached : routable ? getCachedRoute(routeLegCacheKey("drive", prev, s)) : null;
+        if (drive?.routed && drive.durationMinutes !== null)
+          driveDurations.set(`${prev.id}->${s.id}`, drive.durationMinutes);
       }
 
       const coordinates =
         cached && cached.coordinates.length >= 2
           ? cached.coordinates
           : curvedGroundFallback([prev.lat, prev.lon], [s.lat, s.lon]);
-
       vectorRouteLegs.push({ legIndex, day: s.day, coordinates });
       stopListLegs.push({ s, same: true, d: distanceKm, chip });
       pathLegs.push({ s, same: true, legIndex, d: distanceKm, durationMinutes, routed });
@@ -146,14 +133,7 @@ export function buildMapLegPlan(
         if (straightKm >= MIN_ROUTED_KM && straightKm <= MAX_INTERDAY_OVERLAND_KM) {
           const key = routeLegCacheKey(effectiveMode, prev, s);
           const cached = getCachedRoute(key);
-          if (!cached && !seenUncached.has(key)) {
-            seenUncached.add(key);
-            uncached.push({
-              key,
-              from: [roundRouteCoord(prev.lat), roundRouteCoord(prev.lon)],
-              to: [roundRouteCoord(s.lat), roundRouteCoord(s.lon)],
-            });
-          }
+          if (!cached) queueUncached(key, prev, s);
           if (isSafeInterDayOverlandRoute(cached, straightKm)) {
             groundCount += 1;
             routedCount += 1;
@@ -174,7 +154,6 @@ export function buildMapLegPlan(
     }
   }
 
-  const dayCount = new Set(stops.map((s) => s.day)).size;
   return {
     stopListLegs,
     pathLegs,
@@ -187,43 +166,35 @@ export function buildMapLegPlan(
     straightTotalKm,
     totalDurationMin,
     allHaveDuration,
-    dayCount,
+    dayCount: new Set(stops.map((s) => s.day)).size,
   };
 }
 
-/** Formats the distance summary note below the map for single-day or Whole trip views. */
+/** Formats the distance summary note below the map. */
 export function formatMapDistanceNote(
   legPlan: Pick<
     MapLegPlan,
     "groundCount" | "routedCount" | "totalKm" | "straightTotalKm" | "totalDurationMin" | "allHaveDuration"
   >,
-  options: {
-    all: boolean;
-    mapMode: "vector" | "outline";
-    travelMode: TravelMode;
-    formatKm: (v: number) => string;
-  },
+  {
+    all,
+    mapMode,
+    travelMode,
+    formatKm,
+  }: { all: boolean; mapMode: "vector" | "outline"; travelMode: TravelMode; formatKm: (v: number) => string },
 ): string | null {
   if (legPlan.totalKm <= 0) return null;
-  const { all, mapMode, formatKm } = options;
-  const effectiveMode: TravelMode = all ? "drive" : options.travelMode;
-  const allRouted = legPlan.groundCount > 0 && legPlan.routedCount === legPlan.groundCount;
-  const someRouted = legPlan.routedCount > 0;
-
-  if (mapMode === "vector" && allRouted) {
-    const modeLabel = effectiveMode === "walk" ? "Walking" : "Driving";
-    const durationPart = legPlan.allHaveDuration ? ` · ~${legPlan.totalDurationMin} min total` : "";
-    const surface = effectiveMode === "walk" ? "footpaths & streets" : "road";
-    const scope = all ? " across overland legs" : "";
-    return `${modeLabel}: about ${formatKm(legPlan.totalKm)}${durationPart} by ${surface}${scope} (OpenStreetMap routing). Flights are not counted.`;
+  const effectiveMode: TravelMode = all ? "drive" : travelMode;
+  if (mapMode === "vector" && legPlan.groundCount > 0 && legPlan.routedCount === legPlan.groundCount) {
+    return `${effectiveMode === "walk" ? "Walking" : "Driving"}: about ${formatKm(legPlan.totalKm)}${legPlan.allHaveDuration ? ` · ~${legPlan.totalDurationMin} min total` : ""} by ${effectiveMode === "walk" ? "footpaths & streets" : "road"}${all ? " across overland legs" : ""} (OpenStreetMap routing). Flights are not counted.`;
   }
-  if (mapMode === "vector" && someRouted) {
-    const legLabel = all ? "overland" : "same-day ground";
-    return `About ${formatKm(legPlan.totalKm)} across ${legLabel} legs (routed where available, straight-line otherwise). Flights are not counted.`;
+  if (mapMode === "vector" && legPlan.routedCount > 0) {
+    return `About ${formatKm(legPlan.totalKm)} across ${all ? "overland" : "same-day ground"} legs (routed where available, straight-line otherwise). Flights are not counted.`;
   }
   const shownKm = mapMode === "outline" ? legPlan.straightTotalKm : legPlan.totalKm;
-  if (shownKm <= 0) return null;
-  return `About ${formatKm(shownKm)} in straight lines between stops on the same day. Flights are not counted.`;
+  return shownKm > 0
+    ? `About ${formatKm(shownKm)} in straight lines between stops on the same day. Flights are not counted.`
+    : null;
 }
 
 export type VectorFlightArc = {
@@ -234,53 +205,37 @@ export type VectorFlightArc = {
   arrowSegment: [[number, number], [number, number]];
 };
 
-const MIN_FLIGHT_ARC_KM = 20;
-const MAX_FLIGHT_ARC_KM = 1_600;
-const MAX_FLIGHT_ARC_ANCHOR_KM = 800;
-
-/**
- * Builds regional/inter-island great-circle flight arcs (20–1,600 km, both endpoints within 800 km
- * of at least one framed core stop) for `Whole trip` vector maps while excluding transoceanic legs.
- */
+/** Builds regional great-circle flight arcs (20–1,600 km) for `Whole trip` vector maps. */
 export function buildWholeTripFlightArcs(
   items: readonly PlanItemDTO[],
   framedCoreStops: readonly Stop[],
 ): VectorFlightArc[] {
   if (framedCoreStops.length === 0) return [];
   const arcs: VectorFlightArc[] = [];
-
   for (const item of items) {
     if (item.type !== "flight" || !item.flightDetails || !item.timelineDate || !item.coordinates) continue;
-    const dep = item.flightDetails.departure.coordinates;
-    const arr = item.flightDetails.arrival.coordinates;
+    const [dep, arr] = [item.flightDetails.departure.coordinates, item.flightDetails.arrival.coordinates];
     if (!dep || !arr) continue;
+    const [fromLL, toLL]: [[number, number], [number, number]] = [
+      [dep.latitude, dep.longitude],
+      [arr.latitude, arr.longitude],
+    ];
+    const dist = haversineKm(fromLL, toLL);
+    const within = (pt: [number, number]) =>
+      framedCoreStops.some((stop) => haversineKm(pt, [stop.lat, stop.lon]) <= 800);
+    if (dist < 20 || dist > 1_600 || !within(fromLL) || !within(toLL)) continue;
 
-    const fromLatLon: [number, number] = [dep.latitude, dep.longitude];
-    const toLatLon: [number, number] = [arr.latitude, arr.longitude];
-    const km = haversineKm(fromLatLon, toLatLon);
-    if (km < MIN_FLIGHT_ARC_KM || km > MAX_FLIGHT_ARC_KM) continue;
-
-    const withinTrip = (pt: [number, number]) =>
-      framedCoreStops.some((stop) => haversineKm(pt, [stop.lat, stop.lon]) <= MAX_FLIGHT_ARC_ANCHOR_KM);
-    if (!withinTrip(fromLatLon) || !withinTrip(toLatLon)) continue;
-
-    const points = greatCircleArc(fromLatLon, toLatLon, 32);
-    const segments = greatCircleSegments(fromLatLon, toLatLon, 32);
+    const points = greatCircleArc(fromLL, toLL, 32);
     const midIdx = Math.max(0, Math.min(points.length - 2, Math.floor((points.length - 1) / 2)));
-    const a = points[midIdx]!;
-    const bRaw = points[midIdx + 1]!;
-    let bLon = bRaw[0];
-    if (bLon - a[0] > 180) bLon -= 360;
-    else if (bLon - a[0] < -180) bLon += 360;
-
+    const [a, bRaw] = [points[midIdx]!, points[midIdx + 1]!];
+    const bLon = bRaw[0] - a[0] > 180 ? bRaw[0] - 360 : bRaw[0] - a[0] < -180 ? bRaw[0] + 360 : bRaw[0];
     arcs.push({
       id: item.id,
       depCode: item.flightDetails.departure.airportCode ?? "",
       arrCode: item.flightDetails.arrival.airportCode ?? "",
-      segments,
+      segments: greatCircleSegments(fromLL, toLL, 32),
       arrowSegment: [a, [bLon, bRaw[1]]],
     });
   }
-
   return arcs;
 }

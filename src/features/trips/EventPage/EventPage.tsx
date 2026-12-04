@@ -109,6 +109,11 @@ export function EventPage({
     });
   }
 
+  const saveAndRefresh = (updated: PlanItemDTO) => {
+    setSaved(updated);
+    router.refresh();
+  };
+
   return (
     <EventPanel
       presentation="page"
@@ -135,16 +140,10 @@ export function EventPage({
       }}
       onClose={leave}
       onExited={() => {}}
-      onSaved={(updated) => {
-        setSaved(updated);
-        router.refresh();
-      }}
+      onSaved={saveAndRefresh}
       onDuplicate={canEdit(trip.role) ? (target) => void duplicate(target) : undefined}
       onDelete={canEdit(trip.role) ? (target) => void remove(target) : undefined}
-      onNotesSaved={(updated) => {
-        setSaved(updated);
-        router.refresh();
-      }}
+      onNotesSaved={saveAndRefresh}
       onReview={
         canEdit(trip.role)
           ? async (target, reviewed) => {

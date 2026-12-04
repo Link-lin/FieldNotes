@@ -10,6 +10,13 @@ const MAX = 5000;
 const DELAY_MS = 800;
 
 type Status = "idle" | "saving" | "saved" | "error" | "conflict";
+const STATUS_LABEL: Record<Status, string> = {
+  idle: "Saves as you type.",
+  saving: "Saving…",
+  saved: "Saved",
+  error: "Couldn't save.",
+  conflict: "Not saved.",
+};
 type Props = { tripId: string; item: PlanItemDTO; onSaved: (item: PlanItemDTO) => void };
 export type NotesFlushResult = { ok: true; item?: PlanItemDTO } | { ok: false };
 /** `flush` saves what is typed and waits for any save in flight; `pending` says whether there is anything to save or still saving. */
@@ -131,15 +138,7 @@ export const NotesEditor = forwardRef<NotesEditorHandle, Props>(function NotesEd
       />
       <div className={styles.foot}>
         <span id={`${id}-status`} role="status" className={styles.status} data-status={status}>
-          {status === "saving"
-            ? "Saving…"
-            : status === "saved"
-              ? "Saved"
-              : status === "error"
-                ? "Couldn't save."
-                : status === "conflict"
-                  ? "Not saved."
-                  : "Saves as you type."}
+          {STATUS_LABEL[status]}
         </span>
         {near ? (
           <span className={styles.count}>

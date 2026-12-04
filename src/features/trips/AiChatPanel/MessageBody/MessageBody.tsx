@@ -2,71 +2,51 @@ import { Fragment } from "react";
 import styles from "./MessageBody.module.css";
 
 type Block =
-  | { kind: "paragraph"; lines: string[] }
-  | { kind: "heading"; text: string }
-  | { kind: "ul"; items: string[] }
-  | { kind: "ol"; items: string[] };
+  { kind: "paragraph"; lines: string[] } | { kind: "heading"; text: string } | { kind: "ul" | "ol"; items: string[] };
 
-const BULLET_RE = /^\s*(?:[-*•])\s+(.+)$/;
-const ORDERED_RE = /^\s*\d+\.\s+(.+)$/;
-const HEADING_RE = /^#{1,3}\s+(.+)$/;
+const [BULLET_RE, ORDERED_RE, HEADING_RE] = [/^\s*(?:[-*•])\s+(.+)$/, /^\s*\d+\.\s+(.+)$/, /^#{1,3}\s+(.+)$/];
 
 /** Parses lightweight plain-text paragraphs, headings, and lists without any HTML injection. */
 function parseBlocks(text: string): Block[] {
   const blocks: Block[] = [];
   const lines = text.replace(/\r\n/g, "\n").split("\n");
-
   let i = 0;
+
+  const readList = (kind: "ul" | "ol", re: RegExp) => {
+    const items: string[] = [];
+    while (i < lines.length) {
+      const m = lines[i]!.match(re);
+      if (!m) break;
+      items.push(m[1]!);
+      i++;
+    }
+    blocks.push({ kind, items });
+  };
+
   while (i < lines.length) {
     const line = lines[i]!;
-    if (line.trim() === "") {
+    const trimmed = line.trim();
+    if (!trimmed) {
       i++;
       continue;
     }
-
-    const headingMatch = line.trim().match(HEADING_RE);
-    if (headingMatch) {
-      blocks.push({ kind: "heading", text: headingMatch[1]! });
+    const heading = trimmed.match(HEADING_RE);
+    if (heading) {
+      blocks.push({ kind: "heading", text: heading[1]! });
       i++;
-      continue;
-    }
-
-    if (BULLET_RE.test(line)) {
-      const items: string[] = [];
+    } else if (BULLET_RE.test(line)) readList("ul", BULLET_RE);
+    else if (ORDERED_RE.test(line)) readList("ol", ORDERED_RE);
+    else {
+      const pLines: string[] = [];
       while (i < lines.length) {
-        const m = lines[i]!.match(BULLET_RE);
-        if (!m) break;
-        items.push(m[1]!);
+        const cur = lines[i]!;
+        if (!cur.trim() || BULLET_RE.test(cur) || ORDERED_RE.test(cur) || HEADING_RE.test(cur.trim())) break;
+        pLines.push(cur);
         i++;
       }
-      blocks.push({ kind: "ul", items });
-      continue;
-    }
-
-    if (ORDERED_RE.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length) {
-        const m = lines[i]!.match(ORDERED_RE);
-        if (!m) break;
-        items.push(m[1]!);
-        i++;
-      }
-      blocks.push({ kind: "ol", items });
-      continue;
-    }
-
-    const paragraphLines: string[] = [];
-    while (i < lines.length) {
-      const cur = lines[i]!;
-      if (cur.trim() === "" || BULLET_RE.test(cur) || ORDERED_RE.test(cur) || HEADING_RE.test(cur.trim())) break;
-      paragraphLines.push(cur);
-      i++;
-    }
-    if (paragraphLines.length > 0) {
-      blocks.push({ kind: "paragraph", lines: paragraphLines });
+      if (pLines.length > 0) blocks.push({ kind: "paragraph", lines: pLines });
     }
   }
-
   return blocks;
 }
 
@@ -74,47 +54,34 @@ function parseBlocks(text: string): Block[] {
 function renderInline(text: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   const tokenRe = /(\*\*[^*\n]+\*\*|`[^`\n]+`)/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  let key = 0;
-
-  while ((match = tokenRe.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
-    }
+  let [lastIndex, key] = [0, 0];
+  for (let match: RegExpExecArray | null; (match = tokenRe.exec(text)) !== null;) {
+    if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index));
     const token = match[0];
-    if (token.startsWith("**") && token.endsWith("**") && token.length > 4) {
+    if (token.startsWith("**") && token.endsWith("**") && token.length > 4)
       nodes.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
-    } else if (token.startsWith("`") && token.endsWith("`") && token.length > 2) {
+    else if (token.startsWith("`") && token.endsWith("`") && token.length > 2)
       nodes.push(
         <code key={key++} className={styles.code}>
           {token.slice(1, -1)}
         </code>,
       );
-    } else {
-      nodes.push(token);
-    }
+    else nodes.push(token);
     lastIndex = match.index + token.length;
   }
-
-  if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
-  }
+  if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
   return nodes;
 }
 
 export function MessageBody({ content, streaming = false }: { content: string; streaming?: boolean }) {
   const blocks = parseBlocks(content);
-  if (blocks.length === 0) {
-    return streaming ? <span className={styles.cursor} aria-hidden="true" /> : null;
-  }
+  if (blocks.length === 0) return streaming ? <span className={styles.cursor} aria-hidden="true" /> : null;
 
   return (
     <div className={styles.body}>
       {blocks.map((block, idx) => {
-        const isLast = idx === blocks.length - 1;
-        const cursor = streaming && isLast ? <span className={styles.cursor} aria-hidden="true" /> : null;
-
+        const cursor =
+          streaming && idx === blocks.length - 1 ? <span className={styles.cursor} aria-hidden="true" /> : null;
         if (block.kind === "heading") {
           return (
             <p key={idx} className={styles.heading}>
@@ -123,43 +90,29 @@ export function MessageBody({ content, streaming = false }: { content: string; s
             </p>
           );
         }
-
-        if (block.kind === "ul") {
+        if (block.kind === "paragraph") {
           return (
-            <ul key={idx} className={styles.list}>
-              {block.items.map((item, j) => (
-                <li key={j}>
-                  {renderInline(item)}
-                  {j === block.items.length - 1 ? cursor : null}
-                </li>
+            <p key={idx} className={styles.paragraph}>
+              {block.lines.map((line, j) => (
+                <Fragment key={j}>
+                  {j > 0 ? <br /> : null}
+                  {renderInline(line)}
+                </Fragment>
               ))}
-            </ul>
+              {cursor}
+            </p>
           );
         }
-
-        if (block.kind === "ol") {
-          return (
-            <ol key={idx} className={styles.list}>
-              {block.items.map((item, j) => (
-                <li key={j}>
-                  {renderInline(item)}
-                  {j === block.items.length - 1 ? cursor : null}
-                </li>
-              ))}
-            </ol>
-          );
-        }
-
+        const ListTag = block.kind;
         return (
-          <p key={idx} className={styles.paragraph}>
-            {block.lines.map((line, j) => (
-              <Fragment key={j}>
-                {j > 0 ? <br /> : null}
-                {renderInline(line)}
-              </Fragment>
+          <ListTag key={idx} className={styles.list}>
+            {block.items.map((item, j) => (
+              <li key={j}>
+                {renderInline(item)}
+                {j === block.items.length - 1 ? cursor : null}
+              </li>
             ))}
-            {cursor}
-          </p>
+          </ListTag>
         );
       })}
     </div>

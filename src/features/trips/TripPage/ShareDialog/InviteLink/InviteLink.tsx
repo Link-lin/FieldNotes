@@ -20,33 +20,17 @@ type LinkProps = Props & {
 };
 
 export function inviteMessage({ tripTitle, name, byLink, role, url, expiresAt }: Props): string {
-  const intro = `I've shared my trip "${tripTitle}" with you on Field Notes. ${ROLE_YOU_CAN[role]}`;
-  // An invitation by link has no address to match: the link itself admits whoever opens it first.
-  return byLink
-    ? [
-        intro,
-        "",
-        "Open this link and sign in with Google:",
-        url,
-        "",
-        `The link works once, for whoever opens it first, and expires on ${instantDate(expiresAt)}.`,
-      ].join("\n")
-    : [
-        intro,
-        "",
-        `Open this link and sign in with Google as ${name}:`,
-        url,
-        "",
-        `The link works for one Google account and expires on ${instantDate(expiresAt)}.`,
-      ].join("\n");
+  return [
+    `I've shared my trip "${tripTitle}" with you on Field Notes. ${ROLE_YOU_CAN[role]}`,
+    "",
+    byLink ? "Open this link and sign in with Google:" : `Open this link and sign in with Google as ${name}:`,
+    url,
+    "",
+    `${byLink ? "The link works once, for whoever opens it first" : "The link works for one Google account"}, and expires on ${instantDate(expiresAt)}.`,
+  ].join("\n");
 }
 
-/**
- * ACCESS-3/11: the new link, shown once in the dialog that created it. Only its hash is stored, so it
- * can't be shown again; losing it means creating a new link. When the server emailed the invitation, the
- * dialog says so and keeps the message to copy tucked away; when email is off or failed, or the invitation
- * is by link, copying the message is how the owner delivers the invitation.
- */
+/** ACCESS-3/11: the new invitation link, shown once in the dialog that created it. */
 export function InviteLink({ onCopied, delivery, ...props }: LinkProps) {
   const message = inviteMessage(props);
   const id = useId();
@@ -58,8 +42,6 @@ export function InviteLink({ onCopied, delivery, ...props }: LinkProps) {
   const expires = instantDate(props.expiresAt);
 
   useEffect(() => {
-    // Put focus on Copy so the keyboard path continues from the new link. An emailed invitation has nothing
-    // to copy first, so focus moves to the result instead and a screen reader reads it out.
     (sent ? box.current : box.current?.querySelector<HTMLElement>("[data-copy-invite]"))?.focus();
   }, [sent]);
 

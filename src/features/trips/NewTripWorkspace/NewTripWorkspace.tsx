@@ -35,6 +35,8 @@ import { AiChatPanel } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { api } from "@/lib/api";
 import { browserZone, useClientValue } from "@/lib/client-value";
 import { cx } from "@/lib/cx";
+import { focusById, focusSoon, scrollBehavior, updateUrlParams } from "@/lib/dom";
+import { fieldAria, fieldError, focusFirstFieldError } from "@/lib/form-errors";
 import { dateRangeLabel, plural } from "@/lib/format";
 import { ProposedItinerary, type DraftItemEntry } from "./ProposedItinerary/ProposedItinerary";
 import styles from "./NewTripWorkspace.module.css";
@@ -48,9 +50,19 @@ type Props = {
 };
 
 type MobilePane = "plan" | "chat";
-
 type DetailField = "title" | "destination" | "startDate" | "endDate" | "timeZone" | "budget";
-
+type TextDetail = "title" | "destination" | "startDate" | "endDate";
+type FormFields = {
+  title: string;
+  destination: string;
+  startDate: string;
+  endDate: string;
+  chosenZone: string | null;
+  zoneTouched: boolean;
+  place: PlaceDTO | null;
+  budgetAmount: string;
+  budgetCurrency: string;
+};
 type AiFillBackup = {
   fields: DetailField[];
   title?: string;
@@ -61,7 +73,6 @@ type AiFillBackup = {
   budgetAmount?: string;
   budgetCurrency?: string;
 };
-
 type ProposedTripDetails = {
   summary: string;
   title?: string;
@@ -72,28 +83,69 @@ type ProposedTripDetails = {
   budget?: AiMoney | null;
 };
 
-function mergeProposedDetails(
+const TEXT_DETAIL_KEYS: readonly TextDetail[] = ["title", "destination", "startDate", "endDate"];
+const GMAIL_BANNER_MSG: Record<GmailBannerStatus, string> = {
+  connected: "Gmail connected. Ready to scan bookings.",
+  cancelled: "Gmail connection was cancelled.",
+  error: "Couldn’t connect Gmail. Try again from Settings.",
+};
+const EMPTY_FORM = (curr: string): FormFields => ({
+  title: "",
+  destination: "",
+  startDate: "",
+  endDate: "",
+  chosenZone: null,
+  zoneTouched: false,
+  place: null,
+  budgetAmount: "",
+  budgetCurrency: curr,
+});
+const formFromDraft = (d: PersistedNewTripDraft | null, defaultCurr: string): FormFields =>
+  d
+    ? {
+        title: d.title,
+        destination: d.destination,
+        startDate: d.startDate,
+        endDate: d.endDate,
+        chosenZone: d.chosenZone,
+        zoneTouched: d.zoneTouched,
+        place: d.place ?? null,
+        budgetAmount: d.budgetAmount,
+        budgetCurrency: d.budgetCurrency || defaultCurr,
+      }
+    : EMPTY_FORM(defaultCurr);
+
+const toDraftEntries = (d: PersistedNewTripDraft | null): DraftItemEntry[] =>
+  d?.draftItems.map((x) => ({
+    opId: x.clientId,
+    item: x.item,
+    ...(x.emailEvidence ? { emailEvidence: x.emailEvidence } : {}),
+    ...(x.uploadEvidence ? { uploadEvidence: x.uploadEvidence } : {}),
+  })) ?? [];
+
+const cleanMsgs = (ms: Array<{ role: "user" | "assistant"; content: string }>) =>
+  ms
+    .map((m) => ({ role: m.role, content: m.content.trim().slice(0, MAX_CHAT_MESSAGE_CHARS) }))
+    .filter((m) => m.content.length > 0)
+    .slice(-MAX_INITIAL_MESSAGES);
+
+function mergeDetails(
   prev: ProposedTripDetails | null,
   op: Partial<SetTripDetailsOp>,
   summary: string,
 ): ProposedTripDetails {
   return {
     summary,
-    title: op.title !== undefined ? op.title : prev?.title,
-    destination: op.destination !== undefined ? op.destination : prev?.destination,
-    startDate: op.startDate !== undefined ? op.startDate : prev?.startDate,
-    endDate: op.endDate !== undefined ? op.endDate : prev?.endDate,
-    timeZone: op.timeZone !== undefined ? op.timeZone : prev?.timeZone,
+    title: op.title ?? prev?.title,
+    destination: op.destination ?? prev?.destination,
+    startDate: op.startDate ?? prev?.startDate,
+    endDate: op.endDate ?? prev?.endDate,
+    timeZone: op.timeZone ?? prev?.timeZone,
     budget: op.budget !== undefined ? op.budget : prev?.budget,
   };
 }
 
-/**
- * Unified `/trips/new` split workspace (`CHAT-1`, `CHAT-10`):
- * manual trip form + live AI-proposed itinerary preview on the left, docked AI Planner chat on the right,
- * and a top SegmentedControl switcher on tablet/phone (`<= 1060 px`).
- * Draft edits and background AI runs persist per-owner in `user_trip_drafts` until Create trip or Start over.
- */
+/** Unified `/trips/new` split workspace (`CHAT-1`, `CHAT-10`): form + live preview + docked AI Planner. */
 export function NewTripWorkspace({
   aiConfigured,
   recentCurrencies,
@@ -105,61 +157,29 @@ export function NewTripWorkspace({
   const toast = useToast();
   const formId = useId();
   const deviceZone = useClientValue(browserZone, "UTC");
-  const [gmailStatus, setGmailStatus] = useState<GmailConnectionState>(initialGmailStatus);
-
+  const defaultCurr = defaultCurrency(recentCurrencies);
   const initDraft = initialDraftState?.draft ?? null;
 
-  const handledGmailBannerRef = useRef<string | null>(null);
+  const [gmailStatus, setGmailStatus] = useState<GmailConnectionState>(initialGmailStatus);
+  const handledBannerRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!initialGmailBanner || handledGmailBannerRef.current === initialGmailBanner) return;
-    handledGmailBannerRef.current = initialGmailBanner;
-    if (initialGmailBanner === "connected") {
-      toast({ message: "Gmail connected. Ready to scan bookings.", quiet: true });
-    } else if (initialGmailBanner === "cancelled") {
-      toast({ message: "Gmail connection was cancelled.", quiet: true });
-    } else if (initialGmailBanner === "error") {
-      toast({ message: "Couldn’t connect Gmail. Try again from Settings.", quiet: true });
-    }
-    const url = new URL(window.location.href);
-    if (url.searchParams.has("gmail")) {
-      url.searchParams.delete("gmail");
-      router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
-    }
-  }, [initialGmailBanner, router, toast]);
+    if (!initialGmailBanner || handledBannerRef.current === initialGmailBanner) return;
+    handledBannerRef.current = initialGmailBanner;
+    toast({ message: GMAIL_BANNER_MSG[initialGmailBanner], quiet: true });
+    updateUrlParams((p) => p.delete("gmail"));
+  }, [initialGmailBanner, toast]);
 
-  const [title, setTitle] = useState(() => initDraft?.title ?? "");
-  const [destination, setDestination] = useState(() => initDraft?.destination ?? "");
-  const [startDate, setStartDate] = useState(() => initDraft?.startDate ?? "");
-  const [endDate, setEndDate] = useState(() => initDraft?.endDate ?? "");
-  const [chosenZone, setChosenZone] = useState<string | null>(() => initDraft?.chosenZone ?? null);
-  const [zoneTouched, setZoneTouched] = useState(() => initDraft?.zoneTouched ?? false);
-  const [place, setPlace] = useState<PlaceDTO | null>(() => initDraft?.place ?? null);
-  const [budgetAmount, setBudgetAmount] = useState(() => initDraft?.budgetAmount ?? "");
-  const [budgetCurrency, setBudgetCurrency] = useState(
-    () => initDraft?.budgetCurrency || defaultCurrency(recentCurrencies),
-  );
-
-  const [messages, setMessages] = useState<Array<{ role: "user" | "assistant"; content: string }>>(
-    () => initDraft?.messages ?? [],
-  );
+  const [form, setForm] = useState<FormFields>(() => formFromDraft(initDraft, defaultCurr));
+  const [messages, setMessages] = useState(() => initDraft?.messages ?? []);
   const [proposedDetails, setProposedDetails] = useState<ProposedTripDetails | null>(
     () => initDraft?.proposedDetails ?? null,
   );
   const [aiFillBackup, setAiFillBackup] = useState<AiFillBackup | null>(null);
-  const [draftItems, setDraftItems] = useState<DraftItemEntry[]>(
-    () =>
-      initDraft?.draftItems.map((d) => ({
-        opId: d.clientId,
-        item: d.item,
-        ...(d.emailEvidence ? { emailEvidence: d.emailEvidence } : {}),
-        ...(d.uploadEvidence ? { uploadEvidence: d.uploadEvidence } : {}),
-      })) ?? [],
-  );
+  const [draftItems, setDraftItems] = useState<DraftItemEntry[]>(() => toDraftEntries(initDraft));
   const [activeDraftRun, setActiveDraftRun] = useState<ActiveAiRunDTO | null>(
     () => initialDraftState?.activeRun ?? null,
   );
   const [mobilePane, setMobilePane] = useState<MobilePane>("plan");
-
   const [errors, setErrors] = useState<FieldError[]>([]);
   const [formMessage, setFormMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -174,7 +194,13 @@ export function NewTripWorkspace({
   const localEditSeqRef = useRef(0);
   const keepDraftBtnRef = useRef<HTMLButtonElement | null>(null);
   const resetBtnRef = useRef<HTMLButtonElement | null>(null);
-  const touchedFieldsRef = useRef<Set<DetailField>>(new Set(initDraft?.touchedFields ?? []));
+  const touchedRef = useRef<Set<DetailField>>(new Set(initDraft?.touchedFields ?? []));
+
+  const timeZone = form.chosenZone ?? deviceZone;
+  const formRef = useRef({ ...form, timeZone });
+  useEffect(() => {
+    formRef.current = { ...form, timeZone };
+  });
 
   const markLocalDirty = useCallback(() => {
     dirtyLocalRef.current = true;
@@ -183,45 +209,30 @@ export function NewTripWorkspace({
     setLocalEditSeq(localEditSeqRef.current);
   }, []);
 
-  const timeZone = chosenZone ?? deviceZone;
-  const formStateRef = useRef({
-    title,
-    destination,
-    startDate,
-    endDate,
-    chosenZone,
-    timeZone,
-    zoneTouched,
-    budgetAmount,
-    budgetCurrency,
-  });
-  useEffect(() => {
-    formStateRef.current = {
-      title,
-      destination,
-      startDate,
-      endDate,
-      chosenZone,
-      timeZone,
-      zoneTouched,
-      budgetAmount,
-      budgetCurrency,
-    };
-  });
-
-  const markTouched = useCallback((field: DetailField) => {
-    if (!touchedFieldsRef.current.has(field)) {
-      touchedFieldsRef.current.add(field);
+  const clearFeedback = () => {
+    setErrors([]);
+    setFormMessage(null);
+  };
+  const closeReset = () => {
+    setConfirmReset(false);
+    focusSoon(() => resetBtnRef.current);
+  };
+  const updateField = (field: DetailField | null, patch: Partial<FormFields>) => {
+    if (field && !touchedRef.current.has(field)) {
+      touchedRef.current.add(field);
       setTouchedFields((prev) => (prev.includes(field) ? prev : [...prev, field]));
     }
-  }, []);
+    setForm((prev) => ({ ...prev, ...patch }));
+    markLocalDirty();
+  };
+
   const hasDraft = Boolean(
-    title.trim() ||
-    destination.trim() ||
-    startDate ||
-    endDate ||
-    budgetAmount.trim() ||
-    zoneTouched ||
+    form.title.trim() ||
+    form.destination.trim() ||
+    form.startDate ||
+    form.endDate ||
+    form.budgetAmount.trim() ||
+    form.zoneTouched ||
     proposedDetails ||
     draftItems.length > 0 ||
     messages.length > 0,
@@ -229,15 +240,7 @@ export function NewTripWorkspace({
 
   const currentPersistedDraft = useMemo<PersistedNewTripDraft>(
     () => ({
-      title,
-      destination,
-      startDate,
-      endDate,
-      chosenZone,
-      zoneTouched,
-      place,
-      budgetAmount,
-      budgetCurrency,
+      ...form,
       touchedFields,
       proposedDetails,
       draftItems: draftItems.slice(0, MAX_INITIAL_ITEMS).map((d) => ({
@@ -246,30 +249,11 @@ export function NewTripWorkspace({
         ...(d.emailEvidence ? { emailEvidence: d.emailEvidence } : {}),
         ...(d.uploadEvidence ? { uploadEvidence: d.uploadEvidence } : {}),
       })),
-      messages: messages
-        .map((m) => ({ role: m.role, content: m.content.trim().slice(0, MAX_CHAT_MESSAGE_CHARS) }))
-        .filter((m) => m.content.length > 0)
-        .slice(-MAX_INITIAL_MESSAGES),
+      messages: cleanMsgs(messages),
     }),
-    [
-      title,
-      destination,
-      startDate,
-      endDate,
-      chosenZone,
-      zoneTouched,
-      place,
-      budgetAmount,
-      budgetCurrency,
-      touchedFields,
-      proposedDetails,
-      draftItems,
-      messages,
-    ],
+    [form, touchedFields, proposedDetails, draftItems, messages],
   );
 
-  // Debounced auto-save of manual edits to `PUT /api/ai/draft` (`500 ms`).
-  // Server `saveNewTripDraftState` merges form edits safely with any in-flight `draft_ai_runs` messages/items.
   useEffect(() => {
     if (localEditSeq === 0 || !hasDraft || submitting || submittedRef.current) return;
     const seq = localEditSeq;
@@ -284,15 +268,13 @@ export function NewTripWorkspace({
     return () => window.clearTimeout(timer);
   }, [localEditSeq, hasDraft, submitting, currentPersistedDraft]);
 
-  // Warn on tab close/reload only while local edits are still waiting to flush to `PUT /api/ai/draft`.
   useEffect(() => {
     if (!dirtyLocal || submitting) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (submittedRef.current || !dirtyLocalRef.current) return;
-      e.preventDefault();
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (!submittedRef.current && dirtyLocalRef.current) e.preventDefault();
     };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
   }, [dirtyLocal, submitting]);
 
   useEffect(() => {
@@ -304,172 +286,113 @@ export function NewTripWorkspace({
       setActiveDraftRun(state.activeRun);
       if (!state.draft) return;
       const d = state.draft;
-      // Preserve unsaved local edits if the user typed while a background run sync completed.
       if (!dirtyLocalRef.current) {
-        setTitle(d.title);
-        setDestination(d.destination);
-        setStartDate(d.startDate);
-        setEndDate(d.endDate);
-        setChosenZone(d.chosenZone);
-        setZoneTouched(d.zoneTouched);
-        setPlace(d.place ?? null);
-        setBudgetAmount(d.budgetAmount);
-        setBudgetCurrency(d.budgetCurrency || defaultCurrency(recentCurrencies));
-        touchedFieldsRef.current = new Set(d.touchedFields);
+        setForm(formFromDraft(d, defaultCurr));
+        touchedRef.current = new Set(d.touchedFields);
         setTouchedFields(d.touchedFields);
         setProposedDetails(d.proposedDetails);
-        setDraftItems(
-          d.draftItems.map((entry) => ({
-            opId: entry.clientId,
-            item: entry.item,
-            ...(entry.emailEvidence ? { emailEvidence: entry.emailEvidence } : {}),
-            ...(entry.uploadEvidence ? { uploadEvidence: entry.uploadEvidence } : {}),
-          })),
-        );
+        setDraftItems(toDraftEntries(d));
         dirtyLocalRef.current = false;
         setDirtyLocal(false);
       }
       setMessages(d.messages);
     },
-    [recentCurrencies],
+    [defaultCurr],
   );
 
   const draftTrip: Partial<DraftTripState> = useMemo(() => {
-    const trimmedBudget = budgetAmount.trim();
+    const budget = form.budgetAmount.trim();
     return {
-      ...(title.trim() ? { title: title.trim() } : {}),
-      ...(destination.trim() ? { destination: destination.trim() } : {}),
-      ...(startDate ? { startDate } : {}),
-      ...(endDate ? { endDate } : {}),
+      ...(form.title.trim() ? { title: form.title.trim() } : {}),
+      ...(form.destination.trim() ? { destination: form.destination.trim() } : {}),
+      ...(form.startDate ? { startDate: form.startDate } : {}),
+      ...(form.endDate ? { endDate: form.endDate } : {}),
       ...(timeZone ? { timeZone } : {}),
-      ...(trimmedBudget ? { budget: { amount: trimmedBudget, currency: budgetCurrency } } : {}),
+      ...(budget ? { budget: { amount: budget, currency: form.budgetCurrency } } : {}),
     };
-  }, [title, destination, startDate, endDate, timeZone, budgetAmount, budgetCurrency]);
+  }, [form, timeZone]);
 
   const handleDraftProposal = useCallback(
     (summary: string, ops: ProposalOp[]) => {
-      let autoFilledCount = 0;
-      let conflictingDetailsCount = 0;
-      let addedCount = 0;
-
+      let [autoFilled, conflictsCount, addedCount] = [0, 0, 0];
       for (const op of ops) {
         if (op.kind === "set_trip_details") {
-          const cur = formStateRef.current;
-          const touched = touchedFieldsRef.current;
-          const conflicts: Partial<SetTripDetailsOp> = {};
-          const backupPatch: Partial<AiFillBackup> = {};
-          const newlyFilled: DetailField[] = [];
-
-          if (op.title !== undefined) {
-            if (!touched.has("title") || !cur.title.trim()) {
-              backupPatch.title = cur.title;
-              newlyFilled.push("title");
-              setTitle(op.title);
-            } else if (cur.title.trim() !== op.title) {
-              conflicts.title = op.title;
-            }
-          }
-          if (op.destination !== undefined) {
-            if (!touched.has("destination") || !cur.destination.trim()) {
-              backupPatch.destination = cur.destination;
-              newlyFilled.push("destination");
-              setDestination(op.destination);
-              setPlace(null);
-            } else if (cur.destination.trim() !== op.destination) {
-              conflicts.destination = op.destination;
-            }
-          }
-          if (op.startDate !== undefined) {
-            if (!touched.has("startDate") || !cur.startDate) {
-              backupPatch.startDate = cur.startDate;
-              newlyFilled.push("startDate");
-              setStartDate(op.startDate);
-            } else if (cur.startDate !== op.startDate) {
-              conflicts.startDate = op.startDate;
-            }
-          }
-          if (op.endDate !== undefined) {
-            if (!touched.has("endDate") || !cur.endDate) {
-              backupPatch.endDate = cur.endDate;
-              newlyFilled.push("endDate");
-              setEndDate(op.endDate);
-            } else if (cur.endDate !== op.endDate) {
-              conflicts.endDate = op.endDate;
-            }
+          const [cur, touched] = [formRef.current, touchedRef.current];
+          const [conflicts, backup, patch, filled]: [
+            Partial<SetTripDetailsOp>,
+            Partial<AiFillBackup>,
+            Partial<FormFields>,
+            DetailField[],
+          ] = [{}, {}, {}, []];
+          for (const k of TEXT_DETAIL_KEYS) {
+            const val = op[k];
+            if (val === undefined) continue;
+            if (!touched.has(k) || !cur[k].trim()) {
+              backup[k] = cur[k];
+              filled.push(k);
+              patch[k] = val;
+              if (k === "destination") patch.place = null;
+            } else if (cur[k].trim() !== val) conflicts[k] = val;
           }
           if (op.timeZone !== undefined) {
             if (!touched.has("timeZone") && !cur.zoneTouched) {
-              backupPatch.chosenZone = cur.chosenZone;
-              newlyFilled.push("timeZone");
-              setChosenZone(op.timeZone);
-            } else if (cur.timeZone !== op.timeZone) {
-              conflicts.timeZone = op.timeZone;
-            }
+              backup.chosenZone = cur.chosenZone;
+              filled.push("timeZone");
+              patch.chosenZone = op.timeZone;
+            } else if (cur.timeZone !== op.timeZone) conflicts.timeZone = op.timeZone;
           }
           if (op.budget !== undefined) {
             if (!touched.has("budget") || !cur.budgetAmount.trim()) {
-              backupPatch.budgetAmount = cur.budgetAmount;
-              backupPatch.budgetCurrency = cur.budgetCurrency;
-              newlyFilled.push("budget");
-              if (op.budget === null) {
-                setBudgetAmount("");
-              } else {
-                setBudgetAmount(trimAmount(op.budget.amount));
-                setBudgetCurrency(op.budget.currency);
-              }
+              backup.budgetAmount = cur.budgetAmount;
+              backup.budgetCurrency = cur.budgetCurrency;
+              filled.push("budget");
+              patch.budgetAmount = op.budget ? trimAmount(op.budget.amount) : "";
+              if (op.budget) patch.budgetCurrency = op.budget.currency;
             } else {
-              const curKey = cur.budgetAmount.trim() ? `${trimAmount(cur.budgetAmount)}:${cur.budgetCurrency}` : "";
-              const nextKey = op.budget ? `${trimAmount(op.budget.amount)}:${op.budget.currency}` : "";
-              if (curKey !== nextKey) conflicts.budget = op.budget;
+              const curK = cur.budgetAmount.trim() ? `${trimAmount(cur.budgetAmount)}:${cur.budgetCurrency}` : "";
+              const nextK = op.budget ? `${trimAmount(op.budget.amount)}:${op.budget.currency}` : "";
+              if (curK !== nextK) conflicts.budget = op.budget;
             }
           }
-
-          if (newlyFilled.length > 0) {
-            autoFilledCount += 1;
-            setErrors([]);
-            setFormMessage(null);
+          if (filled.length > 0) {
+            autoFilled += 1;
+            setForm((prev) => ({ ...prev, ...patch }));
+            clearFeedback();
             setAiFillBackup((prev) => ({
-              fields: [...new Set([...(prev?.fields ?? []), ...newlyFilled])],
-              title: prev?.title !== undefined ? prev.title : backupPatch.title,
-              destination: prev?.destination !== undefined ? prev.destination : backupPatch.destination,
-              startDate: prev?.startDate !== undefined ? prev.startDate : backupPatch.startDate,
-              endDate: prev?.endDate !== undefined ? prev.endDate : backupPatch.endDate,
-              chosenZone: prev?.chosenZone !== undefined ? prev.chosenZone : backupPatch.chosenZone,
-              budgetAmount: prev?.budgetAmount !== undefined ? prev.budgetAmount : backupPatch.budgetAmount,
-              budgetCurrency: prev?.budgetCurrency !== undefined ? prev.budgetCurrency : backupPatch.budgetCurrency,
+              fields: [...new Set([...(prev?.fields ?? []), ...filled])],
+              title: prev?.title ?? backup.title,
+              destination: prev?.destination ?? backup.destination,
+              startDate: prev?.startDate ?? backup.startDate,
+              endDate: prev?.endDate ?? backup.endDate,
+              chosenZone: prev?.chosenZone !== undefined ? prev.chosenZone : backup.chosenZone,
+              budgetAmount: prev?.budgetAmount ?? backup.budgetAmount,
+              budgetCurrency: prev?.budgetCurrency ?? backup.budgetCurrency,
             }));
           }
-
           if (Object.keys(conflicts).length > 0) {
-            conflictingDetailsCount += 1;
-            setProposedDetails((prev) => mergeProposedDetails(prev, conflicts, summary));
+            conflictsCount += 1;
+            setProposedDetails((prev) => mergeDetails(prev, conflicts, summary));
           }
         } else if (op.kind === "add_item") {
           addedCount += 1;
           setDraftItems((prev) => {
-            const nextEntry: DraftItemEntry = {
+            const entry: DraftItemEntry = {
               opId: op.opId,
               item: op.item,
               ...(op.emailEvidence ? { emailEvidence: op.emailEvidence } : {}),
               ...(op.uploadEvidence ? { uploadEvidence: op.uploadEvidence } : {}),
             };
-            const idx = prev.findIndex((entry) => entry.opId === op.opId);
-            if (idx >= 0) {
-              const next = [...prev];
-              next[idx] = nextEntry;
-              return next;
-            }
-            if (prev.length >= MAX_INITIAL_ITEMS) return prev;
-            return [...prev, nextEntry];
+            const idx = prev.findIndex((e) => e.opId === op.opId);
+            if (idx >= 0) return prev.map((e, i) => (i === idx ? entry : e));
+            return prev.length >= MAX_INITIAL_ITEMS ? prev : [...prev, entry];
           });
         }
       }
-
-      if (autoFilledCount > 0 || conflictingDetailsCount > 0 || addedCount > 0) {
-        const parts: string[] = [];
-        if (autoFilledCount > 0) parts.push("filled trip details");
-        else if (conflictingDetailsCount > 0) parts.push("proposed trip updates");
-        if (addedCount > 0) parts.push(`staged ${plural(addedCount, "event")}`);
+      if (autoFilled > 0 || conflictsCount > 0 || addedCount > 0) {
+        const parts = [
+          ...(autoFilled > 0 ? ["filled trip details"] : conflictsCount > 0 ? ["proposed trip updates"] : []),
+          ...(addedCount > 0 ? [`staged ${plural(addedCount, "event")}`] : []),
+        ];
         toast({ message: `AI ${parts.join(" and ")} on the plan.`, quiet: true });
       }
     },
@@ -478,26 +401,23 @@ export function NewTripWorkspace({
 
   function undoAiFill() {
     if (!aiFillBackup) return;
-    if (aiFillBackup.fields.includes("title") && !touchedFieldsRef.current.has("title")) {
-      setTitle(aiFillBackup.title ?? "");
-    }
-    if (aiFillBackup.fields.includes("destination") && !touchedFieldsRef.current.has("destination")) {
-      setDestination(aiFillBackup.destination ?? "");
-      setPlace(null);
-    }
-    if (aiFillBackup.fields.includes("startDate") && !touchedFieldsRef.current.has("startDate")) {
-      setStartDate(aiFillBackup.startDate ?? "");
-    }
-    if (aiFillBackup.fields.includes("endDate") && !touchedFieldsRef.current.has("endDate")) {
-      setEndDate(aiFillBackup.endDate ?? "");
-    }
-    if (aiFillBackup.fields.includes("timeZone") && !touchedFieldsRef.current.has("timeZone")) {
-      setChosenZone(aiFillBackup.chosenZone ?? null);
-    }
-    if (aiFillBackup.fields.includes("budget") && !touchedFieldsRef.current.has("budget")) {
-      setBudgetAmount(aiFillBackup.budgetAmount ?? "");
-      if (aiFillBackup.budgetCurrency) setBudgetCurrency(aiFillBackup.budgetCurrency);
-    }
+    const t = touchedRef.current;
+    const has = (f: DetailField) => aiFillBackup.fields.includes(f) && !t.has(f);
+    setForm((prev) => {
+      const next = { ...prev };
+      for (const k of TEXT_DETAIL_KEYS) {
+        if (has(k)) {
+          next[k] = aiFillBackup[k] ?? "";
+          if (k === "destination") next.place = null;
+        }
+      }
+      if (has("timeZone")) next.chosenZone = aiFillBackup.chosenZone ?? null;
+      if (has("budget")) {
+        next.budgetAmount = aiFillBackup.budgetAmount ?? "";
+        if (aiFillBackup.budgetCurrency) next.budgetCurrency = aiFillBackup.budgetCurrency;
+      }
+      return next;
+    });
     setAiFillBackup(null);
     markLocalDirty();
     toast({ message: "Reverted AI-filled trip details.", quiet: true });
@@ -505,96 +425,75 @@ export function NewTripWorkspace({
 
   function applyProposedDetails() {
     if (!proposedDetails) return;
-    if (proposedDetails.title !== undefined) setTitle(proposedDetails.title);
-    if (proposedDetails.destination !== undefined) {
-      setDestination(proposedDetails.destination);
-      setPlace(null);
-    }
-    if (proposedDetails.startDate !== undefined) setStartDate(proposedDetails.startDate);
-    if (proposedDetails.endDate !== undefined) setEndDate(proposedDetails.endDate);
-    if (proposedDetails.timeZone !== undefined) {
-      setChosenZone(proposedDetails.timeZone);
-      setZoneTouched(true);
-    }
-    if (proposedDetails.budget !== undefined) {
-      if (proposedDetails.budget === null) {
-        setBudgetAmount("");
-      } else {
-        setBudgetAmount(proposedDetails.budget.amount);
-        setBudgetCurrency(proposedDetails.budget.currency);
+    setForm((prev) => {
+      const next = { ...prev };
+      for (const k of TEXT_DETAIL_KEYS) {
+        if (proposedDetails[k] !== undefined) {
+          next[k] = proposedDetails[k]!;
+          if (k === "destination") next.place = null;
+        }
       }
-    }
+      if (proposedDetails.timeZone !== undefined) {
+        next.chosenZone = proposedDetails.timeZone;
+        next.zoneTouched = true;
+      }
+      if (proposedDetails.budget !== undefined) {
+        if (proposedDetails.budget === null) next.budgetAmount = "";
+        else {
+          next.budgetAmount = proposedDetails.budget.amount;
+          next.budgetCurrency = proposedDetails.budget.currency;
+        }
+      }
+      return next;
+    });
     setProposedDetails(null);
-    setErrors([]);
-    setFormMessage(null);
+    clearFeedback();
     markLocalDirty();
     toast({ message: "Applied AI trip details.", quiet: true });
   }
 
-  const err = (path: string) => errors.find((e) => e.path === path || e.path.startsWith(`${path}.`))?.message;
-  const aria = (id: string) => (err(id) ? { "aria-invalid": true as const, "aria-describedby": `ntw-${id}-err` } : {});
+  const err = (path: string) => fieldError(errors, path);
+  const aria = (id: string) => fieldAria(errors, "ntw-", id);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (submitting) return;
-    setErrors([]);
-    setFormMessage(null);
-
-    const cleanedMessages = messages
-      .map((m) => ({ role: m.role, content: m.content.trim().slice(0, MAX_CHAT_MESSAGE_CHARS) }))
-      .filter((m) => m.content.length > 0)
-      .slice(-MAX_INITIAL_MESSAGES);
-
+    clearFeedback();
+    const cleaned = cleanMsgs(messages);
     const payload = {
-      title,
-      destination,
-      startDate,
-      endDate,
+      title: form.title,
+      destination: form.destination,
+      startDate: form.startDate,
+      endDate: form.endDate,
       timeZone,
-      budget: budgetAmount.trim() ? { amount: budgetAmount.trim(), currency: budgetCurrency } : null,
+      budget: form.budgetAmount.trim() ? { amount: form.budgetAmount.trim(), currency: form.budgetCurrency } : null,
       ...(draftItems.length > 0 ? { initialItems: draftItems.slice(0, MAX_INITIAL_ITEMS).map((d) => d.item) } : {}),
-      ...(cleanedMessages.length > 0 ? { initialMessages: cleanedMessages } : {}),
+      ...(cleaned.length > 0 ? { initialMessages: cleaned } : {}),
       clearSavedDraft: true,
     };
-
     const parsed = createTripSchema.safeParse(payload);
     if (!parsed.success) {
-      const fieldErrors = toFieldErrors(parsed.error);
-      setErrors(fieldErrors);
+      const fe = toFieldErrors(parsed.error);
+      setErrors(fe);
       setFormMessage(
         proposedDetails
           ? "Check the highlighted fields above — or apply the AI proposed trip details first."
           : "Check the highlighted fields before creating the trip.",
       );
       setMobilePane("plan");
-      const first = fieldErrors[0]?.path.split(".")[0];
-      requestAnimationFrame(() => document.getElementById(first ? `ntw-${first}` : "ntw-form-error")?.focus());
-      return;
+      return focusFirstFieldError(fe, "ntw-");
     }
-
     setSubmitting(true);
     const res = await api<TripSummaryDTO>("POST", "/api/trips", payload);
     if (res.ok) {
       submittedRef.current = true;
-      router.replace(aiConfigured ? `/trips/${res.data.id}?chat=1` : `/trips/${res.data.id}`);
-      return;
+      return router.replace(aiConfigured ? `/trips/${res.data.id}?chat=1` : `/trips/${res.data.id}`);
     }
-
     setSubmitting(false);
     setErrors(res.fields);
     setFormMessage(res.message);
     setMobilePane("plan");
-    const first = res.fields[0]?.path.split(".")[0];
-    requestAnimationFrame(() => document.getElementById(first ? `ntw-${first}` : "ntw-form-error")?.focus());
-  }
-
-  async function handleBackClick(e: React.MouseEvent<HTMLAnchorElement>) {
-    if (submitting || !dirtyLocalRef.current || !hasDraft) return;
-    e.preventDefault();
-    await api<NewTripDraftStateDTO>("PUT", "/api/ai/draft", currentPersistedDraft);
-    dirtyLocalRef.current = false;
-    setDirtyLocal(false);
-    router.push("/");
+    focusFirstFieldError(res.fields, "ntw-");
   }
 
   async function handleConfirmReset() {
@@ -602,62 +501,85 @@ export function NewTripWorkspace({
     setResetting(true);
     const res = await api<void>("DELETE", "/api/ai/draft");
     setResetting(false);
-    if (!res.ok) {
-      toast({ message: res.message });
-      return;
-    }
+    if (!res.ok) return toast({ message: res.message });
     setConfirmReset(false);
-    setTitle("");
-    setDestination("");
-    setStartDate("");
-    setEndDate("");
-    setChosenZone(null);
-    setZoneTouched(false);
-    setPlace(null);
-    setBudgetAmount("");
-    setBudgetCurrency(defaultCurrency(recentCurrencies));
-    touchedFieldsRef.current = new Set();
+    setForm(EMPTY_FORM(defaultCurr));
+    touchedRef.current = new Set();
     setTouchedFields([]);
     setProposedDetails(null);
     setAiFillBackup(null);
     setDraftItems([]);
     setMessages([]);
     setActiveDraftRun(null);
-    setErrors([]);
-    setFormMessage(null);
+    clearFeedback();
     dirtyLocalRef.current = false;
     localEditSeqRef.current = 0;
     setDirtyLocal(false);
     setLocalEditSeq(0);
     toast({ message: "Cleared new trip draft.", quiet: true });
-    requestAnimationFrame(() => document.getElementById("ntw-title")?.focus());
+    focusById("ntw-title");
   }
 
   const handleJumpToPlan = useCallback(() => {
     setMobilePane("plan");
     requestAnimationFrame(() => {
-      const target = document.querySelector<HTMLElement>(
-        "[data-proposed-details], [data-proposed-itinerary], [data-live-trip-preview]",
-      );
-      if (!target) return;
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      target.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+      document
+        .querySelector<HTMLElement>("[data-proposed-details], [data-proposed-itinerary], [data-live-trip-preview]")
+        ?.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
     });
   }, []);
 
-  const proposedBadgeCount = draftItems.length + (proposedDetails ? 1 : 0);
-  const isFormReady = Boolean(title.trim() && destination.trim() && startDate && endDate && timeZone);
-  const validDatePair = isDate(startDate) && isDate(endDate) && endDate >= startDate;
-  const previewDayCount = validDatePair ? daysBetween(startDate, endDate) + 1 : null;
-  const previewBudgetText = budgetAmount.trim()
-    ? (() => {
-        try {
-          return formatMoney(budgetAmount.trim(), budgetCurrency);
-        } catch {
-          return `${budgetAmount.trim()} ${budgetCurrency}`;
-        }
-      })()
-    : null;
+  const proposedCount = draftItems.length + (proposedDetails ? 1 : 0);
+  const isFormReady = Boolean(
+    form.title.trim() && form.destination.trim() && form.startDate && form.endDate && timeZone,
+  );
+  const validDates = isDate(form.startDate) && isDate(form.endDate) && form.endDate >= form.startDate;
+  const previewDays = validDates ? daysBetween(form.startDate, form.endDate) + 1 : null;
+  let previewBudget: string | null = null;
+  if (form.budgetAmount.trim()) {
+    try {
+      previewBudget = formatMoney(form.budgetAmount.trim(), form.budgetCurrency);
+    } catch {
+      previewBudget = `${form.budgetAmount.trim()} ${form.budgetCurrency}`;
+    }
+  }
+
+  const previewFacts = [
+    {
+      label: "Dates",
+      muted: !validDates,
+      value: validDates
+        ? `${dateRangeLabel({ startDate: form.startDate, endDate: form.endDate })} · ${plural(previewDays!, "day")}`
+        : "Not set",
+    },
+    { label: "Time zone", muted: false, value: timeZone },
+    { label: "Budget", muted: !previewBudget, value: previewBudget ?? "Optional" },
+  ];
+
+  const proposedFacts: Array<{ label: string; value: string }> = proposedDetails
+    ? [
+        proposedDetails.title ? { label: "Trip name", value: proposedDetails.title } : null,
+        proposedDetails.destination ? { label: "Destination", value: proposedDetails.destination } : null,
+        proposedDetails.startDate || proposedDetails.endDate
+          ? {
+              label: "Dates",
+              value:
+                proposedDetails.startDate && proposedDetails.endDate
+                  ? dateRangeLabel({ startDate: proposedDetails.startDate, endDate: proposedDetails.endDate })
+                  : (proposedDetails.startDate ?? proposedDetails.endDate)!,
+            }
+          : null,
+        proposedDetails.timeZone ? { label: "Time zone", value: proposedDetails.timeZone } : null,
+        proposedDetails.budget !== undefined
+          ? {
+              label: "Budget",
+              value: proposedDetails.budget
+                ? formatMoney(proposedDetails.budget.amount, proposedDetails.budget.currency)
+                : "No budget",
+            }
+          : null,
+      ].filter((x): x is { label: string; value: string } => Boolean(x))
+    : [];
 
   return (
     <div className={styles.workspace} data-one-screen data-new-trip-workspace data-mobile-pane={mobilePane}>
@@ -675,9 +597,9 @@ export function NewTripWorkspace({
               label: (
                 <span className={styles.tabLabel}>
                   <span>Plan</span>
-                  {proposedBadgeCount > 0 ? (
-                    <span className={styles.tabBadge} aria-label={`${proposedBadgeCount} proposed`}>
-                      {proposedBadgeCount}
+                  {proposedCount > 0 ? (
+                    <span className={styles.tabBadge} aria-label={`${proposedCount} proposed`}>
+                      {proposedCount}
                     </span>
                   ) : null}
                 </span>
@@ -701,7 +623,18 @@ export function NewTripWorkspace({
           <div className={styles.planInner}>
             <header className={styles.head}>
               <div className={styles.headTop}>
-                <Link className={cx("mono", styles.back)} href="/" onClick={(e) => void handleBackClick(e)}>
+                <Link
+                  className={cx("mono", styles.back)}
+                  href="/"
+                  onClick={async (e) => {
+                    if (submitting || !dirtyLocalRef.current || !hasDraft) return;
+                    e.preventDefault();
+                    await api<NewTripDraftStateDTO>("PUT", "/api/ai/draft", currentPersistedDraft);
+                    dirtyLocalRef.current = false;
+                    setDirtyLocal(false);
+                    router.push("/");
+                  }}
+                >
                   ← All trips
                 </Link>
                 {hasDraft || activeDraftRun ? (
@@ -743,22 +676,13 @@ export function NewTripWorkspace({
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
                     e.stopPropagation();
-                    setConfirmReset(false);
-                    requestAnimationFrame(() => resetBtnRef.current?.focus());
+                    closeReset();
                   }
                 }}
               >
                 <p className={styles.leaveText}>Clear this draft and start fresh?</p>
                 <div className="cluster">
-                  <Button
-                    ref={keepDraftBtnRef}
-                    variant="quiet"
-                    disabled={resetting}
-                    onClick={() => {
-                      setConfirmReset(false);
-                      requestAnimationFrame(() => resetBtnRef.current?.focus());
-                    }}
-                  >
+                  <Button ref={keepDraftBtnRef} variant="quiet" disabled={resetting} onClick={closeReset}>
                     Keep draft
                   </Button>
                   <Button variant="danger" disabled={resetting} onClick={() => void handleConfirmReset()}>
@@ -772,11 +696,11 @@ export function NewTripWorkspace({
               <div className={styles.previewTop}>
                 <div className={styles.previewIdentity}>
                   <p className={cx("mono", styles.previewEyebrow)}>Live trip preview</p>
-                  <h2 className={cx(styles.previewTitle, !title.trim() && styles.previewMuted)}>
-                    {title.trim() || "Untitled trip"}
+                  <h2 className={cx(styles.previewTitle, !form.title.trim() && styles.previewMuted)}>
+                    {form.title.trim() || "Untitled trip"}
                   </h2>
-                  <p className={cx(styles.previewDest, !destination.trim() && styles.previewMuted)}>
-                    {destination.trim() || "Destination not set yet"}
+                  <p className={cx(styles.previewDest, !form.destination.trim() && styles.previewMuted)}>
+                    {form.destination.trim() || "Destination not set yet"}
                   </p>
                 </div>
                 {aiFillBackup ? (
@@ -790,24 +714,13 @@ export function NewTripWorkspace({
                   </div>
                 ) : null}
               </div>
-
               <dl className={styles.previewMeta}>
-                <div className={styles.previewFact}>
-                  <dt className="mono">Dates</dt>
-                  <dd className={cx(!validDatePair && styles.previewMuted)}>
-                    {validDatePair
-                      ? `${dateRangeLabel({ startDate, endDate })} · ${plural(previewDayCount!, "day")}`
-                      : "Not set"}
-                  </dd>
-                </div>
-                <div className={styles.previewFact}>
-                  <dt className="mono">Time zone</dt>
-                  <dd>{timeZone}</dd>
-                </div>
-                <div className={styles.previewFact}>
-                  <dt className="mono">Budget</dt>
-                  <dd className={cx(!previewBudgetText && styles.previewMuted)}>{previewBudgetText ?? "Optional"}</dd>
-                </div>
+                {previewFacts.map((f) => (
+                  <div key={f.label} className={styles.previewFact}>
+                    <dt className="mono">{f.label}</dt>
+                    <dd className={cx(f.muted && styles.previewMuted)}>{f.value}</dd>
+                  </div>
+                ))}
                 <div className={styles.previewFact}>
                   <dt className="mono">Itinerary</dt>
                   <dd>
@@ -830,44 +743,12 @@ export function NewTripWorkspace({
                   </div>
                 </div>
                 <dl className={styles.proposedGrid}>
-                  {proposedDetails.title ? (
-                    <div className={styles.proposedFact}>
-                      <dt className="mono">Trip name</dt>
-                      <dd>{proposedDetails.title}</dd>
+                  {proposedFacts.map((f) => (
+                    <div key={f.label} className={styles.proposedFact}>
+                      <dt className="mono">{f.label}</dt>
+                      <dd>{f.value}</dd>
                     </div>
-                  ) : null}
-                  {proposedDetails.destination ? (
-                    <div className={styles.proposedFact}>
-                      <dt className="mono">Destination</dt>
-                      <dd>{proposedDetails.destination}</dd>
-                    </div>
-                  ) : null}
-                  {proposedDetails.startDate || proposedDetails.endDate ? (
-                    <div className={styles.proposedFact}>
-                      <dt className="mono">Dates</dt>
-                      <dd>
-                        {proposedDetails.startDate && proposedDetails.endDate
-                          ? dateRangeLabel({ startDate: proposedDetails.startDate, endDate: proposedDetails.endDate })
-                          : (proposedDetails.startDate ?? proposedDetails.endDate)}
-                      </dd>
-                    </div>
-                  ) : null}
-                  {proposedDetails.timeZone ? (
-                    <div className={styles.proposedFact}>
-                      <dt className="mono">Time zone</dt>
-                      <dd>{proposedDetails.timeZone}</dd>
-                    </div>
-                  ) : null}
-                  {proposedDetails.budget !== undefined ? (
-                    <div className={styles.proposedFact}>
-                      <dt className="mono">Budget</dt>
-                      <dd>
-                        {proposedDetails.budget
-                          ? formatMoney(proposedDetails.budget.amount, proposedDetails.budget.currency)
-                          : "No budget"}
-                      </dd>
-                    </div>
-                  ) : null}
+                  ))}
                 </dl>
                 <div className="cluster">
                   <Button variant="fill" onClick={applyProposedDetails}>
@@ -899,18 +780,13 @@ export function NewTripWorkspace({
                   >
                     <input
                       id="ntw-title"
-                      value={title}
-                      onChange={(e) => {
-                        markTouched("title");
-                        setTitle(e.target.value);
-                        markLocalDirty();
-                      }}
+                      value={form.title}
+                      onChange={(e) => updateField("title", { title: e.target.value })}
                       maxLength={120}
                       placeholder="Kyoto in spring"
                       {...aria("title")}
                     />
                   </Field>
-
                   <Field
                     label="Main destination"
                     htmlFor="ntw-destination"
@@ -921,26 +797,24 @@ export function NewTripWorkspace({
                   >
                     <DestinationInput
                       id="ntw-destination"
-                      value={destination}
-                      onChange={(d) => {
-                        markTouched("destination");
-                        setDestination(d);
-                        if (place && d !== place.label) setPlace(null);
-                        markLocalDirty();
-                      }}
-                      onPick={(p) => {
-                        markTouched("destination");
-                        setPlace(p);
-                        const z = p.timeZones[0];
-                        if (!zoneTouched && z) setChosenZone(z);
-                        markLocalDirty();
-                      }}
+                      value={form.destination}
+                      onChange={(destination) =>
+                        updateField("destination", {
+                          destination,
+                          ...(form.place && destination !== form.place.label ? { place: null } : {}),
+                        })
+                      }
+                      onPick={(place) =>
+                        updateField("destination", {
+                          place,
+                          ...(!form.zoneTouched && place.timeZones[0] ? { chosenZone: place.timeZones[0] } : {}),
+                        })
+                      }
                       invalid={!!err("destination")}
                       describedBy={err("destination") ? "ntw-destination-err" : "ntw-destination-hint"}
                     />
                   </Field>
                 </div>
-
                 <SectionFrame title="Dates">
                   <FieldGrid>
                     <Field
@@ -952,16 +826,15 @@ export function NewTripWorkspace({
                       <input
                         id="ntw-startDate"
                         type="date"
-                        value={startDate}
-                        onChange={(e) => {
-                          const start = e.target.value;
-                          markTouched("startDate");
-                          setStartDate(start);
-                          if (start && (!endDate || endDate < start)) {
-                            setEndDate(start);
-                          }
-                          markLocalDirty();
-                        }}
+                        value={form.startDate}
+                        onChange={(e) =>
+                          updateField("startDate", {
+                            startDate: e.target.value,
+                            ...(e.target.value && (!form.endDate || form.endDate < e.target.value)
+                              ? { endDate: e.target.value }
+                              : {}),
+                          })
+                        }
                         {...aria("startDate")}
                       />
                     </Field>
@@ -969,37 +842,26 @@ export function NewTripWorkspace({
                       <input
                         id="ntw-endDate"
                         type="date"
-                        value={endDate}
-                        min={startDate || undefined}
-                        onChange={(e) => {
-                          markTouched("endDate");
-                          setEndDate(e.target.value);
-                          markLocalDirty();
-                        }}
+                        value={form.endDate}
+                        min={form.startDate || undefined}
+                        onChange={(e) => updateField("endDate", { endDate: e.target.value })}
                         {...aria("endDate")}
                       />
                     </Field>
                   </FieldGrid>
                 </SectionFrame>
-
                 <SectionFrame title="Time zone">
                   <TimeZoneSelect
                     id="ntw-timeZone"
                     value={timeZone}
-                    onChange={(z) => {
-                      markTouched("timeZone");
-                      setChosenZone(z);
-                      setZoneTouched(true);
-                      markLocalDirty();
-                    }}
-                    place={place}
+                    onChange={(chosenZone) => updateField("timeZone", { chosenZone, zoneTouched: true })}
+                    place={form.place}
                     currentZone={null}
-                    fromPlace={!zoneTouched && place !== null}
+                    fromPlace={!form.zoneTouched && form.place !== null}
                     error={err("timeZone")}
                     errorId="ntw-timeZone-err"
                   />
                 </SectionFrame>
-
                 <SectionFrame title="Budget">
                   <Field
                     label={
@@ -1014,18 +876,10 @@ export function NewTripWorkspace({
                     <MoneyInput
                       amountId="ntw-budget"
                       currencyId="ntw-budgetCurrency"
-                      amount={budgetAmount}
-                      currency={budgetCurrency}
-                      onAmount={(v) => {
-                        markTouched("budget");
-                        setBudgetAmount(v);
-                        markLocalDirty();
-                      }}
-                      onCurrency={(c) => {
-                        markTouched("budget");
-                        setBudgetCurrency(c);
-                        markLocalDirty();
-                      }}
+                      amount={form.budgetAmount}
+                      currency={form.budgetCurrency}
+                      onAmount={(budgetAmount) => updateField("budget", { budgetAmount })}
+                      onCurrency={(budgetCurrency) => updateField("budget", { budgetCurrency })}
                       recent={recentCurrencies}
                       currencyLabel="Budget currency"
                       placeholder="3500"
@@ -1034,19 +888,18 @@ export function NewTripWorkspace({
                     />
                   </Field>
                 </SectionFrame>
-
                 {formMessage ? <FormError id="ntw-form-error">{formMessage}</FormError> : null}
               </form>
             </Card>
 
             <ProposedItinerary
               items={draftItems}
-              startDate={startDate}
-              endDate={endDate}
+              startDate={form.startDate}
+              endDate={form.endDate}
               recentCurrencies={recentCurrencies}
-              fallbackCurrency={budgetCurrency}
-              onUpdate={(opId, edited) => {
-                setDraftItems((prev) => prev.map((d) => (d.opId === opId ? { ...d, item: edited } : d)));
+              fallbackCurrency={form.budgetCurrency}
+              onUpdate={(opId, item) => {
+                setDraftItems((prev) => prev.map((d) => (d.opId === opId ? { ...d, item } : d)));
                 markLocalDirty();
               }}
               onRemove={(opId) => {

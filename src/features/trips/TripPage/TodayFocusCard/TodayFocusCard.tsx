@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { googleSearchUrl } from "@/shared/map-links";
-import { pickTodayFocus, type TodayFocus } from "@/shared/quick-add";
+import { pickTodayFocus } from "@/shared/quick-add";
 import type { LodgingNight } from "@/shared/trip-insights";
 import { ButtonLink } from "@/components/ui/Button/Button";
 import { BedIcon, CopyIcon, MailIcon, PinIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
-import { copyToClipboard } from "@/lib/clipboard";
+import { useCopyFeedback } from "@/lib/clipboard";
 import { cx } from "@/lib/cx";
 import { eventTimeText, hasTime } from "@/features/trips/trip-days";
 import { useLiveTripToday } from "@/features/trips/use-live-trip-today";
@@ -16,97 +16,125 @@ import styles from "./TodayFocusCard.module.css";
 
 function formatMinutesBrief(minutes: number): string {
   if (minutes < 60) return `${minutes}m`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
+  const [h, m] = [Math.floor(minutes / 60), minutes % 60];
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
-function gmailLinkOf(item: PlanItemDTO): string | null {
-  return item.links.find((l) => l.url.startsWith("https://mail.google.com/mail/"))?.url ?? null;
+const mapsHrefOf = (item: PlanItemDTO) => item.mapUrl ?? (item.location ? googleSearchUrl(item.location) : null);
+const gmailLinkOf = (item: PlanItemDTO) =>
+  item.links.find((l) => l.url.startsWith("https://mail.google.com/mail/"))?.url ?? null;
+
+function ItemQuickLinks({
+  item,
+  mapLabel,
+  mapVariant,
+  refAttr,
+  refAriaPrefix,
+  copied,
+  onCopy,
+  className,
+  wrapAttr,
+}: {
+  item: PlanItemDTO;
+  mapLabel: string;
+  mapVariant: "outline" | "quiet";
+  refAttr: "focus" | "stay";
+  refAriaPrefix: string;
+  copied: "copied" | "error" | null;
+  onCopy: (code: string) => void;
+  className?: string;
+  wrapAttr?: boolean;
+}) {
+  const mapHref = mapsHrefOf(item);
+  const gmailHref = gmailLinkOf(item);
+  if (!mapHref && !item.confirmationRef && !gmailHref) return null;
+  return (
+    <div className={className} data-today-actions={wrapAttr ? "" : undefined} data-print-hide>
+      {mapHref ? (
+        <ButtonLink variant={mapVariant} external href={mapHref} className={styles.actionPill}>
+          {mapLabel}
+        </ButtonLink>
+      ) : null}
+      {item.confirmationRef ? (
+        <button
+          type="button"
+          className={styles.refButton}
+          data-today-copy-ref={refAttr === "focus" ? "" : undefined}
+          data-today-stay-ref={refAttr === "stay" ? "" : undefined}
+          aria-label={`${refAriaPrefix} ${item.confirmationRef}`}
+          onClick={() => onCopy(item.confirmationRef!)}
+        >
+          <CopyIcon />
+          <span>
+            {copied === "copied" ? "Copied" : copied === "error" ? "Couldn’t copy" : `Ref: ${item.confirmationRef}`}
+          </span>
+        </button>
+      ) : null}
+      {gmailHref ? (
+        <ButtonLink variant="quiet" external href={gmailHref} className={styles.actionPill}>
+          <MailIcon /> Email / PDF ↗
+        </ButtonLink>
+      ) : null}
+    </div>
+  );
 }
 
-function mapsHrefOf(item: PlanItemDTO): string | null {
-  if (item.mapUrl) return item.mapUrl;
-  if (item.location) return googleSearchUrl(item.location);
-  return null;
-}
-
-type Props = {
+/** TRIP-14: On-the-road Today focus card at the top of the Today view for ongoing trips. */
+export function TodayFocusCard({
+  trip,
+  items,
+  lodgingNights,
+  lodgingByNight,
+  onOpenEvent,
+  onOpenLodging,
+}: {
   trip: TripDetailDTO["trip"];
   items: PlanItemDTO[];
   lodgingNights: LodgingNight[];
   lodgingByNight?: ReadonlyMap<string, LodgingNight[]>;
   onOpenEvent: (item: PlanItemDTO) => void;
   onOpenLodging?: (itemId: string) => void;
-};
-
-/**
- * TRIP-14: On-the-road Today focus card shown at the top of the Today view for ongoing trips.
- * Works for all roles (including viewers) and offline (TRIP-13) with 1-tap Maps, copyable Ref,
- * Gmail/PDF booking links, and tonight's Staying-at hotel summary. Rolls over cleanly at midnight
- * in the trip's time zone.
- */
-export function TodayFocusCard({ trip, items, lodgingNights, lodgingByNight, onOpenEvent, onOpenLodging }: Props) {
+}) {
   const { nowMs, liveToday, liveDayIndex, liveTrip } = useLiveTripToday(trip);
-  const [copyState, setCopyState] = useState<{ key: "focus" | "stay"; status: "copied" | "error" } | null>(null);
+  const { copyState, copy } = useCopyFeedback<"focus" | "stay">();
 
-  useEffect(() => {
-    if (!copyState) return;
-    const t = setTimeout(() => setCopyState(null), 2200);
-    return () => clearTimeout(t);
-  }, [copyState]);
-
-  const focus = useMemo<TodayFocus | null>(() => {
-    if (nowMs === null) return null;
-    return pickTodayFocus(items, liveTrip, nowMs);
-  }, [items, liveTrip, nowMs]);
-
+  const focus = useMemo(
+    () => (nowMs === null ? null : pickTodayFocus(items, liveTrip, nowMs)),
+    [items, liveTrip, nowMs],
+  );
   const todayItemsFallback = useMemo(() => items.filter((item) => item.timelineDate === liveToday), [items, liveToday]);
-
-  const activeLodgingNights = lodgingByNight ? (lodgingByNight.get(liveToday) ?? []) : lodgingNights;
-  const primaryStay = activeLodgingNights[0] ?? null;
+  const primaryStay = (lodgingByNight ? (lodgingByNight.get(liveToday) ?? []) : lodgingNights)[0] ?? null;
   const stayItem = useMemo(
     () => (primaryStay ? (items.find((i) => i.id === primaryStay.itemId) ?? null) : null),
     [items, primaryStay],
   );
 
-  async function copyCode(key: "focus" | "stay", code: string) {
-    const ok = await copyToClipboard(code);
-    setCopyState({ key, status: ok ? "copied" : "error" });
-  }
+  const copyCode = (key: "focus" | "stay", code: string) => void copy(code, key);
 
-  let statusLabel = "Today";
-  let statusTone: "soft" | "need" | "booked" = "soft";
-  let focusItem: PlanItemDTO | null = null;
-
+  let [statusLabel, statusTone, focusItem]: [string, "soft" | "need" | "booked", PlanItemDTO | null] = [
+    "Open day",
+    "soft",
+    null,
+  ];
   if (focus) {
-    if (focus.kind === "now") {
-      statusLabel = `Now · ${formatMinutesBrief(focus.minutesLeft)} left`;
-      statusTone = "booked";
-      focusItem = focus.item;
-    } else if (focus.kind === "next") {
-      statusLabel = `Next up · in ${formatMinutesBrief(focus.minutesUntil)}`;
-      statusTone = "need";
-      focusItem = focus.item;
-    } else if (focus.kind === "unscheduled") {
-      statusLabel = `${focus.items.length} flexible today`;
-      focusItem = focus.items[0] ?? null;
-    } else if (focus.kind === "done") {
-      statusLabel = "All wrapped for today";
-    } else {
-      statusLabel = "Open day";
-    }
+    if (focus.kind === "now")
+      [statusLabel, statusTone, focusItem] = [
+        `Now · ${formatMinutesBrief(focus.minutesLeft)} left`,
+        "booked",
+        focus.item,
+      ];
+    else if (focus.kind === "next")
+      [statusLabel, statusTone, focusItem] = [
+        `Next up · in ${formatMinutesBrief(focus.minutesUntil)}`,
+        "need",
+        focus.item,
+      ];
+    else if (focus.kind === "unscheduled")
+      [statusLabel, statusTone, focusItem] = [`${focus.items.length} flexible today`, "soft", focus.items[0] ?? null];
+    else if (focus.kind === "done") statusLabel = "All wrapped for today";
   } else if (todayItemsFallback.length > 0) {
-    focusItem = todayItemsFallback[0]!;
-    statusLabel = "Today’s schedule";
-  } else {
-    statusLabel = "Open day";
+    [focusItem, statusLabel] = [todayItemsFallback[0]!, "Today’s schedule"];
   }
-
-  const focusMapHref = focusItem ? mapsHrefOf(focusItem) : null;
-  const focusGmailHref = focusItem ? gmailLinkOf(focusItem) : null;
-  const stayMapHref = stayItem ? mapsHrefOf(stayItem) : null;
-  const stayGmailHref = stayItem ? gmailLinkOf(stayItem) : null;
 
   return (
     <section className={styles.card} aria-label="Today mode focus" data-today-focus>
@@ -138,39 +166,17 @@ export function TodayFocusCard({ trip, items, lodgingNights, lodgingByNight, onO
               </span>
             ) : null}
           </button>
-
-          {focusMapHref || focusItem.confirmationRef || focusGmailHref ? (
-            <div className={styles.actions} data-today-actions data-print-hide>
-              {focusMapHref ? (
-                <ButtonLink variant="outline" external href={focusMapHref} className={styles.actionPill}>
-                  Open in Maps ↗
-                </ButtonLink>
-              ) : null}
-              {focusItem.confirmationRef ? (
-                <button
-                  type="button"
-                  className={styles.refButton}
-                  data-today-copy-ref
-                  aria-label={`Copy confirmation reference ${focusItem.confirmationRef}`}
-                  onClick={() => void copyCode("focus", focusItem.confirmationRef!)}
-                >
-                  <CopyIcon />
-                  <span>
-                    {copyState?.key === "focus"
-                      ? copyState.status === "copied"
-                        ? "Copied"
-                        : "Couldn’t copy"
-                      : `Ref: ${focusItem.confirmationRef}`}
-                  </span>
-                </button>
-              ) : null}
-              {focusGmailHref ? (
-                <ButtonLink variant="quiet" external href={focusGmailHref} className={styles.actionPill}>
-                  <MailIcon /> Email / PDF ↗
-                </ButtonLink>
-              ) : null}
-            </div>
-          ) : null}
+          <ItemQuickLinks
+            item={focusItem}
+            mapLabel="Open in Maps ↗"
+            mapVariant="outline"
+            refAttr="focus"
+            refAriaPrefix="Copy confirmation reference"
+            copied={copyState?.key === "focus" ? copyState.status : null}
+            onCopy={(c) => copyCode("focus", c)}
+            className={styles.actions}
+            wrapAttr
+          />
         </div>
       ) : (
         <p className={styles.emptyNote}>
@@ -190,37 +196,17 @@ export function TodayFocusCard({ trip, items, lodgingNights, lodgingByNight, onO
               Night {primaryStay.nightIndex} of {primaryStay.totalNights}
             </span>
           </button>
-          {stayMapHref || stayItem?.confirmationRef || stayGmailHref ? (
-            <div className={styles.stayActions} data-print-hide>
-              {stayMapHref ? (
-                <ButtonLink variant="quiet" external href={stayMapHref} className={styles.actionPill}>
-                  Hotel Maps ↗
-                </ButtonLink>
-              ) : null}
-              {stayItem?.confirmationRef ? (
-                <button
-                  type="button"
-                  className={styles.refButton}
-                  data-today-stay-ref
-                  aria-label={`Copy hotel confirmation reference ${stayItem.confirmationRef}`}
-                  onClick={() => void copyCode("stay", stayItem.confirmationRef!)}
-                >
-                  <CopyIcon />
-                  <span>
-                    {copyState?.key === "stay"
-                      ? copyState.status === "copied"
-                        ? "Copied"
-                        : "Couldn’t copy"
-                      : `Ref: ${stayItem.confirmationRef}`}
-                  </span>
-                </button>
-              ) : null}
-              {stayGmailHref ? (
-                <ButtonLink variant="quiet" external href={stayGmailHref} className={styles.actionPill}>
-                  <MailIcon /> Email / PDF ↗
-                </ButtonLink>
-              ) : null}
-            </div>
+          {stayItem ? (
+            <ItemQuickLinks
+              item={stayItem}
+              mapLabel="Hotel Maps ↗"
+              mapVariant="quiet"
+              refAttr="stay"
+              refAriaPrefix="Copy hotel confirmation reference"
+              copied={copyState?.key === "stay" ? copyState.status : null}
+              onCopy={(c) => copyCode("stay", c)}
+              className={styles.stayActions}
+            />
           ) : null}
         </div>
       ) : null}

@@ -167,3 +167,57 @@ export function mergeNavSearch(href: string, nav: { day: string; view: TripView;
   const after = `${url.pathname}${url.search}${url.hash}`;
   return after === before ? null : after;
 }
+
+export function upsertOptimistic(
+  state: OptimisticState,
+  item: PlanItemDTO,
+  opts: {
+    minVersion?: number;
+    created?: boolean;
+    inFlight?: boolean;
+    replaceId?: string;
+    clearDelete?: boolean;
+    rollbackTo?: OptimisticUpsert;
+  } = {},
+): OptimisticState {
+  const { minVersion = item.version, created, inFlight = false, replaceId, clearDelete = true, rollbackTo } = opts;
+  let deletes = state.deletes;
+  if (clearDelete && item.id in state.deletes) {
+    deletes = { ...state.deletes };
+    delete deletes[item.id];
+  }
+  const upserts = { ...state.upserts };
+  if (replaceId) delete upserts[replaceId];
+  upserts[item.id] = {
+    item,
+    minVersion,
+    created: created ?? Boolean(state.upserts[item.id]?.created),
+    inFlight,
+    ...(rollbackTo ? { rollbackTo } : {}),
+  };
+  return { deletes, upserts };
+}
+
+export function dropOptimisticUpsert(state: OptimisticState, id: string, restore?: OptimisticUpsert): OptimisticState {
+  if (!(id in state.upserts) && !restore) return state;
+  const upserts = { ...state.upserts };
+  if (restore) upserts[id] = restore;
+  else delete upserts[id];
+  return { ...state, upserts };
+}
+
+export function setOptimisticDelete(
+  state: OptimisticState,
+  id: string,
+  entry: OptimisticDelete | null,
+): OptimisticState {
+  if (!entry) {
+    if (!(id in state.deletes)) return state;
+    const deletes = { ...state.deletes };
+    delete deletes[id];
+    return { ...state, deletes };
+  }
+  const upserts = { ...state.upserts };
+  delete upserts[id];
+  return { deletes: { ...state.deletes, [id]: entry }, upserts };
+}

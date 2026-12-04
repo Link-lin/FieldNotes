@@ -5,6 +5,8 @@ import type { FieldError, ItemType, LatLon, PlanItemDTO, TripDetailDTO } from "@
 import { Field, FieldGrid, FormError } from "@/components/ui/Field/Field";
 import { SectionFrame } from "@/components/ui/EditSection/EditSection";
 import { api } from "@/lib/api";
+import { focusSoon } from "@/lib/dom";
+import { fieldError } from "@/lib/form-errors";
 import { fmtDay, TYPE_LABEL } from "@/lib/format";
 import { sameValue } from "@/shared/fields";
 import { dayTag } from "../../trip-days";
@@ -35,23 +37,6 @@ import { WhenFields } from "../WhenFields/WhenFields";
 import type { QuickAddPrefill } from "../../TripPage/DaySection/QuickAddRow/QuickAddRow";
 import styles from "./NewEvent.module.css";
 
-type Props = {
-  trip: TripDetailDTO["trip"];
-  /** The day in view, or empty from Whole trip. */
-  defaultDate: string;
-  prefill?: QuickAddPrefill | null;
-  defaultCurrency: string;
-  recentCurrencies: string[];
-  placeLookup: boolean;
-  fallbackCenter?: LatLon | null;
-  vectorTileUrl?: string;
-  vectorGlyphsUrl?: string;
-  formId: string;
-  onCreated: (item: PlanItemDTO) => void;
-  onDirty: (dirty: boolean) => void;
-  onBusy: (busy: boolean) => void;
-};
-
 type Draft = {
   title: string;
   type: ItemType;
@@ -63,11 +48,7 @@ type Draft = {
   notes: string;
 };
 
-/**
- * Add to itinerary (TRIP-9) in the event view's own layout: the title, then Details, When (or Flight), Place & map and
- * Notes, all open, saved together by the panel's Add to itinerary button. The server repeats every check; its errors
- * sit by their fields and the first one takes focus.
- */
+/** Add to itinerary (TRIP-9) in the event view's layout. */
 export function NewEvent({
   trip,
   defaultDate,
@@ -82,7 +63,21 @@ export function NewEvent({
   onCreated,
   onDirty,
   onBusy,
-}: Props) {
+}: {
+  trip: TripDetailDTO["trip"];
+  defaultDate: string;
+  prefill?: QuickAddPrefill | null;
+  defaultCurrency: string;
+  recentCurrencies: string[];
+  placeLookup: boolean;
+  fallbackCenter?: LatLon | null;
+  vectorTileUrl?: string;
+  vectorGlyphsUrl?: string;
+  formId: string;
+  onCreated: (item: PlanItemDTO) => void;
+  onDirty: (dirty: boolean) => void;
+  onBusy: (busy: boolean) => void;
+}) {
   const [initial] = useState<Draft>(() => ({
     title: prefill?.title ?? "",
     type: prefill?.type ?? "activity",
@@ -100,7 +95,7 @@ export function NewEvent({
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
   const isFlight = v.type === "flight";
-  const error = (path: string) => errors.find((e) => e.path === path || e.path.startsWith(`${path}.`))?.message;
+  const error = (path: string) => fieldError(errors, path);
   const up = (patch: Partial<Draft>) => setV((o) => ({ ...o, ...patch }));
   const day = isFlight
     ? v.flight.dep.dt
@@ -114,11 +109,8 @@ export function NewEvent({
     setErrors(fields);
     setMessage(msg);
     const first = fields[0]?.path;
-    requestAnimationFrame(() =>
-      (first
-        ? (document.getElementById(fieldId(first)) ?? document.getElementById("ev-new-error"))
-        : document.getElementById("ev-new-error")
-      )?.focus(),
+    focusSoon(
+      () => (first ? document.getElementById(fieldId(first)) : null) ?? document.getElementById("ev-new-error"),
     );
   }
 
@@ -126,17 +118,16 @@ export function NewEvent({
     e.preventDefault();
     if (!isFlight && !v.when.noDate && !v.when.date)
       return fail([{ path: "localDate", code: "required", message: "Choose a date, or tick No date yet." }], null);
-    const common = {
+    const body = {
+      type: v.type,
       title: v.title,
-      ...placeFields(v.place),
       notes: v.notes.trim() || null,
       links: [],
+      ...placeFields(v.place),
       ...bookingFields(v.booking),
       ...priceFields(v.price),
+      ...(isFlight ? flightFields(v.flight) : whenFields(v.when)),
     };
-    const body = isFlight
-      ? { ...common, type: v.type, ...flightFields(v.flight) }
-      : { ...common, type: v.type, ...whenFields(v.when) };
     onBusy(true);
     setMessage(null);
     const r = await api<PlanItemDTO>("POST", `/api/trips/${trip.id}/items`, body);
@@ -164,9 +155,7 @@ export function NewEvent({
             maxLength={200}
             placeholder="Dinner at Gion Karyu"
             onChange={(e) => up({ title: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.preventDefault();
-            }}
+            onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
             aria-invalid={error("title") ? true : undefined}
             aria-describedby={error("title") ? errorId("title") : undefined}
           />
@@ -181,7 +170,6 @@ export function NewEvent({
               value={v.type}
               onChange={(e) => {
                 const type = e.target.value as ItemType;
-                // A flight either needs booking or is booked, and is booked only once its airports and times are in (FLIGHT-2).
                 up({
                   type,
                   booking: { ...v.booking, status: bookingForType(v.booking.status, type === "flight", flightReady) },

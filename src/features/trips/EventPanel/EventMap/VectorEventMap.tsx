@@ -2,30 +2,13 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  LngLat,
-  Map as MapLibreMap,
-  setWorkerUrl,
-  type ErrorEvent,
-  type GeoJSONSource,
-  type MapSourceDataEvent,
-} from "maplibre-gl";
+import { LngLat, type Map as MapLibreMap } from "maplibre-gl";
 import { cx as cn } from "@/lib/cx";
-import { readActiveTheme } from "@/lib/map-support";
-import { prefersReducedMotion } from "@/features/trips/TripPage/day-motion";
-import {
-  buildThemeMapStyle,
-  vectorMapTransformRequest,
-} from "@/features/trips/TripPage/MapPanel/VectorDayMap/mapStyles";
+import { prefersReducedMotion } from "@/lib/dom";
+import { hasMovedFromHome, mountMapLibreMap, setGeoJsonSource, unwrapLon, useLatestRef } from "@/lib/use-maplibre";
 import styles from "./VectorEventMap.module.css";
 
-export type EventMapMarker = {
-  lat: number;
-  lon: number;
-  label: string;
-  badge?: string;
-  kind: "pin" | "airport";
-};
+export type EventMapMarker = { lat: number; lon: number; label: string; badge?: string; kind: "pin" | "airport" };
 
 type Props = {
   center: [number, number];
@@ -40,43 +23,17 @@ type Props = {
   onTileFailed?: () => void;
 };
 
-const MIN_ZOOM = 1.2;
-const MAX_ZOOM = 17.5;
-
+const [MIN_ZOOM, MAX_ZOOM] = [1.2, 17.5];
 type HomeCam = { center: [number, number]; zoom: number };
 
-function unwrapLon(lon: number, refLon: number): number {
-  let d = lon - refLon;
-  while (d > 180) d -= 360;
-  while (d < -180) d += 360;
-  return refLon + d;
-}
+const buildArcGeoJson = (segs: Props["flightArcSegments"]): GeoJSON.FeatureCollection<GeoJSON.MultiLineString> => ({
+  type: "FeatureCollection",
+  features: segs?.length
+    ? [{ type: "Feature", properties: { highlighted: true }, geometry: { type: "MultiLineString", coordinates: segs } }]
+    : [],
+});
 
-function buildArcGeoJson(
-  segments: Array<Array<[number, number]>> | null | undefined,
-): GeoJSON.FeatureCollection<GeoJSON.MultiLineString> {
-  if (!segments || segments.length === 0) {
-    return { type: "FeatureCollection", features: [] };
-  }
-  return {
-    type: "FeatureCollection",
-    features: [
-      {
-        type: "Feature",
-        properties: { highlighted: true },
-        geometry: {
-          type: "MultiLineString",
-          coordinates: segments,
-        },
-      },
-    ],
-  };
-}
-
-/**
- * Theme-matched MapLibre mini-map for an opened event or flight (`MAP-8`, `ATLAS-7`):
- * frames flight great-circle arcs (`SFO → HNL`) or pins non-flight venues with zero Google key.
- */
+/** Theme-matched MapLibre mini-map for an opened event or flight (`MAP-8`, `ATLAS-7`). */
 export function VectorEventMap({
   center,
   zoom,
@@ -92,80 +49,48 @@ export function VectorEventMap({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const homeRef = useRef<HomeCam>({ center, zoom });
-  const hasLoadedTileRef = useRef(false);
-  const onTileFailedRef = useRef(onTileFailed);
-
-  useEffect(() => {
-    onTileFailedRef.current = onTileFailed;
-  }, [onTileFailed]);
-
-  const refLon = center[0];
   const arcGeoJson = useMemo(() => buildArcGeoJson(flightArcSegments), [flightArcSegments]);
-  const arcGeoJsonRef = useRef(arcGeoJson);
-  const markersRef = useRef(markers);
-  const arrowSegRef = useRef(flightArrowSegment);
-  const refLonRef = useRef(refLon);
-  const boundsRef = useRef(bounds);
-  const centerRef = useRef(center);
-  const zoomRef = useRef(zoom);
+  const r = {
+    arc: useLatestRef(arcGeoJson),
+    markers: useLatestRef(markers),
+    arrow: useLatestRef(flightArrowSegment),
+    refLon: useLatestRef(center[0]),
+    bounds: useLatestRef(bounds),
+    center: useLatestRef(center),
+    zoom: useLatestRef(zoom),
+    onTileFailed: useLatestRef(onTileFailed),
+  };
 
-  useEffect(() => {
-    arcGeoJsonRef.current = arcGeoJson;
-    markersRef.current = markers;
-    arrowSegRef.current = flightArrowSegment;
-    refLonRef.current = refLon;
-    boundsRef.current = bounds;
-    centerRef.current = center;
-    zoomRef.current = zoom;
-  }, [arcGeoJson, markers, flightArrowSegment, refLon, bounds, center, zoom]);
-
-  const [view, setView] = useState<{
-    w: number;
-    h: number;
-    zoom: number;
-    lng: number;
-    lat: number;
-    home: HomeCam;
-    projectedMarkers: Array<{ marker: EventMapMarker; x: number; y: number }>;
-    arrow: { x: number; y: number; angleDeg: number } | null;
-  }>({
+  const [view, setView] = useState({
     w: 0,
     h: 0,
     zoom,
     lng: center[0],
     lat: center[1],
-    home: { center, zoom },
-    projectedMarkers: [],
-    arrow: null,
+    home: { center, zoom } as HomeCam,
+    projectedMarkers: [] as Array<{ marker: EventMapMarker; x: number; y: number }>,
+    arrow: null as { x: number; y: number; angleDeg: number } | null,
   });
 
   const syncViewport = useCallback(() => {
-    const map = mapRef.current;
-    const el = containerRef.current;
+    const [map, el] = [mapRef.current, containerRef.current];
     if (!map || !el) return;
-    const rect = el.getBoundingClientRect();
-    const mapCenter = map.getCenter();
-    const projectedMarkers = markersRef.current.map((marker) => {
-      const pt = map.project([unwrapLon(marker.lon, refLonRef.current), marker.lat]);
+    const [rect, mapCenter, refLon] = [el.getBoundingClientRect(), map.getCenter(), r.refLon.current];
+    const projectedMarkers = r.markers.current.map((marker) => {
+      const pt = map.project([unwrapLon(marker.lon, refLon), marker.lat]);
       return { marker, x: pt.x, y: pt.y };
     });
-
     let arrow: { x: number; y: number; angleDeg: number } | null = null;
-    const seg = arrowSegRef.current;
+    const seg = r.arrow.current;
     if (seg) {
-      const pA = map.project([unwrapLon(seg[0][0], refLonRef.current), seg[0][1]]);
-      const pB = map.project([unwrapLon(seg[1][0], refLonRef.current), seg[1][1]]);
-      const dx = pB.x - pA.x;
-      const dy = pB.y - pA.y;
-      if (Math.hypot(dx, dy) > 1) {
-        arrow = {
-          x: (pA.x + pB.x) / 2,
-          y: (pA.y + pB.y) / 2,
-          angleDeg: (Math.atan2(dy, dx) * 180) / Math.PI,
-        };
-      }
+      const [pA, pB] = [
+        map.project([unwrapLon(seg[0][0], refLon), seg[0][1]]),
+        map.project([unwrapLon(seg[1][0], refLon), seg[1][1]]),
+      ];
+      const [dx, dy] = [pB.x - pA.x, pB.y - pA.y];
+      if (Math.hypot(dx, dy) > 1)
+        arrow = { x: (pA.x + pB.x) / 2, y: (pA.y + pB.y) / 2, angleDeg: (Math.atan2(dy, dx) * 180) / Math.PI };
     }
-
     setView({
       w: rect.width,
       h: rect.height,
@@ -176,107 +101,56 @@ export function VectorEventMap({
       projectedMarkers,
       arrow,
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const computeHome = useCallback((map: MapLibreMap): HomeCam => {
-    const b = boundsRef.current;
-    if (b) {
-      const cam = map.cameraForBounds(b, { padding: { top: 48, right: 60, bottom: 48, left: 60 }, maxZoom: 10 });
-      if (cam && cam.center) {
-        const c = LngLat.convert(cam.center);
-        return {
-          center: [c.lng, c.lat],
-          zoom: Math.max(MIN_ZOOM, Math.min(10, cam.zoom ?? 4)),
-        };
-      }
+    const b = r.bounds.current;
+    const cam = b
+      ? map.cameraForBounds(b, { padding: { top: 48, right: 60, bottom: 48, left: 60 }, maxZoom: 10 })
+      : null;
+    if (cam?.center) {
+      const c = LngLat.convert(cam.center);
+      return { center: [c.lng, c.lat], zoom: Math.max(MIN_ZOOM, Math.min(10, cam.zoom ?? 4)) };
     }
-    return { center: centerRef.current, zoom: zoomRef.current };
+    return { center: r.center.current, zoom: r.zoom.current };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-
-    hasLoadedTileRef.current = false;
-    setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString());
-    const styleOptions = { tileJsonUrl: vectorTileUrl, glyphsUrl: vectorGlyphsUrl };
-    const map = new MapLibreMap({
+    return mountMapLibreMap({
       container: el,
-      style: buildThemeMapStyle(readActiveTheme(), styleOptions),
-      transformRequest: vectorMapTransformRequest,
-      attributionControl: false,
-      dragRotate: false,
-      pitchWithRotate: false,
-      touchPitch: false,
+      vectorTileUrl,
+      vectorGlyphsUrl,
       minZoom: MIN_ZOOM,
       maxZoom: MAX_ZOOM,
-    });
-    mapRef.current = map;
-
-    const home = computeHome(map);
-    homeRef.current = home;
-    map.jumpTo({ center: home.center, zoom: home.zoom });
-
-    const syncArc = () => {
-      const src = map.getSource("route") as GeoJSONSource | undefined;
-      if (src) src.setData(arcGeoJsonRef.current);
-    };
-
-    map.on("style.load", syncArc);
-    map.on("load", () => {
-      syncArc();
-      syncViewport();
-    });
-    map.on("sourcedata", (e: MapSourceDataEvent) => {
-      if (e.sourceId === "openmaptiles" && e.isSourceLoaded) {
-        hasLoadedTileRef.current = true;
-      }
-    });
-    map.on("error", (e: ErrorEvent & { sourceId?: string }) => {
-      const sourceId = e.sourceId;
-      if (!hasLoadedTileRef.current && (!sourceId || sourceId === "openmaptiles")) {
-        onTileFailedRef.current?.();
-      }
-    });
-    map.on("move", syncViewport);
-    map.on("zoom", syncViewport);
-    map.on("resize", syncViewport);
-
-    const ro = new ResizeObserver(() => {
-      map.resize();
-      syncViewport();
-    });
-    ro.observe(el);
-
-    const observer = new MutationObserver(() => {
-      map.setStyle(buildThemeMapStyle(readActiveTheme(), styleOptions));
-    });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-
-    syncViewport();
-    return () => {
-      observer.disconnect();
-      ro.disconnect();
-      mapRef.current = null;
-      map.remove();
-    };
+      initCamera: (map) => (homeRef.current = computeHome(map)),
+      onSyncSources: (map) => setGeoJsonSource(map, "route", r.arc.current),
+      onViewport: syncViewport,
+      onTileFailed: () => r.onTileFailed.current?.(),
+      onMount: (map) => {
+        mapRef.current = map;
+        return () => {
+          mapRef.current = null;
+        };
+      },
+    }).cleanup;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vectorTileUrl, vectorGlyphsUrl, computeHome, syncViewport]);
 
-  // Re-frame and update route arc if the item coordinates or endpoints change while open.
   const targetKey = `${center[0].toFixed(5)},${center[1].toFixed(5)}:${zoom}:${bounds ? JSON.stringify(bounds) : ""}:${markers.map((m) => `${m.lat},${m.lon},${m.badge ?? ""}`).join("|")}`;
-  const prevTargetKeyRef = useRef<string | null>(null);
+  const prevKeyRef = useRef<string | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (prevTargetKeyRef.current === null) {
-      prevTargetKeyRef.current = targetKey;
+    if (prevKeyRef.current === null || prevKeyRef.current === targetKey) {
+      prevKeyRef.current = targetKey;
       return;
     }
-    if (prevTargetKeyRef.current === targetKey) return;
-    prevTargetKeyRef.current = targetKey;
-
-    const src = map.getSource("route") as GeoJSONSource | undefined;
-    if (src) src.setData(arcGeoJson);
+    prevKeyRef.current = targetKey;
+    setGeoJsonSource(map, "route", arcGeoJson);
     const nextHome = computeHome(map);
     homeRef.current = nextHome;
     map.jumpTo({ center: nextHome.center, zoom: nextHome.zoom });
@@ -284,11 +158,8 @@ export function VectorEventMap({
     return () => cancelAnimationFrame(raf);
   }, [targetKey, arcGeoJson, computeHome, syncViewport]);
 
-  const movedFromHome =
-    view.w > 0 &&
-    (Math.abs(view.zoom - view.home.zoom) > 0.25 ||
-      Math.abs(view.lat - view.home.center[1]) > 0.005 ||
-      Math.abs(unwrapLon(view.lng, view.home.center[0]) - view.home.center[0]) > 0.005);
+  const movedFromHome = hasMovedFromHome(view.w, view.lng, view.lat, view.zoom, view.home);
+  const anim = (ms: number) => ({ duration: prefersReducedMotion() ? 0 : ms });
 
   return (
     <div className={styles.wrap} data-event-vector-map role="group" aria-label={ariaLabel}>
@@ -326,7 +197,7 @@ export function VectorEventMap({
             type="button"
             aria-label="Zoom in on event map"
             disabled={view.zoom >= MAX_ZOOM - 0.05}
-            onClick={() => mapRef.current?.zoomIn({ duration: prefersReducedMotion() ? 0 : 200 })}
+            onClick={() => mapRef.current?.zoomIn(anim(200))}
           >
             +
           </button>
@@ -334,7 +205,7 @@ export function VectorEventMap({
             type="button"
             aria-label="Zoom out on event map"
             disabled={view.zoom <= MIN_ZOOM + 0.05}
-            onClick={() => mapRef.current?.zoomOut({ duration: prefersReducedMotion() ? 0 : 200 })}
+            onClick={() => mapRef.current?.zoomOut(anim(200))}
           >
             −
           </button>
@@ -344,12 +215,7 @@ export function VectorEventMap({
             type="button"
             className={cn("mono", styles.reset)}
             onClick={() =>
-              mapRef.current?.flyTo({
-                center: view.home.center,
-                zoom: view.home.zoom,
-                duration: prefersReducedMotion() ? 0 : 400,
-                essential: true,
-              })
+              mapRef.current?.flyTo({ center: view.home.center, zoom: view.home.zoom, ...anim(400), essential: true })
             }
           >
             Reset view

@@ -3,11 +3,12 @@
 import { useRef, useState } from "react";
 import { IDEA_TYPES, type PlanItemDTO } from "@/shared/dto";
 import { coordinatesFromMapUrl, providerLabel } from "@/shared/map-links";
-import { parseQuickAdd, type NonFlightItemType, type ParsedQuickAdd } from "@/shared/quick-add";
+import { parseQuickAdd, type NonFlightItemType } from "@/shared/quick-add";
 import { resolveLocal } from "@/shared/time";
 import { Button } from "@/components/ui/Button/Button";
 import { PlusIcon } from "@/components/ui/Icon/icons";
 import { api } from "@/lib/api";
+import { focusSoon } from "@/lib/dom";
 import { TYPE_LABEL } from "@/lib/format";
 import styles from "./QuickAddRow.module.css";
 
@@ -19,21 +20,7 @@ export type QuickAddPrefill = {
   location: string | null;
 };
 
-type Props = {
-  tripId: string;
-  tripZone: string;
-  date: string;
-  onOptimisticCreate?: (item: PlanItemDTO) => void;
-  onCreated: (item: PlanItemDTO, tempId?: string) => void;
-  onCreateFailed?: (tempId: string) => void;
-  onFullDetails: (prefill: QuickAddPrefill) => void;
-};
-
-/**
- * PLAN-9: Single-line inline day quick-add composer for owners and editors.
- * Inserts optimistically in < 16 ms on submit while preserving focus for rapid multi-stop entry,
- * then reconciles with the server item or rolls back cleanly on failure.
- */
+/** PLAN-9: Single-line inline day quick-add composer with optimistic insert. */
 export function QuickAddRow({
   tripId,
   tripZone,
@@ -42,7 +29,15 @@ export function QuickAddRow({
   onCreated,
   onCreateFailed,
   onFullDetails,
-}: Props) {
+}: {
+  tripId: string;
+  tripZone: string;
+  date: string;
+  onOptimisticCreate?: (item: PlanItemDTO) => void;
+  onCreated: (item: PlanItemDTO, tempId?: string) => void;
+  onCreateFailed?: (tempId: string) => void;
+  onFullDetails: (prefill: QuickAddPrefill) => void;
+}) {
   const [text, setText] = useState("");
   const [fallbackType, setFallbackType] = useState<NonFlightItemType>("activity");
   const [error, setError] = useState<string | null>(null);
@@ -51,8 +46,7 @@ export function QuickAddRow({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-
-    const parsed: ParsedQuickAdd | null = parseQuickAdd(text, fallbackType);
+    const parsed = parseQuickAdd(text, fallbackType);
     if (!parsed) {
       setError("Enter an event title (e.g. 09:30 Coffee at Arsicault).");
       inputRef.current?.focus();
@@ -68,7 +62,7 @@ export function QuickAddRow({
     if (onOptimisticCreate) {
       const nowIso = new Date().toISOString();
       const coords = parsed.mapUrl ? coordinatesFromMapUrl(parsed.mapUrl) : null;
-      const resolvedTime = parsed.localTime ? resolveLocal(date, parsed.localTime, tripZone, null) : null;
+      const resolved = parsed.localTime ? resolveLocal(date, parsed.localTime, tripZone, null) : null;
       onOptimisticCreate({
         id: tempId,
         version: 0,
@@ -94,7 +88,7 @@ export function QuickAddRow({
         timeDisambiguation: null,
         durationMinutes: null,
         timelineDate: date,
-        sortInstant: resolvedTime && resolvedTime.ok ? new Date(resolvedTime.epochMs).toISOString() : null,
+        sortInstant: resolved?.ok ? new Date(resolved.epochMs).toISOString() : null,
         flightDetails: null,
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -102,7 +96,7 @@ export function QuickAddRow({
     }
 
     setText("");
-    requestAnimationFrame(() => inputRef.current?.focus());
+    focusSoon(() => inputRef.current);
 
     const res = await api<PlanItemDTO>("POST", `/api/trips/${tripId}/items`, {
       type: parsed.type,
@@ -127,24 +121,10 @@ export function QuickAddRow({
       onCreateFailed?.(tempId);
       setText((cur) => (cur.trim() ? cur : submittedText));
       setError(res.fields[0]?.message ?? res.message);
-      requestAnimationFrame(() => inputRef.current?.focus());
+      focusSoon(() => inputRef.current);
       return;
     }
-
     onCreated(res.data, tempId);
-  }
-
-  function handleFullDetails() {
-    const parsed = parseQuickAdd(text, fallbackType);
-    onFullDetails(
-      parsed ?? {
-        title: text.trim().slice(0, 200),
-        localTime: null,
-        type: fallbackType,
-        mapUrl: null,
-        location: null,
-      },
-    );
   }
 
   return (
@@ -194,7 +174,17 @@ export function QuickAddRow({
             variant="quiet"
             className={styles.detailsBtn}
             data-quick-add-details={date}
-            onClick={handleFullDetails}
+            onClick={() =>
+              onFullDetails(
+                parseQuickAdd(text, fallbackType) ?? {
+                  title: text.trim().slice(0, 200),
+                  localTime: null,
+                  type: fallbackType,
+                  mapUrl: null,
+                  location: null,
+                },
+              )
+            }
           >
             Full details…
           </Button>

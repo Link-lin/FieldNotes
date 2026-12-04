@@ -1,21 +1,25 @@
-import type { LayerSpecification, RequestParameters, RequestTransformFunction, StyleSpecification } from "maplibre-gl";
+import type {
+  ExpressionSpecification,
+  FilterSpecification,
+  LayerSpecification,
+  RequestParameters,
+  RequestTransformFunction,
+  StyleSpecification,
+} from "maplibre-gl";
 import type { Theme } from "@/shared/theme";
 
 export const DEFAULT_VECTOR_TILE_URL = "https://tiles.openfreemap.org/planet";
 export const DEFAULT_VECTOR_GLYPHS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
 
-/**
- * ATLAS-7 privacy invariant: all external tile, TileJSON, and glyph requests omit
- * credentials/cookies so zero session data ever leaves the browser to the tile host.
- */
+/** ATLAS-7 privacy invariant: external tile/TileJSON/glyph fetches omit credentials/cookies. */
 export const vectorMapTransformRequest: RequestTransformFunction = (url) => {
   try {
-    const parsed = new URL(url, typeof window !== "undefined" ? window.location.origin : "http://localhost");
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      if (typeof window === "undefined" || parsed.origin !== window.location.origin) {
-        return { url: parsed.toString(), credentials: "omit" as RequestParameters["credentials"] };
-      }
-    }
+    const u = new URL(url, typeof window !== "undefined" ? window.location.origin : "http://localhost");
+    if (
+      (u.protocol === "http:" || u.protocol === "https:") &&
+      (typeof window === "undefined" || u.origin !== window.location.origin)
+    )
+      return { url: u.toString(), credentials: "omit" as RequestParameters["credentials"] };
   } catch {
     // Fall back to default request parameters.
   }
@@ -156,163 +160,138 @@ const PALETTES: Record<Theme, MapPalette> = {
 };
 
 function validHttpUrl(raw: string | undefined): string | null {
-  const trimmed = raw?.trim();
-  if (!trimmed) return null;
+  const s = raw?.trim();
+  if (!s) return null;
   try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === "http:" || parsed.protocol === "https:" ? trimmed : null;
+    const u = new URL(s);
+    return u.protocol === "http:" || u.protocol === "https:" ? s : null;
   } catch {
     return null;
   }
 }
 
-function resolvedTileUrl(override?: string): string {
-  return validHttpUrl(override) ?? validHttpUrl(process.env.NEXT_PUBLIC_VECTOR_TILE_URL) ?? DEFAULT_VECTOR_TILE_URL;
-}
+const pickUrl = (a: string | undefined, b: string | undefined, d: string) => validHttpUrl(a) ?? validHttpUrl(b) ?? d;
+const ROUND = { "line-cap": "round", "line-join": "round" } as const;
+const NAME_EN: ExpressionSpecification = ["coalesce", ["get", "name:en"], ["get", "name"]];
+const inCls = (...cs: string[]) => ["in", ["get", "class"], ["literal", cs]] as FilterSpecification;
+const interp = (...args: number[]) => ["interpolate", ["linear"], ["zoom"], ...args];
+const emptyGeo = () => ({ type: "geojson" as const, data: { type: "FeatureCollection" as const, features: [] } });
 
-function resolvedGlyphsUrl(override?: string): string {
-  return validHttpUrl(override) ?? validHttpUrl(process.env.NEXT_PUBLIC_VECTOR_GLYPHS_URL) ?? DEFAULT_VECTOR_GLYPHS_URL;
-}
+const fill = (
+  id: string,
+  sl: string,
+  color: string,
+  opacity?: number,
+  filter?: FilterSpecification,
+  minzoom?: number,
+) =>
+  ({
+    id,
+    type: "fill",
+    source: "openmaptiles",
+    "source-layer": sl,
+    ...(minzoom !== undefined ? { minzoom } : {}),
+    ...(filter ? { filter } : {}),
+    paint: { "fill-color": color, ...(opacity !== undefined ? { "fill-opacity": opacity } : {}) },
+  }) as LayerSpecification;
 
-/**
- * Generates an OpenMapTiles StyleSpecification matched strictly to the active account theme
- * (`paper` | `instrument` | `archipelago`), referencing only verified OpenFreeMap Noto Sans fonts.
- */
+const line = (id: string, sl: string, paint: Record<string, unknown>, extra?: Record<string, unknown>) =>
+  ({ id, type: "line", source: "openmaptiles", "source-layer": sl, paint, ...extra }) as LayerSpecification;
+
+const road = (id: string, minzoom: number, cs: string[], color: string, w: [number, number, number, number]) =>
+  line(
+    id,
+    "transportation",
+    { "line-color": color, "line-width": interp(...w) },
+    { minzoom, filter: inCls(...cs), layout: ROUND },
+  );
+
+const sym = (
+  id: string,
+  sl: string,
+  layout: Record<string, unknown>,
+  color: string,
+  haloColor: string,
+  haloWidth: number,
+  extra?: Record<string, unknown>,
+  paintExtra?: Record<string, unknown>,
+) =>
+  ({
+    id,
+    type: "symbol",
+    source: "openmaptiles",
+    "source-layer": sl,
+    layout,
+    paint: { "text-color": color, "text-halo-color": haloColor, "text-halo-width": haloWidth, ...paintExtra },
+    ...extra,
+  }) as LayerSpecification;
+
+const routeOp = (base: number, dimmed = 0.4): ExpressionSpecification => [
+  "case",
+  ["boolean", ["get", "highlighted"], false],
+  1,
+  ["boolean", ["get", "dimmed"], false],
+  dimmed,
+  ["boolean", ["get", "interDay"], false],
+  0.78,
+  base,
+];
+
+/** Generates an OpenMapTiles StyleSpecification matched strictly to the active account theme. */
 export function buildThemeMapStyle(
   theme: Theme,
   options?: { tileJsonUrl?: string; glyphsUrl?: string },
 ): StyleSpecification {
   const p = PALETTES[theme];
-  const tileJsonUrl = resolvedTileUrl(options?.tileJsonUrl);
-  const glyphsUrl = resolvedGlyphsUrl(options?.glyphsUrl);
+  const tileJsonUrl = pickUrl(options?.tileJsonUrl, process.env.NEXT_PUBLIC_VECTOR_TILE_URL, DEFAULT_VECTOR_TILE_URL);
+  const glyphsUrl = pickUrl(options?.glyphsUrl, process.env.NEXT_PUBLIC_VECTOR_GLYPHS_URL, DEFAULT_VECTOR_GLYPHS_URL);
 
   const layers: LayerSpecification[] = [
-    {
-      id: "background",
-      type: "background",
-      paint: { "background-color": p.land },
-    },
-    {
-      id: "landuse-urban",
-      type: "fill",
-      source: "openmaptiles",
-      "source-layer": "landuse",
-      minzoom: 10,
-      filter: [
-        "in",
-        ["get", "class"],
-        ["literal", ["residential", "commercial", "industrial", "retail", "hospital", "school"]],
-      ],
-      paint: { "fill-color": p.landSubtle, "fill-opacity": 0.7 },
-    },
-    {
-      id: "landcover-grass",
-      type: "fill",
-      source: "openmaptiles",
-      "source-layer": "landcover",
-      filter: ["in", ["get", "class"], ["literal", ["grass", "farmland", "wetland"]]],
-      paint: { "fill-color": p.park, "fill-opacity": 0.6 },
-    },
-    {
-      id: "landcover-wood",
-      type: "fill",
-      source: "openmaptiles",
-      "source-layer": "landcover",
-      filter: ["==", ["get", "class"], "wood"],
-      paint: { "fill-color": p.wood, "fill-opacity": 0.75 },
-    },
-    {
-      id: "park",
-      type: "fill",
-      source: "openmaptiles",
-      "source-layer": "park",
-      paint: { "fill-color": p.park, "fill-opacity": 0.75 },
-    },
-    {
-      id: "landuse-park",
-      type: "fill",
-      source: "openmaptiles",
-      "source-layer": "landuse",
-      filter: ["in", ["get", "class"], ["literal", ["park", "cemetery", "pitch", "playground"]]],
-      paint: { "fill-color": p.park, "fill-opacity": 0.75 },
-    },
-    {
-      id: "water",
-      type: "fill",
-      source: "openmaptiles",
-      "source-layer": "water",
-      paint: { "fill-color": p.water },
-    },
-    {
-      id: "waterway",
-      type: "line",
-      source: "openmaptiles",
-      "source-layer": "waterway",
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-color": p.waterDeep,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.7, 14, 2.5],
-      },
-    },
-    {
-      id: "water-shoreline",
-      type: "line",
-      source: "openmaptiles",
-      "source-layer": "water",
-      filter: ["!=", ["get", "intermittent"], 1],
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-color": p.shoreline,
-        "line-width": p.shorelineWidth,
-      },
-    },
-    {
-      id: "aeroway-area",
-      type: "fill",
-      source: "openmaptiles",
-      "source-layer": "aeroway",
-      minzoom: 11,
-      filter: ["==", ["geometry-type"], "Polygon"],
-      paint: { "fill-color": p.aeroway, "fill-opacity": 0.85 },
-    },
-    {
-      id: "aeroway-runway",
-      type: "line",
-      source: "openmaptiles",
-      "source-layer": "aeroway",
-      minzoom: 10,
-      filter: ["==", ["geometry-type"], "LineString"],
-      paint: {
-        "line-color": p.aeroway,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2, 15, 10],
-      },
-    },
-    {
-      id: "boundary-country",
-      type: "line",
-      source: "openmaptiles",
-      "source-layer": "boundary",
-      filter: ["all", ["==", ["get", "admin_level"], 2], ["!=", ["get", "maritime"], 1]],
-      paint: {
-        "line-color": p.boundary,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.8, 10, 1.8],
-        "line-opacity": 0.8,
-      },
-    },
-    {
-      id: "boundary-state",
-      type: "line",
-      source: "openmaptiles",
-      "source-layer": "boundary",
-      minzoom: 4,
-      filter: ["all", ["==", ["get", "admin_level"], 4], ["!=", ["get", "maritime"], 1]],
-      paint: {
-        "line-color": p.boundary,
-        "line-width": 0.8,
-        "line-dasharray": [3, 3],
-        "line-opacity": 0.55,
-      },
-    },
+    { id: "background", type: "background", paint: { "background-color": p.land } },
+    fill(
+      "landuse-urban",
+      "landuse",
+      p.landSubtle,
+      0.7,
+      inCls("residential", "commercial", "industrial", "retail", "hospital", "school"),
+      10,
+    ),
+    fill("landcover-grass", "landcover", p.park, 0.6, inCls("grass", "farmland", "wetland")),
+    fill("landcover-wood", "landcover", p.wood, 0.75, ["==", ["get", "class"], "wood"]),
+    fill("park", "park", p.park, 0.75),
+    fill("landuse-park", "landuse", p.park, 0.75, inCls("park", "cemetery", "pitch", "playground")),
+    fill("water", "water", p.water),
+    line(
+      "waterway",
+      "waterway",
+      { "line-color": p.waterDeep, "line-width": interp(6, 0.7, 14, 2.5) },
+      { layout: ROUND },
+    ),
+    line(
+      "water-shoreline",
+      "water",
+      { "line-color": p.shoreline, "line-width": p.shorelineWidth },
+      { filter: ["!=", ["get", "intermittent"], 1], layout: ROUND },
+    ),
+    fill("aeroway-area", "aeroway", p.aeroway, 0.85, ["==", ["geometry-type"], "Polygon"], 11),
+    line(
+      "aeroway-runway",
+      "aeroway",
+      { "line-color": p.aeroway, "line-width": interp(10, 2, 15, 10) },
+      { minzoom: 10, filter: ["==", ["geometry-type"], "LineString"] },
+    ),
+    line(
+      "boundary-country",
+      "boundary",
+      { "line-color": p.boundary, "line-width": interp(2, 0.8, 10, 1.8), "line-opacity": 0.8 },
+      { filter: ["all", ["==", ["get", "admin_level"], 2], ["!=", ["get", "maritime"], 1]] },
+    ),
+    line(
+      "boundary-state",
+      "boundary",
+      { "line-color": p.boundary, "line-width": 0.8, "line-dasharray": [3, 3], "line-opacity": 0.55 },
+      { minzoom: 4, filter: ["all", ["==", ["get", "admin_level"], 4], ["!=", ["get", "maritime"], 1]] },
+    ),
     {
       id: "building",
       type: "fill",
@@ -322,126 +301,50 @@ export function buildThemeMapStyle(
       paint: {
         "fill-color": p.building,
         "fill-outline-color": p.buildingOutline,
-        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0.45, 15.5, 0.92],
+        "fill-opacity": interp(14, 0.45, 15.5, 0.92) as ExpressionSpecification,
       },
     },
-    {
-      id: "road-path",
-      type: "line",
-      source: "openmaptiles",
-      "source-layer": "transportation",
-      minzoom: 14,
-      filter: ["in", ["get", "class"], ["literal", ["path", "track"]]],
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: {
+    line(
+      "road-path",
+      "transportation",
+      {
         "line-color": p.roadMinorCasing,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 14, 0.8, 17, 1.8],
+        "line-width": interp(14, 0.8, 17, 1.8),
         "line-dasharray": [2, 2],
         "line-opacity": 0.75,
       },
-    },
-    {
-      id: "road-minor-casing",
-      type: "line",
-      source: "openmaptiles",
-      "source-layer": "transportation",
-      minzoom: p.roadMinorMinZoom,
-      filter: ["in", ["get", "class"], ["literal", ["minor", "service"]]],
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-color": p.roadMinorCasing,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.5, 16, 7.2],
-      },
-    },
-    {
-      id: "road-secondary-casing",
-      type: "line",
-      source: "openmaptiles",
-      "source-layer": "transportation",
-      minzoom: p.roadSecondaryMinZoom,
-      filter: ["in", ["get", "class"], ["literal", ["secondary", "tertiary"]]],
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-color": p.roadMinorCasing,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 9, 1.4, 16, 10],
-      },
-    },
-    {
-      id: "road-major-casing",
-      type: "line",
-      source: "openmaptiles",
-      "source-layer": "transportation",
-      minzoom: p.roadMajorMinZoom,
-      filter: ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary"]]],
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-color": p.roadMajorCasing,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.3, 16, 13],
-      },
-    },
-    {
-      id: "road-minor",
-      type: "line",
-      source: "openmaptiles",
-      "source-layer": "transportation",
-      minzoom: p.roadMinorMinZoom,
-      filter: ["in", ["get", "class"], ["literal", ["minor", "service"]]],
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-color": p.roadMinor,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.9, 16, 5.5],
-      },
-    },
-    {
-      id: "road-secondary",
-      type: "line",
-      source: "openmaptiles",
-      "source-layer": "transportation",
-      minzoom: p.roadSecondaryMinZoom,
-      filter: ["in", ["get", "class"], ["literal", ["secondary", "tertiary"]]],
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-color": p.roadMinor,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.9, 16, 8],
-      },
-    },
-    {
-      id: "road-major",
-      type: "line",
-      source: "openmaptiles",
-      "source-layer": "transportation",
-      minzoom: p.roadMajorMinZoom,
-      filter: ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary"]]],
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-color": p.roadMajor,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.8, 16, 10.5],
-      },
-    },
-    {
-      id: "rail",
-      type: "line",
-      source: "openmaptiles",
-      "source-layer": "transportation",
-      minzoom: 10,
-      filter: ["in", ["get", "class"], ["literal", ["rail", "transit"]]],
-      paint: {
-        "line-color": p.rail,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.8, 15, 1.8],
-        "line-dasharray": p.railDash,
-      },
-    },
+      { minzoom: 14, filter: inCls("path", "track"), layout: ROUND },
+    ),
+    road("road-minor-casing", p.roadMinorMinZoom, ["minor", "service"], p.roadMinorCasing, [12, 1.5, 16, 7.2]),
+    road(
+      "road-secondary-casing",
+      p.roadSecondaryMinZoom,
+      ["secondary", "tertiary"],
+      p.roadMinorCasing,
+      [9, 1.4, 16, 10],
+    ),
+    road(
+      "road-major-casing",
+      p.roadMajorMinZoom,
+      ["motorway", "trunk", "primary"],
+      p.roadMajorCasing,
+      [6, 1.3, 16, 13],
+    ),
+    road("road-minor", p.roadMinorMinZoom, ["minor", "service"], p.roadMinor, [12, 0.9, 16, 5.5]),
+    road("road-secondary", p.roadSecondaryMinZoom, ["secondary", "tertiary"], p.roadMinor, [9, 0.9, 16, 8]),
+    road("road-major", p.roadMajorMinZoom, ["motorway", "trunk", "primary"], p.roadMajor, [6, 0.8, 16, 10.5]),
+    line(
+      "rail",
+      "transportation",
+      { "line-color": p.rail, "line-width": interp(10, 0.8, 15, 1.8), "line-dasharray": p.railDash },
+      { minzoom: 10, filter: inCls("rail", "transit") },
+    ),
     {
       id: "flight-arc-line",
       type: "line",
       source: "flight-arc",
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-color": p.flightArc,
-        "line-width": 2,
-        "line-dasharray": [5, 4],
-        "line-opacity": 0.72,
-      },
+      layout: ROUND,
+      paint: { "line-color": p.flightArc, "line-width": 2, "line-dasharray": [5, 4], "line-opacity": 0.72 },
     },
     ...(p.routeCasing
       ? [
@@ -449,7 +352,7 @@ export function buildThemeMapStyle(
             id: "route-casing",
             type: "line",
             source: "route",
-            layout: { "line-cap": "round", "line-join": "round" },
+            layout: ROUND,
             paint: {
               "line-color": p.routeCasing,
               "line-width": [
@@ -458,16 +361,7 @@ export function buildThemeMapStyle(
                 (p.routeCasingWidth ?? p.routeWidth + 2) + 2.5,
                 p.routeCasingWidth ?? p.routeWidth + 2,
               ],
-              "line-opacity": [
-                "case",
-                ["boolean", ["get", "highlighted"], false],
-                1,
-                ["boolean", ["get", "dimmed"], false],
-                0.35,
-                ["boolean", ["get", "interDay"], false],
-                0.78,
-                0.9,
-              ],
+              "line-opacity": routeOp(0.9, 0.35),
             },
           } satisfies LayerSpecification,
         ]
@@ -476,174 +370,112 @@ export function buildThemeMapStyle(
       id: "route-line",
       type: "line",
       source: "route",
-      layout: { "line-cap": "round", "line-join": "round" },
+      layout: ROUND,
       paint: {
         "line-color": p.routeLine,
         "line-width": ["case", ["boolean", ["get", "highlighted"], false], p.routeWidth + 2.2, p.routeWidth],
         ...(p.routeDash ? { "line-dasharray": p.routeDash } : {}),
-        "line-opacity": [
-          "case",
-          ["boolean", ["get", "highlighted"], false],
-          1,
-          ["boolean", ["get", "dimmed"], false],
-          0.4,
-          ["boolean", ["get", "interDay"], false],
-          0.78,
-          0.95,
-        ],
+        "line-opacity": routeOp(0.95),
       },
     },
-    {
-      id: "water-label",
-      type: "symbol",
-      source: "openmaptiles",
-      "source-layer": "water_name",
-      minzoom: 3,
-      layout: {
-        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+    sym(
+      "water-label",
+      "water_name",
+      {
+        "text-field": NAME_EN,
         "text-font": ["Noto Sans Italic"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 3, 10, 12, 13],
+        "text-size": interp(3, 10, 12, 13),
         "text-letter-spacing": 0.12,
       },
-      paint: {
-        "text-color": p.waterLabel,
-        "text-halo-color": p.water,
-        "text-halo-width": 1.4,
-        "text-opacity": 0.95,
-      },
-    },
-    {
-      id: "road-label",
-      type: "symbol",
-      source: "openmaptiles",
-      "source-layer": "transportation_name",
-      minzoom: 12,
-      layout: {
+      p.waterLabel,
+      p.water,
+      1.4,
+      { minzoom: 3 },
+      { "text-opacity": 0.95 },
+    ),
+    sym(
+      "road-label",
+      "transportation_name",
+      {
         "symbol-placement": "line",
-        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+        "text-field": NAME_EN,
         "text-font": ["Noto Sans Regular"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 12, 10, 16, 12],
+        "text-size": interp(12, 10, 16, 12),
         "text-max-angle": 30,
       },
-      paint: {
-        "text-color": p.labelSecondary,
-        "text-halo-color": p.labelHalo,
-        "text-halo-width": 1.6,
-      },
-    },
-    {
-      id: "aerodrome-label",
-      type: "symbol",
-      source: "openmaptiles",
-      "source-layer": "aerodrome_label",
-      minzoom: 10,
-      layout: {
+      p.labelSecondary,
+      p.labelHalo,
+      1.6,
+      { minzoom: 12 },
+    ),
+    sym(
+      "aerodrome-label",
+      "aerodrome_label",
+      {
         "text-field": ["coalesce", ["get", "iata"], ["get", "name:en"], ["get", "name"]],
         "text-font": ["Noto Sans Bold"],
         "text-size": 11,
       },
-      paint: {
-        "text-color": p.labelSecondary,
-        "text-halo-color": p.labelHalo,
-        "text-halo-width": 1.5,
-      },
-    },
-    {
-      id: "place-neighborhood",
-      type: "symbol",
-      source: "openmaptiles",
-      "source-layer": "place",
-      minzoom: 11,
-      filter: ["in", ["get", "class"], ["literal", ["suburb", "neighbourhood", "quarter"]]],
-      layout: {
-        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+      p.labelSecondary,
+      p.labelHalo,
+      1.5,
+      { minzoom: 10 },
+    ),
+    sym(
+      "place-neighborhood",
+      "place",
+      {
+        "text-field": NAME_EN,
         "text-font": ["Noto Sans Regular"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 11, 10.5, 15, 12.5],
+        "text-size": interp(11, 10.5, 15, 12.5),
         "text-transform": "uppercase",
         "text-letter-spacing": 0.08,
       },
-      paint: {
-        "text-color": p.labelSecondary,
-        "text-halo-color": p.labelHalo,
-        "text-halo-width": 1.5,
-      },
-    },
-    {
-      id: "place-town",
-      type: "symbol",
-      source: "openmaptiles",
-      "source-layer": "place",
-      minzoom: 8,
-      filter: ["in", ["get", "class"], ["literal", ["town", "village", "hamlet", "island"]]],
-      layout: {
-        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
-        "text-font": ["Noto Sans Regular"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 8, 11, 14, 14],
-      },
-      paint: {
-        "text-color": p.labelPrimary,
-        "text-halo-color": p.labelHalo,
-        "text-halo-width": 1.6,
-      },
-    },
-    {
-      id: "place-city",
-      type: "symbol",
-      source: "openmaptiles",
-      "source-layer": "place",
-      minzoom: 3,
-      filter: ["==", ["get", "class"], "city"],
-      layout: {
-        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+      p.labelSecondary,
+      p.labelHalo,
+      1.5,
+      { minzoom: 11, filter: inCls("suburb", "neighbourhood", "quarter") },
+    ),
+    sym(
+      "place-town",
+      "place",
+      { "text-field": NAME_EN, "text-font": ["Noto Sans Regular"], "text-size": interp(8, 11, 14, 14) },
+      p.labelPrimary,
+      p.labelHalo,
+      1.6,
+      { minzoom: 8, filter: inCls("town", "village", "hamlet", "island") },
+    ),
+    sym(
+      "place-city",
+      "place",
+      { "text-field": NAME_EN, "text-font": ["Noto Sans Bold"], "text-size": interp(3, 11, 10, 15, 14, 18) },
+      p.labelPrimary,
+      p.labelHalo,
+      1.8,
+      { minzoom: 3, filter: ["==", ["get", "class"], "city"] },
+    ),
+    sym(
+      "place-country",
+      "place",
+      {
+        "text-field": NAME_EN,
         "text-font": ["Noto Sans Bold"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 3, 11, 10, 15, 14, 18],
-      },
-      paint: {
-        "text-color": p.labelPrimary,
-        "text-halo-color": p.labelHalo,
-        "text-halo-width": 1.8,
-      },
-    },
-    {
-      id: "place-country",
-      type: "symbol",
-      source: "openmaptiles",
-      "source-layer": "place",
-      maxzoom: 7,
-      filter: ["in", ["get", "class"], ["literal", ["country", "state"]]],
-      layout: {
-        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
-        "text-font": ["Noto Sans Bold"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 2, 10, 6, 13],
+        "text-size": interp(2, 10, 6, 13),
         "text-transform": "uppercase",
         "text-letter-spacing": 0.1,
       },
-      paint: {
-        "text-color": p.labelSecondary,
-        "text-halo-color": p.labelHalo,
-        "text-halo-width": 1.6,
-      },
-    },
+      p.labelSecondary,
+      p.labelHalo,
+      1.6,
+      { maxzoom: 7, filter: inCls("country", "state") },
+    ),
   ];
 
   return {
     version: 8,
     name: `field-notes-${theme}`,
     glyphs: glyphsUrl,
-    sources: {
-      openmaptiles: {
-        type: "vector",
-        url: tileJsonUrl,
-      },
-      route: {
-        type: "geojson",
-        data: { type: "FeatureCollection", features: [] },
-      },
-      "flight-arc": {
-        type: "geojson",
-        data: { type: "FeatureCollection", features: [] },
-      },
-    },
+    sources: { openmaptiles: { type: "vector", url: tileJsonUrl }, route: emptyGeo(), "flight-arc": emptyGeo() },
     layers,
   };
 }

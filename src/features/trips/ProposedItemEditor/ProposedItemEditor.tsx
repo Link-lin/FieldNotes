@@ -15,6 +15,8 @@ import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { TimeZoneSelect } from "@/components/ui/TimeZoneSelect/TimeZoneSelect";
 import { providerLabel } from "@/shared/map-links";
 import { cx } from "@/lib/cx";
+import { focusById } from "@/lib/dom";
+import { fieldError } from "@/lib/form-errors";
 import { TYPE_LABEL } from "@/lib/format";
 import styles from "./ProposedItemEditor.module.css";
 
@@ -23,15 +25,11 @@ type NonFlightType = (typeof NON_FLIGHT_TYPES)[number];
 
 type Props = {
   item: AiProposedItem;
-  /** True when editing an update_item whose live item is marked Booked (CHAT-5 forbids AI changing Booked). */
   isBookedLocked?: boolean;
-  /** Prevents changing the event type (e.g., flights or locked updates). */
   lockType?: boolean;
-  /** GMAIL-4, BOOK-7: true when the underlying proposal op carries verified emailEvidence or uploadEvidence, allowing Booked and quote. */
   emailVerified?: boolean;
   verifiedSource?: "email" | "upload";
   initialEmailVerifiedBooking?: EmailVerifiedBooking;
-  /** GMAIL-8: allows checking "Also record as paid" for verified quote proposals on an existing trip. */
   canRecordPaid?: boolean;
   initialRecordPaid?: boolean;
   recentCurrencies?: string[];
@@ -47,10 +45,49 @@ type Props = {
   onCancel: () => void;
 };
 
-/**
- * Compact inline editor for AI-proposed items (CHAT-4, CHAT-5, GMAIL-4), shared by `/trips/[tripId]`
- * (`ProposedCard`, `ProposedEditOverlay`) and `/trips/new` (`ProposedItinerary`).
- */
+function initForm(
+  item: AiProposedItem,
+  emailVerified: boolean,
+  recentCurrencies: string[],
+  fallbackCurrency?: string,
+  initialBooking?: EmailVerifiedBooking,
+  initialRecordPaid = false,
+) {
+  const isFlight = item.type === "flight";
+  return {
+    title: item.title,
+    nonFlightType: (isFlight ? "activity" : item.type) as NonFlightType,
+    localDate: isFlight ? "" : (item.localDate ?? ""),
+    localTime: isFlight ? "" : (item.localTime ?? ""),
+    durationMinutes: isFlight || item.durationMinutes === null ? "" : String(item.durationMinutes),
+    location: item.location ?? "",
+    bookingStatus: (emailVerified && initialBooking?.bookingStatus === "booked"
+      ? "booked"
+      : isFlight
+        ? "needs_booking"
+        : item.bookingStatus) as "needs_booking" | "not_required" | "booked",
+    priceAmount: item.plannedPrice ? trimAmount(item.plannedPrice.amount) : "",
+    priceCurrency: item.plannedPrice?.currency ?? fallbackCurrency ?? defaultCurrency(recentCurrencies),
+    priceLabel: (emailVerified && initialBooking?.priceLabel === "quote" ? "quote" : "estimate") as
+      "estimate" | "quote",
+    recordPaid: initialRecordPaid,
+    confirmationRef: emailVerified ? (initialBooking?.confirmationRef ?? "") : "",
+    notes: item.notes ?? "",
+    airline: isFlight ? (item.airline ?? "") : "",
+    flightNumber: isFlight ? (item.flightNumber ?? "") : "",
+    plannedDepartureDate: isFlight ? (item.plannedDepartureDate ?? "") : "",
+    depAirport: isFlight ? (item.departure.airportCode ?? "") : "",
+    depDateTime: isFlight ? (item.departure.localDateTime ?? "") : "",
+    depZone: isFlight ? (item.departure.timeZone ?? "") : "",
+    arrAirport: isFlight ? (item.arrival.airportCode ?? "") : "",
+    arrDateTime: isFlight ? (item.arrival.localDateTime ?? "") : "",
+    arrZone: isFlight ? (item.arrival.timeZone ?? "") : "",
+  };
+}
+
+type FormState = ReturnType<typeof initForm>;
+
+/** Compact inline editor for AI-proposed items (CHAT-4, CHAT-5, GMAIL-4). */
 export function ProposedItemEditor({
   item,
   isBookedLocked = false,
@@ -72,53 +109,19 @@ export function ProposedItemEditor({
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const isFlight = item.type === "flight";
 
-  const [title, setTitle] = useState(item.title);
-  const [nonFlightType, setNonFlightType] = useState<NonFlightType>(isFlight ? "activity" : item.type);
-  const [localDate, setLocalDate] = useState(isFlight ? "" : (item.localDate ?? ""));
-  const [localTime, setLocalTime] = useState(isFlight ? "" : (item.localTime ?? ""));
-  const [durationMinutes, setDurationMinutes] = useState(
-    isFlight || item.durationMinutes === null ? "" : String(item.durationMinutes),
-  );
-  const [location, setLocation] = useState(item.location ?? "");
-  const [bookingStatus, setBookingStatus] = useState<"needs_booking" | "not_required" | "booked">(
-    emailVerified && initialEmailVerifiedBooking?.bookingStatus === "booked"
-      ? "booked"
-      : isFlight
-        ? "needs_booking"
-        : item.bookingStatus,
-  );
-  const [priceAmount, setPriceAmount] = useState(item.plannedPrice ? trimAmount(item.plannedPrice.amount) : "");
-  const [priceCurrency, setPriceCurrency] = useState(
-    item.plannedPrice?.currency ?? fallbackCurrency ?? defaultCurrency(recentCurrencies),
-  );
-  const [priceLabel, setPriceLabel] = useState<"estimate" | "quote">(
-    emailVerified && initialEmailVerifiedBooking?.priceLabel === "quote" ? "quote" : "estimate",
-  );
-  const [recordPaid, setRecordPaid] = useState(initialRecordPaid);
-  const [confirmationRef, setConfirmationRef] = useState(
-    emailVerified ? (initialEmailVerifiedBooking?.confirmationRef ?? "") : "",
+  const [form, setForm] = useState<FormState>(() =>
+    initForm(item, emailVerified, recentCurrencies, fallbackCurrency, initialEmailVerifiedBooking, initialRecordPaid),
   );
   const [links, setLinks] = useState(item.links);
-  const [notes, setNotes] = useState(item.notes ?? "");
-
-  // Flight-specific fields
-  const [airline, setAirline] = useState(isFlight ? (item.airline ?? "") : "");
-  const [flightNumber, setFlightNumber] = useState(isFlight ? (item.flightNumber ?? "") : "");
-  const [plannedDepartureDate, setPlannedDepartureDate] = useState(isFlight ? (item.plannedDepartureDate ?? "") : "");
-  const [depAirport, setDepAirport] = useState(isFlight ? (item.departure.airportCode ?? "") : "");
-  const [depDateTime, setDepDateTime] = useState(isFlight ? (item.departure.localDateTime ?? "") : "");
-  const [depZone, setDepZone] = useState(isFlight ? (item.departure.timeZone ?? "") : "");
-  const [arrAirport, setArrAirport] = useState(isFlight ? (item.arrival.airportCode ?? "") : "");
-  const [arrDateTime, setArrDateTime] = useState(isFlight ? (item.arrival.localDateTime ?? "") : "");
-  const [arrZone, setArrZone] = useState(isFlight ? (item.arrival.timeZone ?? "") : "");
-
   const [errors, setErrors] = useState<FieldError[]>([]);
 
   useEffect(() => {
     titleInputRef.current?.focus();
   }, []);
 
-  const err = (path: string) => errors.find((e) => e.path === path || e.path.startsWith(`${path}.`))?.message;
+  const setField = <K extends keyof FormState>(key: K, value: FormState[K]) =>
+    setForm((prev) => ({ ...prev, [key]: value }));
+  const err = (path: string) => fieldError(errors, path);
   const fieldId = (name: string) => `${idPrefix}-${name}`;
 
   function handleSubmit(e: React.FormEvent) {
@@ -126,58 +129,53 @@ export function ProposedItemEditor({
     if (busy) return;
     setErrors([]);
 
-    const trimmedPrice = priceAmount.trim();
-    const plannedPrice = trimmedPrice ? { amount: trimmedPrice, currency: priceCurrency } : null;
+    const trimmedPrice = form.priceAmount.trim();
+    const plannedPrice = trimmedPrice ? { amount: trimmedPrice, currency: form.priceCurrency } : null;
+    const clean = (s: string) => s.trim() || null;
 
     let candidate: unknown;
     if (isFlight) {
-      const cleanDt = (v: string) => {
-        const trimmed = v.trim();
-        return trimmed ? trimmed.slice(0, 16) : null;
-      };
+      const cleanDt = (v: string) => (v.trim() ? v.trim().slice(0, 16) : null);
+      const endpoint = (air: string, dt: string, zone: string) => ({
+        airportCode: air.trim() ? air.trim().toUpperCase() : null,
+        localDateTime: cleanDt(dt),
+        timeZone: clean(zone),
+      });
       candidate = {
         type: "flight",
-        title,
+        title: form.title,
         bookingStatus: "needs_booking",
-        plannedDepartureDate: plannedDepartureDate.trim() || null,
-        airline: airline.trim() || null,
-        flightNumber: flightNumber.trim() || null,
-        departure: {
-          airportCode: depAirport.trim() ? depAirport.trim().toUpperCase() : null,
-          localDateTime: cleanDt(depDateTime),
-          timeZone: depZone.trim() || null,
-        },
-        arrival: {
-          airportCode: arrAirport.trim() ? arrAirport.trim().toUpperCase() : null,
-          localDateTime: cleanDt(arrDateTime),
-          timeZone: arrZone.trim() || null,
-        },
-        location: location.trim() || null,
-        notes: notes.trim() || null,
+        plannedDepartureDate: clean(form.plannedDepartureDate),
+        airline: clean(form.airline),
+        flightNumber: clean(form.flightNumber),
+        departure: endpoint(form.depAirport, form.depDateTime, form.depZone),
+        arrival: endpoint(form.arrAirport, form.arrDateTime, form.arrZone),
+        location: clean(form.location),
+        notes: clean(form.notes),
         links,
         plannedPrice,
       };
     } else {
-      const trimmedDur = durationMinutes.trim();
-      let parsedDur: number | null = null;
+      const trimmedDur = form.durationMinutes.trim();
+      let durationMinutes: number | null = null;
       if (trimmedDur) {
         const num = Number(trimmedDur);
-        if (!Number.isInteger(num) || num < 1 || num > 20160) {
-          setErrors([{ path: "durationMinutes", code: "invalid", message: "Use whole minutes between 1 and 20160." }]);
-          return;
-        }
-        parsedDur = num;
+        if (!Number.isInteger(num) || num < 1 || num > 20160)
+          return setErrors([
+            { path: "durationMinutes", code: "invalid", message: "Use whole minutes between 1 and 20160." },
+          ]);
+        durationMinutes = num;
       }
       candidate = {
-        type: nonFlightType,
-        title,
-        bookingStatus: bookingStatus === "booked" ? "needs_booking" : bookingStatus,
-        localDate: localDate.trim() || null,
-        localTime: localTime.trim() || null,
+        type: form.nonFlightType,
+        title: form.title,
+        bookingStatus: form.bookingStatus === "booked" ? "needs_booking" : form.bookingStatus,
+        localDate: clean(form.localDate),
+        localTime: clean(form.localTime),
         timeZone: item.timeZone,
-        durationMinutes: parsedDur,
-        location: location.trim() || null,
-        notes: notes.trim() || null,
+        durationMinutes,
+        location: clean(form.location),
+        notes: clean(form.notes),
         links,
         plannedPrice,
       };
@@ -187,16 +185,13 @@ export function ProposedItemEditor({
     if (!parsed.success) {
       const fieldErrors = toFieldErrors(parsed.error);
       setErrors(fieldErrors);
-      const firstPath = fieldErrors[0]?.path;
-      if (firstPath) {
-        requestAnimationFrame(() => document.getElementById(fieldId(firstPath.replace(/\./g, "-")))?.focus());
-      }
+      if (fieldErrors[0]?.path) focusById(fieldId(fieldErrors[0].path.replace(/\./g, "-")));
       return;
     }
 
     if (
       emailVerified &&
-      bookingStatus === "booked" &&
+      form.bookingStatus === "booked" &&
       parsed.data.type === "flight" &&
       !flightReadyToBook(parsed.data)
     ) {
@@ -207,25 +202,48 @@ export function ProposedItemEditor({
           message: "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
         },
       ]);
-      requestAnimationFrame(() => document.getElementById(fieldId("bookingStatus"))?.focus());
-      return;
+      return focusById(fieldId("bookingStatus"));
     }
 
-    const trimmedRef = confirmationRef.trim();
+    const trimmedRef = form.confirmationRef.trim();
     const nextVerified: EmailVerifiedBooking | undefined = emailVerified
       ? {
-          ...(bookingStatus === "booked" && !isBookedLocked ? { bookingStatus: "booked" as const } : {}),
-          ...(parsed.data.plannedPrice ? { priceLabel } : {}),
+          ...(form.bookingStatus === "booked" && !isBookedLocked ? { bookingStatus: "booked" as const } : {}),
+          ...(parsed.data.plannedPrice ? { priceLabel: form.priceLabel } : {}),
           ...(trimmedRef ? { confirmationRef: trimmedRef } : {}),
         }
       : undefined;
 
-    const effectiveRecordPaid = Boolean(
-      emailVerified && canRecordPaid && priceLabel === "quote" && parsed.data.plannedPrice && recordPaid,
+    void onSubmit(
+      parsed.data,
+      nextVerified,
+      Boolean(
+        emailVerified && canRecordPaid && form.priceLabel === "quote" && parsed.data.plannedPrice && form.recordPaid,
+      ),
     );
-
-    void onSubmit(parsed.data, nextVerified, effectiveRecordPaid);
   }
+
+  const bookingField = (
+    <Field label="Booking" htmlFor={fieldId("bookingStatus")} error={err("bookingStatus")}>
+      {isBookedLocked ? (
+        <p className={styles.lockedNote}>Booked — change manually on the event.</p>
+      ) : (
+        <select
+          id={fieldId("bookingStatus")}
+          value={form.bookingStatus}
+          onChange={(e) => setField("bookingStatus", e.target.value as FormState["bookingStatus"])}
+        >
+          {!isFlight ? <option value="not_required">Not required</option> : null}
+          <option value="needs_booking">Needs booking</option>
+          {emailVerified ? (
+            <option value="booked">
+              {verifiedSource === "upload" ? "Booked (from booking)" : "Booked (from email)"}
+            </option>
+          ) : null}
+        </select>
+      )}
+    </Field>
+  );
 
   return (
     <form
@@ -258,20 +276,19 @@ export function ProposedItemEditor({
           <input
             ref={titleInputRef}
             id={fieldId("title")}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            value={form.title}
+            onChange={(e) => setField("title", e.target.value)}
             maxLength={200}
             aria-invalid={!!err("title") || undefined}
             aria-describedby={err("title") ? fieldId("title-err") : undefined}
           />
         </Field>
-
         {!isFlight && !lockType ? (
           <Field label="Type" htmlFor={fieldId("type")} error={err("type")} errorId={fieldId("type-err")}>
             <select
               id={fieldId("type")}
-              value={nonFlightType}
-              onChange={(e) => setNonFlightType(e.target.value as NonFlightType)}
+              value={form.nonFlightType}
+              onChange={(e) => setField("nonFlightType", e.target.value as NonFlightType)}
             >
               {NON_FLIGHT_TYPES.map((t) => (
                 <option key={t} value={t}>
@@ -286,24 +303,23 @@ export function ProposedItemEditor({
       {isFlight ? (
         <>
           <div className={styles.gridThree}>
-            <Field label="Airline" htmlFor={fieldId("airline")} error={err("airline")}>
-              <input
-                id={fieldId("airline")}
-                value={airline}
-                onChange={(e) => setAirline(e.target.value)}
-                maxLength={120}
-                placeholder="JAL"
-              />
-            </Field>
-            <Field label="Flight number" htmlFor={fieldId("flightNumber")} error={err("flightNumber")}>
-              <input
-                id={fieldId("flightNumber")}
-                value={flightNumber}
-                onChange={(e) => setFlightNumber(e.target.value)}
-                maxLength={24}
-                placeholder="JL1"
-              />
-            </Field>
+            {(
+              [
+                ["airline", "Airline", "text", 120, "JAL"],
+                ["flightNumber", "Flight number", "text", 24, "JL1"],
+              ] as const
+            ).map(([k, lbl, type, max, ph]) => (
+              <Field key={k} label={lbl} htmlFor={fieldId(k)} error={err(k)}>
+                <input
+                  id={fieldId(k)}
+                  type={type}
+                  value={form[k]}
+                  onChange={(e) => setField(k, e.target.value)}
+                  maxLength={max}
+                  placeholder={ph}
+                />
+              </Field>
+            ))}
             <Field
               label="Planned date"
               htmlFor={fieldId("plannedDepartureDate")}
@@ -313,187 +329,106 @@ export function ProposedItemEditor({
               <input
                 id={fieldId("plannedDepartureDate")}
                 type="date"
-                value={plannedDepartureDate}
-                onChange={(e) => {
-                  setPlannedDepartureDate(e.target.value);
-                  if (e.target.value) setDepDateTime("");
-                }}
+                value={form.plannedDepartureDate}
+                onChange={(e) =>
+                  setForm((p) => ({
+                    ...p,
+                    plannedDepartureDate: e.target.value,
+                    depDateTime: e.target.value ? "" : p.depDateTime,
+                  }))
+                }
               />
             </Field>
           </div>
 
-          <div className={styles.endpointGroup}>
-            <p className={cx("mono", styles.endpointHeading)}>Departure</p>
-            <div className={styles.grid}>
-              <Field
-                label="Airport code"
-                htmlFor={fieldId("departure-airportCode")}
-                error={err("departure.airportCode")}
-              >
-                <input
-                  id={fieldId("departure-airportCode")}
-                  value={depAirport}
-                  onChange={(e) => setDepAirport(e.target.value.toUpperCase())}
-                  maxLength={4}
-                  placeholder="SFO"
-                />
-              </Field>
-              <Field
-                label="Local date & time"
-                htmlFor={fieldId("departure-localDateTime")}
-                error={err("departure.localDateTime")}
-              >
-                <input
-                  id={fieldId("departure-localDateTime")}
-                  type="datetime-local"
-                  value={depDateTime}
-                  onChange={(e) => {
-                    setDepDateTime(e.target.value);
-                    if (e.target.value) setPlannedDepartureDate("");
-                  }}
-                />
-              </Field>
-            </div>
-            <TimeZoneSelect
-              id={fieldId("departure-timeZone")}
-              label="Departure time zone"
-              empty="No time zone"
-              value={depZone}
-              onChange={setDepZone}
-              place={null}
-              currentZone={depZone || null}
-              fromPlace={false}
-              error={err("departure.timeZone")}
-            />
-          </div>
-
-          <div className={styles.endpointGroup}>
-            <p className={cx("mono", styles.endpointHeading)}>Arrival</p>
-            <div className={styles.grid}>
-              <Field label="Airport code" htmlFor={fieldId("arrival-airportCode")} error={err("arrival.airportCode")}>
-                <input
-                  id={fieldId("arrival-airportCode")}
-                  value={arrAirport}
-                  onChange={(e) => setArrAirport(e.target.value.toUpperCase())}
-                  maxLength={4}
-                  placeholder="KIX"
-                />
-              </Field>
-              <Field
-                label="Local date & time"
-                htmlFor={fieldId("arrival-localDateTime")}
-                error={err("arrival.localDateTime")}
-              >
-                <input
-                  id={fieldId("arrival-localDateTime")}
-                  type="datetime-local"
-                  value={arrDateTime}
-                  onChange={(e) => setArrDateTime(e.target.value)}
-                />
-              </Field>
-            </div>
-            <TimeZoneSelect
-              id={fieldId("arrival-timeZone")}
-              label="Arrival time zone"
-              empty="No time zone"
-              value={arrZone}
-              onChange={setArrZone}
-              place={null}
-              currentZone={arrZone || null}
-              fromPlace={false}
-              error={err("arrival.timeZone")}
-            />
-          </div>
-
-          {emailVerified ? (
-            <Field label="Booking" htmlFor={fieldId("bookingStatus")} error={err("bookingStatus")}>
-              {isBookedLocked ? (
-                <p className={styles.lockedNote}>Booked — change manually on the event.</p>
-              ) : (
-                <select
-                  id={fieldId("bookingStatus")}
-                  value={bookingStatus}
-                  onChange={(e) => setBookingStatus(e.target.value as "needs_booking" | "booked")}
+          {(
+            [
+              ["departure", "Departure", "SFO", "depAirport", "depDateTime", "depZone"],
+              ["arrival", "Arrival", "KIX", "arrAirport", "arrDateTime", "arrZone"],
+            ] as const
+          ).map(([kind, heading, placeholder, airKey, dtKey, zoneKey]) => (
+            <div key={kind} className={styles.endpointGroup}>
+              <p className={cx("mono", styles.endpointHeading)}>{heading}</p>
+              <div className={styles.grid}>
+                <Field label="Airport code" htmlFor={fieldId(`${kind}-airportCode`)} error={err(`${kind}.airportCode`)}>
+                  <input
+                    id={fieldId(`${kind}-airportCode`)}
+                    value={form[airKey]}
+                    onChange={(e) => setField(airKey, e.target.value.toUpperCase())}
+                    maxLength={4}
+                    placeholder={placeholder}
+                  />
+                </Field>
+                <Field
+                  label="Local date & time"
+                  htmlFor={fieldId(`${kind}-localDateTime`)}
+                  error={err(`${kind}.localDateTime`)}
                 >
-                  <option value="needs_booking">Needs booking</option>
-                  <option value="booked">
-                    {verifiedSource === "upload" ? "Booked (from booking)" : "Booked (from email)"}
-                  </option>
-                </select>
-              )}
-            </Field>
-          ) : null}
+                  <input
+                    id={fieldId(`${kind}-localDateTime`)}
+                    type="datetime-local"
+                    value={form[dtKey]}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        [dtKey]: e.target.value,
+                        ...(kind === "departure" && e.target.value ? { plannedDepartureDate: "" } : {}),
+                      }))
+                    }
+                  />
+                </Field>
+              </div>
+              <TimeZoneSelect
+                id={fieldId(`${kind}-timeZone`)}
+                label={`${heading} time zone`}
+                empty="No time zone"
+                value={form[zoneKey]}
+                onChange={(val) => setField(zoneKey, val)}
+                place={null}
+                currentZone={form[zoneKey] || null}
+                fromPlace={false}
+                error={err(`${kind}.timeZone`)}
+              />
+            </div>
+          ))}
+          {emailVerified ? bookingField : null}
         </>
       ) : (
         <>
           <div className={styles.gridThree}>
-            <Field label="Date" htmlFor={fieldId("localDate")} error={err("localDate")} errorId={fieldId("date-err")}>
-              <input
-                id={fieldId("localDate")}
-                type="date"
-                value={localDate}
-                onChange={(e) => setLocalDate(e.target.value)}
-                aria-invalid={!!err("localDate") || undefined}
-              />
-            </Field>
-            <Field label="Time" htmlFor={fieldId("localTime")} error={err("localTime")} errorId={fieldId("time-err")}>
-              <input
-                id={fieldId("localTime")}
-                type="time"
-                value={localTime}
-                onChange={(e) => setLocalTime(e.target.value)}
-                aria-invalid={!!err("localTime") || undefined}
-              />
-            </Field>
-            <Field
-              label="Duration (min)"
-              htmlFor={fieldId("durationMinutes")}
-              error={err("durationMinutes")}
-              errorId={fieldId("dur-err")}
-            >
-              <input
-                id={fieldId("durationMinutes")}
-                type="number"
-                min={1}
-                max={20160}
-                step={5}
-                value={durationMinutes}
-                onChange={(e) => setDurationMinutes(e.target.value)}
-                placeholder="90"
-                aria-invalid={!!err("durationMinutes") || undefined}
-              />
-            </Field>
+            {(
+              [
+                ["localDate", "Date", "date", "date-err", undefined],
+                ["localTime", "Time", "time", "time-err", undefined],
+                ["durationMinutes", "Duration (min)", "number", "dur-err", "90"],
+              ] as const
+            ).map(([k, lbl, type, eid, ph]) => (
+              <Field key={k} label={lbl} htmlFor={fieldId(k)} error={err(k)} errorId={fieldId(eid)}>
+                <input
+                  id={fieldId(k)}
+                  type={type}
+                  min={type === "number" ? 1 : undefined}
+                  max={type === "number" ? 20160 : undefined}
+                  step={type === "number" ? 5 : undefined}
+                  value={form[k]}
+                  onChange={(e) => setField(k, e.target.value)}
+                  placeholder={ph}
+                  aria-invalid={!!err(k) || undefined}
+                />
+              </Field>
+            ))}
           </div>
-
           <div className={styles.grid}>
             <Field label="Place" htmlFor={fieldId("location")} error={err("location")}>
               <input
                 id={fieldId("location")}
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
+                value={form.location}
+                onChange={(e) => setField("location", e.target.value)}
                 maxLength={500}
                 placeholder="Neighborhood or address"
               />
             </Field>
-            <Field label="Booking" htmlFor={fieldId("bookingStatus")} error={err("bookingStatus")}>
-              {isBookedLocked ? (
-                <p className={styles.lockedNote}>Booked — change manually on the event.</p>
-              ) : (
-                <select
-                  id={fieldId("bookingStatus")}
-                  value={bookingStatus}
-                  onChange={(e) => setBookingStatus(e.target.value as "needs_booking" | "not_required" | "booked")}
-                >
-                  <option value="not_required">Not required</option>
-                  <option value="needs_booking">Needs booking</option>
-                  {emailVerified ? (
-                    <option value="booked">
-                      {verifiedSource === "upload" ? "Booked (from booking)" : "Booked (from email)"}
-                    </option>
-                  ) : null}
-                </select>
-              )}
-            </Field>
+            {bookingField}
           </div>
         </>
       )}
@@ -508,10 +443,10 @@ export function ProposedItemEditor({
           <MoneyInput
             amountId={fieldId("plannedPrice")}
             currencyId={fieldId("plannedPriceCurrency")}
-            amount={priceAmount}
-            currency={priceCurrency}
-            onAmount={setPriceAmount}
-            onCurrency={setPriceCurrency}
+            amount={form.priceAmount}
+            currency={form.priceCurrency}
+            onAmount={(val) => setField("priceAmount", val)}
+            onCurrency={(val) => setField("priceCurrency", val)}
             recent={recentCurrencies}
             currencyLabel={emailVerified ? "Planned price currency" : "Estimated price currency"}
             placeholder="0"
@@ -523,9 +458,9 @@ export function ProposedItemEditor({
           <Field label="Price type" htmlFor={fieldId("priceLabel")}>
             <select
               id={fieldId("priceLabel")}
-              value={priceLabel}
-              disabled={!priceAmount.trim()}
-              onChange={(e) => setPriceLabel(e.target.value as "estimate" | "quote")}
+              value={form.priceLabel}
+              disabled={!form.priceAmount.trim()}
+              onChange={(e) => setField("priceLabel", e.target.value as "estimate" | "quote")}
             >
               <option value="quote">Confirmed quote</option>
               <option value="estimate">Unverified estimate</option>
@@ -534,19 +469,19 @@ export function ProposedItemEditor({
         ) : null}
       </div>
 
-      {emailVerified && canRecordPaid && priceLabel === "quote" && priceAmount.trim().length > 0 ? (
+      {emailVerified && canRecordPaid && form.priceLabel === "quote" && form.priceAmount.trim().length > 0 ? (
         <label className={styles.recordPaidRow}>
           <input
             type="checkbox"
-            checked={recordPaid}
+            checked={form.recordPaid}
             disabled={busy}
-            onChange={(e) => setRecordPaid(e.target.checked)}
+            onChange={(e) => setField("recordPaid", e.target.checked)}
             data-editor-record-paid
           />
           <span>
             Also record{" "}
-            {/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(trimAmount(priceAmount))
-              ? formatMoney(trimAmount(priceAmount), priceCurrency)
+            {/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(trimAmount(form.priceAmount))
+              ? formatMoney(trimAmount(form.priceAmount), form.priceCurrency)
               : "quote"}{" "}
             as paid
           </span>
@@ -562,8 +497,8 @@ export function ProposedItemEditor({
           <input
             id={fieldId("confirmationRef")}
             className={styles.codeInput}
-            value={confirmationRef}
-            onChange={(e) => setConfirmationRef(e.target.value)}
+            value={form.confirmationRef}
+            onChange={(e) => setField("confirmationRef", e.target.value)}
             maxLength={80}
             placeholder="Optional booking code"
           />
@@ -602,8 +537,8 @@ export function ProposedItemEditor({
           className={styles.notes}
           rows={2}
           maxLength={5000}
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
+          value={form.notes}
+          onChange={(e) => setField("notes", e.target.value)}
           placeholder="Optional details or reminders"
         />
       </Field>

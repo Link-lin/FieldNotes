@@ -14,88 +14,28 @@ import { proposedItemTime, type ProposedAddition, type ProposedDelete, type Prop
 import { EventRow } from "./EventRow/EventRow";
 import styles from "./Timeline.module.css";
 
-type Props = {
-  items: PlanItemDTO[];
-  /** Stop numbers by item id; rows without one get a plain bullet. */
-  numbers: Map<string, { n: number; need: boolean }> | null;
-  canEdit: boolean;
-  tripZone: string;
-  tripDates?: string[];
-  menuFor: string | null;
-  onMenu: (id: string | null) => void;
-  onOpen: (item: PlanItemDTO) => void;
-  onEdit: (item: PlanItemDTO) => void;
-  onReview: (item: PlanItemDTO) => void;
-  onDuplicate: (item: PlanItemDTO) => void;
-  onDelete: (item: PlanItemDTO) => void;
-  onShiftTime?: (item: PlanItemDTO, deltaMinutes: number) => void;
-  onMoveToDay?: (item: PlanItemDTO, targetDate: string | null) => void;
-  onAskAi?: (item: PlanItemDTO) => void;
-  /** IDEA-3: open daytime windows + optional quick-promote from saved Ideas. */
-  freeWindows?: DayFreeWindow[];
-  freeWindowDate?: string;
-  ideas?: TripIdeaDTO[];
-  onPromoteIdeaAt?: (idea: TripIdeaDTO, date: string, time: string) => Promise<string | null>;
-  /** Currently open event id (highlighted on the timeline while docked). */
-  activeEventId?: string | null;
-  /** Pending AI additions belonging to this timeline group (rendered in chronological order when timed). */
-  proposedAdditions?: ProposedAddition[];
-  editsByItemId?: ReadonlyMap<string, ProposedEdit>;
-  deletesByItemId?: ReadonlyMap<string, ProposedDelete>;
-  proposalBusy?: boolean;
-  isSharedTrip?: boolean;
-  recentCurrencies?: string[];
-  defaultCurrency?: string;
-  onApplyProposalOp?: (
-    proposalId: string,
-    opId: string,
-    override?: ApplyProposalOverride,
-  ) => Promise<string | null> | void;
-  onDismissProposalOp?: (proposalId: string, opId: string) => void;
-};
-
 type TimelineEntry = { kind: "live"; item: PlanItemDTO } | { kind: "proposed"; addition: ProposedAddition };
 
-function liveTimeKey(item: PlanItemDTO): string | null {
-  if (item.flightDetails) {
-    return item.flightDetails.departure.localDateTime ? item.flightDetails.departure.localDateTime.slice(11, 16) : null;
-  }
-  return item.localTime;
-}
+const liveTimeKey = (item: PlanItemDTO) =>
+  item.flightDetails ? (item.flightDetails.departure.localDateTime?.slice(11, 16) ?? null) : item.localTime;
 
-/** Interleaves live items and proposed additions by HH:MM clock time while preserving each list's relative order. */
 function mergeTimelineEntries(items: PlanItemDTO[], proposedAdditions: ProposedAddition[]): TimelineEntry[] {
   if (proposedAdditions.length === 0) return items.map((item) => ({ kind: "live", item }));
   if (items.length === 0) return proposedAdditions.map((addition) => ({ kind: "proposed", addition }));
-
   const out: TimelineEntry[] = [];
-  let i = 0;
-  let j = 0;
+  let [i, j] = [0, 0];
   while (i < items.length && j < proposedAdditions.length) {
-    const liveItem = items[i]!;
-    const proposed = proposedAdditions[j]!;
-    const liveClock = liveTimeKey(liveItem);
-    const propClock = proposedItemTime(proposed.op.item);
-    if (liveClock && propClock && propClock < liveClock) {
-      out.push({ kind: "proposed", addition: proposed });
-      j += 1;
-    } else {
-      out.push({ kind: "live", item: liveItem });
-      i += 1;
-    }
+    const [liveClock, propClock] = [liveTimeKey(items[i]!), proposedItemTime(proposedAdditions[j]!.op.item)];
+    if (liveClock && propClock && propClock < liveClock)
+      out.push({ kind: "proposed", addition: proposedAdditions[j++]! });
+    else out.push({ kind: "live", item: items[i++]! });
   }
-  while (i < items.length) {
-    out.push({ kind: "live", item: items[i]! });
-    i += 1;
-  }
-  while (j < proposedAdditions.length) {
-    out.push({ kind: "proposed", addition: proposedAdditions[j]! });
-    j += 1;
-  }
+  while (i < items.length) out.push({ kind: "live", item: items[i++]! });
+  while (j < proposedAdditions.length) out.push({ kind: "proposed", addition: proposedAdditions[j++]! });
   return out;
 }
 
-/** A vertical line of events in time order, with in-place AI proposed additions and overlays (CHAT-4). */
+/** Vertical line of events in time order with in-place AI proposed additions and overlays (CHAT-4). */
 export function Timeline({
   items,
   numbers,
@@ -126,13 +66,47 @@ export function Timeline({
   defaultCurrency,
   onApplyProposalOp,
   onDismissProposalOp,
-}: Props) {
+}: {
+  items: PlanItemDTO[];
+  numbers: Map<string, { n: number; need: boolean }> | null;
+  canEdit: boolean;
+  tripZone: string;
+  tripDates?: string[];
+  menuFor: string | null;
+  onMenu: (id: string | null) => void;
+  onOpen: (item: PlanItemDTO) => void;
+  onEdit: (item: PlanItemDTO) => void;
+  onReview: (item: PlanItemDTO) => void;
+  onDuplicate: (item: PlanItemDTO) => void;
+  onDelete: (item: PlanItemDTO) => void;
+  onShiftTime?: (item: PlanItemDTO, deltaMinutes: number) => void;
+  onMoveToDay?: (item: PlanItemDTO, targetDate: string | null) => void;
+  onAskAi?: (item: PlanItemDTO) => void;
+  freeWindows?: DayFreeWindow[];
+  freeWindowDate?: string;
+  ideas?: TripIdeaDTO[];
+  onPromoteIdeaAt?: (idea: TripIdeaDTO, date: string, time: string) => Promise<string | null>;
+  activeEventId?: string | null;
+  proposedAdditions?: ProposedAddition[];
+  editsByItemId?: ReadonlyMap<string, ProposedEdit>;
+  deletesByItemId?: ReadonlyMap<string, ProposedDelete>;
+  proposalBusy?: boolean;
+  isSharedTrip?: boolean;
+  recentCurrencies?: string[];
+  defaultCurrency?: string;
+  onApplyProposalOp?: (
+    proposalId: string,
+    opId: string,
+    override?: ApplyProposalOverride,
+  ) => Promise<string | null> | void;
+  onDismissProposalOp?: (proposalId: string, opId: string) => void;
+}) {
   const [openWindowKey, setOpenWindowKey] = useState<string | null>(null);
   const [promoteBusyId, setPromoteBusyId] = useState<string | null>(null);
   const [promoteError, setPromoteError] = useState<string | null>(null);
 
-  const showProposedAdditions = canEdit && Boolean(onApplyProposalOp && onDismissProposalOp);
-  const entries = mergeTimelineEntries(items, showProposedAdditions ? proposedAdditions : []);
+  const showProposed = canEdit && Boolean(onApplyProposalOp && onDismissProposalOp);
+  const entries = mergeTimelineEntries(items, showProposed ? proposedAdditions : []);
   if (entries.length === 0) return null;
 
   const windowByAfterId = new Map(freeWindows.map((w) => [w.afterItemId, w]));
@@ -143,10 +117,7 @@ export function Timeline({
     setPromoteBusyId(idea.id);
     const err = await onPromoteIdeaAt(idea, freeWindowDate, win.startLocalTime);
     setPromoteBusyId(null);
-    if (err) {
-      setPromoteError(err);
-      return;
-    }
+    if (err) return setPromoteError(err);
     setOpenWindowKey(null);
   }
 

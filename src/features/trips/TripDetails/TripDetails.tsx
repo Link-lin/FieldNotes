@@ -12,6 +12,7 @@ import { defaultCurrency } from "@/components/ui/CurrencyOptions/CurrencyOptions
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { formatMoney } from "@/shared/money";
 import { PanelEdits, useInlineField, usePanelEdits } from "@/lib/use-inline-field";
+import { focusSoon } from "@/lib/dom";
 import { CoverSection } from "./CoverSection/CoverSection";
 import { DatesSection } from "./DatesSection/DatesSection";
 import { DeleteTripDialog } from "./DeleteTripDialog/DeleteTripDialog";
@@ -24,33 +25,8 @@ import { saveTripFields, tripFailure } from "../trip-edit";
 import styles from "./TripDetails.module.css";
 
 type Trip = TripDetailDTO["trip"];
-type Props = {
-  /** The trip, or null for a new one (New trip). */
-  trip: Trip | null;
-  /** The dated events' days, to count those a new date range leaves out (DASH-6). */
-  itemDates?: string[];
-  recentCurrencies: string[];
-  fallbackCenter?: LatLon | null;
-  vectorTileUrl?: string;
-  vectorGlyphsUrl?: string;
-  open: boolean;
-  /** Opens with the budget or the globe point ready to change. */
-  focus?: "details" | "budget" | "globe";
-  triggerSelector?: string | null;
-  guardRef?: React.RefObject<(() => boolean) | null>;
-  onClose: () => void;
-  /** A new trip was created; without it, its page opens. */
-  onCreated?: (tripId: string) => void;
-  onExited: () => void;
-};
 
-/**
- * DASH-3, DASH-6, ATLAS-4, DASH-8: the trip's details in a side panel, shown and edited in one layout. The owner changes
- * each value where it is: the name, destination and budget save on their own; Dates, Time zone (after showing what it
- * does) and Globe point open in place with their own Save; a cover saves as soon as it is chosen. Delete trip sits at
- * the foot and asks for the trip's name. A new trip uses the same layout with every section open and one Create trip
- * button.
- */
+/** DASH-3, DASH-6, ATLAS-4, DASH-8: trip details side panel (or New trip form). */
 export function TripDetails({
   trip,
   itemDates = [],
@@ -65,14 +41,26 @@ export function TripDetails({
   onClose,
   onCreated,
   onExited,
-}: Props) {
+}: {
+  trip: Trip | null;
+  itemDates?: string[];
+  recentCurrencies: string[];
+  fallbackCenter?: LatLon | null;
+  vectorTileUrl?: string;
+  vectorGlyphsUrl?: string;
+  open: boolean;
+  focus?: "details" | "budget" | "globe";
+  triggerSelector?: string | null;
+  guardRef?: React.RefObject<(() => boolean) | null>;
+  onClose: () => void;
+  onCreated?: (tripId: string) => void;
+  onExited: () => void;
+}) {
   const ref = useRef<HTMLElement>(null);
   const formId = useId();
   const titleId = useId();
-  // The values and sections edited here (the name included): their saves in flight and unsaved changes.
   const edits = usePanelEdits();
   const leaving = useRef(false);
-  // Read when a close is asked for, which can come before a re-render: a ref, not state.
   const newDirty = useRef(false);
   const [busy, setBusy] = useState(false);
   const [discard, setDiscard] = useState<(() => void) | null>(null);
@@ -83,8 +71,7 @@ export function TripDetails({
   useEffect(() => {
     if (discard) ref.current?.querySelector<HTMLElement>("[data-discard-keep]")?.focus();
   }, [discard]);
-  // Browser Back closes the panel at once when nothing is saving or unsaved; otherwise it goes the way the close button
-  // does (TRIP-1).
+
   useEffect(() => {
     if (!guardRef) return;
     guardRef.current = () => {
@@ -97,14 +84,9 @@ export function TripDetails({
     };
   });
 
-  // Saves in flight finish before closing, so one about to land is never offered for discarding; anything still
-  // unsaved is asked about.
   async function requestClose() {
     if (busy || leaving.current) return;
-    if (discard) {
-      setDiscard(null);
-      return;
-    }
+    if (discard) return setDiscard(null);
     leaving.current = true;
     if (edits.busy()) {
       setWaiting(true);
@@ -115,18 +97,6 @@ export function TripDetails({
     if (isDirty()) setDiscard(() => onClose);
     else onClose();
   }
-
-  const restoreEditorFocus = () => {
-    requestAnimationFrame(() => {
-      const root = ref.current;
-      if (!root) return;
-      const target =
-        root.querySelector<HTMLElement>(
-          'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])',
-        ) ?? root.querySelector<HTMLElement>("[data-panel-close]");
-      target?.focus();
-    });
-  };
 
   const notice = waiting ? (
     <p className={styles.waiting} role="status">
@@ -141,7 +111,12 @@ export function TripDetails({
             variant="quiet"
             onClick={() => {
               setDiscard(null);
-              restoreEditorFocus();
+              focusSoon(
+                () =>
+                  ref.current?.querySelector<HTMLElement>(
+                    'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])',
+                  ) ?? ref.current?.querySelector<HTMLElement>("[data-panel-close]"),
+              );
             }}
           >
             Keep editing
@@ -202,6 +177,7 @@ export function TripDetails({
     );
   }
 
+  const focusSelector = focus === "budget" ? "#td-budget" : focus === "globe" ? "#td-place" : null;
   return (
     <PanelEdits.Provider value={edits}>
       <SidePanel
@@ -211,13 +187,7 @@ export function TripDetails({
         labelledBy={titleId}
         closeLabel="Close trip details"
         triggerSelector={triggerSelector}
-        initialFocus={
-          focus === "budget"
-            ? () => ref.current?.querySelector<HTMLElement>("#td-budget") ?? null
-            : focus === "globe"
-              ? () => ref.current?.querySelector<HTMLElement>("#td-place") ?? null
-              : undefined
-        }
+        initialFocus={focusSelector ? () => ref.current?.querySelector<HTMLElement>(focusSelector) ?? null : undefined}
         panelRef={ref}
         bar={<span className={styles.barTitle}>Trip details</span>}
         notices={notice}
@@ -234,10 +204,8 @@ export function TripDetails({
           />
           <DestinationField trip={trip} />
         </header>
-
         <DatesSection tripId={trip.id} dates={trip} dayCount={trip.dayCount} itemDates={itemDates} />
         <ZoneSection tripId={trip.id} zone={trip.timeZone} version={trip.version} />
-
         <SectionFrame title="Budget">
           <BudgetField trip={trip} recentCurrencies={recentCurrencies} startOpen={focus === "budget"} />
           <p className="note">
@@ -245,7 +213,6 @@ export function TripDetails({
             Planned costs.
           </p>
         </SectionFrame>
-
         <GlobePoint
           tripId={trip.id}
           point={trip.atlasLocation}
@@ -256,7 +223,6 @@ export function TripDetails({
           vectorGlyphsUrl={vectorGlyphsUrl}
         />
         <CoverSection trip={trip} />
-
         <section className={styles.danger} aria-labelledby={`${titleId}-danger`}>
           <h3 id={`${titleId}-danger`}>Delete this trip</h3>
           <p className="note">
@@ -268,14 +234,12 @@ export function TripDetails({
             </Button>
           </div>
         </section>
-
         {deleting ? <DeleteTripDialog trip={trip} onCancel={() => setDeleting(false)} /> : null}
       </SidePanel>
     </PanelEdits.Provider>
   );
 }
 
-/** The main destination, edited in place; a new one moves a globe point matched from the place list, never one set by hand. */
 function DestinationField({ trip }: { trip: Trip }) {
   const router = useRouter();
   const field = useInlineField({
@@ -329,7 +293,6 @@ function DestinationField({ trip }: { trip: Trip }) {
   );
 }
 
-/** The optional budget (BUDGET-2), edited in place; an empty amount removes it. */
 function BudgetField({
   trip,
   recentCurrencies,
