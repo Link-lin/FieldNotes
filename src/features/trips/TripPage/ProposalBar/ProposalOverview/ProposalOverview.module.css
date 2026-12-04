@@ -71,8 +71,14 @@
   color: var(--caution-ink);
 }
 .chips {
+  display: grid;
+  gap: var(--space-1);
+}
+.itemRow {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-1) var(--space-2);
 }
 .chip, .chipStatic {
@@ -81,6 +87,7 @@
   gap: var(--space-2);
   min-height: 2rem;
   max-width: 100%;
+  flex: 1 1 18ch;
   padding: var(--space-1) var(--space-2);
   border: var(--stroke) solid var(--control-border);
   border-radius: var(--radius-pill);
@@ -88,6 +95,27 @@
   color: var(--ink);
   font-size: var(--text-sm);
   text-align: left;
+}
+.editedBadge {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  border: var(--stroke) solid var(--caution-ink);
+  background: var(--caution-soft);
+  color: var(--caution-ink);
+  font-size: max(var(--text-2xs), var(--label-min));
+  font-weight: var(--label-weight-strong);
+  flex: none;
+}
+.itemActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.itemActionBtn {
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: var(--text-xs);
 }
 .chip {
   transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
@@ -115,4 +143,10 @@
   .groupActions { width: 100%; }
   .groupActions > button { flex: 1 1 auto; }
 }
-@media (pointer: coarse) { .chip, .groupActions > button { min-height: 44px; } }
+@media (pointer: coarse) {
+  .chip,
+  .groupActions > button,
+  .itemActionBtn {
+    min-height: 44px;
+  }
+}

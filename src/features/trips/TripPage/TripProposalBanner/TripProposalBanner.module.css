@@ -25,17 +25,24 @@
   align-items: center;
   gap: var(--space-2);
 }
-.pill {
+.pill, .editedPill {
   display: inline-flex;
   align-items: center;
   padding: 2px 9px;
-  border: var(--stroke) solid var(--accent-ink);
   border-radius: var(--radius-pill);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
   font-size: max(var(--text-2xs), var(--label-min));
   font-weight: var(--label-weight-strong);
   letter-spacing: var(--track-tag);
+}
+.pill {
+  border: var(--stroke) solid var(--accent-ink);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.editedPill {
+  border: var(--stroke) solid var(--caution-ink);
+  background: var(--caution-soft);
+  color: var(--caution-ink);
 }
 .heading {
   font-size: var(--text-md);

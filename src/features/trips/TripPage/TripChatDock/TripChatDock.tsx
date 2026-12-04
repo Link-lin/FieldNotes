@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import type { ActiveAiRunDTO, DirectChangeReceipt, TripChatMessageDTO, TripProposalDTO } from "@/shared/ai-chat";
+import type {
+  ActiveAiRunDTO,
+  AiUiContext,
+  DirectChangeReceipt,
+  ProposalSummaryDTO,
+  TripChatMessageDTO,
+  TripProposalDTO,
+} from "@/shared/ai-chat";
 import type { GmailConnectionState } from "@/shared/dto";
 import { AiChatPanel, type AiAutoPrompt, type AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { useMediaQuery, useViewportWidth } from "@/lib/client-value";
@@ -58,7 +65,11 @@ export type TripChatDockProps = {
   gmailStatus?: GmailConnectionState;
   onGmailExpired?: () => void;
   hasItems: boolean;
+  hasChecklist?: boolean;
+  hasIdeas?: boolean;
   pendingProposalCount: number;
+  proposalSummaries?: Record<string, ProposalSummaryDTO>;
+  uiContext?: AiUiContext;
   loading?: boolean;
   activeRun?: ActiveAiRunDTO | null;
   onActiveRunChange?: (run: ActiveAiRunDTO | null) => void;
@@ -73,10 +84,12 @@ export type TripChatDockProps = {
   onDockWidthPreview?: (width: number | null) => void;
   onDirectChange: (receipt: DirectChangeReceipt) => void;
   onProposal: (proposal: TripProposalDTO) => void;
+  onProposalUpdated?: (proposal: TripProposalDTO) => void;
+  onSelectReceipt?: (itemId: string) => void;
   onUndoDirectChange: (receipt: DirectChangeReceipt) => Promise<boolean>;
   onCleared: () => void;
   onClose: () => void;
-  onJumpToPlan: (closeChat?: boolean) => void;
+  onJumpToPlan: (closeChat?: boolean, proposalId?: string) => void;
 };
 
 /** CHAT-2: Expandable AI Planner shell on `/trips/[tripId]` (docked pane on desktop, modal sheet on <= 1060px). */
@@ -170,9 +183,9 @@ export function TripChatDock(props: TripChatDockProps) {
         initialMessages={messages}
         showJumpStrip={isSheet}
         onClose={isSheet ? close : onClose}
-        onJumpToPlan={() => {
+        onJumpToPlan={(proposalId) => {
           if (isSheet) skipRestoreFocusRef.current = true;
-          onJumpToPlan(isSheet);
+          onJumpToPlan(isSheet, proposalId);
         }}
       />
     </div>

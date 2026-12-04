@@ -32,6 +32,8 @@ export function ProposalBar({
   summaries,
   busy,
   conflicts,
+  stagedOpIds,
+  blockedOpIds,
   ownerOnlyCount = 0,
   isSharedTrip = false,
   hasEmailEvidence = false,
@@ -40,6 +42,8 @@ export function ProposalBar({
   onStepPrev,
   onStepNext,
   onJumpToTarget,
+  onApplyItem,
+  onDismissItem,
   onApplyGroup,
   onDismissGroup,
   onApplyAll,
@@ -52,6 +56,8 @@ export function ProposalBar({
   summaries: string[];
   busy: boolean;
   conflicts: ApplyProposalConflict[];
+  stagedOpIds?: ReadonlySet<string>;
+  blockedOpIds?: ReadonlySet<string>;
   ownerOnlyCount?: number;
   isSharedTrip?: boolean;
   hasEmailEvidence?: boolean;
@@ -60,6 +66,8 @@ export function ProposalBar({
   onStepPrev?: () => void;
   onStepNext?: () => void;
   onJumpToTarget?: (item: ProposalOverviewItem) => void;
+  onApplyItem?: (item: ProposalOverviewItem) => void;
+  onDismissItem?: (item: ProposalOverviewItem) => void;
   onApplyGroup?: (group: ProposalOverviewGroup) => void;
   onDismissGroup?: (group: ProposalOverviewGroup) => void;
   onApplyAll: () => void;
@@ -167,10 +175,14 @@ export function ProposalBar({
           id={overviewId}
           groups={overviewGroups}
           busy={busy}
+          stagedOpIds={stagedOpIds}
+          blockedOpIds={blockedOpIds}
           onJump={(item) => {
             setOverviewOpen(false);
             onJumpToTarget(item);
           }}
+          onApplyItem={onApplyItem}
+          onDismissItem={onDismissItem}
           onApplyGroup={onApplyGroup}
           onDismissGroup={onDismissGroup}
         />

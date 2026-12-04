@@ -1,9 +1,20 @@
 import "server-only";
 import type { TripRow } from "@/server/core/db/schema";
 import { ITEM_CAP } from "@/server/modules/items/items.service";
-import type { AiProposedItem, DraftTripState, ProposalOp, TripProposalDTO } from "@/shared/ai-chat";
-import type { ChecklistItemDTO, GmailConnectionState, PlanItemDTO, TripDayNoteDTO, TripIdeaDTO } from "@/shared/dto";
+import type { AiProposedItem, AiUiContext, DraftTripState, ProposalOp, TripProposalDTO } from "@/shared/ai-chat";
+import type {
+  ChecklistItemDTO,
+  GmailConnectionState,
+  PaidTotalDTO,
+  PlannedTotalDTO,
+  PlanItemDTO,
+  TripDayNoteDTO,
+  TripExchangeRateDTO,
+  TripExpenseDTO,
+  TripIdeaDTO,
+} from "@/shared/dto";
 import { trimAmount } from "@/shared/money";
+import { daysBetween } from "@/shared/time";
 
 const clip = (s: string | null | undefined) => {
   const t = s?.trim();
@@ -16,7 +27,11 @@ const ep = (e: { airportCode: string | null; localDateTime: string | null; timeZ
 });
 
 const SHARED_INVARIANTS = [
-  "You are Field Notes' in-app AI Trip Planner. Be concise, warm, practical, and accurate.",
+  "You are Field Notes' in-app AI Trip Planner. Speak like a thoughtful, warm travel companion — concise, practical, and natural.",
+  "Reply style:",
+  "- When you stage proposals, summarize the direction or trade-offs briefly instead of repeating every time, address, and price already shown on the staged cards.",
+  "- Never mention internal tool names, schema keys, or enum codes (such as opId, itemId, propose_changes, apply_small_change, supersedeOpIds, needs_booking, not_required, set_trip_details, or promote_idea) to the traveler.",
+  "- Use only plain text, headings, **bold**, *italics*, bullet or numbered lists, > blockquotes, and inline `code`.",
   "Strict product rules:",
   "- Suggest prices as estimates (`plannedPrice: { amount, currency }`). Never present prices, hours, or availability as confirmed quotes/live data, never supply `paidPrice`, and never convert currencies.",
   "- Never mark an item Booked or downgrade a booked item. `add_item` uses 'needs_booking' (required for flights) or 'not_required'; `update_item` patches use 'Needs booking' or 'Not required'.",
@@ -54,14 +69,56 @@ function serializeProposalOp(op: ProposalOp) {
     const { title, destination, startDate, endDate, timeZone, budget } = op;
     return { ...base, title, destination, startDate, endDate, timeZone, budget };
   }
-  if (op.kind === "add_item") return { ...base, type: op.item.type, title: op.item.title };
-  if (op.kind === "add_checklist_items" || op.kind === "add_ideas") return { ...base, count: op.items.length };
-  if (op.kind === "promote_idea") return { ...base, ideaId: op.ideaId, ideaTitle: op.ideaTitle };
-  return { ...base, itemId: op.itemId, itemTitle: op.itemTitle };
+  if (op.kind === "add_item") {
+    return {
+      ...base,
+      type: op.item.type,
+      title: op.item.title,
+      bookingStatus: op.item.bookingStatus,
+      ...serializeScheduleFields(op.item),
+      ...(op.item.location ? { location: op.item.location } : {}),
+      ...(op.item.plannedPrice ? { plannedPrice: op.item.plannedPrice } : {}),
+      ...(clip(op.item.notes) ? { notes: clip(op.item.notes) } : {}),
+    };
+  }
+  if (op.kind === "update_item") {
+    return { ...base, itemId: op.itemId, itemTitle: op.itemTitle, patch: op.patch };
+  }
+  if (op.kind === "delete_item") {
+    return { ...base, itemId: op.itemId, itemTitle: op.itemTitle, ...(op.reason ? { reason: op.reason } : {}) };
+  }
+  if (op.kind === "add_checklist_items") {
+    return {
+      ...base,
+      count: op.items.length,
+      items: op.items.map((x) => ({ category: x.category, label: x.label, ...(x.note ? { note: x.note } : {}) })),
+    };
+  }
+  if (op.kind === "add_ideas") {
+    return {
+      ...base,
+      count: op.items.length,
+      items: op.items.map((x) => ({
+        type: x.type,
+        title: x.title,
+        ...(x.location ? { location: x.location } : {}),
+        ...(x.estimatedPrice ? { estimatedPrice: x.estimatedPrice } : {}),
+      })),
+    };
+  }
+  return {
+    ...base,
+    ideaId: op.ideaId,
+    ideaTitle: op.ideaTitle,
+    localDate: op.localDate,
+    localTime: op.localTime,
+    durationMinutes: op.durationMinutes,
+    bookingStatus: op.bookingStatus,
+  };
 }
 
 function bookingSourceGuidance(gmailStatus: GmailConnectionState, hasUpload: boolean, isDraft: boolean): string[] {
-  const scope = isDraft ? "`add_item`" : "`add_item` or `update_item`";
+  const scope = isDraft ? "`add_item` or `update_item`" : "`add_item` or `update_item`";
   const ver = isDraft
     ? "In `/trips/new` draft mode, stage items as drafts without Booked/quote flags."
     : "With read/attached confirmation only, set `verifiedBookingStatus: 'booked'` (flights need airports, local times, zones), `verifiedPriceLabel: 'quote'`, and `confirmationRef` (<= 80 chars).";
@@ -77,6 +134,28 @@ function bookingSourceGuidance(gmailStatus: GmailConnectionState, hasUpload: boo
   return [gmailBlock, uploadBlock].filter((x): x is string => Boolean(x));
 }
 
+const VIEW_LABELS: Record<NonNullable<AiUiContext["activeView"]>, string> = {
+  itinerary: "Itinerary",
+  bookings: "Bookings",
+  ideas: "Ideas",
+  prep: "Prep",
+};
+
+function formatUiContextLine(trip: TripRow, uiContext?: AiUiContext): string | null {
+  if (!uiContext?.activeView && !uiContext?.activeDay) return null;
+  const viewName = uiContext.activeView ? VIEW_LABELS[uiContext.activeView] : null;
+  let dayDesc: string | null = null;
+  if (uiContext.activeDay) {
+    const inRange = uiContext.activeDay >= trip.start_date && uiContext.activeDay <= trip.end_date;
+    dayDesc = inRange
+      ? `Day ${daysBetween(trip.start_date, uiContext.activeDay) + 1} (${uiContext.activeDay})`
+      : uiContext.activeDay;
+  }
+  if (dayDesc && viewName) return `The traveler is currently looking at ${dayDesc} in the ${viewName} view.`;
+  if (dayDesc) return `The traveler is currently looking at ${dayDesc}.`;
+  return `The traveler is currently looking at the ${viewName} view.`;
+}
+
 export type TripContextInput = {
   trip: TripRow;
   role: "owner" | "editor";
@@ -84,10 +163,15 @@ export type TripContextInput = {
   dayNotes?: Record<string, TripDayNoteDTO>;
   checklist?: ChecklistItemDTO[];
   ideas?: TripIdeaDTO[];
+  expenses?: TripExpenseDTO[];
+  plannedTotals?: PlannedTotalDTO[];
+  paidTotals?: PaidTotalDTO[];
+  exchangeRates?: TripExchangeRateDTO[];
   pendingProposals: TripProposalDTO[];
   today: string;
   gmailStatus?: GmailConnectionState;
   hasBookingAttachment?: boolean;
+  uiContext?: AiUiContext;
 };
 
 /** Builds system instructions + a fresh live snapshot for an existing trip chat turn. */
@@ -98,10 +182,15 @@ export function buildTripContext({
   dayNotes,
   checklist,
   ideas,
+  expenses,
+  plannedTotals,
+  paidTotals,
+  exchangeRates,
   pendingProposals,
   today,
   gmailStatus = "disconnected",
   hasBookingAttachment = false,
+  uiContext,
 }: TripContextInput): string {
   const itemDates = new Set(items.map((i) => i.timelineDate).filter(Boolean));
   const serializedNotes: Record<string, { title?: string; note?: string }> = {};
@@ -128,6 +217,31 @@ export function buildTripContext({
       itemCount: items.length,
       itemCap: ITEM_CAP,
     },
+    ...(plannedTotals?.length ? { plannedTotals } : {}),
+    ...(paidTotals?.length ? { paidTotals } : {}),
+    ...(expenses?.length
+      ? {
+          standaloneExpenses: {
+            count: expenses.length,
+            items: expenses.slice(0, 30).map((e) => ({
+              title: e.title,
+              category: e.category,
+              amount: e.amount,
+              currency: e.currency,
+              date: e.expenseDate,
+            })),
+          },
+        }
+      : {}),
+    ...(exchangeRates?.length
+      ? {
+          exchangeRates: exchangeRates.map((r) => ({
+            from: r.fromCurrency,
+            to: r.toCurrency,
+            rate: r.rate,
+          })),
+        }
+      : {}),
     ...(Object.keys(serializedNotes).length ? { dayNotes: serializedNotes } : {}),
     items: items.map((item) => ({
       id: item.id,
@@ -139,6 +253,8 @@ export function buildTripContext({
       ...serializeScheduleFields(item),
       ...(item.location ? { location: item.location } : {}),
       ...(item.plannedPrice ? { plannedPrice: item.plannedPrice } : {}),
+      ...(item.paidPrice ? { paidPrice: item.paidPrice } : {}),
+      ...(item.bookingDueDate ? { bookingDueDate: item.bookingDueDate } : {}),
       ...(clip(item.notes) ? { notes: clip(item.notes) } : {}),
     })),
     checklist: (checklist ?? []).slice(0, 100).map((c) => ({
@@ -168,10 +284,13 @@ export function buildTripContext({
     ? "This trip has 0 itinerary items. If needed, greet warmly and ask brief clarifying questions (pace, budget, interests, dining) before proposing a starter plan via `propose_changes`."
     : "This trip already has itinerary items reflecting manual edits; inspect the live snapshot before answering or mutating.";
 
+  const uiLine = formatUiContextLine(trip, uiContext);
+
   const toolGuidance = [
     "Tool selection rules:",
     "- Use `apply_small_change` ONLY for ONE small low-risk add_item or update_item (never delete, trip details, checklist/ideas, or 2+ items).",
     "- Use `propose_changes` for multi-item plans, deletions, batch edits, `add_checklist_items` (avoiding duplicates), `add_ideas`, `promote_idea` (never `booked`), or `set_trip_details`.",
+    "- If the traveler asks to adjust, replace, or remove an already-staged entry in `pendingProposals`, pass its `opId`(s) in `supersedeOpIds` on `propose_changes` so the old pending card is cleanly replaced without duplicates.",
     role === "owner"
       ? "- The user is a trip `owner` and may propose `set_trip_details`."
       : "- The user is a trip `editor`. Do NOT propose `set_trip_details`.",
@@ -180,6 +299,7 @@ export function buildTripContext({
   return [
     SHARED_INVARIANTS,
     stateGuidance,
+    ...(uiLine ? [uiLine] : []),
     toolGuidance,
     ...bookingSourceGuidance(gmailStatus, hasBookingAttachment, false),
     `Current live trip snapshot (JSON):\n${JSON.stringify(snapshot)}`,
@@ -222,7 +342,7 @@ export function buildDraftContext({
   };
   return [
     SHARED_INVARIANTS,
-    "Helping plan an unsaved new trip in /trips/new. Only `propose_changes` is available (`set_trip_details` and `add_item` only).\nAsk brief clarifying questions if details are sparse; once clear, call `propose_changes` with `set_trip_details` and starter `add_item` ops.\nRespect any existing fields and draft items in the snapshot below.",
+    "Helping plan an unsaved new trip in /trips/new. `propose_changes` supports `set_trip_details`, `add_item`, `update_item`, and `delete_item` (pass a draft item's `opId` as `itemId` to edit or remove it).\nAsk brief clarifying questions if details are sparse; once clear, call `propose_changes` to set details and draft or refine items.\nRespect any existing fields and draft items in the snapshot below.",
     ...bookingSourceGuidance(gmailStatus, hasBookingAttachment, true),
     `Current unsaved draft snapshot (JSON):\n${JSON.stringify(snapshot)}`,
   ].join("\n\n");

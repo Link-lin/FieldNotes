@@ -89,10 +89,17 @@ function assertCreatorAccess(ops: ai.ProposalOp[], createdBy: string | null, use
 
 function selectTargetOps(
   ops: ai.ProposalOp[],
-  body: { opId?: string; opIds?: string[]; override?: ai.ApplyProposalRequest["override"] },
+  body: {
+    opId?: string;
+    opIds?: string[];
+    override?: ai.ApplyProposalRequest["override"];
+    overrides?: ai.ApplyProposalRequest["overrides"];
+  },
 ) {
   if (body.opId !== undefined && body.opIds !== undefined)
     throw invalidField("opIds", "invalid", "Specify either opId or opIds, not both.");
+  if (body.override !== undefined && body.overrides !== undefined)
+    throw invalidField("overrides", "invalid", "Specify either override or overrides, not both.");
   if (body.opId !== undefined) {
     const found = ops.find((op) => op.opId === body.opId);
     if (!found) throw notFound();
@@ -111,27 +118,52 @@ function selectTargetOps(
 const FLIGHT_INCOMPLETE_MSG =
   "Add departure and arrival airports, local times, and time zones before marking a flight Booked.";
 
-function validateOverride(override: NonNullable<ai.ApplyProposalRequest["override"]>, target: ai.ProposalOp): void {
-  if (target.kind !== "add_item" && target.kind !== "update_item" && target.kind !== "set_trip_details")
-    throw invalidField("override", "invalid", `Overrides are not supported for ${target.kind}.`);
-  const isAdd = target.kind === "add_item";
-  if (
-    (isAdd && (override.patch !== undefined || override.tripDetails !== undefined)) ||
-    (target.kind === "update_item" && (override.item !== undefined || override.tripDetails !== undefined))
-  )
-    throw invalidField("override", "invalid", `Override must provide ${isAdd ? "item" : "patch"} for ${target.kind}.`);
-  if (target.kind === "set_trip_details" && override.tripDetails === undefined)
-    throw invalidField("override", "invalid", "Override must provide tripDetails for set_trip_details.");
-  const hasVerified = target.kind !== "set_trip_details" && ai.hasVerifiedBookingEvidence(target);
+function validateOverride(
+  override: NonNullable<ai.ApplyProposalRequest["override"]>,
+  target: ai.ProposalOp,
+  prefix = "override",
+): void {
+  if (target.kind === "delete_item")
+    throw invalidField(prefix, "invalid", "Overrides are not supported for delete_item.");
+
+  const forbiddenForKind = (allowed: readonly string[], msg: string) => {
+    const keys = ["item", "patch", "tripDetails", "checklistItems", "ideas", "promoteIdea"] as const;
+    if (keys.some((k) => !allowed.includes(k) && override[k] !== undefined)) throw invalidField(prefix, "invalid", msg);
+  };
+
+  if (target.kind === "add_item") {
+    forbiddenForKind(["item"], "Override must provide item for add_item.");
+  } else if (target.kind === "update_item") {
+    forbiddenForKind(["patch"], "Override must provide patch for update_item.");
+  } else if (target.kind === "set_trip_details") {
+    forbiddenForKind(["tripDetails"], "Override must provide tripDetails for set_trip_details.");
+    if (override.tripDetails === undefined)
+      throw invalidField(prefix, "invalid", "Override must provide tripDetails for set_trip_details.");
+  } else if (target.kind === "add_checklist_items") {
+    forbiddenForKind(["checklistItems"], "Override must provide checklistItems for add_checklist_items.");
+    if (override.checklistItems === undefined)
+      throw invalidField(prefix, "invalid", "Override must provide checklistItems for add_checklist_items.");
+  } else if (target.kind === "add_ideas") {
+    forbiddenForKind(["ideas"], "Override must provide ideas for add_ideas.");
+    if (override.ideas === undefined)
+      throw invalidField(prefix, "invalid", "Override must provide ideas for add_ideas.");
+  } else if (target.kind === "promote_idea") {
+    forbiddenForKind(["promoteIdea"], "Override must provide promoteIdea for promote_idea.");
+    if (override.promoteIdea === undefined)
+      throw invalidField(prefix, "invalid", "Override must provide promoteIdea for promote_idea.");
+  }
+
+  const hasVerified =
+    (target.kind === "add_item" || target.kind === "update_item") && ai.hasVerifiedBookingEvidence(target);
   if (override.emailVerifiedBooking !== undefined && !hasVerified)
     throw invalidField(
-      "override.emailVerifiedBooking",
+      `${prefix}.emailVerifiedBooking`,
       "invalid",
       "Only email- or booking-verified proposals can set Booked or confirmed quote.",
     );
   if (override.recordPaid === true && !hasVerified)
     throw invalidField(
-      "override.recordPaid",
+      `${prefix}.recordPaid`,
       "invalid",
       "Only verified quote proposals can be recorded as paid on apply.",
     );
@@ -292,12 +324,39 @@ export async function applyProposal(
     assertCreatorAccess(ops, proposalRow.created_by_user_id, actor.userId);
 
     const targets = selectTargetOps(ops, body);
-    if (!targets.length)
+    const override = body.override;
+    const overrides = body.overrides;
+    if (override !== undefined && overrides !== undefined)
+      throw invalidField("overrides", "invalid", "Specify either override or overrides, not both.");
+    if (!targets.length) {
+      if (overrides !== undefined && Object.keys(overrides).length > 0) {
+        for (const key of Object.keys(overrides)) {
+          if (!ops.some((op) => op.opId === key))
+            throw invalidField(
+              `overrides.${key}`,
+              "invalid",
+              "Each override key must match a selected pending operation.",
+            );
+        }
+      }
       return { proposal: proposalDto(proposalRow), appliedItemIds: [], appliedItems: [], conflicts: [] };
+    }
     if (targets.some((op) => op.kind === "set_trip_details") && !canManage(access.role)) throw forbidden();
 
-    const override = body.override;
     if (override !== undefined) validateOverride(override, targets[0]!);
+    if (overrides !== undefined) {
+      const targetsById = new Map(targets.map((op) => [op.opId, op]));
+      for (const [key, ov] of Object.entries(overrides)) {
+        const target = targetsById.get(key);
+        if (!target)
+          throw invalidField(
+            `overrides.${key}`,
+            "invalid",
+            "Each override key must match a selected pending operation.",
+          );
+        validateOverride(ov, target, `overrides.${key}`);
+      }
+    }
 
     await itemsRepo.purgeExpired(tx, trip.id);
     let liveCount = await itemsRepo.liveCount(tx, trip.id);
@@ -319,8 +378,9 @@ export async function applyProposal(
     };
 
     for (const op of [...targets].sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind])) {
+      const opOverride = override ?? overrides?.[op.opId];
       if (op.kind === "set_trip_details") {
-        const nextTrip = await applySetTripDetails(tx, trip, op, override);
+        const nextTrip = await applySetTripDetails(tx, trip, op, opOverride);
         if (!nextTrip)
           conflicts.push({ opId: op.opId, message: "Trip details changed elsewhere. Reload and try again." });
         else {
@@ -340,10 +400,10 @@ export async function applyProposal(
         if (!row) continue;
         const today = dateInZone(trip.time_zone, now.getTime());
         const beforeDto = itemDto(row, trip.time_zone, today);
-        const effPatch = override?.patch ?? op.patch;
-        const { hasVerified, verifiedBooking, confirmQuote } = resolveVerifiedState(op, override);
+        const effPatch = opOverride?.patch ?? op.patch;
+        const { hasVerified, verifiedBooking, confirmQuote } = resolveVerifiedState(op, opOverride);
         const failOrConflict = (errs: FieldError[], fallback: string) => {
-          if (override?.patch) throw invalid(errs);
+          if (opOverride) throw invalid(errs);
           conflicts.push({ opId: op.opId, message: errs[0]?.message ?? fallback });
         };
 
@@ -357,7 +417,7 @@ export async function applyProposal(
           failOrConflict(checked.errors, `"${op.itemTitle}" has invalid fields.`);
           continue;
         }
-        applyPaidAndPrice(checked.values, checked.data, confirmQuote, today, override, {
+        applyPaidAndPrice(checked.values, checked.data, confirmQuote, today, opOverride, {
           row,
           beforeDto,
           patchPrice: effPatch.plannedPrice,
@@ -379,14 +439,14 @@ export async function applyProposal(
         if (placeChanged(checked.data, row) && wantsAutoPin(updatedDto)) autoPinIds.push(updated.id);
         appliedItemIds.push(updated.id);
         appliedItems.push(updatedDto);
-        if (override?.patch) op.patch = override.patch;
-        syncVerifiedOnOp(op, override, hasVerified);
+        if (opOverride?.patch) op.patch = opOverride.patch;
+        syncVerifiedOnOp(op, opOverride, hasVerified);
         op.status = "applied";
         itemsMutated = true;
       } else if (op.kind === "add_item") {
         if (liveCount >= ITEM_CAP) throw new HttpError(409, "item_cap", `A trip can have at most ${ITEM_CAP} events.`);
-        const effItem = override?.item ?? op.item;
-        const { hasVerified, verifiedBooking, confirmQuote } = resolveVerifiedState(op, override);
+        const effItem = opOverride?.item ?? op.item;
+        const { hasVerified, verifiedBooking, confirmQuote } = resolveVerifiedState(op, opOverride);
         if (verifiedBooking?.bookingStatus === "booked" && effItem.type === "flight" && !flightReadyToBook(effItem))
           throw invalidField(
             "bookingStatus",
@@ -408,12 +468,12 @@ export async function applyProposal(
           checked.data,
           confirmQuote,
           dateInZone(trip.time_zone, now.getTime()),
-          override,
+          opOverride,
         );
         if (hasVerified) checked.values.reviewed_at = now;
         await recordNewItem("ai", checked.values);
-        if (override?.item) op.item = override.item;
-        syncVerifiedOnOp(op, override, hasVerified);
+        if (opOverride?.item) op.item = opOverride.item;
+        syncVerifiedOnOp(op, opOverride, hasVerified);
         op.status = "applied";
         itemsMutated = true;
       } else if (op.kind === "promote_idea") {
@@ -427,8 +487,20 @@ export async function applyProposal(
           continue;
         }
         if (liveCount >= ITEM_CAP) throw new HttpError(409, "item_cap", `A trip can have at most ${ITEM_CAP} events.`);
-        const checked = validateItemForSave(buildPromoteIdeaCandidate(idea, op), null, trip.time_zone, false);
+        const promoOv = opOverride?.promoteIdea;
+        const nextLocalDate = promoOv?.localDate !== undefined ? promoOv.localDate : op.localDate;
+        const promoInput = promoOv
+          ? {
+              localDate: nextLocalDate,
+              localTime:
+                nextLocalDate === null ? null : promoOv.localTime !== undefined ? promoOv.localTime : op.localTime,
+              durationMinutes: promoOv.durationMinutes !== undefined ? promoOv.durationMinutes : op.durationMinutes,
+              bookingStatus: promoOv.bookingStatus ?? op.bookingStatus,
+            }
+          : op;
+        const checked = validateItemForSave(buildPromoteIdeaCandidate(idea, promoInput), null, trip.time_zone, false);
         if (!checked.ok) {
+          if (promoOv) throw invalid(checked.errors);
           conflicts.push({
             opId: op.opId,
             message: checked.errors[0]?.message ?? `"${op.ideaTitle}" has invalid fields.`,
@@ -438,12 +510,19 @@ export async function applyProposal(
         if (checked.data.plannedPrice) checked.values.price_source = idea.source === "ai" ? "ai" : "owner";
         await recordNewItem(idea.source, checked.values);
         await ideasRepo.deleteIdeaRow(tx, trip.id, idea.id);
+        if (promoOv) {
+          op.localDate = promoInput.localDate ?? null;
+          op.localTime = promoInput.localTime ?? null;
+          op.durationMinutes = promoInput.durationMinutes ?? null;
+          op.bookingStatus = promoInput.bookingStatus ?? op.bookingStatus;
+        }
         op.status = "applied";
         itemsMutated = true;
       } else if (op.kind === "add_ideas") {
-        if ((await ideasRepo.countIdeas(tx, trip.id)) + op.items.length > MAX_TRIP_IDEAS)
+        const effIdeas = opOverride?.ideas ?? op.items;
+        if ((await ideasRepo.countIdeas(tx, trip.id)) + effIdeas.length > MAX_TRIP_IDEAS)
           throw invalidField("ops", "ideas_cap", `A trip can have at most ${MAX_TRIP_IDEAS} saved ideas.`);
-        const ideaRows = op.items.map((x) => ({
+        const ideaRows = effIdeas.map((x) => ({
           type: x.type,
           title: x.title,
           location: x.location,
@@ -454,13 +533,15 @@ export async function applyProposal(
           source: "ai" as const,
         }));
         await ideasRepo.insertIdeas(tx, trip.id, ideaRows);
+        if (opOverride?.ideas) op.items = opOverride.ideas;
         op.status = "applied";
         itemsMutated = true;
       } else if (op.kind === "add_checklist_items") {
+        const effItems = opOverride?.checklistItems ?? op.items;
         const existing = await checklistRepo.listChecklistItems(tx, trip.id);
         const keyOf = (c: string, l: string) => `${c}\u0000${l.trim().toLowerCase()}`;
         const seen = new Set(existing.map((r) => keyOf(r.category, r.label)));
-        const unique = op.items.filter((x) => {
+        const unique = effItems.filter((x) => {
           const k = keyOf(x.category, x.label);
           return !seen.has(k) && Boolean(seen.add(k));
         });
@@ -472,6 +553,7 @@ export async function applyProposal(
           await checklistRepo.insertChecklistItems(tx, trip.id, rows);
           itemsMutated = true;
         }
+        if (opOverride?.checklistItems) op.items = opOverride.checklistItems;
         op.status = "applied";
       }
     }

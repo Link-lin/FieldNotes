@@ -6,9 +6,10 @@ import { formatMoney } from "@/shared/money";
 import { daysBetween, isDate } from "@/shared/time";
 import { durationText } from "@/shared/trip-insights";
 import { Button } from "@/components/ui/Button/Button";
-import { EditIcon, PinIcon, TrashIcon } from "@/components/ui/Icon/icons";
+import { ClockIcon, EditIcon, PinIcon, SparkleIcon, TrashIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { ProposedItemEditor } from "@/features/trips/ProposedItemEditor/ProposedItemEditor";
+import { QuickTweak } from "@/features/trips/ProposedItemEditor/QuickTweak/QuickTweak";
 import { cx } from "@/lib/cx";
 import { fmtDay, plural, TYPE_LABEL } from "@/lib/format";
 import { proposedItemDate, proposedItemTime } from "../../TripPage/proposal-view";
@@ -46,6 +47,7 @@ export function ProposedItinerary({
   onUpdate,
   onRemove,
   onClearAll,
+  onAskAi,
 }: {
   items: DraftItemEntry[];
   startDate: string;
@@ -55,13 +57,19 @@ export function ProposedItinerary({
   onUpdate: (opId: string, item: AiProposedItem) => void;
   onRemove: (opId: string) => void;
   onClearAll: () => void;
+  onAskAi?: (opId: string, item: AiProposedItem) => void;
 }) {
   const [editingOpId, setEditingOpId] = useState<string | null>(null);
+  const [tweakingOpId, setTweakingOpId] = useState<string | null>(null);
   if (items.length === 0) return null;
 
   const focusEditButton = (opId: string) =>
     requestAnimationFrame(() =>
       document.querySelector<HTMLElement>(`[data-draft-edit="${CSS.escape(opId)}"]`)?.focus(),
+    );
+  const focusTweakButton = (opId: string) =>
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`[data-draft-tweak="${CSS.escape(opId)}"]`)?.focus(),
     );
 
   const grouped = new Map<string, DraftItemEntry[]>();
@@ -121,6 +129,7 @@ export function ProposedItinerary({
               {section.entries.map(({ opId, item, uploadEvidence, emailEvidence }) => {
                 const timing = itemTimingLabel(item);
                 const isEditing = editingOpId === opId;
+                const isTweaking = !isEditing && tweakingOpId === opId;
                 return (
                   <li key={opId} className={styles.card} data-proposed-item={opId}>
                     <div className={styles.cardTop}>
@@ -140,8 +149,17 @@ export function ProposedItinerary({
                           </Tag>
                         ) : null}
                       </div>
-                      {!isEditing ? (
+                      {!isEditing && !isTweaking ? (
                         <div className={styles.cardActions}>
+                          <Button
+                            variant="quiet"
+                            className={styles.actionBtn}
+                            aria-label={`Tweak ${item.title}`}
+                            data-draft-tweak={opId}
+                            onClick={() => setTweakingOpId(opId)}
+                          >
+                            <ClockIcon /> Tweak
+                          </Button>
                           <Button
                             variant="quiet"
                             className={styles.actionBtn}
@@ -151,6 +169,17 @@ export function ProposedItinerary({
                           >
                             <EditIcon /> Edit
                           </Button>
+                          {onAskAi ? (
+                            <Button
+                              variant="quiet"
+                              className={styles.actionBtn}
+                              aria-label={`Ask AI about ${item.title}`}
+                              data-draft-ask-ai={opId}
+                              onClick={() => onAskAi(opId, item)}
+                            >
+                              <SparkleIcon /> Ask AI
+                            </Button>
+                          ) : null}
                           <Button
                             variant="quiet"
                             className={styles.actionBtn}
@@ -176,6 +205,27 @@ export function ProposedItinerary({
                         onCancel={() => {
                           setEditingOpId(null);
                           focusEditButton(opId);
+                        }}
+                      />
+                    ) : isTweaking ? (
+                      <QuickTweak
+                        opId={opId}
+                        item={item}
+                        recentCurrencies={recentCurrencies}
+                        fallbackCurrency={fallbackCurrency}
+                        onSave={(edited) => {
+                          onUpdate(opId, edited);
+                          setTweakingOpId(null);
+                          focusTweakButton(opId);
+                        }}
+                        onFullEdit={(draftSoFar) => {
+                          onUpdate(opId, draftSoFar);
+                          setTweakingOpId(null);
+                          setEditingOpId(opId);
+                        }}
+                        onCancel={() => {
+                          setTweakingOpId(null);
+                          focusTweakButton(opId);
                         }}
                       />
                     ) : (

@@ -15,14 +15,22 @@ export function ProposalOverview({
   id,
   groups,
   busy,
+  stagedOpIds,
+  blockedOpIds,
   onJump,
+  onApplyItem,
+  onDismissItem,
   onApplyGroup,
   onDismissGroup,
 }: {
   id: string;
   groups: readonly ProposalOverviewGroup[];
   busy: boolean;
+  stagedOpIds?: ReadonlySet<string>;
+  blockedOpIds?: ReadonlySet<string>;
   onJump: (item: ProposalOverviewItem) => void;
+  onApplyItem?: (item: ProposalOverviewItem) => void;
+  onDismissItem?: (item: ProposalOverviewItem) => void;
   onApplyGroup: (group: ProposalOverviewGroup) => void;
   onDismissGroup: (group: ProposalOverviewGroup) => void;
 }) {
@@ -68,30 +76,68 @@ export function ProposalOverview({
               </div>
             </div>
             <div className={styles.chips}>
-              {group.items.map((item) =>
-                item.ownerOnly && group.applicableItems.length === 0 ? (
-                  <span
-                    key={`${item.proposalId}:${item.opId}`}
-                    className={styles.chipStatic}
-                    data-proposal-owner-only={item.opId}
-                  >
-                    <span className={cx("mono", styles.chipBadge)}>{item.badge}</span>
-                    <span className={styles.chipLabel}>{item.label}</span>
-                  </span>
-                ) : (
-                  <button
-                    key={`${item.proposalId}:${item.opId}`}
-                    type="button"
-                    className={styles.chip}
-                    data-destructive={item.destructive ? "true" : undefined}
-                    data-proposal-jump={item.opId}
-                    onClick={() => onJump(item)}
-                  >
-                    <span className={cx("mono", styles.chipBadge)}>{item.badge}</span>
-                    <span className={styles.chipLabel}>{item.label}</span>
-                  </button>
-                ),
-              )}
+              {group.items.map((item) => {
+                const isEdited = Boolean(stagedOpIds?.has(item.opId));
+                const isOwnerLocked = item.ownerOnly && group.applicableItems.length === 0;
+                const isBlocked = Boolean(blockedOpIds?.has(item.opId));
+                return (
+                  <div key={`${item.proposalId}:${item.opId}`} className={styles.itemRow}>
+                    {isOwnerLocked ? (
+                      <span className={styles.chipStatic} data-proposal-owner-only={item.opId}>
+                        <span className={cx("mono", styles.chipBadge)}>{item.badge}</span>
+                        <span className={styles.chipLabel}>{item.label}</span>
+                        {isEdited ? (
+                          <span className={cx("mono", styles.editedBadge)} data-overview-edited={item.opId}>
+                            Edited
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className={styles.chip}
+                        data-destructive={item.destructive ? "true" : undefined}
+                        data-proposal-jump={item.opId}
+                        onClick={() => onJump(item)}
+                      >
+                        <span className={cx("mono", styles.chipBadge)}>{item.badge}</span>
+                        <span className={styles.chipLabel}>{item.label}</span>
+                        {isEdited ? (
+                          <span className={cx("mono", styles.editedBadge)} data-overview-edited={item.opId}>
+                            Edited
+                          </span>
+                        ) : null}
+                      </button>
+                    )}
+                    {onApplyItem && onDismissItem ? (
+                      <div className={styles.itemActions}>
+                        {!isOwnerLocked ? (
+                          <Button
+                            variant="outline"
+                            className={styles.itemActionBtn}
+                            disabled={busy || isBlocked}
+                            onClick={() => onApplyItem(item)}
+                            aria-label={`Apply ${item.label}`}
+                            data-overview-apply={item.opId}
+                          >
+                            Apply
+                          </Button>
+                        ) : null}
+                        <Button
+                          variant="quiet"
+                          className={styles.itemActionBtn}
+                          disabled={busy}
+                          onClick={() => onDismissItem(item)}
+                          aria-label={`Dismiss ${item.label}`}
+                          data-overview-dismiss={item.opId}
+                        >
+                          Dismiss
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
           </li>
         ))}

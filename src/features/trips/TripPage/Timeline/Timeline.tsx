@@ -9,6 +9,7 @@ import { PlusIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { cx } from "@/lib/cx";
 import { TYPE_LABEL } from "@/lib/format";
+import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { ProposedCard } from "../ProposedCard/ProposedCard";
 import { proposedItemTime, type ProposedAddition, type ProposedDelete, type ProposedEdit } from "../proposal-view";
 import { EventRow } from "./EventRow/EventRow";
@@ -19,13 +20,19 @@ type TimelineEntry = { kind: "live"; item: PlanItemDTO } | { kind: "proposed"; a
 const liveTimeKey = (item: PlanItemDTO) =>
   item.flightDetails ? (item.flightDetails.departure.localDateTime?.slice(11, 16) ?? null) : item.localTime;
 
-function mergeTimelineEntries(items: PlanItemDTO[], proposedAdditions: ProposedAddition[]): TimelineEntry[] {
+function mergeTimelineEntries(
+  items: PlanItemDTO[],
+  proposedAdditions: ProposedAddition[],
+  stagedEdits?: Readonly<Record<string, ApplyProposalOverride>>,
+): TimelineEntry[] {
   if (proposedAdditions.length === 0) return items.map((item) => ({ kind: "live", item }));
   if (items.length === 0) return proposedAdditions.map((addition) => ({ kind: "proposed", addition }));
   const out: TimelineEntry[] = [];
   let [i, j] = [0, 0];
   while (i < items.length && j < proposedAdditions.length) {
-    const [liveClock, propClock] = [liveTimeKey(items[i]!), proposedItemTime(proposedAdditions[j]!.op.item)];
+    const add = proposedAdditions[j]!;
+    const effItem = stagedEdits?.[add.op.opId]?.item ?? add.op.item;
+    const [liveClock, propClock] = [liveTimeKey(items[i]!), proposedItemTime(effItem)];
     if (liveClock && propClock && propClock < liveClock)
       out.push({ kind: "proposed", addition: proposedAdditions[j++]! });
     else out.push({ kind: "live", item: items[i++]! });
@@ -64,6 +71,9 @@ export function Timeline({
   isSharedTrip = false,
   recentCurrencies = [],
   defaultCurrency,
+  stagedEdits,
+  onStageProposalOverride,
+  onAskAiProposal,
   onApplyProposalOp,
   onDismissProposalOp,
 }: {
@@ -94,6 +104,9 @@ export function Timeline({
   isSharedTrip?: boolean;
   recentCurrencies?: string[];
   defaultCurrency?: string;
+  stagedEdits?: Readonly<Record<string, ApplyProposalOverride>>;
+  onStageProposalOverride?: (opId: string, override: ApplyProposalOverride | null) => void;
+  onAskAiProposal?: (ctx: AiChatContext) => void;
   onApplyProposalOp?: (
     proposalId: string,
     opId: string,
@@ -106,7 +119,7 @@ export function Timeline({
   const [promoteError, setPromoteError] = useState<string | null>(null);
 
   const showProposed = canEdit && Boolean(onApplyProposalOp && onDismissProposalOp);
-  const entries = mergeTimelineEntries(items, showProposed ? proposedAdditions : []);
+  const entries = mergeTimelineEntries(items, showProposed ? proposedAdditions : [], stagedEdits);
   if (entries.length === 0) return null;
 
   const windowByAfterId = new Map(freeWindows.map((w) => [w.afterItemId, w]));
@@ -135,6 +148,9 @@ export function Timeline({
                 isSharedTrip={isSharedTrip}
                 recentCurrencies={recentCurrencies}
                 defaultCurrency={defaultCurrency}
+                stagedOverride={stagedEdits?.[entry.addition.op.opId]}
+                onStageOverride={onStageProposalOverride}
+                onAskAi={onAskAiProposal}
                 onApply={onApplyProposalOp!}
                 onDismiss={onDismissProposalOp!}
               />
@@ -172,6 +188,9 @@ export function Timeline({
               isSharedTrip={isSharedTrip}
               recentCurrencies={recentCurrencies}
               defaultCurrency={defaultCurrency}
+              stagedEdits={stagedEdits}
+              onStageProposalOverride={onStageProposalOverride}
+              onAskAiProposal={onAskAiProposal}
               onApplyProposalOp={onApplyProposalOp}
               onDismissProposalOp={onDismissProposalOp}
             />

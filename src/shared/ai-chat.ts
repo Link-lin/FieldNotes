@@ -12,6 +12,8 @@ export const MAX_DRAFT_CHAT_MESSAGES = 60;
 export const MAX_DRAFT_ITEMS = 100;
 export const MAX_INITIAL_ITEMS = 250;
 export const MAX_INITIAL_MESSAGES = 100;
+export const MAX_CHECKLIST_BATCH = 40;
+export const MAX_IDEAS_BATCH = 20;
 
 const tStr = (max: number, msg?: string) =>
   msg ? z.string().trim().min(1, { message: msg }).max(max) : z.string().trim().min(1).max(max);
@@ -272,49 +274,62 @@ const hasVerifiedBookingChange = (b?: EmailVerifiedBooking) =>
   b?.bookingStatus !== undefined || b?.priceLabel !== undefined || b?.confirmationRef !== undefined;
 
 const existingTargetFields = { itemId: z.string().uuid(), itemTitle: tStr(200), baseVersion: z.number().int().min(1) };
+const draftTargetFields = { itemId: opIdSchema, itemTitle: tStr(200), baseVersion: z.number().int().min(1).default(1) };
+
+const refineUpdateOp = (
+  op: { patch: AiItemPatchDTO; emailVerifiedBooking?: EmailVerifiedBooking } & EvidenceBag,
+  ctx: z.RefinementCtx,
+) => {
+  checkEvidencePair(op, ctx);
+  if (!Object.keys(op.patch).length && !hasVerifiedBookingChange(op.emailVerifiedBooking))
+    p.issue(ctx, ["patch"], "Nothing to change: send at least one field.");
+};
 
 export const updateItemOpSchema = opSchema("update_item", {
   ...existingTargetFields,
   patch: aiItemPatchSchema,
   changes: z.array(proposalFieldChangeSchema).max(30),
   ...evidenceFields,
-}).superRefine((op, ctx) => {
-  checkEvidencePair(op, ctx);
-  if (!Object.keys(op.patch).length && !hasVerifiedBookingChange(op.emailVerifiedBooking))
-    p.issue(ctx, ["patch"], "Nothing to change: send at least one field.");
-});
+}).superRefine(refineUpdateOp);
 export type UpdateItemOp = z.infer<typeof updateItemOpSchema>;
 
 export const deleteItemOpSchema = opSchema("delete_item", { ...existingTargetFields, reason: tStr(300).optional() });
 export type DeleteItemOp = z.infer<typeof deleteItemOpSchema>;
 
+export const draftUpdateItemOpSchema = opSchema("update_item", {
+  ...draftTargetFields,
+  patch: aiItemPatchSchema,
+  changes: z.array(proposalFieldChangeSchema).max(30),
+  ...evidenceFields,
+}).superRefine(refineUpdateOp);
+export type DraftUpdateItemOp = z.infer<typeof draftUpdateItemOpSchema>;
+
+export const draftDeleteItemOpSchema = opSchema("delete_item", { ...draftTargetFields, reason: tStr(300).optional() });
+export type DraftDeleteItemOp = z.infer<typeof draftDeleteItemOpSchema>;
+
+export const aiChecklistItemSchema = p.strictObj({
+  category: z.enum(CHECKLIST_CATEGORIES).default("other"),
+  label: p.requiredNoNulText(200, "Add a checklist item."),
+  note: p.optionalNoNulText(500),
+});
+export type AiChecklistItemInput = z.infer<typeof aiChecklistItemSchema>;
+
 export const addChecklistItemsOpSchema = opSchema("add_checklist_items", {
-  items: z
-    .array(
-      p.strictObj({
-        category: z.enum(CHECKLIST_CATEGORIES).default("other"),
-        label: p.requiredNoNulText(200, "Add a checklist item."),
-        note: p.optionalNoNulText(500),
-      }),
-    )
-    .min(1)
-    .max(40),
+  items: z.array(aiChecklistItemSchema).min(1).max(MAX_CHECKLIST_BATCH),
 });
 export type AddChecklistItemsOp = z.infer<typeof addChecklistItemsOpSchema>;
 
+export const aiIdeaInputSchema = p.strictObj({
+  type: z.enum(IDEA_TYPES).default("activity"),
+  title: p.requiredNoNulText(200, "Give the idea a title."),
+  location: p.optionalNoNulText(500),
+  notes: p.optionalNoNulText(5000),
+  estimatedPrice: p.nullableOpt(aiIdeaMoneySchema),
+});
+export type AiIdeaInput = z.infer<typeof aiIdeaInputSchema>;
+
 export const addIdeasOpSchema = opSchema("add_ideas", {
-  items: z
-    .array(
-      p.strictObj({
-        type: z.enum(IDEA_TYPES).default("activity"),
-        title: p.requiredNoNulText(200, "Give the idea a title."),
-        location: p.optionalNoNulText(500),
-        notes: p.optionalNoNulText(5000),
-        estimatedPrice: p.nullableOpt(aiIdeaMoneySchema),
-      }),
-    )
-    .min(1)
-    .max(20),
+  items: z.array(aiIdeaInputSchema).min(1).max(MAX_IDEAS_BATCH),
 });
 export type AddIdeasOp = z.infer<typeof addIdeasOpSchema>;
 
@@ -330,6 +345,25 @@ export const promoteIdeaOpSchema = opSchema("promote_idea", {
 });
 export type PromoteIdeaOp = z.infer<typeof promoteIdeaOpSchema>;
 
+export const promoteIdeaOverrideSchema = p
+  .strictObj({
+    localDate: p.dateStr.nullable().optional(),
+    localTime: p.timeStr.nullable().optional(),
+    durationMinutes: z.number().int().min(1).max(20160).nullable().optional(),
+    bookingStatus: z.enum(["not_required", "needs_booking"]).optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (
+      val.localDate === undefined &&
+      val.localTime === undefined &&
+      val.durationMinutes === undefined &&
+      val.bookingStatus === undefined
+    )
+      p.issue(ctx, [], "Specify at least one field to update.");
+    if (val.localTime && val.localDate === null) p.issue(ctx, ["localTime"], "A time needs a date.");
+  });
+export type PromoteIdeaOverride = z.infer<typeof promoteIdeaOverrideSchema>;
+
 export const proposalOpSchema = z.discriminatedUnion("kind", [
   setTripDetailsOpSchema,
   addItemOpSchema,
@@ -341,8 +375,40 @@ export const proposalOpSchema = z.discriminatedUnion("kind", [
 ]);
 export type ProposalOp = z.infer<typeof proposalOpSchema>;
 
+export const draftProposalOpSchema = z.discriminatedUnion("kind", [
+  setTripDetailsOpSchema,
+  addItemOpSchema,
+  draftUpdateItemOpSchema,
+  draftDeleteItemOpSchema,
+]);
+export type DraftProposalOp = z.infer<typeof draftProposalOpSchema>;
+
 export const proposalStatusSchema = z.enum(["pending", "applied", "discarded"]);
 export type ProposalStatus = z.infer<typeof proposalStatusSchema>;
+
+export type ProposalSummaryDTO = {
+  status: ProposalStatus;
+  summary: string;
+  previewTitles: string[];
+  totalCount: number;
+};
+
+/** Extracts concise human-readable preview titles (first 3 + total count) for chat proposal cards. */
+export function proposalPreviewTitles(ops: readonly (ProposalOp | DraftProposalOp)[]): {
+  previewTitles: string[];
+  totalCount: number;
+} {
+  const titles: string[] = [];
+  for (const op of ops) {
+    if (op.kind === "add_item") titles.push(op.item.title);
+    else if (op.kind === "update_item" || op.kind === "delete_item") titles.push(op.itemTitle);
+    else if (op.kind === "set_trip_details") titles.push("Trip details");
+    else if (op.kind === "promote_idea") titles.push(op.ideaTitle);
+    else if (op.kind === "add_ideas") for (const idea of op.items) titles.push(idea.title);
+    else if (op.kind === "add_checklist_items") for (const chk of op.items) titles.push(chk.label);
+  }
+  return { previewTitles: titles.slice(0, 3), totalCount: titles.length };
+}
 
 export const tripProposalDtoSchema = p.strictObj({
   id: z.string().uuid(),
@@ -406,6 +472,7 @@ export type TripChatStateDTO = {
   gmailStatus: GmailConnectionState;
   messages: TripChatMessageDTO[];
   pendingProposals: TripProposalDTO[];
+  proposalSummaries?: Record<string, ProposalSummaryDTO>;
   activeRun: ActiveAiRunDTO | null;
 };
 export type DraftTripState = {
@@ -470,11 +537,60 @@ export type NewTripDraftStateDTO = {
   activeRun: ActiveAiRunDTO | null;
 };
 
+const blankOpt = (v: string | null | undefined) => (v == null || v.trim() === "" ? null : v.trim());
+
+/** Pure helper applying an `AiItemPatchDTO` onto an `AiProposedItem` (used by `/trips/new` draft editing). */
+export function applyPatchToProposedItem(current: AiProposedItem, patch: AiItemPatchDTO): AiProposedItem {
+  const base = {
+    title: patch.title !== undefined ? patch.title : current.title,
+    location: patch.location !== undefined ? blankOpt(patch.location) : current.location,
+    notes: patch.notes !== undefined ? blankOpt(patch.notes) : current.notes,
+    links: patch.links !== undefined ? patch.links : current.links,
+    plannedPrice: patch.plannedPrice !== undefined ? patch.plannedPrice : current.plannedPrice,
+  };
+  if (current.type === "flight") {
+    const fd = patch.flightDetails;
+    const mergeEp = (
+      cur: { airportCode: string | null; localDateTime: string | null; timeZone: string | null },
+      pEp?: { airportCode?: string | null; localDateTime?: string | null; timeZone?: string | null },
+    ) => ({
+      airportCode: pEp?.airportCode !== undefined ? pEp.airportCode : cur.airportCode,
+      localDateTime: pEp?.localDateTime !== undefined ? pEp.localDateTime : cur.localDateTime,
+      timeZone: pEp?.timeZone !== undefined ? pEp.timeZone : cur.timeZone,
+    });
+    return {
+      ...base,
+      type: "flight",
+      bookingStatus: "needs_booking",
+      plannedDepartureDate:
+        fd?.plannedDepartureDate !== undefined ? fd.plannedDepartureDate : current.plannedDepartureDate,
+      airline: fd?.airline !== undefined ? blankOpt(fd.airline) : current.airline,
+      flightNumber: fd?.flightNumber !== undefined ? blankOpt(fd.flightNumber) : current.flightNumber,
+      departure: mergeEp(current.departure, fd?.departure),
+      arrival: mergeEp(current.arrival, fd?.arrival),
+    };
+  }
+  return {
+    ...base,
+    type: patch.type !== undefined ? patch.type : current.type,
+    bookingStatus:
+      patch.bookingStatus !== undefined
+        ? patch.bookingStatus === "Needs booking"
+          ? "needs_booking"
+          : "not_required"
+        : current.bookingStatus,
+    localDate: patch.localDate !== undefined ? patch.localDate : current.localDate,
+    localTime: patch.localTime !== undefined ? patch.localTime : current.localTime,
+    timeZone: patch.timeZone !== undefined ? patch.timeZone : current.timeZone,
+    durationMinutes: patch.durationMinutes !== undefined ? patch.durationMinutes : current.durationMinutes,
+  };
+}
+
 /** CHAT-10: pure helper matching `NewTripWorkspace.handleDraftProposal` semantics. */
 export function applyProposalOpsToDraftState(
   state: PersistedNewTripDraft,
   summary: string,
-  ops: readonly ProposalOp[],
+  ops: readonly (ProposalOp | DraftProposalOp)[],
 ): PersistedNewTripDraft {
   const fields = {
     title: state.title,
@@ -531,6 +647,12 @@ export function applyProposalOpsToDraftState(
       const idx = draftItems.findIndex((e) => e.clientId === op.opId);
       if (idx >= 0) draftItems[idx] = entry;
       else if (draftItems.length < MAX_INITIAL_ITEMS) draftItems.push(entry);
+    } else if (op.kind === "update_item") {
+      const idx = draftItems.findIndex((e) => e.clientId === op.itemId);
+      if (idx >= 0) {
+        const cur = draftItems[idx]!;
+        draftItems[idx] = { ...cur, item: applyPatchToProposedItem(cur.item, op.patch) };
+      }
     } else if (op.kind === "delete_item") draftItems = draftItems.filter((e) => e.clientId !== op.itemId);
   }
 
@@ -559,10 +681,17 @@ export const draftChatRequestSchema = p.strictObj({
 });
 export type DraftChatRequest = z.infer<typeof draftChatRequestSchema>;
 
+export const aiUiContextSchema = p.strictObj({
+  activeView: z.enum(["itinerary", "bookings", "ideas", "prep"]).optional(),
+  activeDay: p.dateStr.optional(),
+});
+export type AiUiContext = z.infer<typeof aiUiContextSchema>;
+
 export const tripChatPostSchema = p
   .strictObj({
     message: maxStr(MAX_CHAT_MESSAGE_CHARS).trim().default(""),
     bookingAttachment: bookingAttachmentSchema.optional(),
+    uiContext: aiUiContextSchema.optional(),
   })
   .superRefine((val, ctx) => {
     if (!val.message && !val.bookingAttachment) p.issue(ctx, ["message"], "Write a message first.");
@@ -575,19 +704,39 @@ export const applyProposalOverrideSchema = p
     item: aiProposedItemSchema.optional(),
     patch: aiItemPatchSchema.optional(),
     tripDetails: setTripDetailsOverrideSchema.optional(),
+    checklistItems: z.array(aiChecklistItemSchema).min(1).max(MAX_CHECKLIST_BATCH).optional(),
+    ideas: z.array(aiIdeaInputSchema).min(1).max(MAX_IDEAS_BATCH).optional(),
+    promoteIdea: promoteIdeaOverrideSchema.optional(),
     emailVerifiedBooking: emailVerifiedBookingSchema.optional(),
     recordPaid: z.boolean().optional(),
   })
   .superRefine((val, ctx) => {
-    const { item, patch, tripDetails: td, emailVerifiedBooking: evb, recordPaid: rp } = val;
-    const count = [item, patch, td].filter((v) => v !== undefined).length;
-    if (count > 1) p.issue(ctx, [], "Specify at most one of item, patch, or tripDetails in override.");
+    const {
+      item,
+      patch,
+      tripDetails: td,
+      checklistItems: chk,
+      ideas,
+      promoteIdea: promo,
+      emailVerifiedBooking: evb,
+      recordPaid: rp,
+    } = val;
+    const count = [item, patch, td, chk, ideas, promo].filter((v) => v !== undefined).length;
+    if (count > 1)
+      p.issue(
+        ctx,
+        [],
+        "Specify at most one of item, patch, tripDetails, checklistItems, ideas, or promoteIdea in override.",
+      );
     if (!count && evb === undefined && rp === undefined) p.issue(ctx, [], "Specify at least one override field.");
     if (patch !== undefined && !Object.keys(patch).length && !hasVerifiedBookingChange(evb) && rp !== true)
       p.issue(ctx, ["patch"], "Nothing to change: send at least one field.");
-    if (td !== undefined && (evb !== undefined || rp !== undefined)) {
+    if (
+      (td !== undefined || chk !== undefined || ideas !== undefined || promo !== undefined) &&
+      (evb !== undefined || rp !== undefined)
+    ) {
       const path = rp !== undefined ? ["recordPaid"] : ["emailVerifiedBooking"];
-      p.issue(ctx, path, "emailVerifiedBooking and recordPaid cannot be used with tripDetails overrides.");
+      p.issue(ctx, path, "emailVerifiedBooking and recordPaid can only be used with item or patch overrides.");
     }
   });
 export type ApplyProposalOverride = z.infer<typeof applyProposalOverrideSchema>;
@@ -599,11 +748,19 @@ const checkExclusiveOpTargets = (val: { opId?: string; opIds?: string[] }, ctx: 
 };
 
 export const applyProposalRequestSchema = p
-  .strictObj({ ...opTargetFields, override: applyProposalOverrideSchema.optional() })
+  .strictObj({
+    ...opTargetFields,
+    override: applyProposalOverrideSchema.optional(),
+    overrides: z.record(opIdSchema, applyProposalOverrideSchema).optional(),
+  })
   .superRefine((val, ctx) => {
     checkExclusiveOpTargets(val, ctx);
     if (val.override !== undefined && val.opId === undefined)
       p.issue(ctx, ["opId"], "An override requires a single opId.");
+    if (val.override !== undefined && val.overrides !== undefined)
+      p.issue(ctx, ["overrides"], "Specify either override or overrides, not both.");
+    if (val.overrides !== undefined && Object.keys(val.overrides).length > 100)
+      p.issue(ctx, ["overrides"], "Too many overrides in one request.");
   });
 export type ApplyProposalRequest = z.infer<typeof applyProposalRequestSchema>;
 export type ApplyProposalConflict = { opId: string; message: string };
@@ -639,7 +796,8 @@ export const aiStreamEventSchema = z.discriminatedUnion("type", [
   }),
   p.strictObj({ type: z.literal("direct_change"), receipt: directChangeReceiptSchema }),
   p.strictObj({ type: z.literal("proposal"), proposal: tripProposalDtoSchema }),
-  p.strictObj({ type: z.literal("draft_proposal"), summary: tStr(300), ops: z.array(proposalOpSchema) }),
+  p.strictObj({ type: z.literal("proposal_updated"), proposal: tripProposalDtoSchema }),
+  p.strictObj({ type: z.literal("draft_proposal"), summary: tStr(300), ops: z.array(draftProposalOpSchema) }),
   p.strictObj({
     type: z.literal("done"),
     message: z.union([tripChatMessageDtoSchema, p.strictObj({ role: z.literal("assistant"), content: z.string() })]),

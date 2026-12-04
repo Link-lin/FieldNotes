@@ -1,0 +1,61 @@
+.strip {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: var(--stroke) solid var(--card-outline);
+  background: var(--surface-raised);
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: end;
+}
+.whenRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: end;
+}
+.timeWrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.timeWrap input {
+  flex: 1 1 10ch;
+  min-width: 0;
+}
+.nudgeGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.nudgeBtn {
+  min-height: var(--control-h-sm);
+  padding: 4px 8px;
+  font-size: var(--text-xs);
+  font-family: var(--font-data);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.fullEditBtn {
+  margin-right: auto;
+}
+@media (max-width: 560px) {
+  .whenRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (pointer: coarse) {
+  .nudgeBtn {
+    min-height: var(--tap);
+  }
+}

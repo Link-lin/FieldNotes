@@ -80,6 +80,12 @@ export const pendingProposals = (db: Conn, tripId: string): Promise<TripProposal
     .orderBy("id", "asc")
     .execute();
 
+export async function listProposalsByIds(db: Conn, tripId: string, ids: string[]): Promise<TripProposalRow[]> {
+  const valid = ids.filter(isUuid);
+  if (!valid.length) return [];
+  return db.selectFrom("trip_proposals").selectAll().where("trip_id", "=", tripId).where("id", "in", valid).execute();
+}
+
 export async function loadProposalForUpdate(tx: Tx, tripId: string, proposalId: string): Promise<TripProposalRow> {
   if (!isUuid(proposalId)) throw notFound();
   const row = await tx
