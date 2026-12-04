@@ -1,8 +1,32 @@
-.box { display: grid; gap: var(--space-3); padding: var(--space-4); border: var(--stroke) solid var(--card-outline); border-radius: var(--radius-md); background: var(--surface-inset); }
+.box {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: var(--stroke) solid var(--card-outline);
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+}
 .title { font-weight: 600; }
 /* The message is a readonly control; the monospace face makes the link easy to check. */
-.message { font-family: var(--font-code); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.message {
+  font-family: var(--font-code);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
 /* After an email has gone out, copying the message is only a fallback: tucked away until it is wanted. */
-.fallback > summary { cursor: pointer; color: var(--ink-2); font-size: var(--text-sm); }
-.fallbackBody { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
+.fallback > summary {
+  cursor: pointer;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+.fallbackBody {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}

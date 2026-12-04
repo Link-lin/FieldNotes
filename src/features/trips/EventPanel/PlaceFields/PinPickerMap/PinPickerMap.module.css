@@ -1,16 +1,53 @@
-.wrap { grid-column: 1 / -1; display: grid; gap: var(--space-2); min-width: 0; }
-.stage {
-  position: relative; width: 100%; height: 220px; border-radius: var(--radius-md); overflow: hidden;
-  border: var(--stroke) solid var(--card-outline); background: var(--globe-ocean-a);
+.wrap {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
 }
-.canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
-.markerBtn { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: grab; }
+.stage {
+  position: relative;
+  width: 100%;
+  height: 220px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: var(--stroke) solid var(--card-outline);
+  background: var(--globe-ocean-a);
+}
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+.markerBtn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+}
 .markerDot {
-  width: 24px; height: 24px; border-radius: 50%; border: 3px solid var(--surface-raised);
-  background: var(--accent-fill); box-shadow: var(--shadow-float); transition: transform var(--dur-fast) var(--ease-out);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 3px solid var(--surface-raised);
+  background: var(--accent-fill);
+  box-shadow: var(--shadow-float);
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 .markerBtn:active { cursor: grabbing; }
 .markerBtn:active .markerDot { transform: scale(1.12); }
-.markerBtn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 50%; }
-.markerBtn:disabled { cursor: default; opacity: 0.7; }
-@media (pointer: coarse) { .markerBtn { width: var(--tap); height: var(--tap); } }
+.markerBtn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+.markerBtn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+@media (pointer: coarse) { .markerBtn { }

@@ -1,3 +1,7 @@
-.set { border: 0; padding: 0; margin: 0; }
+.set {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
 .legend { margin-bottom: 6px; }
 .code { text-transform: uppercase; }

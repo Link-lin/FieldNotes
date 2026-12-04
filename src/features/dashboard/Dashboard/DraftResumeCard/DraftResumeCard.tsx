@@ -15,10 +15,10 @@ export function DraftResumeCard({ draft, className }: { draft: ActiveNewTripDraf
 
   return (
     <section className={cx(styles.card, className)} aria-label="New trip draft" data-draft-resume-card>
-      <div className={styles.top}>
+      <div className="cluster-between">
         {draft.aiRunning ? (
-          <span className={styles.runningPill} role="status" data-draft-card-running>
-            <span className={styles.runningDot} aria-hidden="true" />
+          <span className="ai-running-pill" role="status" data-draft-card-running>
+            <span className="ai-running-dot" aria-hidden="true" />
             <span>AI planning…</span>
           </span>
         ) : (

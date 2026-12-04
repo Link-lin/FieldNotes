@@ -35,9 +35,10 @@ import { AiChatPanel } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { api } from "@/lib/api";
 import { browserZone, useClientValue } from "@/lib/client-value";
 import { cx } from "@/lib/cx";
-import { focusById, focusSoon, scrollBehavior, updateUrlParams } from "@/lib/dom";
+import { focusById, focusSoon, scrollBehavior } from "@/lib/dom";
 import { fieldAria, fieldError, focusFirstFieldError } from "@/lib/form-errors";
 import { dateRangeLabel, plural } from "@/lib/format";
+import { useGmailBannerToast } from "@/lib/use-action";
 import { ProposedItinerary, type DraftItemEntry } from "./ProposedItinerary/ProposedItinerary";
 import styles from "./NewTripWorkspace.module.css";
 
@@ -84,11 +85,6 @@ type ProposedTripDetails = {
 };
 
 const TEXT_DETAIL_KEYS: readonly TextDetail[] = ["title", "destination", "startDate", "endDate"];
-const GMAIL_BANNER_MSG: Record<GmailBannerStatus, string> = {
-  connected: "Gmail connected. Ready to scan bookings.",
-  cancelled: "Gmail connection was cancelled.",
-  error: "Couldn’t connect Gmail. Try again from Settings.",
-};
 const EMPTY_FORM = (curr: string): FormFields => ({
   title: "",
   destination: "",
@@ -184,13 +180,7 @@ export function NewTripWorkspace({
   const initDraft = initialDraftState?.draft ?? null;
 
   const [gmailStatus, setGmailStatus] = useState<GmailConnectionState>(initialGmailStatus);
-  const handledBannerRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!initialGmailBanner || handledBannerRef.current === initialGmailBanner) return;
-    handledBannerRef.current = initialGmailBanner;
-    toast({ message: GMAIL_BANNER_MSG[initialGmailBanner], quiet: true });
-    updateUrlParams((p) => p.delete("gmail"));
-  }, [initialGmailBanner, toast]);
+  useGmailBannerToast(initialGmailBanner, toast);
 
   const [form, setForm] = useState<FormFields>(() => formFromDraft(initDraft, defaultCurr));
   const [messages, setMessages] = useState(() => initDraft?.messages ?? []);
@@ -617,7 +607,7 @@ export function NewTripWorkspace({
               label: (
                 <span className={styles.tabLabel}>
                   <span>AI Chat</span>
-                  {activeDraftRun ? <span className={styles.tabRunningDot} aria-label="AI running" /> : null}
+                  {activeDraftRun ? <span className="ai-running-dot" aria-label="AI running" /> : null}
                 </span>
               ),
             },
@@ -658,13 +648,13 @@ export function NewTripWorkspace({
                   </Button>
                 ) : null}
               </div>
-              <div className={styles.titleRow}>
+              <div className="cluster-sm">
                 <h1 tabIndex={-1} className={styles.title}>
                   New trip
                 </h1>
                 {activeDraftRun ? (
-                  <span className={styles.runningPill} role="status" data-draft-ai-running>
-                    <span className={styles.runningDot} aria-hidden="true" />
+                  <span className="ai-running-pill" role="status" data-draft-ai-running>
+                    <span className="ai-running-dot" aria-hidden="true" />
                     <span>Running</span>
                   </span>
                 ) : null}
@@ -711,7 +701,7 @@ export function NewTripWorkspace({
                   </p>
                 </div>
                 {aiFillBackup ? (
-                  <div className={styles.aiFillBadgeRow}>
+                  <div className="cluster-sm">
                     <span className={styles.aiFillTag}>
                       <SparkleIcon /> Filled by AI
                     </span>
@@ -743,7 +733,7 @@ export function NewTripWorkspace({
 
             {proposedDetails ? (
               <section className={styles.proposedDetails} aria-label="AI proposed update" data-proposed-details>
-                <div className={styles.proposedDetailsHead}>
+                <div className="cluster-between">
                   <div className="cluster">
                     <Tag tone="need">AI proposed update</Tag>
                     <strong className={styles.proposedDetailsSummary}>{proposedDetails.summary}</strong>

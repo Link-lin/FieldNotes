@@ -1,7 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ApiResult } from "@/lib/api";
+import { updateUrlParams } from "@/lib/dom";
+import type { GmailBannerStatus } from "@/shared/dto";
+
+const GMAIL_BANNER_MSG: Record<GmailBannerStatus, string> = {
+  connected: "Gmail connected. Ready to scan bookings.",
+  cancelled: "Gmail connection was cancelled.",
+  error: "Couldn’t connect Gmail. Try again from Settings.",
+};
+
+export function useGmailBannerToast(
+  banner: GmailBannerStatus | null,
+  toast: (opts: { message: string; quiet?: boolean }) => void,
+) {
+  const handled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!banner || handled.current === banner) return;
+    handled.current = banner;
+    toast({ message: GMAIL_BANNER_MSG[banner], quiet: true });
+    updateUrlParams((p) => p.delete("gmail"));
+  }, [banner, toast]);
+}
 
 export function useBusyAction() {
   const [busy, setBusy] = useState(false);

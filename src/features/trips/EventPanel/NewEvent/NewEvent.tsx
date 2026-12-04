@@ -140,7 +140,7 @@ export function NewEvent({
   return (
     <form id={formId} className={styles.form} onSubmit={submit} noValidate>
       <header className={styles.head}>
-        <p className={styles.eyebrow}>New event{day ? ` · ${dayTag(trip, day)} · ${fmtDay(day)}` : ""}</p>
+        <p className="eyebrow-label">New event{day ? ` · ${dayTag(trip, day)} · ${fmtDay(day)}` : ""}</p>
         <Field
           label="Event title"
           htmlFor={fieldId("title")}

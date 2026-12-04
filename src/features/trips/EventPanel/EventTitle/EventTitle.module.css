@@ -1,3 +1,19 @@
-.title { font-size: clamp(calc(24px * var(--display-scale)), calc(4vw * var(--display-scale)), calc(30px * var(--display-scale))); line-height: 1.15; }
-.title :where(h2) { font-size: inherit; line-height: inherit; }
-.field textarea { min-height: 0; field-sizing: content; resize: none; font-family: var(--font-display); font-size: clamp(calc(24px * var(--display-scale)), calc(4vw * var(--display-scale)), calc(30px * var(--display-scale))); line-height: 1.15; font-weight: var(--display-weight); font-stretch: var(--display-stretch); padding-block: var(--space-2); }
+.title {
+  font-size: clamp(calc(24px * var(--display-scale)), calc(4vw * var(--display-scale)), calc(30px * var(--display-scale)));
+  line-height: 1.15;
+}
+.title :where(h2) {
+  font-size: inherit;
+  line-height: inherit;
+}
+.field textarea {
+  min-height: 0;
+  field-sizing: content;
+  resize: none;
+  font-family: var(--font-display);
+  font-size: clamp(calc(24px * var(--display-scale)), calc(4vw * var(--display-scale)), calc(30px * var(--display-scale)));
+  line-height: 1.15;
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  padding-block: var(--space-2);
+}

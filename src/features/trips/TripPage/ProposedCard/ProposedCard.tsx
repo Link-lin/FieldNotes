@@ -159,7 +159,7 @@ function RecordPaidNote({
   return (
     <>
       {price ? (
-        <label className={styles.recordPaidRow}>
+        <label className="record-paid-row">
           <input
             type="checkbox"
             checked={checked}

@@ -94,7 +94,7 @@ export function GmailSection({ initialStatus, initialBanner }: Props) {
 
         <div className={styles.statusRow}>
           <div className={styles.meta}>
-            <div className={styles.statusLine}>
+            <div className="cluster-sm">
               {state.status === "connected" ? (
                 <Tag tone="booked">Connected</Tag>
               ) : state.status === "expired" ? (

@@ -1,9 +1,36 @@
-.fab { position: fixed; right: clamp(16px, 3vw, 32px); bottom: clamp(16px, 3vw, 28px); z-index: var(--z-fab); display: inline-flex; align-items: center; gap: var(--space-2); padding: 13px var(--space-5); border-radius: var(--radius-pill); border: 0; background: var(--ink); color: var(--on-ink); font-weight: 600; font-size: 14px; box-shadow: var(--shadow-float); transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); animation: var(--kf-rise) 0.5s 0.5s both; }
+.fab {
+  position: fixed;
+  right: clamp(16px, 3vw, 32px);
+  bottom: clamp(16px, 3vw, 28px);
+  z-index: var(--z-fab);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 13px var(--space-5);
+  border-radius: var(--radius-pill);
+  border: 0;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+  font-size: 14px;
+  box-shadow: var(--shadow-float);
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  animation: var(--kf-rise) 0.5s 0.5s both;
+}
 .fab:hover { transform: translateY(-2px); }
-.fab svg { width: 16px; height: 16px; }
-
+.fab svg {
+  width: 16px;
+  height: 16px;
+}
 @media (max-width: 600px) {
-  .fab { bottom: 12px; padding: 11px var(--space-4); }
+  .fab {
+    bottom: 12px;
+    padding: 11px var(--space-4);
+  }
   /* Hide the phone FAB while the header Add button is visible or the phone day picker enters the bottom FAB band. */
-  .fab[data-phone-hidden="true"] { opacity: 0; visibility: hidden; pointer-events: none; }
+  .fab[data-phone-hidden="true"] {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
 }

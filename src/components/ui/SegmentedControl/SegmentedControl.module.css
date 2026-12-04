@@ -1,37 +1,111 @@
-.track { position: relative; display: inline-flex; align-items: stretch; gap: var(--seg-gap); padding: var(--seg-pad); border: var(--seg-border); border-radius: var(--seg-radius); background: var(--seg-track); }
-.thumb { position: absolute; top: var(--seg-pad); bottom: var(--seg-pad); left: 0; border-radius: var(--seg-thumb-radius); background: var(--seg-thumb); box-shadow: var(--seg-thumb-shadow); transform-origin: 0 50%; opacity: 0; pointer-events: none; }
+.track {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  gap: var(--seg-gap);
+  padding: var(--seg-pad);
+  border: var(--seg-border);
+  border-radius: var(--seg-radius);
+  background: var(--seg-track);
+}
+.thumb {
+  position: absolute;
+  top: var(--seg-pad);
+  bottom: var(--seg-pad);
+  left: 0;
+  border-radius: var(--seg-thumb-radius);
+  background: var(--seg-thumb);
+  box-shadow: var(--seg-thumb-shadow);
+  transform-origin: 0 50%;
+  opacity: 0;
+  pointer-events: none;
+}
 .track[data-thumb-ready="true"] :is(.thumb, .overlay) { opacity: 1; }
 .thumb[data-animate="true"] { transition: transform var(--seg-duration) var(--ease-out); }
-
-.overlay { position: absolute; inset: 0; z-index: 2; display: inline-flex; align-items: stretch; gap: var(--seg-gap); padding: var(--seg-pad); background: var(--seg-thumb); pointer-events: none; opacity: 0; }
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: inline-flex;
+  align-items: stretch;
+  gap: var(--seg-gap);
+  padding: var(--seg-pad);
+  background: var(--seg-thumb);
+  pointer-events: none;
+  opacity: 0;
+}
 .overlay[data-animate="true"] { transition: clip-path var(--seg-duration) var(--ease-out); }
-
 .item {
-  position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
-  min-height: calc(var(--tap) - var(--space-1)); padding: var(--space-1) var(--space-3); border: 0;
-  border-radius: var(--seg-thumb-radius); background: transparent; color: var(--ink-2);
-  font-size: var(--text-sm); font-weight: 500; line-height: 1.2; white-space: nowrap; cursor: pointer;
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: calc(var(--tap) - var(--space-1));
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--seg-thumb-radius);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
 }
 .item:hover { color: var(--ink); }
 .item[data-selected="true"] { font-weight: var(--seg-selected-weight); }
 .overlayItem, .overlayItem:hover { color: var(--seg-on-thumb); }
-.track:not([data-thumb-ready="true"]) .item[data-selected="true"] { background: var(--seg-thumb); color: var(--seg-on-thumb); box-shadow: var(--seg-thumb-shadow); }
-.item:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--seg-thumb-radius); }
-.item[data-selected="true"]:focus-visible { outline-color: var(--seg-focus-color); outline-offset: var(--seg-focus-offset); }
-.track[data-thumb-ready="true"]:has(> .item[data-selected="true"]:focus-visible) .overlayItem[data-selected="true"] {
-  outline: 2px solid var(--seg-focus-color); outline-offset: var(--seg-focus-offset); border-radius: var(--seg-thumb-radius);
+.track:not([data-thumb-ready="true"]) .item[data-selected="true"] {
+  background: var(--seg-thumb);
+  color: var(--seg-on-thumb);
+  box-shadow: var(--seg-thumb-shadow);
 }
-
-.md .item { min-height: var(--seg-item-h); padding: var(--space-2) var(--space-4); border: 1px solid transparent; font-size: var(--text-base); font-weight: 600; line-height: inherit; }
+.item:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: var(--seg-thumb-radius);
+}
+.item[data-selected="true"]:focus-visible {
+  outline-color: var(--seg-focus-color);
+  outline-offset: var(--seg-focus-offset);
+}
+.track[data-thumb-ready="true"]:has(> .item[data-selected="true"]:focus-visible) .overlayItem[data-selected="true"] {
+  outline: 2px solid var(--seg-focus-color);
+  outline-offset: var(--seg-focus-offset);
+  border-radius: var(--seg-thumb-radius);
+}
+.md .item {
+  min-height: var(--seg-item-h);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid transparent;
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: inherit;
+}
 .md .item[data-selected="true"] { font-weight: var(--seg-selected-weight); }
-.stretchAlways, .stretchAlways .overlay { display: flex; width: 100%; }
+.stretchAlways, .stretchAlways .overlay {
+  display: flex;
+  width: 100%;
+}
 .stretchAlways .item { flex: 1; }
-
 @media (max-width: 600px) {
-  .stretchMobile, .stretchMobile .overlay { display: flex; width: 100%; }
-  .stretchMobile .item { flex: 1; gap: var(--space-1); padding-inline: var(--space-2); font-size: var(--text-sm); }
+  .stretchMobile, .stretchMobile .overlay {
+    display: flex;
+    width: 100%;
+  }
+  .stretchMobile .item {
+    flex: 1;
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+    font-size: var(--text-sm);
+  }
 }
 @media (pointer: coarse) {
-  .item { min-height: var(--tap); padding: var(--space-2) var(--space-3); }
+  .item {
+    min-height: var(--tap);
+    padding: var(--space-2) var(--space-3);
+  }
   .md .item { min-height: max(var(--seg-item-h), var(--tap)); }
 }

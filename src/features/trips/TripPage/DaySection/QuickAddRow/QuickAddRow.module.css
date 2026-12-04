@@ -1,16 +1,60 @@
-.wrap { display: grid; gap: var(--space-1); }
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2); border: var(--stroke) solid var(--card-outline); border-radius: var(--radius-lg); background: var(--surface-inset); }
-.input, .typeSelect { min-height: 36px; border: var(--stroke) solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--ink); }
-.input { flex: 1 1 200px; min-width: 0; padding: 6px var(--space-3); font-size: var(--text-sm); }
-.typeSelect { flex: 0 0 auto; padding: 6px var(--space-2); font-size: var(--text-xs); font-weight: 600; }
-:is(.input, .typeSelect):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.actions { display: flex; align-items: center; gap: var(--space-1); flex: 0 0 auto; }
-.addBtn, .detailsBtn { min-height: 36px; padding: 6px var(--space-3); font-size: var(--text-xs); }
-.error { margin: 0; padding-inline: var(--space-1); color: var(--danger-ink); font-size: var(--text-xs); font-weight: 600; }
+.wrap {
+  display: grid;
+  gap: var(--space-1);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: var(--stroke) solid var(--card-outline);
+  border-radius: var(--radius-lg);
+  background: var(--surface-inset);
+}
+.input, .typeSelect {
+  min-height: 36px;
+  border: var(--stroke) solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+.input {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 6px var(--space-3);
+  font-size: var(--text-sm);
+}
+.typeSelect {
+  flex: 0 0 auto;
+  padding: 6px var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+:is(.input, .typeSelect):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 0 auto;
+}
+.addBtn, .detailsBtn {
+  min-height: 36px;
+  padding: 6px var(--space-3);
+  font-size: var(--text-xs);
+}
+.error {
+  margin: 0;
+  padding-inline: var(--space-1);
+  color: var(--danger-ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
 @media (max-width: 600px) {
   .input { flex-basis: 100%; }
   .actions { margin-left: auto; }
 }
-@media (pointer: coarse) {
-  .input, .typeSelect, .addBtn, .detailsBtn { min-height: var(--tap); }
-}
+@media (pointer: coarse) { .input, .typeSelect, .addBtn, .detailsBtn { min-height: var(--tap); } }

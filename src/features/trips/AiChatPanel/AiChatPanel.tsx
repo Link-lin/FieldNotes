@@ -191,7 +191,7 @@ function NoticeBanner({
     <Banner
       tone={tone}
       role={role}
-      className={styles.errorBanner}
+      className="stack-sm"
       data-ai-conflict-notice={kind === "conflict" ? "" : undefined}
       data-booking-attachment-error={kind === "attach" ? "" : undefined}
     >
@@ -1085,7 +1085,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
         }}
       >
         {!resolvedConfigured ? (
-          <div className={styles.unconfigured}>
+          <div className="stack-sm">
             <Banner tone="info" role="status">
               <p className={styles.unconfiguredTitle}>AI Planner isn’t enabled on this server</p>
               <p className={styles.unconfiguredBody}>

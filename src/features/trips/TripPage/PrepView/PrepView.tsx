@@ -392,7 +392,7 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
                                     data-checklist-toggle={item.id}
                                   />
                                   <label htmlFor={checkId} className={styles.itemLabel}>
-                                    <span className={styles.labelLine}>
+                                    <span className="cluster-sm">
                                       <span className={cx(styles.labelText, item.packed && styles.labelDone)}>
                                         {item.label}
                                       </span>

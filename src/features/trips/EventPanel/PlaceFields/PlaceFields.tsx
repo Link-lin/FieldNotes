@@ -223,7 +223,7 @@ export function PlaceFields({
       </Field>
       {!isFlight ? (
         <div className={styles.pickerRow}>
-          <div className={styles.pickerActions}>
+          <div className="cluster-sm">
             {!pin ? (
               <Button
                 variant="quiet"

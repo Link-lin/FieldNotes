@@ -1,52 +1,187 @@
 .wrap { position: relative; }
-.map { width: 100%; height: auto; display: block; border-radius: var(--radius-md); background: var(--globe-ocean-a); cursor: grab; touch-action: pan-y; user-select: none; }
+.map {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: var(--radius-md);
+  background: var(--globe-ocean-a);
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+}
 .map:active { cursor: grabbing; }
 .gridLayer { pointer-events: none; }
-.grid path { fill: none; stroke: var(--globe-grid); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.grid path {
+  fill: none;
+  stroke: var(--globe-grid);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
 /* Instrument default: technical silver-white land with crisp dot-matrix pattern & hairline coast. */
 .landGround { fill: var(--surface-inset); }
-.landDots { display: block; pointer-events: none; }
-.dotPattern { fill: var(--ink-3); opacity: 0.42; }
-.landCoastOuter,
-.landCoastGap,
-.landWaves,
-.routeUnder { display: none; }
-.wavePattern { fill: none; stroke: var(--globe-grid); stroke-width: 1.5; stroke-linecap: round; }
+.landDots {
+  display: block;
+  pointer-events: none;
+}
+.dotPattern {
+  fill: var(--ink-3);
+  opacity: 0.42;
+}
+.landCoastOuter, .landCoastGap, .landWaves, .routeUnder { display: none; }
+.wavePattern {
+  fill: none;
+  stroke: var(--globe-grid);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
 /* D3's clipped land path includes the exterior ring: paint that complement as water. */
-.land { fill: var(--globe-ocean-a); fill-rule: evenodd; stroke: var(--globe-line); stroke-width: 1.1; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.borders { fill: none; stroke: var(--globe-line); stroke-width: 0.85; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; opacity: 0.8; }
-.city { color: var(--ink-3); pointer-events: none; }
+.land {
+  fill: var(--globe-ocean-a);
+  fill-rule: evenodd;
+  stroke: var(--globe-line);
+  stroke-width: 1.1;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.borders {
+  fill: none;
+  stroke: var(--globe-line);
+  stroke-width: 0.85;
+  stroke-dasharray: 2 3;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.8;
+}
+.city {
+  color: var(--ink-3);
+  pointer-events: none;
+}
 .city circle { fill: currentColor; }
-.city text { fill: currentColor; font: 500 10px var(--font-body); paint-order: stroke; stroke: var(--surface-inset); stroke-width: 2.5px; stroke-linejoin: round; }
-.route { fill: none; stroke: var(--accent); stroke-width: 2.4; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; opacity: 0.92; }
-
+.city text {
+  fill: currentColor;
+  font: 500 10px var(--font-body);
+  paint-order: stroke;
+  stroke: var(--surface-inset);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+}
+.route {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.4;
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.92;
+}
 /* Theme art: Paper (parchment land, celadon water, double-line coast, vintage graticule, fountain-pen dashed route). */
 :global([data-theme="paper"]) .landGround { fill: var(--globe-land); }
 :global([data-theme="paper"]) .landDots { display: none; }
-:global([data-theme="paper"]) .landCoastOuter { display: block; fill: none; stroke: var(--globe-line); stroke-width: 5.5; stroke-linejoin: round; opacity: 0.5; vector-effect: non-scaling-stroke; }
-:global([data-theme="paper"]) .landCoastGap { display: block; fill: none; stroke: var(--globe-land); stroke-width: 3.4; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+:global([data-theme="paper"]) .landCoastOuter {
+  display: block;
+  fill: none;
+  stroke: var(--globe-line);
+  stroke-width: 5.5;
+  stroke-linejoin: round;
+  opacity: 0.5;
+  vector-effect: non-scaling-stroke;
+}
+:global([data-theme="paper"]) .landCoastGap {
+  display: block;
+  fill: none;
+  stroke: var(--globe-land);
+  stroke-width: 3.4;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
 :global([data-theme="paper"]) .land { stroke-width: 1.4; }
-:global([data-theme="paper"]) .grid path { stroke-dasharray: 2 5; opacity: 0.85; }
-:global([data-theme="paper"]) .borders { stroke-width: 1; stroke-dasharray: none; opacity: 0.72; }
-:global([data-theme="paper"]) .route { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 7 6; opacity: 0.72; animation: var(--kf-march) 1.6s linear 6; }
+:global([data-theme="paper"]) .grid path {
+  stroke-dasharray: 2 5;
+  opacity: 0.85;
+}
+:global([data-theme="paper"]) .borders {
+  stroke-width: 1;
+  stroke-dasharray: none;
+  opacity: 0.72;
+}
+:global([data-theme="paper"]) .route {
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-dasharray: 7 6;
+  opacity: 0.72;
+  animation: var(--kf-march) 1.6s linear 6;
+}
 :global([data-theme="paper"]) .city text { stroke: var(--globe-land); }
-
 /* Theme art: Archipelago (lush green island interior, golden-sand shore, 2px navy coast, wave-line sea, dotted trail). */
 :global([data-theme="archipelago"]) .landGround { fill: var(--globe-land-accent); }
 :global([data-theme="archipelago"]) .landDots { display: none; }
-:global([data-theme="archipelago"]) .landCoastOuter { display: block; fill: none; stroke: var(--globe-land); stroke-width: 10; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+:global([data-theme="archipelago"]) .landCoastOuter {
+  display: block;
+  fill: none;
+  stroke: var(--globe-land);
+  stroke-width: 10;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
 :global([data-theme="archipelago"]) .land { stroke-width: 2; }
-:global([data-theme="archipelago"]) .landWaves { display: block; fill-rule: evenodd; stroke: none; pointer-events: none; }
-:global([data-theme="archipelago"]) .grid path { stroke-dasharray: 2 6; opacity: 0.25; }
-:global([data-theme="archipelago"]) .borders { stroke-width: 1; stroke-dasharray: none; opacity: 0.5; }
-:global([data-theme="archipelago"]) .routeUnder { display: block; fill: none; stroke: var(--accent); stroke-width: 4.8; vector-effect: non-scaling-stroke; stroke-dasharray: 1 7; stroke-linecap: round; opacity: 0.65; }
-:global([data-theme="archipelago"]) .route { stroke: var(--ink); stroke-width: 2.2; stroke-dasharray: 1 7; opacity: 0.92; }
+:global([data-theme="archipelago"]) .landWaves {
+  display: block;
+  fill-rule: evenodd;
+  stroke: none;
+  pointer-events: none;
+}
+:global([data-theme="archipelago"]) .grid path {
+  stroke-dasharray: 2 6;
+  opacity: 0.25;
+}
+:global([data-theme="archipelago"]) .borders {
+  stroke-width: 1;
+  stroke-dasharray: none;
+  opacity: 0.5;
+}
+:global([data-theme="archipelago"]) .routeUnder {
+  display: block;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4.8;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 1 7;
+  stroke-linecap: round;
+  opacity: 0.65;
+}
+:global([data-theme="archipelago"]) .route {
+  stroke: var(--ink);
+  stroke-width: 2.2;
+  stroke-dasharray: 1 7;
+  opacity: 0.92;
+}
 :global([data-theme="archipelago"]) .city text { stroke: var(--globe-land); }
 .pin { cursor: pointer; }
 .pin:focus-visible { outline: none; }
-.dot { fill: var(--ink); stroke: var(--surface-raised); stroke-width: 3; }
+.dot {
+  fill: var(--ink);
+  stroke: var(--surface-raised);
+  stroke-width: 3;
+}
 .need { fill: var(--accent-fill); }
-.pin:focus-visible .dot, .pin[data-lit] .dot { stroke: var(--accent); stroke-width: 4; }
-.pinNum { fill: var(--on-ink); font: 700 12px var(--font-data); font-variant-numeric: tabular-nums; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.pin:focus-visible .dot, .pin[data-lit] .dot {
+  stroke: var(--accent);
+  stroke-width: 4;
+}
+.pinNum {
+  fill: var(--on-ink);
+  font: 700 12px var(--font-data);
+  font-variant-numeric: tabular-nums;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
 .need + .pinNum { fill: var(--on-accent); }
-.pinLabel { font: 600 12px var(--font-body); fill: var(--ink); paint-order: stroke; stroke: var(--surface-inset); stroke-width: 5px; stroke-linejoin: round; pointer-events: none; }
+.pinLabel {
+  font: 600 12px var(--font-body);
+  fill: var(--ink);
+  paint-order: stroke;
+  stroke: var(--surface-inset);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}

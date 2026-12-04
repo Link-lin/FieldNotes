@@ -139,7 +139,7 @@ export function TodayFocusCard({
   return (
     <section className={styles.card} aria-label="Today mode focus" data-today-focus>
       <div className={styles.header}>
-        <div className={styles.eyebrowRow}>
+        <div className="cluster-between">
           <span className={cx("mono", styles.eyebrow)}>
             On the road · Day {liveDayIndex ?? 1} of {trip.dayCount}
           </span>
@@ -148,7 +148,7 @@ export function TodayFocusCard({
       </div>
 
       {focusItem ? (
-        <div className={styles.focusBody}>
+        <div className="stack-sm">
           <button
             type="button"
             className={styles.focusLead}

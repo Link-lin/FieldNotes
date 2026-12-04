@@ -596,7 +596,7 @@ export function IdeasView({
                       </form>
                     ) : (
                       <>
-                        <div className={styles.cardTop}>
+                        <div className="cluster-between">
                           <div className={styles.tags}>
                             <Tag tone="soft">{TYPE_LABEL[idea.type]}</Tag>
                             {idea.source === "ai" ? <Tag tone="soft">AI</Tag> : null}

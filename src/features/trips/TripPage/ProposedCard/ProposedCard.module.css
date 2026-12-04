@@ -1,78 +1,263 @@
 /* Proposed ghost cards and inline edit/delete overlays (CHAT-4). Role tokens only. */
 .card {
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0;
-  padding: var(--space-3) var(--space-4); border: max(1.5px, var(--stroke)) dashed var(--accent-ink);
-  border-radius: var(--radius-lg); background: color-mix(in srgb, var(--accent-soft) 36%, var(--surface-raised));
-  color: var(--ink); animation: var(--kf-rise) var(--dur-base) var(--ease-out) both; transition: box-shadow var(--dur-base) var(--ease-out);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: max(1.5px, var(--stroke)) dashed var(--accent-ink);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--accent-soft) 36%, var(--surface-raised));
+  color: var(--ink);
+  animation: var(--kf-rise) var(--dur-base) var(--ease-out) both;
+  transition: box-shadow var(--dur-base) var(--ease-out);
 }
-.card[data-proposal-focus="true"], .editOverlay[data-proposal-focus="true"], .deleteOverlay[data-proposal-focus="true"] {
+.card[data-proposal-focus="true"],
+.editOverlay[data-proposal-focus="true"],
+.deleteOverlay[data-proposal-focus="true"] {
   box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent-ink);
 }
-.topRow, .overlayHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.metaRow, .cardActions, .overlayActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.topRow, .overlayHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.metaRow, .cardActions, .overlayActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
 .cardActions, .overlayActions { flex: 0 1 auto; }
 .proposedPill, .deletePill {
-  display: inline-flex; align-items: center; padding: 2px 9px; border-radius: var(--radius-pill);
-  font-size: max(var(--text-2xs), var(--label-min)); font-weight: var(--label-weight-strong); letter-spacing: var(--track-tag);
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: max(var(--text-2xs), var(--label-min));
+  font-weight: var(--label-weight-strong);
+  letter-spacing: var(--track-tag);
 }
-.proposedPill { border: var(--stroke) solid var(--accent-ink); background: var(--accent-soft); color: var(--accent-ink); }
-.time { font: 500 var(--text-xs) var(--font-data); font-variant-numeric: tabular-nums; color: var(--accent-ink); letter-spacing: var(--track-sm); }
-.compactBtn { min-height: 30px; padding: 5px 12px; font-size: var(--text-sm); }
+.proposedPill {
+  border: var(--stroke) solid var(--accent-ink);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.time {
+  font: 500 var(--text-xs) var(--font-data);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-ink);
+  letter-spacing: var(--track-sm);
+}
+.compactBtn {
+  min-height: 30px;
+  padding: 5px 12px;
+  font-size: var(--text-sm);
+}
 .quietRaised, .proposedLinkBtn { background: var(--surface-raised); }
-.title { margin: 0; font-weight: 600; font-size: var(--text-base); color: var(--ink); overflow-wrap: anywhere; }
-
-.flightBox { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--ticket); border: var(--stroke) solid var(--ticket-edge); color: var(--ticket-ink); }
-.flightRoute { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.flightRoute svg { width: 24px; height: 12px; flex: none; }
-.airport { font-family: var(--font-display); font-weight: var(--display-weight-sm); font-size: var(--text-lg); letter-spacing: var(--track-sm); }
-.carrier, .arrival { color: var(--ink-2); font-size: max(var(--text-2xs), var(--label-min)); }
-
-.place { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink-2); font-size: var(--text-md); min-width: 0; }
-.place svg { width: 14px; height: 14px; flex: none; }
-.placeName, .emailSourceText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.notes { margin: 0; font-size: var(--text-sm); color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-
-.emailBlock { display: grid; gap: 4px; min-width: 0; }
+.title {
+  margin: 0;
+  font-weight: 600;
+  font-size: var(--text-base);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.flightBox {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--ticket);
+  border: var(--stroke) solid var(--ticket-edge);
+  color: var(--ticket-ink);
+}
+.flightRoute {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.flightRoute svg {
+  width: 24px;
+  height: 12px;
+  flex: none;
+}
+.airport {
+  font-family: var(--font-display);
+  font-weight: var(--display-weight-sm);
+  font-size: var(--text-lg);
+  letter-spacing: var(--track-sm);
+}
+.carrier, .arrival {
+  color: var(--ink-2);
+  font-size: max(var(--text-2xs), var(--label-min));
+}
+.place {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  min-width: 0;
+}
+.place svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.placeName, .emailSourceText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.notes {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.emailBlock {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
 .emailSource {
-  display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; min-width: 0; width: fit-content;
-  padding: 3px 10px; border-radius: var(--radius-pill); border: var(--stroke) solid var(--card-outline);
-  background: var(--surface-raised); color: var(--ink-2); font-size: var(--text-xs); font-weight: 600; line-height: 1.35;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  min-width: 0;
+  width: fit-content;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: var(--stroke) solid var(--card-outline);
+  background: var(--surface-raised);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.35;
 }
-.emailSource svg { width: 13px; height: 13px; flex: none; color: var(--ink); }
-.pdfHint { margin: 0; font-size: var(--text-xs); color: var(--ink-2); overflow-wrap: anywhere; }
-.refCode { font-family: var(--font-code); font-size: 0.95em; font-weight: 600; }
-.proposedLinks { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-
-.recordPaidRow {
-  display: inline-flex; align-items: center; gap: var(--space-2); width: fit-content; max-width: 100%;
-  padding: var(--space-1) var(--space-3); border: var(--stroke) solid var(--control-border); border-radius: var(--radius-sm);
-  background: var(--surface-raised); color: var(--ink); font-size: var(--text-sm); font-weight: 500; cursor: pointer;
+.emailSource svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--ink);
 }
-.recordPaidRow:hover { border-color: var(--ink); }
+.pdfHint {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.refCode {
+  font-family: var(--font-code);
+  font-size: 0.95em;
+  font-weight: 600;
+}
+.proposedLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 .sharedNote {
-  margin: 0; display: flex; align-items: flex-start; gap: 6px; min-width: 0; padding: 5px 10px;
-  border-radius: var(--radius-sm); background: var(--caution-soft); color: var(--caution-ink);
-  font-size: var(--text-xs); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere;
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--caution-soft);
+  color: var(--caution-ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
-.sharedNote svg { width: 13px; height: 13px; flex: none; margin-top: 2px; }
-
+.sharedNote svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  margin-top: 2px;
+}
 .editOverlay, .deleteOverlay {
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0;
-  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); color: var(--ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--ink);
 }
-.editOverlay { border: max(1.5px, var(--stroke)) dashed var(--accent-ink); background: color-mix(in srgb, var(--caution-soft) 55%, var(--surface-raised)); }
-.deleteOverlay { border: max(1.5px, var(--stroke)) dashed var(--danger-ink); background: color-mix(in srgb, var(--danger-soft) 65%, var(--surface-raised)); }
-.changeList { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
-.changeItem { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: var(--text-sm); overflow-wrap: anywhere; }
-.changeField { color: var(--ink-3); font-size: max(var(--text-2xs), var(--label-min)); }
-.before { color: var(--ink-3); text-decoration: line-through; }
-.arrow { color: var(--accent-ink); font-weight: 700; }
-.after { color: var(--ink); font-weight: 600; }
-.deleteLead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); flex: 1 1 20ch; min-width: 0; }
-.deletePill { border: var(--stroke) solid var(--danger-ink); background: var(--danger-soft); color: var(--danger-ink); }
-.deleteReason { margin: 0; font-size: var(--text-sm); color: var(--danger-ink); overflow-wrap: anywhere; }
-
-@media (pointer: coarse) {
-  .recordPaidRow, .compactBtn { min-height: 44px; }
+.editOverlay {
+  border: max(1.5px, var(--stroke)) dashed var(--accent-ink);
+  background: color-mix(in srgb, var(--caution-soft) 55%, var(--surface-raised));
 }
+.deleteOverlay {
+  border: max(1.5px, var(--stroke)) dashed var(--danger-ink);
+  background: color-mix(in srgb, var(--danger-soft) 65%, var(--surface-raised));
+}
+.changeList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+.changeItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.changeField {
+  color: var(--ink-3);
+  font-size: max(var(--text-2xs), var(--label-min));
+}
+.before {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.arrow {
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.after {
+  color: var(--ink);
+  font-weight: 600;
+}
+.deleteLead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 20ch;
+  min-width: 0;
+}
+.deletePill {
+  border: var(--stroke) solid var(--danger-ink);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+.deleteReason {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--danger-ink);
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) { .compactBtn { min-height: 44px; } }

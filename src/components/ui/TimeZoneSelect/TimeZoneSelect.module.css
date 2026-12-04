@@ -1,2 +1,5 @@
 /* Parent-qualified so it wins over the Button's own padding whatever order the CSS loads in. */
-p > .toggle { font-size: 12px; padding: 0; }
+p > .toggle {
+  font-size: 12px;
+  padding: 0;
+}

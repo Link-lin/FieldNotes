@@ -1,5 +1,21 @@
-.lines { display: grid; gap: 2px; }
+.lines {
+  display: grid;
+  gap: 2px;
+}
 .lines p { margin: 0; }
-.sub { color: var(--ink-2); font-size: var(--text-md); }
-.nudges { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); }
-.nudgeBtn { min-height: 28px; padding: 2px var(--space-2); font-size: var(--text-xs); font-family: var(--font-data); }
+.sub {
+  color: var(--ink-2);
+  font-size: var(--text-md);
+}
+.nudges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+.nudgeBtn {
+  min-height: 28px;
+  padding: 2px var(--space-2);
+  font-size: var(--text-xs);
+  font-family: var(--font-data);
+}

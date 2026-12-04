@@ -24,6 +24,7 @@ import { focusById, focusSoon, scrollBehavior, updateUrlParams } from "@/lib/dom
 import { clearEventReturn } from "@/lib/event-return";
 import { fmtDay, fmtShort, plural } from "@/lib/format";
 import { useOnline } from "@/lib/map-support";
+import { useGmailBannerToast } from "@/lib/use-action";
 import { useLiveRevision } from "@/lib/use-live-revision";
 import { isAiDraft } from "@/shared/drafts";
 import { shiftLocalTime } from "@/shared/quick-add";
@@ -357,18 +358,7 @@ export function TripPage({
     }
   }, [activeAiRun, effectiveChatOpen, pendingProposals, toast]);
 
-  const handledGmailBannerRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!initialGmailBanner || handledGmailBannerRef.current === initialGmailBanner) return;
-    handledGmailBannerRef.current = initialGmailBanner;
-    const messages: Record<GmailBannerStatus, string> = {
-      connected: "Gmail connected. Ready to scan bookings.",
-      cancelled: "Gmail connection was cancelled.",
-      error: "Couldn’t connect Gmail. Try again from Settings.",
-    };
-    toast({ message: messages[initialGmailBanner], quiet: true });
-    updateUrlParams((p) => p.delete("gmail"));
-  }, [initialGmailBanner, toast]);
+  useGmailBannerToast(initialGmailBanner, toast);
 
   function setChatState(next: boolean) {
     if (!canEdit) return;

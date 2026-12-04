@@ -216,7 +216,7 @@ export function DaySection({
               {noteError}
             </p>
           ) : null}
-          <div className={styles.noteFormActions}>
+          <div className="cluster-sm">
             <Button type="submit" variant="fill" disabled={savingNote}>
               {savingNote ? "Saving…" : "Save"}
             </Button>

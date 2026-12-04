@@ -1,43 +1,124 @@
 /* DASH-7: globe-first dashboard — main globe view on the left, 420 px trip list panel on the right. */
-.dash {}
-.split { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 420px; }
-.stageWrap { position: sticky; top: 0; min-width: 0; height: 100vh; min-height: 560px; align-self: start; }
-.globe { width: 100%; height: 100%; --globe-bottom: 20px; }
+.dash {
+}
+.split {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+}
+.stageWrap {
+  position: sticky;
+  top: 0;
+  min-width: 0;
+  height: 100vh;
+  min-height: 560px;
+  align-self: start;
+}
+.globe {
+  width: 100%;
+  height: 100%;
+  --globe-bottom: 20px;
+}
 .hero { height: 100%; }
-.status { position: absolute; z-index: 2; left: var(--gutter); top: var(--space-4); }
-.panel { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; padding: var(--space-3) var(--space-5) var(--space-5); border-left: var(--hairline); }
-.foot { margin: 1em 0 0; padding: 0 0 var(--space-5); color: var(--ink-3); font-size: 13px; }
-
+.status {
+  position: absolute;
+  z-index: 2;
+  left: var(--gutter);
+  top: var(--space-4);
+}
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-5) var(--space-5);
+  border-left: var(--hairline);
+}
+.foot {
+  margin: 1em 0 0;
+  padding: 0 0 var(--space-5);
+  color: var(--ink-3);
+  font-size: 13px;
+}
 @media (max-width: 1060px) {
-  .split { grid-template-columns: minmax(0, 1fr); padding: 0 var(--gutter); gap: var(--space-4); }
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 var(--gutter);
+    gap: var(--space-4);
+  }
   .panel { display: contents; }
   /* Below 1,061 px the status card sits in page flow just above the globe, full width, never covering markers. */
-  .stageWrap { position: relative; top: auto; height: auto; min-height: 0; grid-column: 1; order: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+  .stageWrap {
+    position: relative;
+    top: auto;
+    height: auto;
+    min-height: 0;
+    grid-column: 1;
+    order: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
   .hero { height: auto; }
   .draftCard {
     grid-column: 1;
     order: -1;
   }
-  .trips { grid-column: 1; order: 1; }
-  .spending { grid-column: 1; order: 2; }
-  .foot { grid-column: 1; order: 3; }
-  .globe { position: relative; height: clamp(360px, 88vw, 480px); margin-inline: calc(-1 * var(--gutter)); width: auto; }
-  .status { position: static; order: -1; max-width: none; width: 100%; }
+  .trips {
+    grid-column: 1;
+    order: 1;
+  }
+  .spending {
+    grid-column: 1;
+    order: 2;
+  }
+  .foot {
+    grid-column: 1;
+    order: 3;
+  }
+  .globe {
+    position: relative;
+    height: clamp(360px, 88vw, 480px);
+    margin-inline: calc(-1 * var(--gutter));
+    width: auto;
+  }
+  .status {
+    position: static;
+    order: -1;
+    max-width: none;
+    width: 100%;
+  }
   /* With trips, narrow screens keep the trip list first and the globe below it (DASH-7). */
   .dash[data-has-trips] .trips { order: 0; }
   .dash[data-has-trips] .stageWrap { order: 1; }
   .dash[data-has-trips] .spending { order: 2; }
   .dash[data-has-trips] .foot { order: 3; }
 }
-
 @media (min-width: 1061px) and (min-height: 620px) {
   .dash { height: 100%; }
-  .split { height: 100%; overflow: hidden; }
-  .stageWrap { position: relative; top: auto; height: 100%; min-height: 0; align-self: normal; }
-  .panel {
-    height: 100%; overflow-y: auto; overscroll-behavior: contain;
-    scrollbar-width: thin; scrollbar-color: var(--control-border) transparent;
-    padding-top: var(--space-2); padding-bottom: var(--space-4);
+  .split {
+    height: 100%;
+    overflow: hidden;
   }
-  .foot { margin-top: auto; padding: var(--space-2) 0 var(--space-3); font-size: 12px; }
+  .stageWrap {
+    position: relative;
+    top: auto;
+    height: 100%;
+    min-height: 0;
+    align-self: normal;
+  }
+  .panel {
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--control-border) transparent;
+    padding-top: var(--space-2);
+    padding-bottom: var(--space-4);
+  }
+  .foot {
+    margin-top: auto;
+    padding: var(--space-2) 0 var(--space-3);
+    font-size: 12px;
+  }
 }

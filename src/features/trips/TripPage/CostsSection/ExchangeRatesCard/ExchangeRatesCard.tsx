@@ -266,7 +266,7 @@ export function ExchangeRatesCard({
           <p className="note">
             Enter how many {budgetCurrency} equal 1 unit of each currency (for example, <code>0.0067</code> for JPY).
           </p>
-          <div className={styles.editorRows}>
+          <div className="stack-sm">
             {foreignCurrencies.map((cur) => {
               const err = errors[cur];
               const errId = err ? `fx-err-${cur}` : undefined;

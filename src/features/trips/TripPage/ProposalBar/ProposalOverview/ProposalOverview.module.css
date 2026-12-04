@@ -1,34 +1,116 @@
-.drawer { display: grid; gap: var(--space-2); padding-top: var(--space-2); border-top: var(--hairline-dashed); max-height: min(46vh, 20rem); overflow-y: auto; overscroll-behavior: contain; }
-.list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
-.group { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: var(--stroke) solid var(--rule); border-radius: var(--radius-md); background: var(--surface-raised); }
-.groupHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
-.groupMeta, .groupActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.drawer {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: var(--hairline-dashed);
+  max-height: min(46vh, 20rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.group {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: var(--stroke) solid var(--rule);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+.groupHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+.groupMeta, .groupActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
 .groupMeta { min-width: 0; }
 .groupActions { flex: none; }
-.groupTitle { font-size: var(--text-md); font-weight: 700; color: var(--ink); }
-.groupSub { color: var(--ink-3); font-size: var(--text-xs); }
-
+.groupTitle {
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--ink);
+}
+.groupSub {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
 .warnBadge, .ownerOnlyBadge {
-  display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-pill); font-size: max(var(--text-2xs), var(--label-min)); font-weight: var(--label-weight-strong);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: max(var(--text-2xs), var(--label-min));
+  font-weight: var(--label-weight-strong);
 }
-.warnBadge { border: var(--stroke) solid var(--danger-ink); background: var(--danger-soft); color: var(--danger-ink); }
-.warnBadge svg { width: var(--text-xs); height: var(--text-xs); flex: none; }
-.ownerOnlyBadge { border: var(--stroke) solid var(--caution-ink); background: var(--caution-soft); color: var(--caution-ink); }
-
-.chips { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.warnBadge {
+  border: var(--stroke) solid var(--danger-ink);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+.warnBadge svg {
+  width: var(--text-xs);
+  height: var(--text-xs);
+  flex: none;
+}
+.ownerOnlyBadge {
+  border: var(--stroke) solid var(--caution-ink);
+  background: var(--caution-soft);
+  color: var(--caution-ink);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
 .chip, .chipStatic {
-  display: inline-flex; align-items: center; gap: var(--space-2); min-height: 2rem; max-width: 100%;
-  padding: var(--space-1) var(--space-2); border: var(--stroke) solid var(--control-border);
-  border-radius: var(--radius-pill); background: var(--surface-inset); color: var(--ink); font-size: var(--text-sm); text-align: left;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2rem;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: var(--stroke) solid var(--control-border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-inset);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  text-align: left;
 }
-.chip { transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
-.chip:hover { border-color: var(--ink); background: var(--accent-soft); }
-.chip[data-destructive="true"] { border-color: var(--danger-ink); background: var(--danger-soft); color: var(--danger-ink); }
-.chipBadge { color: var(--ink-3); font-size: var(--text-2xs); flex: none; }
+.chip {
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.chip:hover {
+  border-color: var(--ink);
+  background: var(--accent-soft);
+}
+.chip[data-destructive="true"] {
+  border-color: var(--danger-ink);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+.chipBadge {
+  color: var(--ink-3);
+  font-size: var(--text-2xs);
+  flex: none;
+}
 .chip[data-destructive="true"] .chipBadge { color: var(--danger-ink); }
-.chipLabel { min-width: 0; overflow-wrap: anywhere; }
-
+.chipLabel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 600px) {
   .groupActions { width: 100%; }
   .groupActions > button { flex: 1 1 auto; }

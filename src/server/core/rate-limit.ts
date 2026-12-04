@@ -1,4 +1,5 @@
 import "server-only";
+import { HttpError } from "./http/errors";
 
 /**
  * A fixed-window counter kept in memory for this server process (technical design: In-App AI Planner). It bounds
@@ -26,6 +27,20 @@ export function rateLimit(
     return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil((w.start + windowMs - now) / 1000)) };
   w.count += 1;
   return { ok: true };
+}
+
+/** Enforces a fixed-window rate limit, throwing a 429 HttpError with Retry-After when exceeded. */
+export function enforceRateLimit(key: string, limit: number, windowMs: number, actionLabel: string): void {
+  const res = rateLimit(key, limit, windowMs);
+  if (!res.ok) {
+    throw new HttpError(
+      429,
+      "rate_limited",
+      `Too many ${actionLabel}. Try again in ${res.retryAfterSeconds} seconds.`,
+      undefined,
+      { "Retry-After": String(res.retryAfterSeconds) },
+    );
+  }
 }
 
 /** Forgets every window; for tests. */

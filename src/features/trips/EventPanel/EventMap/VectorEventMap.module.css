@@ -1,20 +1,66 @@
-.wrap { position: relative; width: 100%; height: 100%; background: var(--globe-ocean-a); }
-.canvas, .overlay, .svgOverlay { position: absolute; inset: 0; width: 100%; height: 100%; }
-.overlay { z-index: 1; pointer-events: none; overflow: hidden; }
-.planeHalo { fill: var(--surface-raised); stroke: var(--surface-raised); stroke-width: 3; stroke-linejoin: round; }
+.wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: var(--globe-ocean-a);
+}
+.canvas, .overlay, .svgOverlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.overlay {
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+.planeHalo {
+  fill: var(--surface-raised);
+  stroke: var(--surface-raised);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
 .plane { fill: var(--accent-ink); }
 .pinMarker {
-  position: absolute; width: 18px; height: 18px; border-radius: 50%; background: var(--accent-fill);
-  border: 3px solid var(--surface-raised); box-shadow: var(--shadow-sm); transform: translate(-50%, -50%);
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent-fill);
+  border: 3px solid var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+  transform: translate(-50%, -50%);
 }
-.airportAnchor { position: absolute; width: 0; height: 0; }
+.airportAnchor {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
 .airportBadge {
-  position: absolute; left: 0; top: -6px; display: inline-flex; align-items: center; padding: 2px var(--space-2);
-  border-radius: var(--radius-pill); background: var(--surface-raised); border: var(--stroke) solid var(--ink);
-  color: var(--ink); box-shadow: var(--shadow-sm); transform: translate(-50%, -100%); white-space: nowrap;
-  font: 700 max(var(--text-xs), var(--label-min)) / 1.2 var(--font-data); letter-spacing: var(--track-sm);
+  position: absolute;
+  left: 0;
+  top: -6px;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  border: var(--stroke) solid var(--ink);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+  font: 700 max(var(--text-xs), var(--label-min)) / 1.2 var(--font-data);
+  letter-spacing: var(--track-sm);
 }
 .airportDot {
-  position: absolute; inset: 0 auto auto 0; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--accent-fill); border: 2px solid var(--surface-raised); transform: translate(-50%, -50%);
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-fill);
+  border: 2px solid var(--surface-raised);
+  transform: translate(-50%, -50%);
 }

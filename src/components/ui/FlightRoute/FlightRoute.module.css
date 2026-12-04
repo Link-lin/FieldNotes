@@ -3,11 +3,7 @@
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
-
-.textArrow {
-  display: var(--route-arrow-text);
-}
-
+.textArrow { display: var(--route-arrow-text); }
 .dotArrow {
   display: var(--route-arrow-dot);
   color: var(--ink-3);

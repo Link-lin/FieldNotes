@@ -223,7 +223,7 @@ export function DuplicatePlacesDialog({
           </div>
         </fieldset>
 
-        <div className={styles.checks}>
+        <div className="stack-sm">
           <label className={styles.checkRow}>
             <input
               type="checkbox"

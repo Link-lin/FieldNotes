@@ -1,19 +1,80 @@
 /* Trip-page expandable AI chat dock: desktop sticky pane + mobile sheet. */
 .dock {
-  flex: 0 0 var(--ai-dock-w, 400px); width: var(--ai-dock-w, 400px); position: sticky; top: var(--space-4);
-  height: calc(100vh - var(--header-h) - var(--space-4)); height: calc(100dvh - var(--header-h) - var(--space-4));
-  max-height: calc(100dvh - var(--header-h) - var(--space-4)); z-index: 4; display: flex; flex-direction: column;
-  min-width: 0; overflow: hidden; border: var(--stroke) solid var(--card-outline); border-radius: var(--radius-2xl);
-  background: var(--surface-raised); box-shadow: var(--shadow); animation: var(--kf-rise) var(--dur-base) var(--ease-out) both;
+  flex: 0 0 var(--ai-dock-w, 400px);
+  width: var(--ai-dock-w, 400px);
+  position: sticky;
+  top: var(--space-4);
+  height: calc(100vh - var(--header-h) - var(--space-4));
+  height: calc(100dvh - var(--header-h) - var(--space-4));
+  max-height: calc(100dvh - var(--header-h) - var(--space-4));
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: var(--stroke) solid var(--card-outline);
+  border-radius: var(--radius-2xl);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
+  animation: var(--kf-rise) var(--dur-base) var(--ease-out) both;
 }
-.resizeHandle { position: absolute; inset: var(--space-4) auto var(--space-4) 0; width: 10px; z-index: 6; cursor: col-resize; touch-action: none; display: grid; place-items: center; }
-.resizeHandle::after { content: ""; width: 3px; height: 36px; border-radius: var(--radius-pill); background: var(--rule); opacity: 0; transition: opacity var(--dur-fast), background var(--dur-fast), height var(--dur-fast); }
-.resizeHandle:hover::after, .resizeHandle:focus-visible::after, .dock[data-resizing="true"] .resizeHandle::after { opacity: 1; background: var(--accent-ink); height: 52px; }
-.resizeHandle:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: var(--radius-xs); }
-.slot { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
-
-.backdrop { position: fixed; inset: 0; z-index: var(--z-modal); background: color-mix(in srgb, var(--surface) 62%, transparent); backdrop-filter: blur(1.5px) saturate(0.85); animation: var(--kf-fade-in) var(--dur-base) var(--ease-out) both; }
-.sheet { position: absolute; inset: 0 0 0 auto; width: min(440px, 100%); display: flex; flex-direction: column; background: var(--surface-raised); border-left: var(--stroke) solid var(--card-outline); box-shadow: var(--shadow-panel); overflow: hidden; animation: var(--kf-panel-in) var(--dur-slow) var(--ease-out) both; }
-
+.resizeHandle {
+  position: absolute;
+  inset: var(--space-4) auto var(--space-4) 0;
+  width: 10px;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+.resizeHandle::after {
+  content: "";
+  width: 3px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  background: var(--rule);
+  opacity: 0;
+  transition: opacity var(--dur-fast), background var(--dur-fast), height var(--dur-fast);
+}
+.resizeHandle:hover::after,
+.resizeHandle:focus-visible::after,
+.dock[data-resizing="true"] .resizeHandle::after {
+  opacity: 1;
+  background: var(--accent-ink);
+  height: 52px;
+}
+.resizeHandle:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+  border-radius: var(--radius-xs);
+}
+.slot {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  backdrop-filter: blur(1.5px) saturate(0.85);
+  animation: var(--kf-fade-in) var(--dur-base) var(--ease-out) both;
+}
+.sheet {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-raised);
+  border-left: var(--stroke) solid var(--card-outline);
+  box-shadow: var(--shadow-panel);
+  overflow: hidden;
+  animation: var(--kf-panel-in) var(--dur-slow) var(--ease-out) both;
+}
 @media (max-width: 1060px) { .dock { display: none; } }
-@media (max-width: 600px) { .sheet { width: 100%; border-left: 0; box-shadow: none; } }
+@media (max-width: 600px) { .sheet { }

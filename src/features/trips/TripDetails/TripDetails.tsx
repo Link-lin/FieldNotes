@@ -193,7 +193,7 @@ export function TripDetails({
         notices={notice}
       >
         <header className={styles.head}>
-          <p className={styles.eyebrow}>Trip</p>
+          <p className="eyebrow-label">Trip</p>
           <TripTitleField
             tripId={trip.id}
             title={trip.title}

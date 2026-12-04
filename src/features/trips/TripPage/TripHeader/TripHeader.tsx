@@ -184,7 +184,7 @@ export function TripHeader({
               {actionLabel(<SparkleIcon />, "AI Planner")}
               {aiRunning ? (
                 <span className={styles.runningIndicator} aria-hidden="true">
-                  <span className={styles.runningDot} />
+                  <span className="ai-running-dot" />
                   <span className={styles.runningText}>Running</span>
                 </span>
               ) : null}

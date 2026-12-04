@@ -4,7 +4,6 @@
   align-items: center;
   gap: var(--space-2);
 }
-
 .dateRow > input {
   flex: 1 1 160px;
   min-width: 0;

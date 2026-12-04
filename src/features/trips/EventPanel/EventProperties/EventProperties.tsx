@@ -314,7 +314,7 @@ export function EventProperties({
               {paidPrice ? <span className={styles.paidValue}>{paidText(paidPrice, members)}</span> : ""}
             </InlineEdit>
             {canEdit && p && !paidPrice && !paid.editing ? (
-              <div className={styles.quickRow}>
+              <div className="cluster-sm">
                 <Button
                   variant="quiet"
                   disabled={quickPaying}

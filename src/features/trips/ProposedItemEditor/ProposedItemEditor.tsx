@@ -470,7 +470,7 @@ export function ProposedItemEditor({
       </div>
 
       {emailVerified && canRecordPaid && form.priceLabel === "quote" && form.priceAmount.trim().length > 0 ? (
-        <label className={styles.recordPaidRow}>
+        <label className="record-paid-row">
           <input
             type="checkbox"
             checked={form.recordPaid}

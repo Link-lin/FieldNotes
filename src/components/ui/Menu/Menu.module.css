@@ -1,12 +1,60 @@
 .wrap { position: relative; }
-.popup { position: absolute; right: 0; top: 46px; min-width: 240px; max-height: min(320px, 60vh); overflow-y: auto; z-index: var(--z-menu); background: var(--surface-raised); border: var(--stroke) solid var(--float-border); border-radius: var(--radius-lg); box-shadow: var(--float-shadow); padding: 6px; display: grid; gap: 2px; animation: var(--kf-pop-in) 0.16s var(--pop-ease) both; }
+.popup {
+  position: absolute;
+  right: 0;
+  top: 46px;
+  min-width: 240px;
+  max-height: min(320px, 60vh);
+  overflow-y: auto;
+  z-index: var(--z-menu);
+  background: var(--surface-raised);
+  border: var(--stroke) solid var(--float-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--float-shadow);
+  padding: 6px;
+  display: grid;
+  gap: 2px;
+  animation: var(--kf-pop-in) 0.16s var(--pop-ease) both;
+}
 .popup[hidden] { display: none; }
-.item { display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; background: none; border: 0; padding: 9px 10px; border-radius: var(--radius-xs); font-size: 14px; font-weight: 500; text-decoration: none; }
-.item svg { width: 15px; height: 15px; flex: none; }
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 9px 10px;
+  border-radius: var(--radius-xs);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.item svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
 .item:hover:not(:disabled), .item:focus-visible:not(:disabled) { background: var(--surface-inset); }
-.item:disabled { opacity: 0.4; cursor: default; }
+.item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
 .danger { color: var(--danger-ink); }
 .danger:hover, .danger:focus-visible { background: var(--danger-soft); }
-.header { display: grid; gap: 2px; padding: 8px 10px 10px; border-bottom: var(--hairline-dashed); margin-bottom: 4px; }
-.header b { font: var(--display-weight) var(--text-lg) var(--font-display); font-stretch: var(--display-stretch); }
-.header span { color: var(--ink-2); font-size: 13px; }
+.header {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px 10px;
+  border-bottom: var(--hairline-dashed);
+  margin-bottom: 4px;
+}
+.header b {
+  font: var(--display-weight) var(--text-lg) var(--font-display);
+  font-stretch: var(--display-stretch);
+}
+.header span {
+  color: var(--ink-2);
+  font-size: 13px;
+}
