@@ -37,7 +37,7 @@ function dispatchFrame(rawFrame: string, onEvent: (event: AiStreamEvent) => void
     return;
   }
 
-  const validated = aiStreamEventSchema.safeParse(parsedJson);
+  const validated = aiStreamEventSchema.safeParse(parsedJson, { jitless: true });
   if (!validated.success) return;
   onEvent(validated.data);
 }

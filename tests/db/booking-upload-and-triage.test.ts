@@ -6,7 +6,13 @@ import type { Actor } from "@/server/auth/actor";
 import { resetRateLimits } from "@/server/core/rate-limit";
 import { createItem } from "@/server/modules/items/items.service";
 import { createTrip, getTripDetail } from "@/server/modules/trips/trips.service";
-import { aiStreamEventSchema, type AiStreamEvent, type ApplyProposalResponse } from "@/shared/ai-chat";
+import {
+  aiStreamEventSchema,
+  draftChatRequestSchema,
+  type AiStreamEvent,
+  type ApplyProposalResponse,
+  type ProposalOp,
+} from "@/shared/ai-chat";
 import type { PlanItemDTO } from "@/shared/dto";
 import { dateInZone } from "@/shared/time";
 import { event, flight, grant, makeActor, NOW, reset, testDb, tripInput } from "./helpers";
@@ -549,6 +555,35 @@ describe("AI booking attachment turns & creator isolation (BOOK-7, CHAT-12)", ()
     expect(persisted).not.toContain(rawSentinel);
     expect(persisted).toContain("[Attached booking confirmation text]");
     expect(row.gmail_used).toBe(true);
+
+    // Turn 2 follow-up on /trips/new must project { opId, item } cleanly without carrying uploadEvidence onto draftItems
+    const stagedOp = dp!.ops[0] as Extract<ProposalOp, { kind: "add_item" }>;
+    const unprojectedAttempt = draftChatRequestSchema.safeParse({
+      messages: [
+        { role: "user", content: "Import this hotel" },
+        { role: "assistant", content: "Added Hotel Okura Tokyo to your draft." },
+        { role: "user", content: "Suggest dinner nearby on the first night" },
+      ],
+      draftTrip: { title: "Tokyo", destination: "Tokyo, Japan", timeZone: "Asia/Tokyo" },
+      draftItems: [{ opId: stagedOp.opId, item: stagedOp.item, uploadEvidence: stagedOp.uploadEvidence }],
+    });
+    expect(unprojectedAttempt.success).toBe(false);
+
+    aiQueue.push(responsesText("Try Yakitori Ginza near Okura on 2026-11-16."));
+    const followUpRes = await draftChatRoute.POST(
+      jsonReq("POST", "/api/ai/chat/draft", {
+        messages: [
+          { role: "user", content: "Import this hotel" },
+          { role: "assistant", content: "Added Hotel Okura Tokyo to your draft." },
+          { role: "user", content: "Suggest dinner nearby on the first night" },
+        ],
+        draftTrip: { title: "Tokyo", destination: "Tokyo, Japan", timeZone: "Asia/Tokyo" },
+        draftItems: [{ opId: stagedOp.opId, item: stagedOp.item }],
+      }),
+    );
+    expect(followUpRes.status).toBe(200);
+    const followEvents = await readSse(followUpRes);
+    expect(followEvents.some((e) => e.type === "done")).toBe(true);
   });
 });
 

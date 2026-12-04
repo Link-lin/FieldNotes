@@ -376,6 +376,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
 
   useEffect(() => {
     if (!attachMenuOpen) return;
+    requestAnimationFrame(() => attachWrapRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
     const onPointerDown = (e: PointerEvent) => {
       if (attachWrapRef.current && !attachWrapRef.current.contains(e.target as Node)) {
         setAttachMenuOpen(false);
@@ -1067,7 +1068,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
           .slice(-MAX_DRAFT_CHAT_MESSAGES)
           .map((m) => ({ role: m.role, content: clampChatContent(m.content) })),
         draftTrip: sanitizeDraftTrip(props.draftTrip),
-        draftItems: props.draftItems.slice(0, MAX_DRAFT_ITEMS),
+        draftItems: props.draftItems.slice(0, MAX_DRAFT_ITEMS).map(({ opId, item }) => ({ opId, item })),
         ...(props.draftSnapshot ? { draftSnapshot: props.draftSnapshot } : {}),
         ...(activeAttachment ? { bookingAttachment: activeAttachment } : {}),
       },
@@ -1962,9 +1963,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
         </form>
 
         <p id={privacyId} className={styles.privacy}>
-          {resolvedGmailStatus === "connected"
-            ? "Don’t share passport numbers or payment cards."
-            : "Don’t share passport numbers, payment cards, or booking confirmation codes."}
+          Don’t share passport numbers or payment cards.
         </p>
       </div>
     </section>

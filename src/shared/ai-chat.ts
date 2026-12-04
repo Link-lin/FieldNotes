@@ -22,6 +22,11 @@ import {
  * Zero server-only or React imports.
  */
 
+// Disable Zod JIT `new Function` compilation in browsers so production CSP without `'unsafe-eval'` never throws EvalError.
+if (typeof window !== "undefined") {
+  z.config({ jitless: true });
+}
+
 export const MAX_CHAT_MESSAGE_CHARS = 8000;
 export const MAX_DRAFT_CHAT_MESSAGES = 60;
 export const MAX_DRAFT_ITEMS = 100;
@@ -402,6 +407,51 @@ export const setTripDetailsOpSchema = z
   .superRefine(validateSetTripDetailsFields);
 export type SetTripDetailsOp = z.infer<typeof setTripDetailsOpSchema>;
 
+function validateVerifiedItemEvidence(
+  op: {
+    item: AiProposedItem;
+    emailEvidence?: EmailEvidence;
+    uploadEvidence?: UploadEvidence;
+    emailVerifiedBooking?: EmailVerifiedBooking;
+  },
+  ctx: z.RefinementCtx,
+) {
+  if (op.emailEvidence && op.uploadEvidence) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["uploadEvidence"],
+      message: "Specify either emailEvidence or uploadEvidence, not both.",
+    });
+  }
+  if (op.emailVerifiedBooking !== undefined) {
+    if (!hasVerifiedBookingEvidence(op)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["emailVerifiedBooking"],
+        message: "Verified booking details require emailEvidence or uploadEvidence.",
+      });
+    }
+    if (
+      op.emailVerifiedBooking.bookingStatus === "booked" &&
+      op.item.type === "flight" &&
+      !flightReadyToBook(op.item)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["emailVerifiedBooking", "bookingStatus"],
+        message: "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
+      });
+    }
+    if (op.emailVerifiedBooking.priceLabel === "quote" && !op.item.plannedPrice) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["emailVerifiedBooking", "priceLabel"],
+        message: "A confirmed quote requires a planned price.",
+      });
+    }
+  }
+}
+
 export const addItemOpSchema = z
   .object({
     opId: opIdSchema,
@@ -413,42 +463,7 @@ export const addItemOpSchema = z
     emailVerifiedBooking: emailVerifiedBookingSchema.optional(),
   })
   .strict()
-  .superRefine((op, ctx) => {
-    if (op.emailEvidence && op.uploadEvidence) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["uploadEvidence"],
-        message: "Specify either emailEvidence or uploadEvidence, not both.",
-      });
-    }
-    if (op.emailVerifiedBooking !== undefined) {
-      if (!hasVerifiedBookingEvidence(op)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["emailVerifiedBooking"],
-          message: "Verified booking details require emailEvidence or uploadEvidence.",
-        });
-      }
-      if (
-        op.emailVerifiedBooking.bookingStatus === "booked" &&
-        op.item.type === "flight" &&
-        !flightReadyToBook(op.item)
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["emailVerifiedBooking", "bookingStatus"],
-          message: "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
-        });
-      }
-      if (op.emailVerifiedBooking.priceLabel === "quote" && !op.item.plannedPrice) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["emailVerifiedBooking", "priceLabel"],
-          message: "A confirmed quote requires a planned price.",
-        });
-      }
-    }
-  });
+  .superRefine(validateVerifiedItemEvidence);
 export type AddItemOp = z.infer<typeof addItemOpSchema>;
 
 export const proposalFieldChangeSchema = z
@@ -756,7 +771,8 @@ export const persistedDraftItemSchema = z
     uploadEvidence: uploadEvidenceSchema.optional(),
     emailVerifiedBooking: emailVerifiedBookingSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine(validateVerifiedItemEvidence);
 export type PersistedDraftItem = z.infer<typeof persistedDraftItemSchema>;
 
 export const persistedNewTripDraftSchema = z

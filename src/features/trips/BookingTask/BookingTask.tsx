@@ -347,11 +347,9 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
                 data-book-record-paid={task.itemId}
               />
               <span>
-                Also record{" "}
                 {PAID_AMOUNT_PATTERN.test(trimAmount(confirmAmount.trim()))
-                  ? formatMoney(trimAmount(confirmAmount.trim()), confirmCurrency)
-                  : "as"}{" "}
-                paid
+                  ? `Also record ${formatMoney(trimAmount(confirmAmount.trim()), confirmCurrency)} as paid`
+                  : "Also record as paid"}
               </span>
             </label>
           ) : null}

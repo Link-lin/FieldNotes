@@ -16,6 +16,11 @@ import { CHECKLIST_CATEGORIES, IDEA_TYPES, type FieldError } from "./dto";
 import { ITEM_FIELDS, TRIP_FIELDS } from "./fields";
 import { THEMES } from "./theme";
 
+// Disable Zod JIT `new Function` compilation in browsers so production CSP without `'unsafe-eval'` never throws EvalError.
+if (typeof window !== "undefined") {
+  z.config({ jitless: true });
+}
+
 const noNul = (v: string) => !v.includes("\u0000");
 const NO_NUL_MSG = { message: "Remove unsupported control characters." };
 
@@ -365,7 +370,7 @@ export const itemBookingSchema = z
           message: "Price can only be confirmed when marking an event booked.",
         });
       }
-      if (b.recordPaid === true) {
+      if (b.recordPaid !== undefined) {
         ctx.addIssue({
           code: "custom",
           path: ["recordPaid"],

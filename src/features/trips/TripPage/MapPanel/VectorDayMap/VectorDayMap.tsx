@@ -32,7 +32,6 @@ import {
   fitPaddingForWidth,
   layoutDayPins,
   placePinLabels,
-  SAME_VENUE_KM,
   type ClusteredPin,
   type DayPin,
 } from "./pin-layout";

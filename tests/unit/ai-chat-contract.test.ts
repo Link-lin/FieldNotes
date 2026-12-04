@@ -12,6 +12,7 @@ import {
   MAX_DRAFT_ITEMS,
   MAX_INITIAL_ITEMS,
   MAX_INITIAL_MESSAGES,
+  persistedDraftItemSchema,
   persistedNewTripDraftSchema,
   proposalOpSchema,
   proposedItemToItemInput,
@@ -681,6 +682,39 @@ describe("createTripSchema backwards compatibility & AI initial payloads (CHAT-1
         bookingDueDate: null,
         expectedVersion: 1,
         restoreSnapshot: { confirmationRef: null, plannedPrice: null, paidPrice: null },
+      }).success,
+    ).toBe(false);
+    expect(
+      itemBookingSchema.safeParse({
+        bookingStatus: "needs_booking",
+        bookingDueDate: "2026-10-01",
+        expectedVersion: 1,
+        recordPaid: false,
+      }).success,
+    ).toBe(false);
+
+    // persistedDraftItemSchema mirrors addItemOpSchema verified-evidence refinements
+    expect(
+      persistedDraftItemSchema.safeParse({
+        clientId: "op-draft-1",
+        item: validActivity,
+        uploadEvidence: uploadEv,
+        emailVerifiedBooking: { bookingStatus: "booked" },
+      }).success,
+    ).toBe(true);
+    expect(
+      persistedDraftItemSchema.safeParse({
+        clientId: "op-draft-both",
+        item: validActivity,
+        uploadEvidence: uploadEv,
+        emailEvidence: { messageId: "m1", subject: "s", sender: "a@b.com", date: "2026-01-01" },
+      }).success,
+    ).toBe(false);
+    expect(
+      persistedDraftItemSchema.safeParse({
+        clientId: "op-draft-noev",
+        item: validActivity,
+        emailVerifiedBooking: { bookingStatus: "booked" },
       }).success,
     ).toBe(false);
   });
