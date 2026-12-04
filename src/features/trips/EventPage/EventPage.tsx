@@ -123,6 +123,8 @@ export function EventPage({
       vectorGlyphsUrl={vectorGlyphsUrl}
       defaultCurrency={defaultCurrency}
       recentCurrencies={data.recentCurrencies}
+      members={data.members}
+      currentUserId={data.currentUserId}
       focusTitle={focusTitle}
       placeLookup={placeLookup}
       prev={at > 0 ? (shown[at - 1] ?? null) : null}

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
-import type { BookingTaskDTO, PlanItemDTO } from "@/shared/dto";
+import type { BookingTaskDTO, PlanItemDTO, TripMemberSummaryDTO } from "@/shared/dto";
 import { AMOUNT_PATTERN, formatMoney, PAID_AMOUNT_PATTERN, trimAmount } from "@/shared/money";
 import { Button } from "@/components/ui/Button/Button";
 import { defaultCurrency } from "@/components/ui/CurrencyOptions/CurrencyOptions";
@@ -24,6 +24,8 @@ export type BookingRow = BookingTaskDTO & {
   paidPrice?: PlanItemDTO["paidPrice"];
   defaultCurrency?: string;
   recentCurrencies?: string[];
+  members?: readonly TripMemberSummaryDTO[];
+  currentUserId?: string;
 };
 
 type Props = {
@@ -64,6 +66,11 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
     () => task.plannedPrice?.currency ?? task.defaultCurrency ?? defaultCurrency(task.recentCurrencies ?? []),
   );
   const [confirmPaid, setConfirmPaid] = useState(false);
+  const defaultPaidBy =
+    (task.members?.length ?? 0) > 1 && task.currentUserId && task.members?.some((m) => m.id === task.currentUserId)
+      ? task.currentUserId
+      : "";
+  const [confirmPaidBy, setConfirmPaidBy] = useState(defaultPaidBy);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const current =
@@ -119,6 +126,7 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
       task.plannedPrice?.currency ?? task.defaultCurrency ?? defaultCurrency(task.recentCurrencies ?? []),
     );
     setConfirmPaid(false);
+    setConfirmPaidBy(defaultPaidBy);
     setEditing(false);
     setError(null);
     setConfirming(true);
@@ -168,6 +176,9 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
     }
     if (recordPaid) {
       extra.recordPaid = true;
+      if ((task.members?.length ?? 0) > 1) {
+        extra.paidByUserId = confirmPaidBy || null;
+      }
     }
 
     const booked = await send("booked", null, extra);
@@ -338,20 +349,41 @@ export function BookingTask({ task, canEdit, onOpen, onDateSaved, emptyFocus }: 
             </div>
           </div>
           {!task.hasPaidPrice && confirmAmount.trim().length > 0 ? (
-            <label className={styles.paidRow}>
-              <input
-                type="checkbox"
-                checked={confirmPaid}
-                disabled={busy}
-                onChange={(e) => setConfirmPaid(e.target.checked)}
-                data-book-record-paid={task.itemId}
-              />
-              <span>
-                {PAID_AMOUNT_PATTERN.test(trimAmount(confirmAmount.trim()))
-                  ? `Also record ${formatMoney(trimAmount(confirmAmount.trim()), confirmCurrency)} as paid`
-                  : "Also record as paid"}
-              </span>
-            </label>
+            <div className={styles.paidOptions}>
+              <label className={styles.paidRow}>
+                <input
+                  type="checkbox"
+                  checked={confirmPaid}
+                  disabled={busy}
+                  onChange={(e) => setConfirmPaid(e.target.checked)}
+                  data-book-record-paid={task.itemId}
+                />
+                <span>
+                  {PAID_AMOUNT_PATTERN.test(trimAmount(confirmAmount.trim()))
+                    ? `Also record ${formatMoney(trimAmount(confirmAmount.trim()), confirmCurrency)} as paid`
+                    : "Also record as paid"}
+                </span>
+              </label>
+              {confirmPaid && (task.members?.length ?? 0) > 1 ? (
+                <div className={styles.paidByField}>
+                  <label htmlFor={`${id}-paid-by`}>Paid by</label>
+                  <select
+                    id={`${id}-paid-by`}
+                    value={confirmPaidBy}
+                    disabled={busy}
+                    onChange={(e) => setConfirmPaidBy(e.target.value)}
+                    data-book-paid-by={task.itemId}
+                  >
+                    <option value="">Unassigned</option>
+                    {task.members!.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+            </div>
           ) : null}
           <div className={styles.confirmActions}>
             <Button

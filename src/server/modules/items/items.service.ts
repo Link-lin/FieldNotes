@@ -5,6 +5,7 @@ import type { DB, PlanItemRow, TripRow } from "@/server/core/db/schema";
 import { conflict, fieldConflict, HttpError, invalid } from "@/server/core/http/errors";
 import type { Actor } from "@/server/auth/actor";
 import { requireTripEditor, requireTripRead } from "@/server/auth/access";
+import { validatePaidByUserId } from "@/server/modules/trips/expenses.service";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
 import type { PlanItemDTO } from "@/shared/dto";
 import { mergeItemFields } from "@/shared/fields";
@@ -55,6 +56,9 @@ export async function createItem(
     if ((await repo.liveCount(tx, trip.id)) >= ITEM_CAP) throw capError();
     const errs = scheduleErrors(input, trip.time_zone);
     if (errs.length) throw invalid(errs);
+    if (input.paidPrice?.paidByUserId) {
+      await validatePaidByUserId(tx, trip.id, input.paidPrice.paidByUserId, "paidPrice.paidByUserId");
+    }
     const values = toValues(input, null);
     if ("path" in values) throw invalid([values]);
     const row = await repo.insertItem(tx, trip.id, "manual", values);
@@ -161,6 +165,9 @@ async function writeItem(
   }
   const errs = scheduleErrors(input, trip.time_zone);
   if (errs.length) throw invalid(errs);
+  if (input.paidPrice?.paidByUserId) {
+    await validatePaidByUserId(tx, trip.id, input.paidPrice.paidByUserId, "paidPrice.paidByUserId");
+  }
   const values = toValues(input, current, opts.confirmPrice === true);
   if ("path" in values) throw invalid([values]);
   const row = await repo.updateItemRow(tx, current.id, current.version, values);
@@ -316,6 +323,7 @@ export async function updateItemBooking(
         extra.paid_amount = paidAmt;
         extra.paid_currency = effectivePrice.currency;
         extra.paid_date = today;
+        extra.paid_by_user_id = await validatePaidByUserId(tx, trip.id, body.paidByUserId ?? null, "paidByUserId");
       }
     } else if (body.restoreSnapshot !== undefined) {
       const snap = body.restoreSnapshot;
@@ -337,10 +345,17 @@ export async function updateItemBooking(
         extra.paid_amount = null;
         extra.paid_currency = null;
         extra.paid_date = null;
+        extra.paid_by_user_id = null;
       } else {
         extra.paid_amount = snap.paidPrice.amount;
         extra.paid_currency = snap.paidPrice.currency;
         extra.paid_date = snap.paidPrice.paidDate;
+        extra.paid_by_user_id = await validatePaidByUserId(
+          tx,
+          trip.id,
+          snap.paidPrice.paidByUserId ?? null,
+          "restoreSnapshot.paidPrice.paidByUserId",
+        );
       }
     }
 

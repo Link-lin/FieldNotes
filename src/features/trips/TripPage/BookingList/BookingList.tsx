@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
+import type { PlanItemDTO, TripDetailDTO, TripMemberSummaryDTO } from "@/shared/dto";
 import { flightReadyToBook } from "@/shared/booking";
 import { Button } from "@/components/ui/Button/Button";
 import { Card } from "@/components/ui/Card/Card";
@@ -23,11 +23,22 @@ type Props = {
   canEdit: boolean;
   recentCurrencies?: string[];
   defaultCurrency?: string;
+  members?: readonly TripMemberSummaryDTO[];
+  currentUserId?: string;
   onOpen: (item: PlanItemDTO) => void;
 };
 
 /** Booking work for this trip, grouped by urgency, filterable by type, with bulk triage and read-only view for viewers. */
-export function BookingList({ trip, items, canEdit, recentCurrencies = [], defaultCurrency, onOpen }: Props) {
+export function BookingList({
+  trip,
+  items,
+  canEdit,
+  recentCurrencies = [],
+  defaultCurrency,
+  members = [],
+  currentUserId,
+  onOpen,
+}: Props) {
   const router = useRouter();
   const toast = useToast();
   const [filter, setFilter] = useState<BookingTypeFilter>("all");
@@ -174,6 +185,8 @@ export function BookingList({ trip, items, canEdit, recentCurrencies = [], defau
     paidPrice: i.paidPrice,
     defaultCurrency,
     recentCurrencies,
+    members,
+    currentUserId,
   });
 
   return (

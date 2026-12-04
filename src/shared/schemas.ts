@@ -12,7 +12,7 @@ import {
   withinTripLength,
 } from "./time";
 import { parseWebUrl, MAX_URL_LENGTH } from "./map-links";
-import { CHECKLIST_CATEGORIES, IDEA_TYPES, type FieldError } from "./dto";
+import { CHECKLIST_CATEGORIES, EXPENSE_CATEGORIES, IDEA_TYPES, type FieldError } from "./dto";
 import { ITEM_FIELDS, TRIP_FIELDS } from "./fields";
 import { THEMES } from "./theme";
 
@@ -176,7 +176,15 @@ const priceSchema = z
   .strict()
   .nullable();
 
-export const paidPriceSchema = z.object({ amount: paidAmount, currency, paidDate: dateStr }).strict().nullable();
+export const paidPriceSchema = z
+  .object({
+    amount: paidAmount,
+    currency,
+    paidDate: dateStr,
+    paidByUserId: z.string().uuid().nullable().optional(),
+  })
+  .strict()
+  .nullable();
 
 const common = {
   title: z.string().trim().min(1, { message: "Describe what it is." }).max(200),
@@ -344,6 +352,7 @@ export const itemBookingSchema = z
     confirmationRef: bookingConfirmationRefSchema,
     plannedPrice: bookingQuickPriceSchema.optional(),
     recordPaid: z.boolean().optional(),
+    paidByUserId: z.string().uuid().nullable().optional(),
     restoreSnapshot: bookingRestoreSnapshotSchema.optional(),
   })
   .strict()
@@ -377,12 +386,28 @@ export const itemBookingSchema = z
           message: "Payment can only be recorded when marking an event booked.",
         });
       }
-    } else if (b.restoreSnapshot !== undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["restoreSnapshot"],
-        message: "restoreSnapshot is only valid when restoring to needs_booking.",
-      });
+      if (b.paidByUserId !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["paidByUserId"],
+          message: "Payment can only be recorded when marking an event booked.",
+        });
+      }
+    } else {
+      if (b.paidByUserId !== undefined && b.recordPaid !== true) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["paidByUserId"],
+          message: "Select record paid when setting who paid.",
+        });
+      }
+      if (b.restoreSnapshot !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["restoreSnapshot"],
+          message: "restoreSnapshot is only valid when restoring to needs_booking.",
+        });
+      }
     }
   });
 export type ItemBookingInput = z.infer<typeof itemBookingSchema>;
@@ -670,3 +695,43 @@ export const exchangeRatesRefreshSchema = z
   })
   .strict();
 export type ExchangeRatesRefreshInput = z.infer<typeof exchangeRatesRefreshSchema>;
+
+/** M13: standalone trip expense schemas. */
+export const expenseCategorySchema = z.enum(EXPENSE_CATEGORIES);
+
+export const createExpenseSchema = z
+  .object({
+    title: requiredNoNulText(160, "Give the expense a title."),
+    category: expenseCategorySchema,
+    amount: paidAmount,
+    currency,
+    expenseDate: dateStr,
+    paidByUserId: z.string().uuid().nullable().optional(),
+    notes: optionalNoNulText(500),
+  })
+  .strict();
+export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
+
+export const updateExpenseSchema = z
+  .object({
+    title: requiredNoNulText(160, "Give the expense a title.").optional(),
+    category: expenseCategorySchema.optional(),
+    amount: paidAmount.optional(),
+    currency: currency.optional(),
+    expenseDate: dateStr.optional(),
+    paidByUserId: z.string().uuid().nullable().optional(),
+    notes: patchOptionalNoNulText(500),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.title !== undefined ||
+      v.category !== undefined ||
+      v.amount !== undefined ||
+      v.currency !== undefined ||
+      v.expenseDate !== undefined ||
+      v.paidByUserId !== undefined ||
+      v.notes !== undefined,
+    { message: "Specify at least one field to update." },
+  );
+export type UpdateExpenseInput = z.infer<typeof updateExpenseSchema>;

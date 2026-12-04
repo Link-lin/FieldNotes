@@ -62,6 +62,8 @@ import {
 import { dateInZone, isDate } from "@/shared/time";
 import { recentCurrencies } from "./budget.repository";
 import { deleteDayNoteRow, listDayNotes, upsertDayNoteRow } from "./day-notes.repository";
+import { listActiveTripMembers, listLiveExpenses } from "./expenses.repository";
+import { expenseDto } from "./expenses.service";
 import {
   deleteExchangeRate,
   listExchangeRates,
@@ -97,24 +99,37 @@ export async function getTripDetail(
   const { trip, role } = access;
   const editorRole: "owner" | "editor" = role === "owner" ? "owner" : "editor";
   const today = dateInZone(trip.time_zone, now.getTime());
-  const [itemRows, dayNoteRows, checklistRows, ideaRows, exchangeRateRows, recentCur, pendingProposals, activeAiRun] =
-    await Promise.all([
-      liveItems(db, trip.id),
-      listDayNotes(db, trip.id),
-      listChecklistItems(db, trip.id),
-      listIdeas(db, trip.id, actor.userId),
-      listExchangeRates(db, trip.id),
-      role === "owner" ? recentCurrencies(db, actor.userId) : Promise.resolve([]),
-      canEdit ? getAccessiblePendingProposals(db, trip.id, actor.userId) : Promise.resolve([]),
-      canEdit ? getActiveAiRunForTrip(db, trip.id, actor.userId, editorRole) : Promise.resolve(null),
-    ]);
+  const [
+    itemRows,
+    dayNoteRows,
+    checklistRows,
+    ideaRows,
+    exchangeRateRows,
+    expenseRows,
+    members,
+    recentCur,
+    pendingProposals,
+    activeAiRun,
+  ] = await Promise.all([
+    liveItems(db, trip.id),
+    listDayNotes(db, trip.id),
+    listChecklistItems(db, trip.id),
+    listIdeas(db, trip.id, actor.userId),
+    listExchangeRates(db, trip.id),
+    listLiveExpenses(db, trip.id),
+    listActiveTripMembers(db, trip.id),
+    role === "owner" ? recentCurrencies(db, actor.userId) : Promise.resolve([]),
+    canEdit ? getAccessiblePendingProposals(db, trip.id, actor.userId) : Promise.resolve([]),
+    canEdit ? getActiveAiRunForTrip(db, trip.id, actor.userId, editorRole) : Promise.resolve(null),
+  ]);
   const items = itemRows.map((r) => itemDto(r, trip.time_zone, today)).sort(compareItems);
+  const expenses = expenseRows.map(expenseDto);
   const budget =
     trip.budget_amount !== null && trip.budget_currency
       ? { amount: trimAmount(trip.budget_amount), currency: trip.budget_currency }
       : null;
   const planned = plannedTotalsOf(items);
-  const paid = paidTotalsOf(items);
+  const paid = paidTotalsOf(items, expenses);
   const exchangeRates = exchangeRateRows.map(exchangeRateDto);
   return {
     trip: {
@@ -135,6 +150,9 @@ export async function getTripDetail(
     recentCurrencies: recentCur,
     pendingProposals,
     activeAiRun,
+    members,
+    expenses,
+    currentUserId: actor.userId,
   };
 }
 
@@ -622,8 +640,13 @@ export type ExchangeRatesRefreshResult = ExchangeRatesResult & {
 
 async function exchangeRatesSnapshot(tx: Tx, trip: TripRow, now: Date): Promise<ExchangeRatesResult> {
   const today = dateInZone(trip.time_zone, now.getTime());
-  const [rateRows, itemRows] = await Promise.all([listExchangeRates(tx, trip.id), liveItems(tx, trip.id)]);
+  const [rateRows, itemRows, expenseRows] = await Promise.all([
+    listExchangeRates(tx, trip.id),
+    liveItems(tx, trip.id),
+    listLiveExpenses(tx, trip.id),
+  ]);
   const items = itemRows.map((r) => itemDto(r, trip.time_zone, today));
+  const expenses = expenseRows.map(expenseDto);
   const budget =
     trip.budget_amount !== null && trip.budget_currency
       ? { amount: trimAmount(trip.budget_amount), currency: trip.budget_currency }
@@ -634,7 +657,7 @@ async function exchangeRatesSnapshot(tx: Tx, trip: TripRow, now: Date): Promise<
     convertedBudgetComparison: convertedBudgetComparisonOf(
       budget,
       plannedTotalsOf(items),
-      paidTotalsOf(items),
+      paidTotalsOf(items, expenses),
       exchangeRates,
     ),
   };
@@ -729,13 +752,18 @@ export async function refreshTripExchangeRates(
       if (isCurrencyCode(c) && c !== targetCurrency) candidateSet.add(c);
     }
   } else {
-    const itemRows = await liveItems(db, trip.id);
+    const [itemRows, expenseRows] = await Promise.all([liveItems(db, trip.id), listLiveExpenses(db, trip.id)]);
     for (const item of itemRows) {
       if (item.planned_currency && item.planned_currency !== targetCurrency && isCurrencyCode(item.planned_currency)) {
         candidateSet.add(item.planned_currency);
       }
       if (item.paid_currency && item.paid_currency !== targetCurrency && isCurrencyCode(item.paid_currency)) {
         candidateSet.add(item.paid_currency);
+      }
+    }
+    for (const exp of expenseRows) {
+      if (exp.currency !== targetCurrency && isCurrencyCode(exp.currency)) {
+        candidateSet.add(exp.currency);
       }
     }
   }

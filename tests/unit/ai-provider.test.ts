@@ -402,6 +402,7 @@ describe("context builder and tool validation", () => {
     paid_amount: null,
     paid_currency: null,
     paid_date: null,
+    paid_by_user_id: null,
     confirmation_ref: null,
     deleted_at: null,
     version: 4,

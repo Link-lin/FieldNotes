@@ -19,6 +19,7 @@ import type {
   PlanItemDTO,
   TripDetailDTO,
   TripExchangeRateDTO,
+  TripExpenseDTO,
   TripIdeaDTO,
 } from "@/shared/dto";
 import { ITEM_FIELDS, itemInputOf } from "@/shared/fields";
@@ -210,10 +211,17 @@ export function TripPage({
     setExchangeRates(data.exchangeRates);
   }
 
+  const [prevDataExpenses, setPrevDataExpenses] = useState(data.expenses);
+  const [expenses, setExpenses] = useState<TripExpenseDTO[]>(data.expenses);
+  if (data.expenses !== prevDataExpenses) {
+    setPrevDataExpenses(data.expenses);
+    setExpenses(data.expenses);
+  }
+
   const items = useMemo(() => mergeOptimisticItems(data.items, optimistic), [data.items, optimistic]);
   const liveData = useMemo<TripDetailDTO>(
-    () => withLiveTripData(data, items, exchangeRates),
-    [data, items, exchangeRates],
+    () => withLiveTripData(data, items, exchangeRates, expenses),
+    [data, items, exchangeRates, expenses],
   );
 
   async function handleCopyRecommendations() {
@@ -1938,6 +1946,8 @@ export function TripPage({
               canEdit={canEdit}
               recentCurrencies={data.recentCurrencies}
               defaultCurrency={defaultCurrency}
+              members={data.members}
+              currentUserId={data.currentUserId}
               onOpen={(i) => panels.openEvent(i, { trigger: `[data-task-open="${i.id}"]` })}
             />
           ) : view === "ideas" ? (
@@ -2148,9 +2158,16 @@ export function TripPage({
                   <CostsSection
                     data={liveData}
                     canManage={canManage}
+                    canEdit={canEdit}
+                    defaultCurrency={defaultCurrency}
                     onSetBudget={() => panels.openTrip("budget", "[data-set-budget]")}
                     onExchangeRatesChanged={(nextRates) => {
                       setExchangeRates(nextRates);
+                      markOwnWrite();
+                      router.refresh();
+                    }}
+                    onExpensesChanged={(nextExpenses) => {
+                      setExpenses(nextExpenses);
                       markOwnWrite();
                       router.refresh();
                     }}
@@ -2199,6 +2216,8 @@ export function TripPage({
           vectorGlyphsUrl={vectorGlyphsUrl}
           defaultCurrency={defaultCurrency}
           recentCurrencies={data.recentCurrencies}
+          members={data.members}
+          currentUserId={data.currentUserId}
           focusTitle={panels.panel.kind === "event" && panels.panel.focusTitle}
           presentation={eventPresentation}
           className={eventPresentation === "dock" ? styles.eventDock : undefined}

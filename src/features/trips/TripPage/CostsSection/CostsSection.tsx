@@ -1,11 +1,13 @@
-import type { PaidTotalDTO, PlannedTotalDTO, TripDetailDTO, TripExchangeRateDTO } from "@/shared/dto";
-import { formatMoney } from "@/shared/money";
+import type { PaidTotalDTO, PlannedTotalDTO, TripDetailDTO, TripExchangeRateDTO, TripExpenseDTO } from "@/shared/dto";
+import { formatMoney, paidByMemberOf } from "@/shared/money";
 import { Button } from "@/components/ui/Button/Button";
 import { Card } from "@/components/ui/Card/Card";
 import { Section } from "@/components/ui/Section/Section";
 import { cx } from "@/lib/cx";
 import { plural, TYPE_LABEL } from "@/lib/format";
 import { ExchangeRatesCard } from "./ExchangeRatesCard/ExchangeRatesCard";
+import { ExpensesSection } from "./ExpensesSection/ExpensesSection";
+import { PaidBySummary } from "./PaidBySummary/PaidBySummary";
 import styles from "./CostsSection.module.css";
 
 type CurrencyCard = {
@@ -22,21 +24,32 @@ type CurrencyCard = {
 export function CostsSection({
   data,
   canManage,
+  canEdit = canManage,
+  defaultCurrency,
   onSetBudget,
   onExchangeRatesChanged,
+  onExpensesChanged,
 }: {
   data: TripDetailDTO;
   canManage: boolean;
+  canEdit?: boolean;
+  defaultCurrency?: string;
   onSetBudget: () => void;
   onExchangeRatesChanged?: (nextRates: TripExchangeRateDTO[]) => void;
+  onExpensesChanged?: (nextExpenses: TripExpenseDTO[]) => void;
 }) {
   const {
     trip,
+    items,
     plannedTotals: totals,
     paidTotals,
     budgetComparison: cmp,
     exchangeRates,
     convertedBudgetComparison = null,
+    members = [],
+    expenses = [],
+    currentUserId,
+    recentCurrencies = [],
   } = data;
   const plannedByCurrency = new Map(totals.map((t) => [t.currency, t]));
   const paidByCurrency = new Map(paidTotals.map((p) => [p.currency, p]));
@@ -59,6 +72,11 @@ export function CostsSection({
     }));
 
   const hasAny = cards.length > 0;
+  const hasAttributedPayment =
+    items.some((i) => Boolean(i.paidPrice?.paidByUserId)) || expenses.some((e) => Boolean(e.paidByUserId));
+  const showPaidBySummary = (members.length > 1 && paidTotals.length > 0) || hasAttributedPayment;
+  const paidByMembers = showPaidBySummary ? paidByMemberOf(items, expenses, members, exchangeRates, trip.budget) : [];
+  const fallbackCurrency = defaultCurrency ?? trip.budget?.currency ?? recentCurrencies[0] ?? "USD";
 
   return (
     <Section title="Planned costs" titleId="costs-title">
@@ -209,6 +227,17 @@ export function CostsSection({
           ) : null}
         </>
       )}
+      {showPaidBySummary ? <PaidBySummary entries={paidByMembers} /> : null}
+      <ExpensesSection
+        trip={trip}
+        expenses={expenses}
+        members={members}
+        currentUserId={currentUserId}
+        canEdit={canEdit}
+        defaultCurrency={fallbackCurrency}
+        recentCurrencies={recentCurrencies}
+        onExpensesChanged={(nextExpenses) => onExpensesChanged?.(nextExpenses)}
+      />
     </Section>
   );
 }

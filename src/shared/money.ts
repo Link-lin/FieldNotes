@@ -4,10 +4,13 @@ import type {
   ConvertedBudgetComparisonDTO,
   ItemType,
   MoneyDTO,
+  PaidByMemberTotalDTO,
   PaidTotalDTO,
   PlannedTotalDTO,
   PlanItemDTO,
   TripExchangeRateDTO,
+  TripExpenseDTO,
+  TripMemberSummaryDTO,
 } from "./dto";
 
 /** Nonnegative decimal string: at most 14 integer digits and 4 fractional digits. */
@@ -165,23 +168,139 @@ export function budgetComparisonOf(
   };
 }
 
-/** BUDGET-8: exact decimal paid totals grouped strictly by paid currency (never converting or mixing currencies). */
-export function paidTotalsOf(items: readonly PlanItemDTO[]): PaidTotalDTO[] {
+/** BUDGET-8 / M13: exact decimal paid totals grouped strictly by paid currency (items + standalone expenses). */
+export function paidTotalsOf(items: readonly PlanItemDTO[], expenses: readonly TripExpenseDTO[] = []): PaidTotalDTO[] {
   const byCurrency = new Map<string, { total: string; paidCount: number }>();
-  for (const item of items) {
-    if (!item.paidPrice) continue;
-    const cur = item.paidPrice.currency;
-    const prev = byCurrency.get(cur);
+  const add = (currency: string, amount: string) => {
+    const prev = byCurrency.get(currency);
     if (prev) {
-      prev.total = addExactDecimals(prev.total, item.paidPrice.amount);
+      prev.total = addExactDecimals(prev.total, amount);
       prev.paidCount += 1;
     } else {
-      byCurrency.set(cur, { total: trimAmount(item.paidPrice.amount), paidCount: 1 });
+      byCurrency.set(currency, { total: trimAmount(amount), paidCount: 1 });
     }
+  };
+  for (const item of items) {
+    if (item.paidPrice) add(item.paidPrice.currency, item.paidPrice.amount);
+  }
+  for (const expense of expenses) {
+    add(expense.currency, expense.amount);
   }
   return [...byCurrency.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([currency, v]) => ({ currency, total: v.total, paidCount: v.paidCount }));
+}
+
+const UNASSIGNED_KEY = "__unassigned__";
+
+/**
+ * M13: exact decimal paid totals grouped by collaborator (`paidByUserId ?? null`) and currency,
+ * with optional display-only converted total in `budget.currency` when rates cover target currencies.
+ */
+export function paidByMemberOf(
+  items: readonly PlanItemDTO[],
+  expenses: readonly TripExpenseDTO[],
+  members: readonly TripMemberSummaryDTO[],
+  exchangeRates: readonly TripExchangeRateDTO[] = [],
+  budget: MoneyDTO | null = null,
+): PaidByMemberTotalDTO[] {
+  const buckets = new Map<string, Map<string, { total: string; count: number }>>();
+  const record = (userId: string | null | undefined, currency: string, amount: string) => {
+    const key = userId ?? UNASSIGNED_KEY;
+    let byCurrency = buckets.get(key);
+    if (!byCurrency) {
+      byCurrency = new Map();
+      buckets.set(key, byCurrency);
+    }
+    const prev = byCurrency.get(currency);
+    if (prev) {
+      prev.total = addExactDecimals(prev.total, amount);
+      prev.count += 1;
+    } else {
+      byCurrency.set(currency, { total: trimAmount(amount), count: 1 });
+    }
+  };
+
+  for (const item of items) {
+    if (item.paidPrice) {
+      record(item.paidPrice.paidByUserId ?? null, item.paidPrice.currency, item.paidPrice.amount);
+    }
+  }
+  for (const expense of expenses) {
+    record(expense.paidByUserId ?? null, expense.currency, expense.amount);
+  }
+
+  const memberIndex = new Map<string, { name: string; order: number }>();
+  members.forEach((m, idx) => memberIndex.set(m.id, { name: m.name, order: idx }));
+
+  const rateMap = new Map<string, string>();
+  if (budget) {
+    for (const r of exchangeRates) {
+      if (r.toCurrency === budget.currency) {
+        rateMap.set(r.fromCurrency, r.rate);
+      }
+    }
+  }
+
+  const sortAscii = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const minorDigits = budget ? currencyMinorDigits(budget.currency) : 2;
+
+  const entries: Array<{ sortKind: number; order: number; key: string; dto: PaidByMemberTotalDTO }> = [];
+  for (const [key, byCurrency] of buckets.entries()) {
+    const userId = key === UNASSIGNED_KEY ? null : key;
+    const memberInfo = userId ? memberIndex.get(userId) : undefined;
+    const name = userId === null ? "Unassigned" : (memberInfo?.name ?? "Former member");
+    const totals = [...byCurrency.entries()]
+      .sort(([a], [b]) => sortAscii(a, b))
+      .map(([currency, v]) => ({ currency, total: v.total, count: v.count }));
+
+    let convertedTotal: string | null = null;
+    let convertedCurrency: string | null = null;
+    const missingSet = new Set<string>();
+
+    if (budget) {
+      let running = "0";
+      let includedAny = false;
+      for (const t of totals) {
+        if (t.currency === budget.currency) {
+          running = addExactDecimals(running, t.total);
+          includedAny = true;
+        } else {
+          const rate = rateMap.get(t.currency);
+          if (rate !== undefined) {
+            running = addExactDecimals(running, convertExactDecimal(t.total, rate, minorDigits));
+            includedAny = true;
+          } else {
+            missingSet.add(t.currency);
+          }
+        }
+      }
+      if (rateMap.size > 0 && includedAny) {
+        convertedTotal = running;
+        convertedCurrency = budget.currency;
+      }
+    }
+
+    const sortKind = userId === null ? 2 : memberInfo ? 0 : 1;
+    const order = memberInfo?.order ?? 0;
+
+    entries.push({
+      sortKind,
+      order,
+      key,
+      dto: {
+        userId,
+        name,
+        totals,
+        convertedTotal,
+        convertedCurrency,
+        missingCurrencies: [...missingSet].sort(sortAscii),
+      },
+    });
+  }
+
+  entries.sort((a, b) => a.sortKind - b.sortKind || a.order - b.order || sortAscii(a.key, b.key));
+  return entries.map((e) => e.dto);
 }
 
 /** Standard minor fractional digits for `currency` (clamped to `0..4`). */
