@@ -28,6 +28,10 @@ type Props = {
   vectorTileUrl?: string;
   vectorGlyphsUrl?: string;
   disabled?: boolean;
+  defaultZoom?: number;
+  fallbackZoom?: number;
+  ariaLabel?: string;
+  hint?: string;
 };
 
 const MIN_ZOOM = 1.5;
@@ -51,7 +55,18 @@ function normalizeLon(lon: number): number {
  * Interactive MapLibre pin picker inside `PlaceFields`: click anywhere on the map, drag the marker,
  * or focus the marker and nudge with Arrow keys (`Shift` for larger steps) to adjust coordinates.
  */
-export function PinPickerMap({ pin, fallbackCenter, onPick, vectorTileUrl, vectorGlyphsUrl, disabled = false }: Props) {
+export function PinPickerMap({
+  pin,
+  fallbackCenter,
+  onPick,
+  vectorTileUrl,
+  vectorGlyphsUrl,
+  disabled = false,
+  defaultZoom = 14,
+  fallbackZoom = 13,
+  ariaLabel = "Interactive pin placement map",
+  hint,
+}: Props) {
   const online = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, () => true);
   const mounted = useClientValue(() => true, false);
   const webglReady = useClientValue(canUseWebGL, false);
@@ -68,12 +83,16 @@ export function PinPickerMap({ pin, fallbackCenter, onPick, vectorTileUrl, vecto
   const onPickRef = useRef(onPick);
   const disabledRef = useRef(disabled);
   const fallbackRef = useRef(fallbackCenter);
+  const defaultZoomRef = useRef(defaultZoom);
+  const fallbackZoomRef = useRef(fallbackZoom);
   useEffect(() => {
     pinRef.current = pin;
     onPickRef.current = onPick;
     disabledRef.current = disabled;
     fallbackRef.current = fallbackCenter;
-  }, [pin, onPick, disabled, fallbackCenter]);
+    defaultZoomRef.current = defaultZoom;
+    fallbackZoomRef.current = fallbackZoom;
+  }, [pin, onPick, disabled, fallbackCenter, defaultZoom, fallbackZoom]);
 
   useEffect(() => {
     const recover = () => setTileFailed(false);
@@ -158,7 +177,7 @@ export function PinPickerMap({ pin, fallbackCenter, onPick, vectorTileUrl, vecto
       : startFallback
         ? [startFallback[1], startFallback[0]]
         : [0, 20];
-    const startZoom = startPin ? 14 : startFallback ? 13 : 2;
+    const startZoom = startPin ? defaultZoomRef.current : startFallback ? fallbackZoomRef.current : 2;
 
     const map = new MapLibreMap({
       container: el,
@@ -230,12 +249,12 @@ export function PinPickerMap({ pin, fallbackCenter, onPick, vectorTileUrl, vecto
       if (Math.abs(c.lat - pin[0]) > 0.02 || Math.abs(c.lng - pin[1]) > 0.02) {
         map.easeTo({
           center: [pin[1], pin[0]],
-          zoom: Math.max(map.getZoom(), 14),
+          zoom: Math.max(map.getZoom(), defaultZoom),
           duration: prefersReducedMotion() ? 0 : 350,
         });
       }
     }
-  }, [pin, disabled]);
+  }, [pin, disabled, defaultZoom]);
 
   if (!mounted) {
     return <div className={styles.stage} aria-busy="true" aria-label="Loading map picker" />;
@@ -251,7 +270,7 @@ export function PinPickerMap({ pin, fallbackCenter, onPick, vectorTileUrl, vecto
 
   return (
     <div className={styles.wrap} data-pin-picker-map>
-      <div className={styles.stage} role="group" aria-label="Interactive pin placement map">
+      <div className={styles.stage} role="group" aria-label={ariaLabel}>
         <div ref={containerRef} className={styles.canvas} />
         <div className={styles.controls}>
           <span className={styles.zoom}>
@@ -279,8 +298,12 @@ export function PinPickerMap({ pin, fallbackCenter, onPick, vectorTileUrl, vecto
         </div>
       </div>
       <p className="note">
-        Click anywhere on the map or drag the pin to adjust
-        {pin ? " (focus the pin and use Arrow keys for fine steps)" : ""}.
+        {hint ?? (
+          <>
+            Click anywhere on the map or drag the pin to adjust
+            {pin ? " (focus the pin and use Arrow keys for fine steps)" : ""}.
+          </>
+        )}
       </p>
     </div>
   );

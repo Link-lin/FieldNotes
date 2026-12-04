@@ -12,6 +12,7 @@ import {
   type MapSourceDataEvent,
 } from "maplibre-gl";
 import type { Stop } from "@/features/trips/trip-days";
+import { BedIcon } from "@/components/ui/Icon/icons";
 import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
 import { cx as cn } from "@/lib/cx";
 import { readActiveTheme } from "@/lib/map-support";
@@ -19,6 +20,7 @@ import { haversineKm } from "@/shared/map-links";
 import { prefersReducedMotion } from "../../day-motion";
 import { compass, edgePointers, framedStops, projectionFor } from "../DayMap/framing";
 import type { MapFocusStore } from "../map-focus";
+import type { VectorFlightArc } from "../map-legs";
 import { km } from "../StopList/StopList";
 import { buildThemeMapStyle, vectorMapTransformRequest } from "./mapStyles";
 import {
@@ -56,6 +58,43 @@ function unwrapLon(lon: number, refLon: number): number {
   while (d > 180) d -= 360;
   while (d < -180) d += 360;
   return refLon + d;
+}
+
+function boundsOf(stops: readonly Stop[], medianLon: number): [[number, number], [number, number]] {
+  const lons = stops.map((s) => unwrapLon(s.lon, medianLon));
+  const lats = stops.map((s) => s.lat);
+  return [
+    [Math.min(...lons), Math.min(...lats)],
+    [Math.max(...lons), Math.max(...lats)],
+  ];
+}
+
+function buildFlightArcGeoJson(
+  flightArcs: readonly VectorFlightArc[] | undefined,
+  medianLon: number,
+): GeoJSON.FeatureCollection<GeoJSON.LineString> {
+  const features: GeoJSON.Feature<GeoJSON.LineString>[] = [];
+  if (!flightArcs?.length) return { type: "FeatureCollection", features };
+  for (const arc of flightArcs) {
+    for (const segment of arc.segments) {
+      if (segment.length < 2) continue;
+      const coords: [number, number][] = [];
+      let prevLon = unwrapLon(segment[0]![0], medianLon);
+      coords.push([prevLon, segment[0]![1]]);
+      for (let i = 1; i < segment.length; i++) {
+        const [rawLon, lat] = segment[i]!;
+        const lon = unwrapLon(rawLon, prevLon);
+        coords.push([lon, lat]);
+        prevLon = lon;
+      }
+      features.push({
+        type: "Feature",
+        properties: { id: arc.id, depCode: arc.depCode, arrCode: arc.arrCode },
+        geometry: { type: "LineString", coordinates: coords },
+      });
+    }
+  }
+  return { type: "FeatureCollection", features };
 }
 
 export type VectorRouteLeg = {
@@ -153,6 +192,7 @@ function initialCameraFor(
 export function VectorDayMap({
   stops,
   routeLegs,
+  flightArcs,
   highlightedLegIndex = null,
   isSingleDay = false,
   focus,
@@ -163,6 +203,7 @@ export function VectorDayMap({
 }: {
   stops: Stop[];
   routeLegs?: readonly VectorRouteLeg[];
+  flightArcs?: readonly VectorFlightArc[];
   highlightedLegIndex?: number | null;
   isSingleDay?: boolean;
   focus: MapFocusStore;
@@ -192,24 +233,32 @@ export function VectorDayMap({
     () => buildRouteGeoJson(stops, routeLegs, highlightedLegIndex),
     [stops, routeLegs, highlightedLegIndex],
   );
+  const flightArcGeoJson = useMemo(() => buildFlightArcGeoJson(flightArcs, medianLon), [flightArcs, medianLon]);
   const stopsLayoutKey = useMemo(
-    () => stops.map((s) => `${s.id}:${s.n}:${s.lat}:${s.lon}:${s.day}:${s.flight ? 1 : 0}`).join("|"),
+    () =>
+      stops
+        .map((s) => `${s.id}:${s.n}:${s.lat}:${s.lon}:${s.day}:${s.flight ? 1 : 0}:${s.stayAnchor ? 1 : 0}`)
+        .join("|"),
     [stops],
   );
   const hasStops = stops.length > 0;
 
   const stopsRef = useRef(stops);
   const routeLegsRef = useRef(routeLegs);
+  const flightArcsRef = useRef(flightArcs);
   const coreIndicesRef = useRef(coreIndices);
   const medianLonRef = useRef(medianLon);
   const routeGeoJsonRef = useRef(routeGeoJson);
+  const flightArcGeoJsonRef = useRef(flightArcGeoJson);
   useEffect(() => {
     stopsRef.current = stops;
     routeLegsRef.current = routeLegs;
+    flightArcsRef.current = flightArcs;
     coreIndicesRef.current = coreIndices;
     medianLonRef.current = medianLon;
     routeGeoJsonRef.current = routeGeoJson;
-  }, [stops, routeLegs, coreIndices, medianLon, routeGeoJson]);
+    flightArcGeoJsonRef.current = flightArcGeoJson;
+  }, [stops, routeLegs, flightArcs, coreIndices, medianLon, routeGeoJson, flightArcGeoJson]);
 
   const [viewport, setViewport] = useState<{
     w: number;
@@ -220,6 +269,7 @@ export function VectorDayMap({
     home: HomeCamera;
     projected: Array<{ s: Stop; x: number; y: number }>;
     projectedLegs: Array<{ legIndex: number; points: Array<{ x: number; y: number }> }>;
+    projectedFlightArrows: Array<{ id: string; x: number; y: number; angleDeg: number }>;
   }>({
     w: 0,
     h: 0,
@@ -229,6 +279,7 @@ export function VectorDayMap({
     home: { center: [0, 0], zoom: SINGLE_STOP_ZOOM },
     projected: [],
     projectedLegs: [],
+    projectedFlightArrows: [],
   });
   const [openLead, setOpenLead] = useState<string | null>(null);
   const homeRef = useRef<HomeCamera>({ center: [0, 0], zoom: SINGLE_STOP_ZOOM });
@@ -256,6 +307,18 @@ export function VectorDayMap({
         return { x: pt.x, y: pt.y };
       }),
     }));
+    const projectedFlightArrows = (flightArcsRef.current ?? []).map((arc) => {
+      const u0 = unwrapLon(arc.arrowSegment[0][0], medianLonRef.current);
+      const u1 = unwrapLon(arc.arrowSegment[1][0], u0);
+      const aPt = map.project([u0, arc.arrowSegment[0][1]]);
+      const bPt = map.project([u1, arc.arrowSegment[1][1]]);
+      return {
+        id: arc.id,
+        x: (aPt.x + bPt.x) / 2,
+        y: (aPt.y + bPt.y) / 2,
+        angleDeg: (Math.atan2(bPt.y - aPt.y, bPt.x - aPt.x) * 180) / Math.PI,
+      };
+    });
     setViewport({
       w: rect.width,
       h: rect.height,
@@ -265,6 +328,7 @@ export function VectorDayMap({
       home: homeRef.current,
       projected,
       projectedLegs,
+      projectedFlightArrows,
     });
   }, []);
 
@@ -300,14 +364,16 @@ export function VectorDayMap({
     homeRef.current = home;
     map.jumpTo({ center: home.center, zoom: home.zoom });
 
-    const syncRoute = () => {
-      const src = map.getSource("route") as GeoJSONSource | undefined;
-      if (src) src.setData(routeGeoJsonRef.current);
+    const syncSources = () => {
+      const routeSrc = map.getSource("route") as GeoJSONSource | undefined;
+      if (routeSrc) routeSrc.setData(routeGeoJsonRef.current);
+      const flightSrc = map.getSource("flight-arc") as GeoJSONSource | undefined;
+      if (flightSrc) flightSrc.setData(flightArcGeoJsonRef.current);
     };
 
-    map.on("style.load", syncRoute);
+    map.on("style.load", syncSources);
     map.on("load", () => {
-      syncRoute();
+      syncSources();
       syncViewport();
     });
     map.on("sourcedata", (e: MapSourceDataEvent) => {
@@ -368,17 +434,21 @@ export function VectorDayMap({
     };
   }, [hasStops, vectorTileUrl, vectorGlyphsUrl, syncViewport]);
 
-  // Update GeoJSON route immediately whenever routed legs or highlighted leg change.
+  // Update GeoJSON route and regional flight arcs immediately whenever legs, arcs, or highlighted leg change.
   useEffect(() => {
     routeGeoJsonRef.current = routeGeoJson;
     routeLegsRef.current = routeLegs;
+    flightArcGeoJsonRef.current = flightArcGeoJson;
+    flightArcsRef.current = flightArcs;
     const map = mapRef.current;
     if (!map) return;
-    const src = map.getSource("route") as GeoJSONSource | undefined;
-    if (src) src.setData(routeGeoJson);
+    const routeSrc = map.getSource("route") as GeoJSONSource | undefined;
+    if (routeSrc) routeSrc.setData(routeGeoJson);
+    const flightSrc = map.getSource("flight-arc") as GeoJSONSource | undefined;
+    if (flightSrc) flightSrc.setData(flightArcGeoJson);
     const raf = requestAnimationFrame(syncViewport);
     return () => cancelAnimationFrame(raf);
-  }, [routeGeoJson, routeLegs, syncViewport]);
+  }, [routeGeoJson, routeLegs, flightArcGeoJson, flightArcs, syncViewport]);
 
   // Update home bounds and markers in place without tearing down the WebGL context.
   useEffect(() => {
@@ -395,13 +465,15 @@ export function VectorDayMap({
 
     const src = map.getSource("route") as GeoJSONSource | undefined;
     if (src) src.setData(routeGeoJson);
+    const flightSrc = map.getSource("flight-arc") as GeoJSONSource | undefined;
+    if (flightSrc) flightSrc.setData(flightArcGeoJson);
 
     const width = el.getBoundingClientRect().width || 400;
     homeRef.current = initialCameraFor(map, stops, coreIndices, medianLon, width);
 
     const raf = requestAnimationFrame(syncViewport);
     return () => cancelAnimationFrame(raf);
-  }, [hasStops, stopsLayoutKey, stops, coreIndices, medianLon, routeGeoJson, syncViewport]);
+  }, [hasStops, stopsLayoutKey, stops, coreIndices, medianLon, routeGeoJson, flightArcGeoJson, syncViewport]);
 
   // Camera director for timeline / stop-list / day-tab hover & keyboard focus (MAP-5).
   useEffect(() => {
@@ -466,15 +538,11 @@ export function VectorDayMap({
           });
           return;
         }
-        const lons = dayStops.map((s) => unwrapLon(s.lon, medianLon));
-        const lats = dayStops.map((s) => s.lat);
-        m.fitBounds(
-          [
-            [Math.min(...lons), Math.min(...lats)],
-            [Math.max(...lons), Math.max(...lats)],
-          ],
-          { padding: fitPaddingForWidth(rect.width), maxZoom: FIT_MAX_ZOOM, duration },
-        );
+        m.fitBounds(boundsOf(dayStops, medianLon), {
+          padding: fitPaddingForWidth(rect.width),
+          maxZoom: FIT_MAX_ZOOM,
+          duration,
+        });
       }, delay);
     };
 
@@ -602,19 +670,11 @@ export function VectorDayMap({
     );
     if (apart && mapRef.current) {
       setOpenLead(null);
-      const lons = d.together.map((s) => unwrapLon(s.lon, medianLon));
-      const lats = d.together.map((s) => s.lat);
-      mapRef.current.fitBounds(
-        [
-          [Math.min(...lons), Math.min(...lats)],
-          [Math.max(...lons), Math.max(...lats)],
-        ],
-        {
-          padding: fitPaddingForWidth(mapW),
-          maxZoom: MAX_ZOOM - 1,
-          duration: prefersReducedMotion() ? 0 : 450,
-        },
-      );
+      mapRef.current.fitBounds(boundsOf(d.together, medianLon), {
+        padding: fitPaddingForWidth(mapW),
+        maxZoom: MAX_ZOOM - 1,
+        duration: prefersReducedMotion() ? 0 : 450,
+      });
       return;
     }
     const opening = openLead !== leadId;
@@ -634,6 +694,18 @@ export function VectorDayMap({
       Math.abs(viewport.lat - home.center[1]) > 0.005 ||
       Math.abs(unwrapLon(viewport.lng, home.center[0]) - home.center[0]) > 0.005);
 
+  const visibleFlightArrows =
+    viewport.w > 0
+      ? viewport.projectedFlightArrows.filter((f) => f.x >= 12 && f.x <= mapW - 12 && f.y >= 12 && f.y <= mapH - 12)
+      : [];
+
+  const canSpread =
+    open !== null &&
+    open.together.length > 1 &&
+    open.together.some((a, i) =>
+      open.together.slice(i + 1).some((b) => haversineKm([a.lat, a.lon], [b.lat, b.lon]) > 0.05),
+    );
+
   return (
     <div
       className={styles.wrap}
@@ -648,8 +720,24 @@ export function VectorDayMap({
       <div className={styles.stage} role="group" aria-label="Interactive vector street and terrain map of stops.">
         <div ref={containerRef} className={styles.mapCanvas} />
         <div ref={overlayRef} className={styles.overlay}>
-          {viewport.w > 0 && (chevrons.length > 0 || shown.some((d) => d.displaced)) ? (
+          {viewport.w > 0 &&
+          (chevrons.length > 0 || visibleFlightArrows.length > 0 || shown.some((d) => d.displaced)) ? (
             <svg className={styles.routeOverlay} viewBox={`0 0 ${mapW} ${mapH}`} aria-hidden="true">
+              {visibleFlightArrows.map((f) => (
+                <g
+                  key={`flight-arrow-${f.id}`}
+                  transform={`translate(${f.x.toFixed(1)} ${f.y.toFixed(1)}) rotate(${f.angleDeg.toFixed(1)})`}
+                >
+                  <path
+                    className={styles.flightArrowHalo}
+                    d="M 6 0 L 2 -1.2 L -2 -5.5 L -3.5 -5.5 L -1.2 -1.2 L -4.5 -1.2 L -6 -2.8 L -7 -2.8 L -5.8 0 L -7 2.8 L -6 2.8 L -4.5 1.2 L -1.2 1.2 L -3.5 5.5 L -2 5.5 L 2 1.2 Z"
+                  />
+                  <path
+                    className={styles.flightArrow}
+                    d="M 6 0 L 2 -1.2 L -2 -5.5 L -3.5 -5.5 L -1.2 -1.2 L -4.5 -1.2 L -6 -2.8 L -7 -2.8 L -5.8 0 L -7 2.8 L -6 2.8 L -4.5 1.2 L -1.2 1.2 L -3.5 5.5 L -2 5.5 L 2 1.2 Z"
+                  />
+                </g>
+              ))}
               {chevrons.map((c, idx) => (
                 <g
                   key={`chevron-${idx}`}
@@ -673,6 +761,7 @@ export function VectorDayMap({
           {viewport.w > 0 &&
             shown.map((d, ix) => {
               const leadStop = d.together[0]!;
+              const isStayAnchor = d.group.length === 1 && Boolean(leadStop.stayAnchor);
               const size = d.r * 2;
               const fontSize = d.text.length > 3 ? 9 : d.text.length > 2 ? 9.5 : pr <= 10 ? 10.5 : pr > 12 ? 13 : 11;
               const placement = labelPlacements[ix]!;
@@ -693,20 +782,23 @@ export function VectorDayMap({
                   }
                   data-lit={litId !== null && d.together.some((s) => s.id === litId) ? "" : undefined}
                   data-pin={leadStop.id}
+                  data-stay-anchor={isStayAnchor ? "true" : undefined}
                   aria-label={
                     d.group.length > 1
                       ? `Stops ${d.group.join(", ")}, at nearly the same place`
-                      : `Stop ${leadStop.n}: ${leadStop.name}`
+                      : isStayAnchor
+                        ? `Staying at ${leadStop.name}`
+                        : `Stop ${leadStop.n}: ${leadStop.name}`
                   }
                   aria-haspopup={d.group.length > 1 ? "dialog" : undefined}
                   aria-expanded={d.group.length > 1 ? openLead === leadStop.id : undefined}
                   onClick={() => activate(d)}
                 >
                   <span
-                    className={cn(styles.dot, leadStop.need && styles.need)}
+                    className={cn(styles.dot, leadStop.need && styles.need, isStayAnchor && styles.stayDot)}
                     style={{ width: size, height: size, fontSize }}
                   >
-                    {d.text}
+                    {isStayAnchor ? <BedIcon /> : d.text}
                   </span>
                   {placement.visible ? (
                     <span className={styles.pinLabel} data-label-side={placement.side} aria-hidden="true">
@@ -722,7 +814,7 @@ export function VectorDayMap({
               ref={listRef}
               className={styles.stops}
               role="dialog"
-              aria-label={`Stops ${open.group.join(", ")}, at nearly the same place`}
+              aria-label={`Stops ${open.group.join(", ")}, ${canSpread ? "nearby" : "at nearly the same place"}`}
               style={{
                 left: Math.max(8, Math.min(open.x + open.r + 8, mapW - 288)),
                 top: Math.max(8, Math.min(open.y - 18, mapH - 140)),
@@ -737,20 +829,51 @@ export function VectorDayMap({
                 if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpenLead(null);
               }}
             >
-              <p className={styles.stopsHead}>Same place · {open.group.length} stops</p>
+              <div className={styles.stopsHeader}>
+                <p className={styles.stopsHead}>
+                  {canSpread ? `Nearby · ${open.group.length} stops` : `Same place · ${open.group.length} stops`}
+                </p>
+                {canSpread ? (
+                  <button
+                    type="button"
+                    className={styles.clusterZoom}
+                    data-cluster-zoom
+                    onClick={() => {
+                      tookOverRef.current = true;
+                      const targets = open.together;
+                      setOpenLead(null);
+                      mapRef.current?.fitBounds(boundsOf(targets, medianLon), {
+                        padding: fitPaddingForWidth(mapW),
+                        maxZoom: 16,
+                        duration: prefersReducedMotion() ? 0 : 450,
+                      });
+                    }}
+                  >
+                    Zoom in
+                  </button>
+                ) : null}
+              </div>
               <ul>
                 {open.together.map((s) => (
                   <li key={s.id}>
                     <button
                       type="button"
+                      data-stay-anchor={s.stayAnchor ? "true" : undefined}
+                      aria-label={s.stayAnchor ? `Staying at ${s.name}` : undefined}
                       onClick={() => {
                         closeList(true);
                         onPin(s.id);
                       }}
                     >
-                      <StopNumber n={s.n} need={s.need} />
+                      {s.stayAnchor ? (
+                        <span className={styles.stayBadge} aria-hidden="true">
+                          <BedIcon />
+                        </span>
+                      ) : (
+                        <StopNumber n={s.n} need={s.need} />
+                      )}
                       <span>{s.name}</span>
-                      <span className={styles.stopsDay}>{s.dayLabel}</span>
+                      <span className={styles.stopsDay}>{s.stayAnchor ? "Staying here" : s.dayLabel}</span>
                     </button>
                   </li>
                 ))}

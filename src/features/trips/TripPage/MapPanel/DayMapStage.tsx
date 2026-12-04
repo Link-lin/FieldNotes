@@ -5,6 +5,7 @@ import { Component, useCallback, useEffect, useState, useSyncExternalStore, type
 import type { Stop } from "@/features/trips/trip-days";
 import { canUseWebGL, getOnlineSnapshot, subscribeOnline } from "@/lib/map-support";
 import type { MapFocusStore } from "./map-focus";
+import type { VectorFlightArc } from "./map-legs";
 import mapPanelStyles from "./MapPanel.module.css";
 import { VectorDayMap, type VectorRouteLeg } from "./VectorDayMap/VectorDayMap";
 
@@ -39,6 +40,7 @@ class OfflineMapBoundary extends Component<{ children: ReactNode }, { failed: bo
 export function DayMapStage({
   stops,
   routeLegs,
+  flightArcs,
   highlightedLegIndex = null,
   isSingleDay = false,
   focus,
@@ -49,6 +51,7 @@ export function DayMapStage({
 }: {
   stops: Stop[];
   routeLegs?: readonly VectorRouteLeg[];
+  flightArcs?: readonly VectorFlightArc[];
   highlightedLegIndex?: number | null;
   isSingleDay?: boolean;
   focus: MapFocusStore;
@@ -98,6 +101,7 @@ export function DayMapStage({
     <VectorDayMap
       stops={stops}
       routeLegs={routeLegs}
+      flightArcs={flightArcs}
       highlightedLegIndex={highlightedLegIndex}
       isSingleDay={isSingleDay}
       focus={focus}

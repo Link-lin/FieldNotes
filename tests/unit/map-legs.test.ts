@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { Stop } from "@/features/trips/trip-days";
 import {
   buildMapLegPlan,
+  buildWholeTripFlightArcs,
   formatMapDistanceNote,
   isSafeInterDayOverlandRoute,
   routeLegCacheKey,
 } from "@/features/trips/TripPage/MapPanel/map-legs";
+import type { PlanItemDTO } from "@/shared/dto";
 import type { RouteLegResult } from "@/shared/route-geometry";
 
 function stop(n: number, name: string, day: string, lat: number, lon: number, flight = false): Stop {
@@ -147,5 +149,113 @@ describe("Whole trip same-island overland routing", () => {
     expect(plan.uncached).toHaveLength(1);
     expect(plan.vectorRouteLegs).toHaveLength(1);
     expect(plan.vectorRouteLegs[0]?.interDay).toBeUndefined();
+  });
+
+  it("routes morning stayAnchor ground legs for PathStrip & map while omitting them from PLAN-8 driveDurations", () => {
+    const hotelAnchor: Stop = {
+      ...stop(1, "Kona Seaside Hotel", "2026-11-20", 19.6401, -155.9969),
+      stayAnchor: true,
+    };
+    const dayVolcano: Stop = { ...volcano, day: "2026-11-20" };
+    const dayStops = [hotelAnchor, greenwell, dayVolcano];
+    const cache = new Map<string, RouteLegResult>();
+    cache.set(routeLegCacheKey("drive", hotelAnchor, greenwell), {
+      coordinates: [
+        [hotelAnchor.lon, hotelAnchor.lat],
+        [greenwell.lon, greenwell.lat],
+      ],
+      distanceKm: 18,
+      durationMinutes: 22,
+      routed: true,
+      provider: "osrm",
+    });
+    cache.set(routeLegCacheKey("drive", greenwell, dayVolcano), {
+      coordinates: [
+        [greenwell.lon, greenwell.lat],
+        [dayVolcano.lon, dayVolcano.lat],
+      ],
+      distanceKm: 118,
+      durationMinutes: 105,
+      routed: true,
+      provider: "osrm",
+    });
+
+    const plan = buildMapLegPlan(dayStops, false, "drive", (k) => cache.get(k) ?? null);
+    expect(plan.vectorRouteLegs).toHaveLength(2);
+    expect(plan.pathLegs[1]).toMatchObject({
+      s: greenwell,
+      same: true,
+      d: 18,
+      durationMinutes: 22,
+      routed: true,
+    });
+    expect(plan.driveDurations.has(`${hotelAnchor.id}->${greenwell.id}`)).toBe(false);
+    expect(plan.driveDurations.get(`${greenwell.id}->${dayVolcano.id}`)).toBe(105);
+  });
+});
+
+function flightItem(
+  id: string,
+  depCode: string,
+  dep: [number, number] | null,
+  arrCode: string,
+  arr: [number, number] | null,
+): PlanItemDTO {
+  return {
+    id,
+    type: "flight",
+    title: `${depCode} → ${arrCode}`,
+    flightDetails: {
+      plannedDepartureDate: null,
+      airline: null,
+      flightNumber: null,
+      departure: {
+        airportCode: depCode,
+        localDateTime: "2026-11-19T10:00",
+        timeZone: null,
+        timeDisambiguation: null,
+        coordinates: dep ? { latitude: dep[0], longitude: dep[1] } : null,
+      },
+      arrival: {
+        airportCode: arrCode,
+        localDateTime: "2026-11-19T10:45",
+        timeZone: null,
+        timeDisambiguation: null,
+        coordinates: arr ? { latitude: arr[0], longitude: arr[1] } : null,
+      },
+    },
+  } as PlanItemDTO;
+}
+
+describe("Whole trip regional flight arcs", () => {
+  it("draws regional inter-island flights like OGG -> KOA while excluding transoceanic KOA -> LAX and off-trip flights", () => {
+    const core = [stop(1, "Kona", "2026-11-19", 19.64, -155.99)];
+    const oggToKoa = flightItem("f1", "OGG", [20.8986, -156.4305], "KOA", [19.7388, -156.0456]);
+    const koaToLax = flightItem("f2", "KOA", [19.7388, -156.0456], "LAX", [33.9425, -118.4081]);
+    const laxToSan = flightItem("f3", "LAX", [33.9425, -118.4081], "SAN", [32.7336, -117.1897]);
+    const missingCoords = flightItem("f4", "HNL", null, "OGG", [20.8986, -156.4305]);
+
+    const arcs = buildWholeTripFlightArcs([oggToKoa, koaToLax, laxToSan, missingCoords], core);
+    expect(arcs).toHaveLength(1);
+    expect(arcs[0]).toMatchObject({
+      id: "f1",
+      depCode: "OGG",
+      arrCode: "KOA",
+    });
+    expect(arcs[0]!.segments).toHaveLength(1);
+    expect(arcs[0]!.segments[0]!.length).toBeGreaterThan(2);
+    expect(arcs[0]!.arrowSegment).toHaveLength(2);
+  });
+
+  it("splits antimeridian-crossing regional flight arcs cleanly and keeps arrowSegment continuous", () => {
+    const core = [stop(1, "Nadi", "2026-11-19", -17.7765, 177.4356), stop(2, "Apia", "2026-11-20", -13.8333, -171.75)];
+    const nanToApw = flightItem("f-anti", "NAN", [-17.7554, 177.4434], "APW", [-13.83, -171.999]);
+    const arcs = buildWholeTripFlightArcs([nanToApw], core);
+    expect(arcs).toHaveLength(1);
+    expect(arcs[0]!.segments).toHaveLength(2);
+    expect(arcs[0]!.segments[0]!.at(-1)![0]).toBe(180);
+    expect(arcs[0]!.segments[1]![0]![0]).toBe(-180);
+    const [a, b] = arcs[0]!.arrowSegment;
+    expect(Math.abs(b[0] - a[0])).toBeLessThan(180);
   });
 });

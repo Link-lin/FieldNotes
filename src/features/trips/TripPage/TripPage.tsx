@@ -71,7 +71,16 @@ import { TripHeader } from "./TripHeader/TripHeader";
 import { TripHighlights } from "./TripHighlights/TripHighlights";
 import { TripProposalBanner } from "./TripProposalBanner/TripProposalBanner";
 import { TripViewNav, type TripView } from "./TripViewNav/TripViewNav";
-import { dayNumber, dayTag, fallbackPinCenter, isOutside, pad2, tripDays, tripStops } from "../trip-days";
+import {
+  dayNumber,
+  dayTag,
+  fallbackPinCenter,
+  isOutside,
+  pad2,
+  tripDays,
+  tripStops,
+  withDayStayAnchor,
+} from "../trip-days";
 import { useLiveTripToday } from "../use-live-trip-today";
 import { changesMessage, liveChanges } from "./live-changes";
 import {
@@ -496,7 +505,11 @@ export function TripPage({
 
   // Stop numbers run across the whole trip; a day tab shows the same numbers (TRIP-2).
   const allStops = useMemo(() => tripStops(trip, byDate, liveDays), [trip, byDate, liveDays]);
-  const stops = useMemo(() => (all ? allStops : allStops.filter((s) => s.day === day)), [all, allStops, day]);
+  const stops = useMemo(() => {
+    if (all) return allStops;
+    const dayStops = allStops.filter((s) => s.day === day);
+    return withDayStayAnchor(dayStops, day, items, lodgingByNight, allStops);
+  }, [all, allStops, day, items, lodgingByNight]);
   const numbers = new Map(allStops.map((s) => [s.id, { n: s.n, need: s.need }]));
   const toBook = items.filter((i) => i.bookingStatus === "needs_booking");
   const overdueCount = toBook.filter((i) => i.bookingDueState === "overdue").length;
@@ -2145,6 +2158,7 @@ export function TripPage({
                   key={day}
                   day={day}
                   stops={stops}
+                  items={all ? items : undefined}
                   focus={mapFocus}
                   onPin={openPin}
                   mapsKey={mapsKey}
@@ -2277,6 +2291,13 @@ export function TripPage({
           trip={trip}
           itemDates={items.map((i) => i.timelineDate).filter((d): d is string => !!d)}
           recentCurrencies={data.recentCurrencies}
+          fallbackCenter={
+            allStops[0]
+              ? { latitude: allStops[0].lat, longitude: allStops[0].lon }
+              : fallbackPinCenter(items, null, null)
+          }
+          vectorTileUrl={vectorTileUrl}
+          vectorGlyphsUrl={vectorGlyphsUrl}
           open={panels.panel.open}
           focus={panels.panel.focus}
           triggerSelector={panels.panel.trigger}

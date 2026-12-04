@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment } from "react";
+import { BedIcon } from "@/components/ui/Icon/icons";
 import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
 import type { Stop } from "@/features/trips/trip-days";
 import { km } from "../StopList/StopList";
@@ -36,6 +37,8 @@ export function PathStrip({ legs, highlightedLegIndex, onHighlightLeg, onOpen }:
         const active = legIndex !== null && highlightedLegIndex === legIndex;
         const legLabel = durationMinutes !== null ? `${durationMinutes} min · ${km(d)}` : d > 0 ? km(d) : "Same spot";
 
+        const prevLabel = prev ? (prev.stayAnchor ? `stay ${prev.name}` : `stop ${prev.n}`) : "";
+
         return (
           <Fragment key={s.id}>
             {same && legIndex !== null && prev ? (
@@ -49,8 +52,8 @@ export function PathStrip({ legs, highlightedLegIndex, onHighlightLeg, onOpen }:
                   aria-pressed={active}
                   aria-label={
                     durationMinutes !== null
-                      ? `Leg from stop ${prev.n} to stop ${s.n}: about ${durationMinutes} min, ${km(d)}`
-                      : `Leg from stop ${prev.n} to stop ${s.n}: about ${km(d)}`
+                      ? `Leg from ${prevLabel} to stop ${s.n}: about ${durationMinutes} min, ${km(d)}`
+                      : `Leg from ${prevLabel} to stop ${s.n}: about ${km(d)}`
                   }
                   onClick={() => onHighlightLeg(active ? null : legIndex)}
                   onPointerEnter={() => onHighlightLeg(legIndex)}
@@ -68,9 +71,23 @@ export function PathStrip({ legs, highlightedLegIndex, onHighlightLeg, onOpen }:
               </li>
             ) : null}
             <li className={styles.chipItem} data-hl={s.id}>
-              <button type="button" className={styles.chip} data-stop-open={s.id} onClick={() => onOpen(s.id)}>
-                <StopNumber n={s.n} need={s.need} />
+              <button
+                type="button"
+                className={styles.chip}
+                data-stop-open={s.id}
+                data-stay-anchor={s.stayAnchor ? "true" : undefined}
+                aria-label={s.stayAnchor ? `Staying at ${s.name}` : undefined}
+                onClick={() => onOpen(s.id)}
+              >
+                {s.stayAnchor ? (
+                  <span className={styles.stayBadge} aria-hidden="true">
+                    <BedIcon />
+                  </span>
+                ) : (
+                  <StopNumber n={s.n} need={s.need} />
+                )}
                 <span className={styles.name}>{s.name}</span>
+                {s.stayAnchor ? <span className={styles.stayTag}>Stay</span> : null}
               </button>
             </li>
           </Fragment>

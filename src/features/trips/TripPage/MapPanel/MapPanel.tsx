@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { PlanItemDTO } from "@/shared/dto";
 import { googleDayUrl } from "@/shared/map-links";
 import type { RouteLegResult, TravelMode } from "@/shared/route-geometry";
 import { ButtonLink } from "@/components/ui/Button/Button";
@@ -9,9 +10,10 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedCont
 import { fmtDay } from "@/lib/format";
 import { getOnlineSnapshot, subscribeOnline } from "@/lib/map-support";
 import type { Stop } from "../../trip-days";
+import { framedStops } from "./DayMap/framing";
 import { GoogleRoadMap } from "./GoogleRoadMap/GoogleRoadMap";
 import type { MapFocusStore } from "./map-focus";
-import { buildMapLegPlan, formatMapDistanceNote } from "./map-legs";
+import { buildMapLegPlan, buildWholeTripFlightArcs, formatMapDistanceNote } from "./map-legs";
 import { PathStrip } from "./PathStrip/PathStrip";
 import { km, StopList } from "./StopList/StopList";
 import styles from "./MapPanel.module.css";
@@ -52,6 +54,7 @@ function setClientCachedRoute(key: string, result: RouteLegResult): void {
 export function MapPanel({
   day,
   stops,
+  items,
   focus,
   onPin,
   mapsKey,
@@ -61,6 +64,7 @@ export function MapPanel({
 }: {
   day: string;
   stops: Stop[];
+  items?: readonly PlanItemDTO[];
   focus: MapFocusStore;
   onPin: (id: string) => void;
   mapsKey: string | null;
@@ -89,6 +93,12 @@ export function MapPanel({
     void routeCacheTick;
     return buildMapLegPlan(stops, all, effectiveMode, getClientCachedRoute);
   }, [stops, all, effectiveMode, routeCacheTick]);
+
+  const flightArcs = useMemo(() => {
+    if (!all || !items?.length) return undefined;
+    const core = framedStops(stops).map((i) => stops[i]!);
+    return buildWholeTripFlightArcs(items, core);
+  }, [all, items, stops]);
 
   // Fetch uncached street-routing legs in batches of 25 without touching api() write timestamps.
   useEffect(() => {
@@ -216,6 +226,7 @@ export function MapPanel({
             key={day}
             stops={stops}
             routeLegs={legPlan.vectorRouteLegs}
+            flightArcs={flightArcs}
             highlightedLegIndex={highlightedLegIndex}
             isSingleDay={!all}
             focus={focus}

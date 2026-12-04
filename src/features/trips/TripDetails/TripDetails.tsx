@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { MoneyDTO, TripDetailDTO } from "@/shared/dto";
+import type { LatLon, MoneyDTO, TripDetailDTO } from "@/shared/dto";
 import { Button } from "@/components/ui/Button/Button";
 import { Field } from "@/components/ui/Field/Field";
 import { InlineEdit } from "@/components/ui/InlineEdit/InlineEdit";
@@ -30,6 +30,9 @@ type Props = {
   /** The dated events' days, to count those a new date range leaves out (DASH-6). */
   itemDates?: string[];
   recentCurrencies: string[];
+  fallbackCenter?: LatLon | null;
+  vectorTileUrl?: string;
+  vectorGlyphsUrl?: string;
   open: boolean;
   /** Opens with the budget or the globe point ready to change. */
   focus?: "details" | "budget" | "globe";
@@ -52,6 +55,9 @@ export function TripDetails({
   trip,
   itemDates = [],
   recentCurrencies,
+  fallbackCenter = null,
+  vectorTileUrl,
+  vectorGlyphsUrl,
   open,
   focus = "details",
   triggerSelector,
@@ -245,6 +251,9 @@ export function TripDetails({
           point={trip.atlasLocation}
           setByYou={trip.primaryOwner}
           startOpen={focus === "globe"}
+          fallbackCenter={fallbackCenter}
+          vectorTileUrl={vectorTileUrl}
+          vectorGlyphsUrl={vectorGlyphsUrl}
         />
         <CoverSection trip={trip} />
 

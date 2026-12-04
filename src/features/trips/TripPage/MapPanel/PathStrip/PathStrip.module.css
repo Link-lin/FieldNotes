@@ -48,6 +48,32 @@
   border-color: var(--accent);
 }
 
+.chip[data-stay-anchor="true"] {
+  border-style: dashed;
+}
+
+.stayBadge {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: var(--stroke) solid var(--control-border);
+  background: var(--surface-raised);
+  color: var(--ink);
+  flex: none;
+}
+
+.stayBadge svg {
+  width: 13px;
+  height: 13px;
+}
+
+.stayTag {
+  color: var(--ink-3);
+  font: var(--label-weight-strong) max(var(--text-2xs), var(--label-min)) / 1 var(--label-font);
+}
+
 .name {
   min-width: 0;
   overflow: hidden;
