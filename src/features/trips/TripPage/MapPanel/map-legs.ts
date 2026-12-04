@@ -250,7 +250,7 @@ export function buildWholeTripFlightArcs(
   const arcs: VectorFlightArc[] = [];
 
   for (const item of items) {
-    if (item.type !== "flight" || !item.flightDetails) continue;
+    if (item.type !== "flight" || !item.flightDetails || !item.timelineDate || !item.coordinates) continue;
     const dep = item.flightDetails.departure.coordinates;
     const arr = item.flightDetails.arrival.coordinates;
     if (!dep || !arr) continue;

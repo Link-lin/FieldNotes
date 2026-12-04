@@ -118,7 +118,7 @@
 .legBtn[data-leg-active="true"] {
   color: var(--accent-ink);
   background: var(--accent-soft);
-  border-color: var(--accent);
+  border-color: var(--accent-ink);
 }
 
 .flightBreak {

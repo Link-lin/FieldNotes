@@ -665,18 +665,6 @@ export function VectorDayMap({
       onPin(leadId);
       return;
     }
-    const apart = d.together.some((a) =>
-      d.together.some((b) => haversineKm([a.lat, a.lon], [b.lat, b.lon]) > SAME_VENUE_KM),
-    );
-    if (apart && mapRef.current) {
-      setOpenLead(null);
-      mapRef.current.fitBounds(boundsOf(d.together, medianLon), {
-        padding: fitPaddingForWidth(mapW),
-        maxZoom: MAX_ZOOM - 1,
-        duration: prefersReducedMotion() ? 0 : 450,
-      });
-      return;
-    }
     const opening = openLead !== leadId;
     setOpenLead(opening ? leadId : null);
     if (opening) requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>("button")?.focus());
@@ -705,6 +693,7 @@ export function VectorDayMap({
     open.together.some((a, i) =>
       open.together.slice(i + 1).some((b) => haversineKm([a.lat, a.lon], [b.lat, b.lon]) > 0.05),
     );
+  const showClusterZoom = canSpread && viewport.zoom < 15.8;
 
   return (
     <div
@@ -833,7 +822,7 @@ export function VectorDayMap({
                 <p className={styles.stopsHead}>
                   {canSpread ? `Nearby · ${open.group.length} stops` : `Same place · ${open.group.length} stops`}
                 </p>
-                {canSpread ? (
+                {showClusterZoom ? (
                   <button
                     type="button"
                     className={styles.clusterZoom}
@@ -841,7 +830,7 @@ export function VectorDayMap({
                     onClick={() => {
                       tookOverRef.current = true;
                       const targets = open.together;
-                      setOpenLead(null);
+                      closeList(true);
                       mapRef.current?.fitBounds(boundsOf(targets, medianLon), {
                         padding: fitPaddingForWidth(mapW),
                         maxZoom: 16,

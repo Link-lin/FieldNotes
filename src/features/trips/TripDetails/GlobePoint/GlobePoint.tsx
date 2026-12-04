@@ -49,7 +49,7 @@ export function GlobePoint({
   const [results, setResults] = useState<PlaceDTO[]>([]);
   const [label, setLabel] = useState<string | null>(null);
   const start = point ? { latitude: point.latitude, longitude: point.longitude } : null;
-  const [mapOpen, setMapOpen] = useState(Boolean(start));
+  const [mapOpen, setMapOpen] = useState(false);
   const save = async (next: LatLon | null, from: LatLon | null) => {
     const r = await saveTripFields(tripId, { atlasLocation: next }, { atlasLocation: from });
     if (!r.ok) return tripFailure(r);
@@ -90,7 +90,7 @@ export function GlobePoint({
         setQ("");
         setResults([]);
         setLabel(null);
-        setMapOpen(Boolean(start));
+        setMapOpen(false);
         field.open();
       }}
       onCancel={field.cancel}
@@ -146,7 +146,6 @@ export function GlobePoint({
                 onClick={() => {
                   setLabel(r.label);
                   field.setDraft({ latitude: r.latitude, longitude: r.longitude });
-                  setMapOpen(true);
                 }}
               >
                 {r.label}
@@ -174,7 +173,9 @@ export function GlobePoint({
             defaultZoom={5}
             fallbackZoom={4}
             ariaLabel="Interactive globe point picker"
+            pinLabelPrefix="Globe point"
             hint="Click anywhere on the map or drag the pin (or focus the pin and use Arrow keys) to place this trip on the dashboard globe."
+            unavailableNote="Interactive map picker is unavailable offline or without WebGL. Search the bundled place list above instead."
             vectorTileUrl={vectorTileUrl}
             vectorGlyphsUrl={vectorGlyphsUrl}
             disabled={field.status.state === "saving"}

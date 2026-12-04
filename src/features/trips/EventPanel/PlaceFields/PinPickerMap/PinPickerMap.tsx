@@ -32,6 +32,8 @@ type Props = {
   fallbackZoom?: number;
   ariaLabel?: string;
   hint?: string;
+  unavailableNote?: string;
+  pinLabelPrefix?: string;
 };
 
 const MIN_ZOOM = 1.5;
@@ -66,6 +68,8 @@ export function PinPickerMap({
   fallbackZoom = 13,
   ariaLabel = "Interactive pin placement map",
   hint,
+  unavailableNote,
+  pinLabelPrefix = "Event pin",
 }: Props) {
   const online = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, () => true);
   const mounted = useClientValue(() => true, false);
@@ -85,6 +89,7 @@ export function PinPickerMap({
   const fallbackRef = useRef(fallbackCenter);
   const defaultZoomRef = useRef(defaultZoom);
   const fallbackZoomRef = useRef(fallbackZoom);
+  const pinLabelPrefixRef = useRef(pinLabelPrefix);
   useEffect(() => {
     pinRef.current = pin;
     onPickRef.current = onPick;
@@ -92,7 +97,8 @@ export function PinPickerMap({
     fallbackRef.current = fallbackCenter;
     defaultZoomRef.current = defaultZoom;
     fallbackZoomRef.current = fallbackZoom;
-  }, [pin, onPick, disabled, fallbackCenter, defaultZoom, fallbackZoom]);
+    pinLabelPrefixRef.current = pinLabelPrefix;
+  }, [pin, onPick, disabled, fallbackCenter, defaultZoom, fallbackZoom, pinLabelPrefix]);
 
   useEffect(() => {
     const recover = () => setTileFailed(false);
@@ -103,16 +109,14 @@ export function PinPickerMap({
   const canRender = mounted && online && webglReady && !tileFailed;
 
   const ensureMarker = (map: MapLibreMap, coords: [number, number]) => {
+    const label = `${pinLabelPrefixRef.current} at ${coords[0].toFixed(5)}, ${coords[1].toFixed(5)}. Drag or use arrow keys to adjust.`;
     if (markerRef.current) {
       if (!draggingRef.current) {
         markerRef.current.setLngLat([coords[1], coords[0]]);
       }
       markerRef.current.setDraggable(!disabledRef.current);
       if (markerElRef.current) {
-        markerElRef.current.setAttribute(
-          "aria-label",
-          `Event pin at ${coords[0].toFixed(5)}, ${coords[1].toFixed(5)}. Drag or use arrow keys to adjust.`,
-        );
+        markerElRef.current.setAttribute("aria-label", label);
         markerElRef.current.disabled = disabledRef.current;
       }
       return;
@@ -122,11 +126,13 @@ export function PinPickerMap({
     btn.type = "button";
     btn.className = styles.markerBtn ?? "";
     btn.setAttribute("data-pin-picker-marker", "true");
-    btn.setAttribute(
-      "aria-label",
-      `Event pin at ${coords[0].toFixed(5)}, ${coords[1].toFixed(5)}. Drag or use arrow keys to adjust.`,
-    );
+    btn.setAttribute("aria-label", label);
     btn.disabled = disabledRef.current;
+
+    const dot = document.createElement("span");
+    dot.className = styles.markerDot ?? "";
+    dot.setAttribute("aria-hidden", "true");
+    btn.appendChild(dot);
 
     btn.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -263,7 +269,8 @@ export function PinPickerMap({
   if (!canRender) {
     return (
       <p className="note" role="status">
-        Interactive map picker is unavailable offline or without WebGL. Paste a map link or coordinates above.
+        {unavailableNote ??
+          "Interactive map picker is unavailable offline or without WebGL. Paste a map link or coordinates above."}
       </p>
     );
   }

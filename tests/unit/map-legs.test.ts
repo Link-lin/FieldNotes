@@ -200,11 +200,14 @@ function flightItem(
   dep: [number, number] | null,
   arrCode: string,
   arr: [number, number] | null,
+  opts?: { timelineDate?: string | null; unpinnedDraft?: boolean },
 ): PlanItemDTO {
   return {
     id,
     type: "flight",
     title: `${depCode} → ${arrCode}`,
+    timelineDate: opts?.timelineDate === undefined ? "2026-11-19" : opts.timelineDate,
+    coordinates: opts?.unpinnedDraft || !arr ? null : { latitude: arr[0], longitude: arr[1], source: "airport" },
     flightDetails: {
       plannedDepartureDate: null,
       airline: null,
@@ -228,14 +231,23 @@ function flightItem(
 }
 
 describe("Whole trip regional flight arcs", () => {
-  it("draws regional inter-island flights like OGG -> KOA while excluding transoceanic KOA -> LAX and off-trip flights", () => {
+  it("draws regional inter-island flights like OGG -> KOA while excluding transoceanic KOA -> LAX, off-trip, undated, and unreviewed flights", () => {
     const core = [stop(1, "Kona", "2026-11-19", 19.64, -155.99)];
     const oggToKoa = flightItem("f1", "OGG", [20.8986, -156.4305], "KOA", [19.7388, -156.0456]);
     const koaToLax = flightItem("f2", "KOA", [19.7388, -156.0456], "LAX", [33.9425, -118.4081]);
     const laxToSan = flightItem("f3", "LAX", [33.9425, -118.4081], "SAN", [32.7336, -117.1897]);
     const missingCoords = flightItem("f4", "HNL", null, "OGG", [20.8986, -156.4305]);
+    const undatedFlight = flightItem("f5", "HNL", [21.31868, -157.92242], "OGG", [20.8986, -156.4305], {
+      timelineDate: null,
+    });
+    const unreviewedDraft = flightItem("f6", "HNL", [21.31868, -157.92242], "KOA", [19.7388, -156.0456], {
+      unpinnedDraft: true,
+    });
 
-    const arcs = buildWholeTripFlightArcs([oggToKoa, koaToLax, laxToSan, missingCoords], core);
+    const arcs = buildWholeTripFlightArcs(
+      [oggToKoa, koaToLax, laxToSan, missingCoords, undatedFlight, unreviewedDraft],
+      core,
+    );
     expect(arcs).toHaveLength(1);
     expect(arcs[0]).toMatchObject({
       id: "f1",

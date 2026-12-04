@@ -178,21 +178,47 @@ describe("VectorDayMap pin clustering and label placement", () => {
     expect(overlapsZoom).toBe(false);
   });
 
-  it("layoutDayPins merges only true same-venue stops (<= 150 m)", () => {
+  it("layoutDayPins merges truly co-located stops (<= 50 m) and spreads 50–150 m stops once zoomed in", () => {
     const a = stop(2, "Lobby Cafe", { lat: 21.27825, lon: -157.83295 });
-    const b = stop(3, "Poolside Bar", { lat: 21.2786, lon: -157.8331 }); // ~40 m away
-    const pins = layoutDayPins(
+    const b = stop(3, "Poolside Bar", { lat: 21.2786, lon: -157.8331 }); // ~40 m away (<= 50 m)
+    const colocated = layoutDayPins(
       [
         { s: a, x: 200, y: 200 },
-        { s: b, x: 202, y: 201 },
+        { s: b, x: 240, y: 200 },
       ],
       10,
       400,
       340,
     );
-    expect(pins).toHaveLength(1);
-    expect(pins[0]!.group).toEqual([2, 3]);
-    expect(pins[0]!.displaced).toBe(false);
+    expect(colocated).toHaveLength(1);
+    expect(colocated[0]!.group).toEqual([2, 3]);
+    expect(colocated[0]!.displaced).toBe(false);
+
+    // ~100 m apart (0.05 < km <= 0.15): merges when overlapping (< 28 px), splits at street zoom (>= 28 px)
+    const c = stop(4, "North Corner", { lat: 21.27915, lon: -157.83295 });
+    const mergedFarZoom = layoutDayPins(
+      [
+        { s: a, x: 200, y: 200 },
+        { s: c, x: 210, y: 200 },
+      ],
+      10,
+      400,
+      340,
+    );
+    expect(mergedFarZoom).toHaveLength(1);
+    expect(mergedFarZoom[0]!.group).toEqual([2, 4]);
+
+    const splitStreetZoom = layoutDayPins(
+      [
+        { s: a, x: 200, y: 200 },
+        { s: c, x: 236, y: 200 },
+      ],
+      10,
+      400,
+      340,
+    );
+    expect(splitStreetZoom).toHaveLength(2);
+    expect(splitStreetZoom.map((p) => p.group)).toEqual([[2], [4]]);
   });
 
   it("buildRouteRuns starts ground legs from flight arrivals without drawing pre-flight or flight-to-flight legs", () => {

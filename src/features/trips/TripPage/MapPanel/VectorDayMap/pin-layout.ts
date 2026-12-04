@@ -101,14 +101,15 @@ export function clusterPins(pts: readonly ScreenPoint[], pr: number, mapW: numbe
 }
 
 /**
- * Single-day pin layout: merges only same-venue stops (`<= 0.15 km`, or > 6 stops packed within 18 px)
- * and gently pushes distinct close stops apart (up to 26 px) so every stop stays separately numbered
- * with an anchor dot + leader line at its true geographic coordinate.
+ * Single-day pin layout: merges truly co-located stops (`<= 0.05 km`, or `0.05–0.15 km` while
+ * overlapping on screen, or > 6 stops packed within 18 px) and gently pushes distinct close stops
+ * apart so every stop stays separately numbered with an anchor dot + leader line at its true coordinate.
  */
 export function layoutDayPins(pts: readonly ScreenPoint[], pr: number, mapW: number, mapH: number): DayPin[] {
   if (pts.length === 0) return [];
 
-  // 1. Merge genuinely co-located same-venue stops (<= 0.15 km)
+  // 1. Merge truly co-located same-venue stops (<= 0.05 km) unconditionally, and 0.05–0.15 km stops
+  //    only while their markers would overlap on screen so street-level zoom separates them.
   const n = pts.length;
   const parent = Array.from({ length: n }, (_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
@@ -121,7 +122,9 @@ export function layoutDayPins(pts: readonly ScreenPoint[], pr: number, mapW: num
     for (let j = i + 1; j < n; j++) {
       const a = pts[i]!.s;
       const b = pts[j]!.s;
-      if (haversineKm([a.lat, a.lon], [b.lat, b.lon]) <= SAME_VENUE_KM) {
+      const km = haversineKm([a.lat, a.lon], [b.lat, b.lon]);
+      const screenDist = Math.hypot(pts[i]!.x - pts[j]!.x, pts[i]!.y - pts[j]!.y);
+      if (km <= 0.05 || (km <= SAME_VENUE_KM && screenDist < pr * 2 + 8)) {
         unite(i, j);
       }
     }

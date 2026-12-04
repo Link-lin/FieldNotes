@@ -24,25 +24,38 @@
 }
 
 .markerBtn {
+  display: grid;
+  place-items: center;
   width: 24px;
   height: 24px;
   padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+}
+
+.markerDot {
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   border: 3px solid var(--surface-raised);
   background: var(--accent-fill);
   box-shadow: var(--shadow-float);
-  cursor: grab;
   transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .markerBtn:active {
   cursor: grabbing;
+}
+
+.markerBtn:active .markerDot {
   transform: scale(1.12);
 }
 
 .markerBtn:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
+  border-radius: 50%;
 }
 
 .markerBtn:disabled {
@@ -86,8 +99,13 @@
 }
 
 @media (pointer: coarse) {
+  .markerBtn {
+    width: var(--tap);
+    height: var(--tap);
+  }
+
   .zoom button {
-    width: 36px;
-    height: 36px;
+    width: var(--tap);
+    height: var(--tap);
   }
 }

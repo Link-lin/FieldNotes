@@ -295,6 +295,11 @@
 }
 
 @media (pointer: coarse) {
+  .pin {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .reset {
     min-height: 44px;
   }
