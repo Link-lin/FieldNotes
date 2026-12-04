@@ -341,6 +341,7 @@ export function EventProperties({
                   error={paid.error}
                   recentCurrencies={recentCurrencies}
                   members={members}
+                  hasFormerPaidBy={Boolean(item.paidPrice?.paidByUserId)}
                   describedBy={describedBy}
                 />
               )}

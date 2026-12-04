@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql, type Kysely } from "kysely";
 import * as m0023 from "../../db/migrations/0023_trip_expenses";
 import type { Actor } from "@/server/auth/actor";
 import { getDashboard } from "@/server/modules/dashboard/dashboard.service";
 import { createItem, duplicateItem, updateItemBooking, updateItemFields } from "@/server/modules/items/items.service";
 import { listActiveTripMembers } from "@/server/modules/trips/expenses.repository";
+import { MAX_TRIP_EXPENSES, validatePaidByUserId } from "@/server/modules/trips/expenses.service";
 import { createTrip, deleteTrip, getTripDetail } from "@/server/modules/trips/trips.service";
 import type { TripExpenseDTO } from "@/shared/dto";
 import { event, grant, makeActor, NOW, reset, testDb, tripInput } from "./helpers";
@@ -89,6 +90,38 @@ describe("0023_trip_expenses migration, constraints, and FK behavior", () => {
       `.execute(testDb()),
     ).rejects.toMatchObject({ code: "23514" });
 
+    // Blank title, bad currency, bad date, notes > 500 chars check constraints
+    await expect(
+      sql`
+        insert into trip_expenses (trip_id, title, category, amount, currency, expense_date)
+        values (${trip.id}, '   ', 'other', 5.00, 'USD', '2026-11-15')
+      `.execute(testDb()),
+    ).rejects.toMatchObject({ code: "23514" });
+    await expect(
+      sql`
+        insert into trip_expenses (trip_id, title, category, amount, currency, expense_date)
+        values (${trip.id}, 'Bad cur', 'other', 5.00, 'usd', '2026-11-15')
+      `.execute(testDb()),
+    ).rejects.toMatchObject({ code: "23514" });
+    await expect(
+      sql`
+        insert into trip_expenses (trip_id, title, category, amount, currency, expense_date)
+        values (${trip.id}, 'Bad date', 'other', 5.00, 'USD', '2026-11-1')
+      `.execute(testDb()),
+    ).rejects.toMatchObject({ code: "23514" });
+    await expect(
+      sql`
+        insert into trip_expenses (trip_id, title, category, amount, currency, expense_date, notes)
+        values (${trip.id}, 'Long notes', 'other', 5.00, 'USD', '2026-11-15', ${"a".repeat(501)})
+      `.execute(testDb()),
+    ).rejects.toMatchObject({ code: "23514" });
+
+    // plan_items_paid_by_requires_paid check constraint
+    const unpaidItem = await createItem(testDb(), owner, trip.id, event({ paidPrice: null }), NOW);
+    await expect(
+      sql`update plan_items set paid_by_user_id = ${editor.userId} where id = ${unpaidItem.id}`.execute(testDb()),
+    ).rejects.toMatchObject({ code: "23514" });
+
     // ON DELETE SET NULL when paid_by_user_id user is deleted
     const paidItem = await createItem(
       testDb(),
@@ -159,6 +192,10 @@ describe("Standalone trip expenses & paidBy attribution API (M13)", () => {
     viewer = await makeActor("viewer@example.com", "Pat");
     stranger = await makeActor("stranger@example.com", "Jordan");
     session.actor = owner;
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("enforces role matrix, Origin check, no-store headers, cross-trip 404, and Dashboard RecordedSpending", async () => {
@@ -421,5 +458,162 @@ describe("Standalone trip expenses & paidBy attribution API (M13)", () => {
       .where("id", "=", booked.id)
       .executeTakeFirstOrThrow();
     expect(clearedRow.paid_by_user_id).toBeNull();
+  });
+
+  it("never leaks raw email for blank-name users and excludes non-allowlisted creators from members & attribution", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    const blankNameEditor = await makeActor("secret-personal-email@example.com", "   ");
+    await grant(trip.id, blankNameEditor, "accepted", "editor");
+
+    const detail = await getTripDetail(testDb(), owner, trip.id, NOW);
+    expect(detail.members).toEqual([
+      { id: owner.userId, name: "Link", role: "owner" },
+      { id: blankNameEditor.userId, name: "Member", role: "editor" },
+    ]);
+    expect(JSON.stringify(detail.members)).not.toContain("secret-personal-email@example.com");
+
+    // Remove creator from TRIP_OWNER_EMAILS -> excluded from members and rejected (422) by validatePaidByUserId
+    vi.stubEnv("TRIP_OWNER_EMAILS", "second-owner@example.com");
+    const membersAfterAllowlistRemoval = await listActiveTripMembers(testDb(), trip.id);
+    expect(membersAfterAllowlistRemoval).toEqual([{ id: blankNameEditor.userId, name: "Member", role: "editor" }]);
+    await expect(validatePaidByUserId(testDb(), trip.id, owner.userId)).rejects.toMatchObject({ status: 422 });
+  });
+
+  it("preserves unchanged historical paidByUserId after collaborator revocation while rejecting new assignments with 422", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    await grant(trip.id, editor, "accepted", "editor");
+
+    const paidItem = await createItem(
+      testDb(),
+      owner,
+      trip.id,
+      event({
+        title: "JR Pass",
+        paidPrice: { amount: "300.00", currency: "USD", paidDate: "2026-11-10", paidByUserId: editor.userId },
+      }),
+      NOW,
+    );
+    const expRes = await postExpenseRoute.POST(
+      jsonReq("POST", `/api/trips/${trip.id}/expenses`, {
+        title: "ICOCA deposit",
+        category: "transport",
+        amount: "20.00",
+        currency: "USD",
+        expenseDate: "2026-11-15",
+        paidByUserId: editor.userId,
+      }),
+      ctx({ tripId: trip.id }),
+    );
+    expect(expRes.status).toBe(201);
+    const expense = (await expRes.json()) as TripExpenseDTO;
+
+    // Revoke collaborator
+    await testDb()
+      .updateTable("trip_viewers")
+      .set({ status: "revoked", revoked_at: new Date(), invitation_token_hash: null })
+      .where("trip_id", "=", trip.id)
+      .where("viewer_user_id", "=", editor.userId)
+      .execute();
+
+    // Editing unrelated fields on the item (including sending the unchanged paidPrice) succeeds and preserves paidByUserId
+    const editedItem = await updateItemFields(
+      testDb(),
+      owner,
+      trip.id,
+      paidItem.id,
+      {
+        changes: { title: "JR Pass (7-day)", paidPrice: paidItem.paidPrice },
+        base: { title: paidItem.title, paidPrice: paidItem.paidPrice },
+      },
+      NOW,
+    );
+    expect(editedItem.title).toBe("JR Pass (7-day)");
+    expect(editedItem.paidPrice?.paidByUserId).toBe(editor.userId);
+
+    // Editing unrelated fields on the standalone expense succeeds and preserves paidByUserId
+    session.actor = owner;
+    const patchedExpRes = await expenseItemRoute.PATCH(
+      jsonReq("PATCH", `/api/trips/${trip.id}/expenses/${expense.id}`, {
+        title: "ICOCA card + deposit",
+        amount: "25.00",
+        paidByUserId: editor.userId,
+      }),
+      ctx({ tripId: trip.id, expenseId: expense.id }),
+    );
+    expect(patchedExpRes.status).toBe(200);
+    const patchedExp = (await patchedExpRes.json()) as TripExpenseDTO;
+    expect(patchedExp.title).toBe("ICOCA card + deposit");
+    expect(patchedExp.amount).toBe("25");
+    expect(patchedExp.paidByUserId).toBe(editor.userId);
+
+    // Assigning a NEW expense to the revoked user fails with 422
+    const badNewExpRes = await postExpenseRoute.POST(
+      jsonReq("POST", `/api/trips/${trip.id}/expenses`, {
+        title: "New expense",
+        category: "other",
+        amount: "10.00",
+        currency: "USD",
+        expenseDate: "2026-11-16",
+        paidByUserId: editor.userId,
+      }),
+      ctx({ tripId: trip.id }),
+    );
+    expect(badNewExpRes.status).toBe(422);
+
+    // Reassigning an unassigned item to the revoked user fails with 422
+    const otherItem = await createItem(
+      testDb(),
+      owner,
+      trip.id,
+      event({
+        title: "Tea ceremony",
+        paidPrice: { amount: "45.00", currency: "USD", paidDate: "2026-11-12", paidByUserId: null },
+      }),
+      NOW,
+    );
+    await expect(
+      updateItemFields(
+        testDb(),
+        owner,
+        trip.id,
+        otherItem.id,
+        {
+          changes: {
+            paidPrice: { amount: "45", currency: "USD", paidDate: "2026-11-12", paidByUserId: editor.userId },
+          },
+          base: { paidPrice: otherItem.paidPrice },
+        },
+        NOW,
+      ),
+    ).rejects.toMatchObject({ status: 422 });
+  });
+
+  it("enforces MAX_TRIP_EXPENSES cap (409 expense_cap)", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    const rows = Array.from({ length: MAX_TRIP_EXPENSES }, (_, i) => ({
+      trip_id: trip.id,
+      title: `Expense ${i + 1}`,
+      category: "other" as const,
+      amount: "1.00",
+      currency: "USD",
+      expense_date: "2026-11-15",
+      paid_by_user_id: null,
+      notes: null,
+    }));
+    await testDb().insertInto("trip_expenses").values(rows).execute();
+
+    session.actor = owner;
+    const overCapRes = await postExpenseRoute.POST(
+      jsonReq("POST", `/api/trips/${trip.id}/expenses`, {
+        title: "One too many",
+        category: "other",
+        amount: "1.00",
+        currency: "USD",
+        expenseDate: "2026-11-15",
+      }),
+      ctx({ tripId: trip.id }),
+    );
+    expect(overCapRes.status).toBe(409);
+    expect(await overCapRes.json()).toMatchObject({ error: { code: "expense_cap" } });
   });
 });

@@ -2169,7 +2169,6 @@ export function TripPage({
                     onExpensesChanged={(nextExpenses) => {
                       setExpenses(nextExpenses);
                       markOwnWrite();
-                      router.refresh();
                     }}
                   />
                 </div>

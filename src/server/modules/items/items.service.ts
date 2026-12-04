@@ -165,8 +165,9 @@ async function writeItem(
   }
   const errs = scheduleErrors(input, trip.time_zone);
   if (errs.length) throw invalid(errs);
-  if (input.paidPrice?.paidByUserId) {
-    await validatePaidByUserId(tx, trip.id, input.paidPrice.paidByUserId, "paidPrice.paidByUserId");
+  const nextPaidBy = input.paidPrice?.paidByUserId ?? null;
+  if (nextPaidBy !== null && nextPaidBy !== current.paid_by_user_id) {
+    await validatePaidByUserId(tx, trip.id, nextPaidBy, "paidPrice.paidByUserId");
   }
   const values = toValues(input, current, opts.confirmPrice === true);
   if ("path" in values) throw invalid([values]);
@@ -350,12 +351,11 @@ export async function updateItemBooking(
         extra.paid_amount = snap.paidPrice.amount;
         extra.paid_currency = snap.paidPrice.currency;
         extra.paid_date = snap.paidPrice.paidDate;
-        extra.paid_by_user_id = await validatePaidByUserId(
-          tx,
-          trip.id,
-          snap.paidPrice.paidByUserId ?? null,
-          "restoreSnapshot.paidPrice.paidByUserId",
-        );
+        const nextPaidBy = snap.paidPrice.paidByUserId ?? null;
+        extra.paid_by_user_id =
+          nextPaidBy !== null && nextPaidBy !== current.paid_by_user_id
+            ? await validatePaidByUserId(tx, trip.id, nextPaidBy, "restoreSnapshot.paidPrice.paidByUserId")
+            : nextPaidBy;
       }
     }
 

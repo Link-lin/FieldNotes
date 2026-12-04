@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import {
   EXPENSE_CATEGORIES,
@@ -63,6 +64,7 @@ function ExpenseForm({
   draft,
   onChange,
   members,
+  showPaidBy,
   recentCurrencies,
   submitLabel,
   busy,
@@ -75,6 +77,7 @@ function ExpenseForm({
   draft: ExpenseDraft;
   onChange: (patch: Partial<ExpenseDraft>) => void;
   members: readonly TripMemberSummaryDTO[];
+  showPaidBy: boolean;
   recentCurrencies: string[];
   submitLabel: string;
   busy: boolean;
@@ -83,6 +86,7 @@ function ExpenseForm({
   onCancel: () => void;
   formAttr?: Record<string, string>;
 }) {
+  const hasFormerPayer = Boolean(draft.paidByUserId && !members.some((m) => m.id === draft.paidByUserId));
   return (
     <form
       className={styles.form}
@@ -140,6 +144,7 @@ function ExpenseForm({
             recent={recentCurrencies}
             currencyLabel="Expense currency"
             placeholder="0.00"
+            disabled={busy}
           />
         </div>
         <div className={styles.field}>
@@ -152,7 +157,7 @@ function ExpenseForm({
             disabled={busy}
           />
         </div>
-        {members.length > 1 ? (
+        {showPaidBy ? (
           <div className={styles.field}>
             <label htmlFor={`${idPrefix}-paid-by`}>Paid by</label>
             <select
@@ -162,6 +167,7 @@ function ExpenseForm({
               disabled={busy}
             >
               <option value="">Unassigned</option>
+              {hasFormerPayer ? <option value={draft.paidByUserId}>Former member</option> : null}
               {members.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
@@ -224,6 +230,7 @@ export function ExpensesSection({
   recentCurrencies: string[];
   onExpensesChanged: (nextExpenses: TripExpenseDTO[]) => void;
 }) {
+  const router = useRouter();
   const id = useId();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -325,6 +332,7 @@ export function ExpensesSection({
     }
     onExpensesChanged(sortExpenses([res.data, ...prevExpenses]));
     closeAdd();
+    router.refresh();
     toast({ message: `Added "${res.data.title}".`, quiet: true });
   }
 
@@ -335,13 +343,14 @@ export function ExpensesSection({
       setEditError(msg);
       return;
     }
+    const hadPaidByField = members.length > 1 || Boolean(exp.paidByUserId);
     const payload = {
       title: editDraft.title.trim(),
       category: editDraft.category,
       amount: editDraft.amount.trim(),
       currency: editDraft.currency,
       expenseDate: editDraft.expenseDate,
-      paidByUserId: members.length > 1 ? editDraft.paidByUserId || null : exp.paidByUserId,
+      paidByUserId: hadPaidByField ? editDraft.paidByUserId || null : exp.paidByUserId,
       notes: editDraft.notes.trim() || null,
     };
 
@@ -364,6 +373,7 @@ export function ExpensesSection({
     }
     onExpensesChanged(sortExpenses(prevExpenses.map((e) => (e.id === exp.id ? res.data : e))));
     closeEdit();
+    router.refresh();
     toast({ message: `Saved "${res.data.title}".`, quiet: true });
   }
 
@@ -381,6 +391,7 @@ export function ExpensesSection({
       return;
     }
     if (editingId === exp.id) closeEdit();
+    router.refresh();
     toast({ message: `Removed "${exp.title}".`, quiet: true });
   }
 
@@ -404,6 +415,7 @@ export function ExpensesSection({
           draft={addDraft}
           onChange={(patch) => setAddDraft((d) => (d ? { ...d, ...patch } : d))}
           members={members}
+          showPaidBy={members.length > 1}
           recentCurrencies={recentCurrencies}
           submitLabel={busyId === "add" ? "Adding…" : "Add"}
           busy={busyId === "add"}
@@ -432,6 +444,7 @@ export function ExpensesSection({
                     draft={editDraft}
                     onChange={(patch) => setEditDraft((d) => (d ? { ...d, ...patch } : d))}
                     members={members}
+                    showPaidBy={members.length > 1 || Boolean(exp.paidByUserId) || Boolean(editDraft.paidByUserId)}
                     recentCurrencies={recentCurrencies}
                     submitLabel={busyId === exp.id ? "Saving…" : "Save"}
                     busy={busyId === exp.id}

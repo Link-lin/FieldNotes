@@ -124,7 +124,7 @@
 
 .formGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr));
   gap: var(--space-2) var(--space-3);
 }
 
@@ -145,8 +145,8 @@
   color: var(--ink-2);
 }
 
-.field input,
-.field select {
+.field > input,
+.field > select {
   min-height: var(--control-h);
   padding: 6px 10px;
   border: var(--stroke) solid var(--control-border);
@@ -158,6 +158,44 @@
   min-width: 0;
   width: 100%;
   box-sizing: border-box;
+}
+
+.field > select {
+  padding-right: 28px;
+}
+
+.field > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.field > div > input,
+.field > div > select {
+  min-height: var(--control-h);
+  padding: 6px 10px;
+  border: var(--stroke) solid var(--control-border);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-md);
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.field > div > input {
+  flex: 1 1 0%;
+  width: 0;
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.field > div > select {
+  flex: 0 1 clamp(82px, 38%, 135px);
+  width: clamp(82px, 38%, 135px);
+  max-width: 50%;
+  padding-right: 26px;
+  border-left: 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  text-overflow: ellipsis;
 }
 
 .error {
@@ -178,8 +216,10 @@
   .actionBtn,
   .head button,
   .formActions button,
-  .field input,
-  .field select {
+  .field > input,
+  .field > select,
+  .field > div > input,
+  .field > div > select {
     min-height: 44px;
   }
 }

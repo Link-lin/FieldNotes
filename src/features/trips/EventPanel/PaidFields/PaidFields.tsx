@@ -12,14 +12,26 @@ type Props = {
   error: (path: string) => string | undefined;
   recentCurrencies: string[];
   members?: readonly TripMemberSummaryDTO[];
+  hasFormerPaidBy?: boolean;
   describedBy?: string;
 };
 
 /** BUDGET-8 / M13: recorded actual payment on an itinerary item (amount, currency, paid date, optional payer). Empty clears paid record. */
-export function PaidFields({ value: v, onChange, onClear, error, recentCurrencies, members = [], describedBy }: Props) {
+export function PaidFields({
+  value: v,
+  onChange,
+  onClear,
+  error,
+  recentCurrencies,
+  members = [],
+  hasFormerPaidBy = false,
+  describedBy,
+}: Props) {
   const amountErr = error("paidPrice.amount") ?? error("paidPrice.currency") ?? error("paidPrice");
   const dateErr = error("paidPrice.paidDate");
   const paidByErr = error("paidPrice.paidByUserId");
+  const showPaidBy = members.length > 1 || Boolean(v.paidByUserId) || hasFormerPaidBy;
+  const hasFormerPayerOption = Boolean(v.paidByUserId && !members.some((m) => m.id === v.paidByUserId));
   return (
     <FieldGrid>
       <Field
@@ -76,7 +88,7 @@ export function PaidFields({ value: v, onChange, onClear, error, recentCurrencie
           </div>
         </Field>
       ) : null}
-      {v.amount.trim() && members.length > 1 ? (
+      {v.amount.trim() && showPaidBy ? (
         <Field
           label="Paid by"
           htmlFor={fieldId("paidPrice.paidByUserId")}
@@ -94,6 +106,7 @@ export function PaidFields({ value: v, onChange, onClear, error, recentCurrencie
             }
           >
             <option value="">Unassigned</option>
+            {hasFormerPayerOption ? <option value={v.paidByUserId}>Former member</option> : null}
             {members.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}
