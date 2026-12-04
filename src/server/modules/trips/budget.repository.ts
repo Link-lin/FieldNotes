@@ -83,24 +83,34 @@ export async function recentCurrencies(db: Conn, userId: string, limit = 5): Pro
 }
 
 /**
- * BUDGET-9: recorded paid totals grouped by payment year (descending) and paid currency (ascending)
- * across the given owned trip IDs. Excludes soft-deleted and unpaid items; never converts currencies.
+ * BUDGET-9 / M13: recorded paid totals grouped by payment year (descending) and currency (ascending)
+ * across the given owned trip IDs. Combines live paid `plan_items` and live `trip_expenses`;
+ * excludes soft-deleted and unpaid items; never converts currencies.
  */
 export async function recordedSpendingByYear(db: Conn, ownedTripIds: readonly string[]): Promise<YearlySpendingDTO[]> {
   if (ownedTripIds.length === 0) return [];
   const res = await sql<{ year: string; currency: string; total: string; paid_count: number }>`
-    select to_char(paid_date, 'YYYY') as year,
-           paid_currency as currency,
-           sum(paid_amount)::text as total,
-           count(*)::int as paid_count
-    from plan_items
-    where trip_id = any(${ownedTripIds}::uuid[])
-      and deleted_at is null
-      and paid_amount is not null
-      and paid_currency is not null
-      and paid_date is not null
-    group by to_char(paid_date, 'YYYY'), paid_currency
-    order by year desc, paid_currency asc`.execute(db);
+    select year, currency, sum(amt)::text as total, count(*)::int as paid_count
+    from (
+      select to_char(paid_date, 'YYYY') as year,
+             paid_currency as currency,
+             paid_amount as amt
+      from plan_items
+      where trip_id = any(${ownedTripIds}::uuid[])
+        and deleted_at is null
+        and paid_amount is not null
+        and paid_currency is not null
+        and paid_date is not null
+      union all
+      select substring(expense_date, 1, 4) as year,
+             currency,
+             amount as amt
+      from trip_expenses
+      where trip_id = any(${ownedTripIds}::uuid[])
+        and deleted_at is null
+    ) spending
+    group by year, currency
+    order by year desc, currency asc`.execute(db);
 
   const byYear = new Map<string, YearlySpendingDTO>();
   for (const row of res.rows) {

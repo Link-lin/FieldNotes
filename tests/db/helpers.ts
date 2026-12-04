@@ -16,7 +16,7 @@ export function testDb(): Kysely<DB> {
 }
 
 export async function reset(): Promise<void> {
-  await sql`truncate draft_ai_runs, user_trip_drafts, trip_ai_runs, booking_reminder_log, trip_idea_stars, trip_ideas, trip_checklist_items, user_gmail_connections, trip_proposals, trip_chat_messages, trip_exchange_rates, trip_day_notes, plan_items, import_receipts, trip_viewers, trips, usage_counts, "Session", "Account", "User" cascade`.execute(
+  await sql`truncate trip_expenses, draft_ai_runs, user_trip_drafts, trip_ai_runs, booking_reminder_log, trip_idea_stars, trip_ideas, trip_checklist_items, user_gmail_connections, trip_proposals, trip_chat_messages, trip_exchange_rates, trip_day_notes, plan_items, import_receipts, trip_viewers, trips, usage_counts, "Session", "Account", "User" cascade`.execute(
     testDb(),
   );
 }

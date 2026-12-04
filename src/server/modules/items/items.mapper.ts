@@ -83,6 +83,7 @@ export function itemDto(row: PlanItemRow, tripZone: string, today: string): Plan
             amount: trimAmount(row.paid_amount),
             currency: row.paid_currency,
             paidDate: row.paid_date,
+            ...(row.paid_by_user_id ? { paidByUserId: row.paid_by_user_id } : {}),
           }
         : null,
     confirmationRef: row.confirmation_ref,

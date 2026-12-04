@@ -17,7 +17,7 @@ export type FlightDraft = { airline: string; flightNumber: string; plannedDate: 
 export type PlaceDraft = { location: string; mapUrl: string };
 export type BookingDraft = { status: PlanItemDTO["bookingStatus"]; due: string };
 export type PriceDraft = { amount: string; currency: string; label: "estimate" | "quote" };
-export type PaidDraft = { amount: string; currency: string; paidDate: string };
+export type PaidDraft = { amount: string; currency: string; paidDate: string; paidByUserId?: string };
 
 export const whenDraftOf = (item: PlanItemDTO | null, defaultDate = ""): WhenDraft => ({
   noDate: item ? !item.localDate : false,
@@ -113,13 +113,29 @@ export const priceFields = (d: PriceDraft) => ({
   plannedPrice: d.amount.trim() ? { amount: d.amount.trim(), currency: d.currency, label: d.label } : null,
 });
 
-export const paidDraftOf = (item: PlanItemDTO | null, defaultCurrency: string, defaultDate: string): PaidDraft => ({
-  amount: item?.paidPrice?.amount ?? "",
-  currency: item?.paidPrice?.currency ?? item?.plannedPrice?.currency ?? defaultCurrency,
-  paidDate: item?.paidPrice?.paidDate ?? defaultDate,
-});
+export const paidDraftOf = (
+  item: PlanItemDTO | null,
+  defaultCurrency: string,
+  defaultDate: string,
+  defaultPaidByUserId = "",
+): PaidDraft => {
+  const paidBy = item?.paidPrice ? (item.paidPrice.paidByUserId ?? "") : defaultPaidByUserId;
+  return {
+    amount: item?.paidPrice?.amount ?? "",
+    currency: item?.paidPrice?.currency ?? item?.plannedPrice?.currency ?? defaultCurrency,
+    paidDate: item?.paidPrice?.paidDate ?? defaultDate,
+    ...(paidBy ? { paidByUserId: paidBy } : {}),
+  };
+};
 export const paidFields = (d: PaidDraft) => ({
-  paidPrice: d.amount.trim() ? { amount: d.amount.trim(), currency: d.currency, paidDate: d.paidDate } : null,
+  paidPrice: d.amount.trim()
+    ? {
+        amount: d.amount.trim(),
+        currency: d.currency,
+        paidDate: d.paidDate,
+        ...(d.paidByUserId ? { paidByUserId: d.paidByUserId } : {}),
+      }
+    : null,
 });
 
 export const confirmationRefFields = (value: string) => ({

@@ -1,5 +1,5 @@
 import type { ColumnType, Generated, Selectable } from "kysely";
-import type { ChecklistCategory, IdeaType, ReminderLeadDays } from "@/shared/dto";
+import type { ChecklistCategory, ExpenseCategory, IdeaType, ReminderLeadDays } from "@/shared/dto";
 import type { Theme } from "@/shared/theme";
 
 /** NUMERIC columns are read as exact decimal strings (pg default parser). */
@@ -315,12 +315,30 @@ export interface PlanItemsTable {
   paid_amount: Numeric | null;
   paid_currency: string | null;
   paid_date: DateText | null;
+  /** M13: optional active trip member who paid for this item. */
+  paid_by_user_id: string | null;
   /** BUDGET-8 / GMAIL-6: short copyable booking confirmation code/reference (<= 80 chars). */
   confirmation_ref: string | null;
   deleted_at: Date | null;
   version: Generated<number>;
   created_at: Stamp;
   updated_at: Stamp;
+}
+
+/** M13: standalone trip-level expenses not tied to an itinerary stop. */
+export interface TripExpensesTable {
+  id: Generated<string>;
+  trip_id: string;
+  title: string;
+  category: ExpenseCategory;
+  amount: Numeric;
+  currency: string;
+  expense_date: DateText;
+  paid_by_user_id: string | null;
+  notes: string | null;
+  created_at: Stamp;
+  updated_at: Stamp;
+  deleted_at: Date | null;
 }
 
 export interface DB {
@@ -339,6 +357,7 @@ export interface DB {
   trip_viewers: TripViewersTable;
   import_receipts: ImportReceiptsTable;
   plan_items: PlanItemsTable;
+  trip_expenses: TripExpensesTable;
   usage_counts: UsageCountsTable;
   trip_chat_messages: TripChatMessagesTable;
   trip_proposals: TripProposalsTable;
@@ -356,6 +375,7 @@ export type TripIdeaRow = Selectable<TripIdeasTable>;
 export type TripIdeaStarRow = Selectable<TripIdeaStarsTable>;
 export type BookingReminderLogRow = Selectable<BookingReminderLogTable>;
 export type PlanItemRow = Selectable<PlanItemsTable>;
+export type TripExpenseRow = Selectable<TripExpensesTable>;
 export type TripChatMessageRow = Selectable<TripChatMessagesTable>;
 export type TripProposalRow = Selectable<TripProposalsTable>;
 export type TripAiRunRow = Selectable<TripAiRunsTable>;

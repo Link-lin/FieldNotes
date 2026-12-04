@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { ItemType, LatLon, PlanItemDTO, TripDetailDTO } from "@/shared/dto";
+import type { ItemType, LatLon, PlanItemDTO, TripDetailDTO, TripMemberSummaryDTO } from "@/shared/dto";
 import { isAiDraft } from "@/shared/drafts";
 import { providerLabel } from "@/shared/map-links";
 import { Banner } from "@/components/ui/Banner/Banner";
@@ -70,6 +70,8 @@ type Props = {
   onReview?: (item: PlanItemDTO, reviewed: boolean) => Promise<PlanItemDTO | null>;
   defaultCurrency: string;
   recentCurrencies: string[];
+  members?: readonly TripMemberSummaryDTO[];
+  currentUserId?: string;
   /** Opened with the row menu's Edit event: the title starts open. */
   focusTitle?: boolean;
   presentation?: "panel" | "dock" | "page";
@@ -566,6 +568,8 @@ export function EventPanel(props: Props) {
             canEdit={canEdit}
             defaultCurrency={props.defaultCurrency}
             recentCurrencies={props.recentCurrencies}
+            members={props.members}
+            currentUserId={props.currentUserId}
             onSaved={onSaved}
             onTypeAcross={(type) => {
               setTypeError(null);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useContext, useEffect, useRef, useState } from "react";
-import type { ItemType, PlanItemDTO } from "@/shared/dto";
+import type { ItemType, PlanItemDTO, TripMemberSummaryDTO } from "@/shared/dto";
 import { flightReadyToBook } from "@/shared/booking";
 import { itemInputOf } from "@/shared/fields";
 import { formatMoney, PAID_AMOUNT_PATTERN, trimAmount } from "@/shared/money";
@@ -38,6 +38,8 @@ type Props = {
   canEdit: boolean;
   defaultCurrency: string;
   recentCurrencies: string[];
+  members?: readonly TripMemberSummaryDTO[];
+  currentUserId?: string;
   onSaved: (item: PlanItemDTO) => void;
   /** A change to or from a flight clears the schedule, so the panel asks first (TRIP-9). */
   onTypeAcross: (type: ItemType) => void;
@@ -45,8 +47,11 @@ type Props = {
 
 const STATUS_TEXT = { not_required: "Nothing to book", needs_booking: "Needs booking", booked: "Booked" } as const;
 
-function paidText(paid: NonNullable<PlanItemDTO["paidPrice"]>): string {
-  return `Paid ${formatMoney(paid.amount, paid.currency)} · ${fmtFullDate(paid.paidDate)}`;
+function paidText(paid: NonNullable<PlanItemDTO["paidPrice"]>, members: readonly TripMemberSummaryDTO[] = []): string {
+  const base = `Paid ${formatMoney(paid.amount, paid.currency)} · ${fmtFullDate(paid.paidDate)}`;
+  if (!paid.paidByUserId) return base;
+  const payer = members.find((m) => m.id === paid.paidByUserId)?.name ?? "Former member";
+  return `${base} · Paid by ${payer}`;
 }
 
 /**
@@ -60,6 +65,8 @@ export function EventProperties({
   canEdit,
   defaultCurrency,
   recentCurrencies,
+  members = [],
+  currentUserId,
   onSaved,
   onTypeAcross,
 }: Props) {
@@ -110,8 +117,11 @@ export function EventProperties({
     save: (next, start) => save(priceFields(next), priceFields(start)),
   });
 
+  const defaultPaidBy =
+    members.length > 1 && currentUserId && members.some((m) => m.id === currentUserId) ? currentUserId : "";
+
   const paid = useInlineField<PaidDraft>({
-    read: () => paidDraftOf(item, defaultCurrency, today),
+    read: () => paidDraftOf(item, defaultCurrency, today, defaultPaidBy),
     save: async (next, start) => {
       const r = await save(paidFields(next), paidFields(start));
       if (!r.ok) return r;
@@ -151,11 +161,21 @@ export function EventProperties({
       // Planned amount has >2 decimals: open the paid editor prefilled rounded to 2 decimals so user confirms.
       const rounded = Number(trimmed).toFixed(2);
       paid.open();
-      paid.setDraft({ amount: rounded, currency: p.currency, paidDate: today });
+      paid.setDraft({
+        amount: rounded,
+        currency: p.currency,
+        paidDate: today,
+        ...(defaultPaidBy ? { paidByUserId: defaultPaidBy } : {}),
+      });
       return;
     }
     setQuickPaying(true);
-    const nextPaid = { amount: trimmed, currency: p.currency, paidDate: today };
+    const nextPaid = {
+      amount: trimmed,
+      currency: p.currency,
+      paidDate: today,
+      ...(defaultPaidBy ? { paidByUserId: defaultPaidBy } : {}),
+    };
     const startPaid = itemInputOf(item).paidPrice;
     const pending = save({ paidPrice: nextPaid }, { paidPrice: startPaid });
     edits?.track(pending);
@@ -293,7 +313,7 @@ export function EventProperties({
           <dd>
             <InlineEdit
               label="Paid"
-              valueText={paidPrice ? paidText(paidPrice) : undefined}
+              valueText={paidPrice ? paidText(paidPrice, members) : undefined}
               placeholder="Not recorded"
               empty={!paidPrice}
               canEdit={canEdit}
@@ -309,16 +329,24 @@ export function EventProperties({
                   onChange={(patch) => paid.setDraft((d) => ({ ...d, ...patch }))}
                   onClear={
                     paid.draft.amount.trim()
-                      ? () => void paid.commit({ amount: "", currency: paid.draft.currency, paidDate: today })
+                      ? () =>
+                          void paid.commit({
+                            amount: "",
+                            currency: paid.draft.currency,
+                            paidDate: today,
+                            paidByUserId: "",
+                          })
                       : undefined
                   }
                   error={paid.error}
                   recentCurrencies={recentCurrencies}
+                  members={members}
+                  hasFormerPaidBy={Boolean(item.paidPrice?.paidByUserId)}
                   describedBy={describedBy}
                 />
               )}
             >
-              {paidPrice ? <span className={styles.paidValue}>{paidText(paidPrice)}</span> : ""}
+              {paidPrice ? <span className={styles.paidValue}>{paidText(paidPrice, members)}</span> : ""}
             </InlineEdit>
             {canEdit && p && !paidPrice && !paid.editing ? (
               <div className={styles.quickRow}>

@@ -1,3 +1,4 @@
+import type { TripMemberSummaryDTO } from "@/shared/dto";
 import { Button } from "@/components/ui/Button/Button";
 import { Field, FieldGrid } from "@/components/ui/Field/Field";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
@@ -10,13 +11,27 @@ type Props = {
   onClear?: () => void;
   error: (path: string) => string | undefined;
   recentCurrencies: string[];
+  members?: readonly TripMemberSummaryDTO[];
+  hasFormerPaidBy?: boolean;
   describedBy?: string;
 };
 
-/** BUDGET-8: recorded actual payment on an itinerary item (amount, currency, paid date). Empty clears paid record. */
-export function PaidFields({ value: v, onChange, onClear, error, recentCurrencies, describedBy }: Props) {
+/** BUDGET-8 / M13: recorded actual payment on an itinerary item (amount, currency, paid date, optional payer). Empty clears paid record. */
+export function PaidFields({
+  value: v,
+  onChange,
+  onClear,
+  error,
+  recentCurrencies,
+  members = [],
+  hasFormerPaidBy = false,
+  describedBy,
+}: Props) {
   const amountErr = error("paidPrice.amount") ?? error("paidPrice.currency") ?? error("paidPrice");
   const dateErr = error("paidPrice.paidDate");
+  const paidByErr = error("paidPrice.paidByUserId");
+  const showPaidBy = members.length > 1 || Boolean(v.paidByUserId) || hasFormerPaidBy;
+  const hasFormerPayerOption = Boolean(v.paidByUserId && !members.some((m) => m.id === v.paidByUserId));
   return (
     <FieldGrid>
       <Field
@@ -71,6 +86,33 @@ export function PaidFields({ value: v, onChange, onClear, error, recentCurrencie
               </Button>
             ) : null}
           </div>
+        </Field>
+      ) : null}
+      {v.amount.trim() && showPaidBy ? (
+        <Field
+          label="Paid by"
+          htmlFor={fieldId("paidPrice.paidByUserId")}
+          wide
+          error={paidByErr}
+          errorId={errorId("paidPrice.paidByUserId")}
+        >
+          <select
+            id={fieldId("paidPrice.paidByUserId")}
+            value={v.paidByUserId ?? ""}
+            onChange={(e) => onChange({ paidByUserId: e.target.value })}
+            aria-invalid={!!paidByErr || undefined}
+            aria-describedby={
+              [paidByErr ? errorId("paidPrice.paidByUserId") : null, describedBy].filter(Boolean).join(" ") || undefined
+            }
+          >
+            <option value="">Unassigned</option>
+            {hasFormerPayerOption ? <option value={v.paidByUserId}>Former member</option> : null}
+            {members.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
         </Field>
       ) : null}
     </FieldGrid>

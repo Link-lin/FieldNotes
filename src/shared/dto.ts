@@ -48,11 +48,44 @@ export type IdeaStarResultDTO = {
   starredByMe: boolean;
 };
 
+/** M13: standalone trip expense categories and collaborator payment attribution. */
+export const EXPENSE_CATEGORIES = ["transport", "food", "lodging", "activity", "shopping", "other"] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+export type TripMemberSummaryDTO = {
+  id: string;
+  name: string;
+  role: Role;
+};
+
 /** BUDGET-8: recorded actual payment on an itinerary item. */
 export type PaidPriceDTO = {
   amount: string;
   currency: string;
   paidDate: string;
+  paidByUserId?: string | null;
+};
+
+export type TripExpenseDTO = {
+  id: string;
+  title: string;
+  category: ExpenseCategory;
+  amount: string;
+  currency: string;
+  expenseDate: string;
+  paidByUserId: string | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PaidByMemberTotalDTO = {
+  userId: string | null;
+  name: string;
+  totals: Array<{ currency: string; total: string; count: number }>;
+  convertedTotal: string | null;
+  convertedCurrency: string | null;
+  missingCurrencies: string[];
 };
 
 /** BUDGET-8: exact per-currency recorded paid total for a trip or year. */
@@ -276,6 +309,12 @@ export type TripDetailDTO = {
   pendingProposals: TripProposalDTO[];
   /** CHAT-9: active background AI planner run on this trip (always null for viewers). */
   activeAiRun: ActiveAiRunDTO | null;
+  /** M13: active trip members (owner + accepted collaborators) for payment attribution. */
+  members: TripMemberSummaryDTO[];
+  /** M13: live standalone trip expenses ordered newest first. */
+  expenses: TripExpenseDTO[];
+  /** M13: signed-in user's ID (for defaulting "Paid by" in the UI). */
+  currentUserId: string;
 };
 
 export type FieldError = { path: string; code: string; message: string };

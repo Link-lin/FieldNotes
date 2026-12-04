@@ -17,9 +17,10 @@ import { insertItem } from "@/server/modules/items/items.repository";
 import { scheduleErrors, toValues } from "@/server/modules/items/items.rules";
 import { matchDestination } from "@/server/modules/places/catalog";
 import { upsertDayNoteRow } from "@/server/modules/trips/day-notes.repository";
+import { insertExpense } from "@/server/modules/trips/expenses.repository";
 import { upsertExchangeRates } from "@/server/modules/trips/exchange-rates.repository";
 import { deleteTripRow, insertTrip } from "@/server/modules/trips/trips.repository";
-import type { ChecklistCategory, IdeaType } from "@/shared/dto";
+import type { ChecklistCategory, ExpenseCategory, IdeaType } from "@/shared/dto";
 import { itemInputSchema, toFieldErrors } from "@/shared/schemas";
 import { addDays, dateInZone } from "@/shared/time";
 
@@ -36,7 +37,16 @@ const HAWAII_ZONE = "Pacific/Honolulu";
 
 type Money = { amount: string; currency: string };
 type Price = Money & { label: "estimate" | "quote" };
-type PaidSpec = Money & { paidDate: string };
+type PaidSpec = Money & { paidDate: string; paidBy?: "you" | "friend" };
+type ExpenseSpec = {
+  title: string;
+  category: ExpenseCategory;
+  amount: string;
+  currency: string;
+  expenseDate: string;
+  paidBy?: "you" | "friend";
+  notes?: string;
+};
 type Endpoint = { airportCode: string | null; localDateTime: string | null; timeZone: string | null };
 
 type ChecklistSpec = {
@@ -122,6 +132,8 @@ export type TripSpec = {
   ideas?: IdeaSpec[];
   /** Optional display-only exchange rates (BUDGET-10). */
   exchangeRates?: Array<{ fromCurrency: string; toCurrency: string; rate: string; source: "manual" | "reference" }>;
+  /** Optional standalone trip expenses (M13). */
+  expenses?: ExpenseSpec[];
   items: ItemSpec[];
   viewers: Viewer[];
 };
@@ -149,6 +161,26 @@ export function demoTrips(today: string): TripSpec[] {
     timeZone: HAWAII_ZONE,
     budget: { amount: "7500", currency: "USD" },
     exchangeRates: [{ fromCurrency: "EUR", toCurrency: "USD", rate: "1.085", source: "reference" }],
+    expenses: [
+      {
+        title: "Rental car fuel",
+        category: "transport",
+        amount: "64.32",
+        currency: "USD",
+        expenseDate: d(0),
+        paidBy: "you",
+        notes: "Full tank near HNL",
+      },
+      {
+        title: "Waikiki groceries",
+        category: "food",
+        amount: "48.10",
+        currency: "USD",
+        expenseDate: d(1),
+        paidBy: "friend",
+        notes: "Water, snacks, and breakfast",
+      },
+    ],
     ownerPoint: { latitude: 20.8, longitude: -156.33 },
     cover: "hawaii",
     dayNotes: {
@@ -258,7 +290,7 @@ export function demoTrips(today: string): TripSpec[] {
         arrival: flightEnd("HNL", dt(0, "10:45"), HAWAII_ZONE),
         bookingStatus: "booked",
         price: usd("489.20"),
-        paidPrice: { amount: "489.20", currency: "USD", paidDate: addDays(today, -14) },
+        paidPrice: { amount: "489.20", currency: "USD", paidDate: addDays(today, -14), paidBy: "you" },
         confirmationRef: "HA8K2P",
         links: [
           { label: "Manage booking", url: "https://www.hawaiianairlines.com/manage-trips" },
@@ -881,7 +913,15 @@ export function demoTrips(today: string): TripSpec[] {
   return [hawaii, kyoto, lisbon, kauai, osaka, seoul];
 }
 
-function toInput(spec: ItemSpec): unknown {
+function toInput(spec: ItemSpec, userIds?: { you: string; friend: string }): unknown {
+  const paidPrice = spec.paidPrice
+    ? {
+        amount: spec.paidPrice.amount,
+        currency: spec.paidPrice.currency,
+        paidDate: spec.paidPrice.paidDate,
+        ...(spec.paidPrice.paidBy && userIds ? { paidByUserId: userIds[spec.paidPrice.paidBy] } : {}),
+      }
+    : null;
   const common = {
     title: spec.title,
     location: spec.location ?? null,
@@ -891,7 +931,7 @@ function toInput(spec: ItemSpec): unknown {
     bookingStatus: spec.bookingStatus,
     bookingDueDate: spec.bookingDueDate ?? null,
     plannedPrice: spec.price ?? null,
-    paidPrice: spec.paidPrice ?? null,
+    paidPrice,
     confirmationRef: spec.confirmationRef ?? null,
   };
   if (spec.type === "flight") {
@@ -987,7 +1027,7 @@ export async function seedDemoTrips(
       });
 
       for (const item of spec.items) {
-        const parsed = itemInputSchema.safeParse(toInput(item));
+        const parsed = itemInputSchema.safeParse(toInput(item, { you: you.id, friend: friend.id }));
         if (!parsed.success)
           throw new Error(`Test event "${item.title}" is invalid: ${JSON.stringify(toFieldErrors(parsed.error))}`);
         const schedule = scheduleErrors(parsed.data, spec.timeZone);
@@ -1068,6 +1108,20 @@ export async function seedDemoTrips(
           })),
           now,
         );
+      }
+
+      if (spec.expenses && spec.expenses.length > 0) {
+        for (const exp of spec.expenses) {
+          await insertExpense(tx, trip.id, {
+            title: exp.title,
+            category: exp.category,
+            amount: exp.amount,
+            currency: exp.currency,
+            expense_date: exp.expenseDate,
+            paid_by_user_id: exp.paidBy === "you" ? you.id : exp.paidBy === "friend" ? friend.id : null,
+            notes: exp.notes ?? null,
+          });
+        }
       }
 
       for (const v of spec.viewers) {

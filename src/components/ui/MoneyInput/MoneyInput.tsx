@@ -13,6 +13,7 @@ type Props = {
   currencyLabel: string;
   placeholder?: string;
   invalid?: boolean;
+  disabled?: boolean;
   describedBy?: string;
 };
 
@@ -28,6 +29,7 @@ export function MoneyInput({
   currencyLabel,
   placeholder,
   invalid,
+  disabled,
   describedBy,
 }: Props) {
   return (
@@ -38,10 +40,17 @@ export function MoneyInput({
         value={amount}
         onChange={(e) => onAmount(e.target.value)}
         placeholder={placeholder}
+        disabled={disabled}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
       />
-      <select id={currencyId} aria-label={currencyLabel} value={currency} onChange={(e) => onCurrency(e.target.value)}>
+      <select
+        id={currencyId}
+        aria-label={currencyLabel}
+        value={currency}
+        onChange={(e) => onCurrency(e.target.value)}
+        disabled={disabled}
+      >
         <CurrencyOptions recent={recent} value={currency} />
       </select>
     </div>

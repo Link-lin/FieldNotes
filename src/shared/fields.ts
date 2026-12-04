@@ -93,7 +93,12 @@ export function itemInputOf(dto: PlanItemDTO): ItemInput {
       ? { amount: dto.plannedPrice.amount, currency: dto.plannedPrice.currency, label: dto.plannedPrice.label }
       : null,
     paidPrice: dto.paidPrice
-      ? { amount: dto.paidPrice.amount, currency: dto.paidPrice.currency, paidDate: dto.paidPrice.paidDate }
+      ? {
+          amount: dto.paidPrice.amount,
+          currency: dto.paidPrice.currency,
+          paidDate: dto.paidPrice.paidDate,
+          ...(dto.paidPrice.paidByUserId ? { paidByUserId: dto.paidPrice.paidByUserId } : {}),
+        }
       : null,
     confirmationRef: dto.confirmationRef,
   };

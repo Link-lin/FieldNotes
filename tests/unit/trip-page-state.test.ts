@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TripProposalDTO } from "@/shared/ai-chat";
-import type { PlanItemDTO, TripDetailDTO, TripExchangeRateDTO } from "@/shared/dto";
+import type { PlanItemDTO, TripDetailDTO, TripExchangeRateDTO, TripExpenseDTO } from "@/shared/dto";
 import {
   EMPTY_OPTIMISTIC,
   filterSettledProposals,
@@ -194,10 +194,13 @@ describe("TripPage optimistic reconciliation and history preservation", () => {
       recentCurrencies: ["USD", "EUR"],
       pendingProposals: [],
       activeAiRun: null,
+      members: [{ id: "user-1", name: "Owner", role: "owner" }],
+      expenses: [],
+      currentUserId: "user-1",
     } satisfies TripDetailDTO;
 
     // Unchanged references return exact same object
-    expect(withLiveTripData(baseData, baseData.items, baseData.exchangeRates)).toBe(baseData);
+    expect(withLiveTripData(baseData, baseData.items, baseData.exchangeRates, baseData.expenses)).toBe(baseData);
 
     // Updating exchangeRates updates convertedBudgetComparison immediately
     const nextRates: TripExchangeRateDTO[] = [
@@ -230,5 +233,25 @@ describe("TripPage optimistic reconciliation and history preservation", () => {
       remaining: "10",
       over: true,
     });
+
+    // Adding an optimistic standalone expense updates paidTotals and convertedBudgetComparison at 0ms
+    const expense: TripExpenseDTO = {
+      id: "exp-1",
+      title: "Airport train",
+      category: "transport",
+      amount: "25.50",
+      currency: "USD",
+      expenseDate: "2026-12-20",
+      paidByUserId: "user-1",
+      notes: null,
+      createdAt: "2026-12-20T00:00:00Z",
+      updatedAt: "2026-12-20T00:00:00Z",
+    };
+    const withExpense = withLiveTripData(baseData, [eurItem, usdItem], nextRates, [expense]);
+    expect(withExpense.paidTotals).toEqual([
+      { currency: "EUR", total: "50", paidCount: 1 },
+      { currency: "USD", total: "25.5", paidCount: 1 },
+    ]);
+    expect(withExpense.convertedBudgetComparison?.convertedPaid).toBe("80.5");
   });
 });

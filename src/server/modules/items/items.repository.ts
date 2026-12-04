@@ -165,6 +165,7 @@ export async function insertUndatedCleanItems(
         paid_amount: null,
         paid_currency: null,
         paid_date: null,
+        paid_by_user_id: null,
         confirmation_ref: null,
       })),
     )
@@ -217,6 +218,7 @@ export type BookingUpdateExtra = Partial<{
   paid_amount: string | null;
   paid_currency: string | null;
   paid_date: string | null;
+  paid_by_user_id: string | null;
 }>;
 
 /** Booking state, book-by date, and optional quick-confirm/restore columns, when the version still matches. */
@@ -333,6 +335,7 @@ export async function copyItem(tx: Tx, src: PlanItemRow): Promise<PlanItemRow> {
       paid_amount: null,
       paid_currency: null,
       paid_date: null,
+      paid_by_user_id: null,
       confirmation_ref: null,
       is_copy: true,
     })

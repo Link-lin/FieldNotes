@@ -1,26 +1,29 @@
 import type { TripProposalDTO } from "@/shared/ai-chat";
-import type { PlanItemDTO, TripDetailDTO, TripExchangeRateDTO } from "@/shared/dto";
+import type { PlanItemDTO, TripDetailDTO, TripExchangeRateDTO, TripExpenseDTO } from "@/shared/dto";
 import { budgetComparisonOf, convertedBudgetComparisonOf, paidTotalsOf, plannedTotalsOf } from "@/shared/money";
 import { comparePlanItems } from "@/shared/trip-insights";
 import type { TripView } from "./TripViewNav/TripViewNav";
 
 /**
- * Recomputes derived money totals and converted budget comparison whenever optimistic items
- * or per-trip exchange rates change on the client, keeping `0 ms` UI parity with the server.
+ * Recomputes derived money totals and converted budget comparison whenever optimistic items,
+ * standalone expenses, or per-trip exchange rates change on the client, keeping `0 ms` UI parity with the server.
  */
 export function withLiveTripData(
   data: TripDetailDTO,
   items: PlanItemDTO[],
   exchangeRates: TripExchangeRateDTO[],
+  expenses: TripExpenseDTO[] = data.expenses,
 ): TripDetailDTO {
   const itemsChanged = items !== data.items;
   const ratesChanged = exchangeRates !== data.exchangeRates;
-  if (!itemsChanged && !ratesChanged) return data;
+  const expensesChanged = expenses !== data.expenses;
+  if (!itemsChanged && !ratesChanged && !expensesChanged) return data;
   const plannedTotals = itemsChanged ? plannedTotalsOf(items) : data.plannedTotals;
-  const paidTotals = itemsChanged ? paidTotalsOf(items) : data.paidTotals;
+  const paidTotals = itemsChanged || expensesChanged ? paidTotalsOf(items, expenses) : data.paidTotals;
   return {
     ...data,
     items,
+    expenses,
     plannedTotals,
     paidTotals,
     budgetComparison: itemsChanged ? budgetComparisonOf(data.trip.budget, plannedTotals) : data.budgetComparison,
