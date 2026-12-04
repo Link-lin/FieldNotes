@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Component, useEffect, type ReactNode } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 import type { Stop } from "@/features/trips/trip-days";
 import { useVectorMapStatus } from "@/lib/map-support";
 import { MapEmptyState } from "./MapChrome";
@@ -57,12 +57,14 @@ export function DayMapStage({
 }) {
   const { canVector, onTileFailed } = useVectorMapStatus();
   const useFallback = !canVector;
+  const [everHadStops, setEverHadStops] = useState(stops.length > 0);
+  if (stops.length > 0 && !everHadStops) setEverHadStops(true);
 
   useEffect(() => {
     onModeChange?.(useFallback ? "outline" : "vector");
   }, [useFallback, onModeChange]);
 
-  if (!stops.length) return <MapEmptyState />;
+  if (!stops.length && (useFallback || !everHadStops)) return <MapEmptyState />;
   if (useFallback) {
     return (
       <OfflineMapBoundary>

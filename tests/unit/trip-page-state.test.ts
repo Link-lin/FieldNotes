@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { TripProposalDTO } from "@/shared/ai-chat";
 import type { PlanItemDTO, TripDetailDTO, TripExchangeRateDTO, TripExpenseDTO } from "@/shared/dto";
 import {
+  applyProposalItemsToOptimistic,
   EMPTY_OPTIMISTIC,
   filterSettledProposals,
   mergeNavSearch,
   mergeOptimisticItems,
+  mergeTripSummary,
   opSettlementKey,
   pruneResolvedOptimistic,
   rollbackReviewUpserts,
@@ -253,5 +255,49 @@ describe("TripPage optimistic reconciliation and history preservation", () => {
       { currency: "USD", total: "25.5", paidCount: 1 },
     ]);
     expect(withExpense.convertedBudgetComparison?.convertedPaid).toBe("80.5");
+
+    // Updating trip budget via mergeTripSummary updates both budgetComparison and convertedBudgetComparison at 0ms
+    const updatedTrip = mergeTripSummary(
+      baseData.trip,
+      { ...baseData.trip, title: "Updated Hawaii" },
+      { amount: "600", currency: "USD" },
+    );
+    expect(updatedTrip.version).toBe(baseData.trip.version + 1);
+    const withUpdatedTrip = withLiveTripData(baseData, [eurItem, usdItem], nextRates, [expense], updatedTrip);
+    expect(withUpdatedTrip.trip.title).toBe("Updated Hawaii");
+    expect(withUpdatedTrip.convertedBudgetComparison).toMatchObject({
+      budget: "600",
+      convertedPlanned: "510",
+      remaining: "90",
+      over: false,
+    });
+  });
+
+  it("applies proposal added/updated/deleted items into optimistic state and prunes cleanly on refresh", () => {
+    const existing = makeItem("existing-1", 1, { title: "Old title" });
+    const toDelete = makeItem("delete-1", 2, { title: "To delete" });
+    const updated = makeItem("existing-1", 2, { title: "New title" });
+    const created = makeItem("added-1", 1, { title: "Brand new stop", source: "ai" });
+
+    const next = applyProposalItemsToOptimistic(
+      EMPTY_OPTIMISTIC,
+      [updated, created],
+      [{ id: toDelete.id, version: toDelete.version }],
+      new Set([existing.id, toDelete.id]),
+    );
+
+    expect(next.upserts["existing-1"]?.created).toBe(false);
+    expect(next.upserts["added-1"]?.created).toBe(true);
+    expect(next.deletes["delete-1"]?.version).toBe(2);
+
+    const merged = mergeOptimisticItems([existing, toDelete], next);
+    expect(merged.map((m) => [m.id, m.title])).toEqual([
+      ["existing-1", "New title"],
+      ["added-1", "Brand new stop"],
+    ]);
+
+    // Once server items arrive with updated/created items and deleted item removed, optimistic state prunes to empty.
+    const pruned = pruneResolvedOptimistic(next, [updated, created]);
+    expect(pruned).toEqual({ deletes: {}, upserts: {} });
   });
 });

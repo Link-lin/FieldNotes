@@ -7,6 +7,11 @@
   align-items: start;
   padding: min(14vh, 112px) var(--space-4) var(--space-4);
   background: color-mix(in srgb, var(--ink) 38%, transparent);
+  animation: var(--kf-fade-in) var(--dur-fast) var(--ease-out) both;
+}
+.backdrop[data-state="closing"] {
+  animation: var(--kf-fade-out) var(--dur-fast) var(--ease-out) both;
+  pointer-events: none;
 }
 .palette {
   width: min(560px, 100%);
@@ -16,6 +21,10 @@
   background: var(--surface-raised);
   box-shadow: var(--shadow-float);
   overflow: hidden;
+  animation: var(--kf-pop-in) var(--dur-base) var(--pop-ease) both;
+}
+.backdrop[data-state="closing"] .palette {
+  animation: var(--kf-pop-out) var(--dur-fast) var(--ease-out) both;
 }
 .searchWrap {
   display: flex;
@@ -75,7 +84,7 @@
   color: var(--ink);
   text-align: left;
   cursor: pointer;
-  transition: background var(--dur-fast);
+  transition: background var(--dur-fast) var(--ease-out);
 }
 .option[data-active] { background: var(--accent-soft); }
 .optionMain {

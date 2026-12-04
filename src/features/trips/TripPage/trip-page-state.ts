@@ -1,34 +1,59 @@
 import type { TripProposalDTO } from "@/shared/ai-chat";
-import type { PlanItemDTO, TripDetailDTO, TripExchangeRateDTO, TripExpenseDTO } from "@/shared/dto";
+import type {
+  MoneyDTO,
+  PlanItemDTO,
+  TripDetailDTO,
+  TripExchangeRateDTO,
+  TripExpenseDTO,
+  TripSummaryDTO,
+} from "@/shared/dto";
 import { budgetComparisonOf, convertedBudgetComparisonOf, paidTotalsOf, plannedTotalsOf } from "@/shared/money";
 import { comparePlanItems } from "@/shared/trip-insights";
 import type { TripView } from "./TripViewNav/TripViewNav";
 
 /**
  * Recomputes derived money totals and converted budget comparison whenever optimistic items,
- * standalone expenses, or per-trip exchange rates change on the client, keeping `0 ms` UI parity with the server.
+ * standalone expenses, per-trip exchange rates, or trip budget change on the client, keeping `0 ms` UI parity with the server.
  */
 export function withLiveTripData(
   data: TripDetailDTO,
   items: PlanItemDTO[],
   exchangeRates: TripExchangeRateDTO[],
   expenses: TripExpenseDTO[] = data.expenses,
+  trip: TripDetailDTO["trip"] = data.trip,
 ): TripDetailDTO {
   const itemsChanged = items !== data.items;
   const ratesChanged = exchangeRates !== data.exchangeRates;
   const expensesChanged = expenses !== data.expenses;
-  if (!itemsChanged && !ratesChanged && !expensesChanged) return data;
+  const tripChanged = trip !== data.trip;
+  if (!itemsChanged && !ratesChanged && !expensesChanged && !tripChanged) return data;
   const plannedTotals = itemsChanged ? plannedTotalsOf(items) : data.plannedTotals;
   const paidTotals = itemsChanged || expensesChanged ? paidTotalsOf(items, expenses) : data.paidTotals;
   return {
     ...data,
+    trip,
     items,
     expenses,
     plannedTotals,
     paidTotals,
-    budgetComparison: itemsChanged ? budgetComparisonOf(data.trip.budget, plannedTotals) : data.budgetComparison,
+    budgetComparison:
+      itemsChanged || tripChanged ? budgetComparisonOf(trip.budget, plannedTotals) : data.budgetComparison,
     exchangeRates,
-    convertedBudgetComparison: convertedBudgetComparisonOf(data.trip.budget, plannedTotals, paidTotals, exchangeRates),
+    convertedBudgetComparison: convertedBudgetComparisonOf(trip.budget, plannedTotals, paidTotals, exchangeRates),
+  };
+}
+
+/** Merges a saved TripSummaryDTO (plus optional updated budget) onto the trip header/detail state immediately. */
+export function mergeTripSummary(
+  current: TripDetailDTO["trip"],
+  summary: TripSummaryDTO,
+  budget?: MoneyDTO | null,
+): TripDetailDTO["trip"] {
+  return {
+    ...current,
+    ...summary,
+    version: current.version + 1,
+    ...(budget !== undefined ? { budget } : {}),
   };
 }
 
@@ -220,4 +245,21 @@ export function setOptimisticDelete(
   const upserts = { ...state.upserts };
   delete upserts[id];
   return { deletes: { ...state.deletes, [id]: entry }, upserts };
+}
+
+/** Applies newly created/updated/deleted items returned by a proposal apply response into the optimistic store. */
+export function applyProposalItemsToOptimistic(
+  state: OptimisticState,
+  appliedItems: readonly PlanItemDTO[],
+  deletedItems: ReadonlyArray<{ id: string; version: number }>,
+  existingIds: ReadonlySet<string>,
+): OptimisticState {
+  let next = state;
+  for (const item of appliedItems) {
+    next = upsertOptimistic(next, item, { created: !existingIds.has(item.id) });
+  }
+  for (const del of deletedItems) {
+    next = setOptimisticDelete(next, del.id, { version: del.version, inFlight: false });
+  }
+  return next;
 }

@@ -16,7 +16,11 @@
   border-radius: var(--radius-2xl);
   background: var(--surface-raised);
   box-shadow: var(--shadow);
-  animation: var(--kf-rise) var(--dur-base) var(--ease-out) both;
+  animation: var(--kf-dock-in) var(--dur-base) var(--ease-out) both;
+}
+.dock[data-state="closing"] {
+  animation: var(--kf-dock-out) var(--dur-fast) var(--ease-out) both;
+  pointer-events: none;
 }
 .resizeHandle {
   position: absolute;
@@ -64,6 +68,10 @@
   backdrop-filter: blur(1.5px) saturate(0.85);
   animation: var(--kf-fade-in) var(--dur-base) var(--ease-out) both;
 }
+.backdrop[data-state="closing"] {
+  animation: var(--kf-fade-out) var(--dur-fast) var(--ease-out) both;
+  pointer-events: none;
+}
 .sheet {
   position: absolute;
   inset: 0 0 0 auto;
@@ -75,6 +83,9 @@
   box-shadow: var(--shadow-panel);
   overflow: hidden;
   animation: var(--kf-panel-in) var(--dur-slow) var(--ease-out) both;
+}
+.backdrop[data-state="closing"] .sheet {
+  animation: var(--kf-panel-out) var(--dur-base) var(--ease-out) both;
 }
 @media (max-width: 1060px) { .dock { display: none; } }
 @media (max-width: 600px) {

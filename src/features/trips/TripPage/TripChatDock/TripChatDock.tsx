@@ -6,6 +6,7 @@ import type { ActiveAiRunDTO, DirectChangeReceipt, TripChatMessageDTO, TripPropo
 import type { GmailConnectionState } from "@/shared/dto";
 import { AiChatPanel, type AiAutoPrompt, type AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { useMediaQuery, useViewportWidth } from "@/lib/client-value";
+import { prefersReducedMotion } from "@/lib/dom";
 import { useDialog } from "@/lib/use-dialog";
 import styles from "./TripChatDock.module.css";
 
@@ -69,6 +70,7 @@ export type TripChatDockProps = {
   autoPrompt?: AiAutoPrompt | null;
   focusRequest?: number;
   onDockWidthChange?: (width: number | null) => void;
+  onDockWidthPreview?: (width: number | null) => void;
   onDirectChange: (receipt: DirectChangeReceipt) => void;
   onProposal: (proposal: TripProposalDTO) => void;
   onUndoDirectChange: (receipt: DirectChangeReceipt) => Promise<boolean>;
@@ -79,33 +81,54 @@ export type TripChatDockProps = {
 
 /** CHAT-2: Expandable AI Planner shell on `/trips/[tripId]` (docked pane on desktop, modal sheet on <= 1060px). */
 export function TripChatDock(props: TripChatDockProps) {
-  const { open, messages, hasEventDock = false, onDockWidthChange, onClose, onJumpToPlan, ...chatProps } = props;
+  const {
+    open,
+    messages,
+    hasEventDock = false,
+    onDockWidthChange,
+    onDockWidthPreview,
+    onClose,
+    onJumpToPlan,
+    ...chatProps
+  } = props;
   const isSheet = useMediaQuery("(max-width: 1060px)");
   const storedWidth = useSyncExternalStore(subscribeStoredDockWidth, readStoredDockWidth, () => null);
   const viewportWidth = useViewportWidth();
   const sheetRef = useRef<HTMLElement>(null);
   const skipRestoreFocusRef = useRef(false);
-  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const [rendered, setRendered] = useState(open);
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) setRendered(true);
+    else if (prefersReducedMotion()) setRendered(false);
+  }
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<{ startX: number; startWidth: number; pointerId: number } | null>(null);
 
   const defaultWidth = hasEventDock ? 360 : 400;
   const reserved = hasEventDock ? 446 + 380 + 96 : 380 + 112;
   const maxAllowed = Math.max(MIN_DOCK_WIDTH, Math.min(MAX_DOCK_WIDTH, viewportWidth - reserved));
-  const rawWidth = dragWidth ?? storedWidth;
-  const clampedWidth = Math.max(MIN_DOCK_WIDTH, Math.min(maxAllowed, rawWidth ?? defaultWidth));
+  const clampedWidth = Math.max(MIN_DOCK_WIDTH, Math.min(maxAllowed, storedWidth ?? defaultWidth));
   const clampWidth = useCallback(
     (w: number) => Math.round(Math.max(MIN_DOCK_WIDTH, Math.min(maxAllowed, w))),
     [maxAllowed],
   );
 
   useEffect(() => {
-    onDockWidthChange?.(!open || isSheet ? null : rawWidth !== null ? clampedWidth : null);
-  }, [open, isSheet, rawWidth, clampedWidth, onDockWidthChange]);
+    onDockWidthChange?.(!open || isSheet ? null : storedWidth !== null ? clampedWidth : null);
+  }, [open, isSheet, storedWidth, clampedWidth, onDockWidthChange]);
+
+  useEffect(() => {
+    if (open || !rendered) return;
+    const timer = setTimeout(() => setRendered(false), prefersReducedMotion() ? 0 : 320);
+    return () => clearTimeout(timer);
+  }, [open, rendered]);
 
   const commitWidth = (next: number | null) => {
-    setDragWidth(null);
-    writeStoredDockWidth(next === null ? null : clampWidth(next));
+    const clamped = next === null ? null : clampWidth(next);
+    onDockWidthPreview?.(clamped);
+    writeStoredDockWidth(clamped);
   };
 
   function finishDrag(e: React.PointerEvent<HTMLDivElement>) {
@@ -137,7 +160,7 @@ export function TripChatDock(props: TripChatDockProps) {
     skipRestoreFocusRef,
   });
 
-  if (!open) return null;
+  if (!rendered) return null;
 
   const panel = (
     <div className={styles.slot} data-chat-panel-slot>
@@ -157,7 +180,16 @@ export function TripChatDock(props: TripChatDockProps) {
 
   if (isSheet) {
     return createPortal(
-      <div className={styles.backdrop} data-modal onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div
+        className={styles.backdrop}
+        data-modal
+        data-state={open ? "open" : "closing"}
+        inert={!open || undefined}
+        onMouseDown={(e) => open && e.target === e.currentTarget && close()}
+        onAnimationEnd={(e) => {
+          if (!open && e.target === e.currentTarget) setRendered(false);
+        }}
+      >
         <section
           ref={sheetRef}
           className={styles.sheet}
@@ -175,7 +207,17 @@ export function TripChatDock(props: TripChatDockProps) {
   }
 
   return (
-    <aside className={styles.dock} aria-label="AI Planner" data-chat-dock data-resizing={dragging ? "true" : undefined}>
+    <aside
+      className={styles.dock}
+      aria-label="AI Planner"
+      data-chat-dock
+      data-state={open ? "open" : "closing"}
+      data-resizing={dragging ? "true" : undefined}
+      inert={!open || undefined}
+      onAnimationEnd={(e) => {
+        if (!open && e.target === e.currentTarget) setRendered(false);
+      }}
+    >
       <div
         className={styles.resizeHandle}
         role="separator"
@@ -196,8 +238,11 @@ export function TripChatDock(props: TripChatDockProps) {
         }}
         onPointerMove={(e) => {
           const drag = dragRef.current;
-          if (drag && drag.pointerId === e.pointerId)
-            setDragWidth(clampWidth(drag.startWidth + (drag.startX - e.clientX)));
+          if (drag && drag.pointerId === e.pointerId) {
+            const nextWidth = clampWidth(drag.startWidth + (drag.startX - e.clientX));
+            onDockWidthPreview?.(nextWidth);
+            e.currentTarget.setAttribute("aria-valuenow", String(nextWidth));
+          }
         }}
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}

@@ -3,7 +3,7 @@ import { event, grant, makeActor, NOW, reset, testDb, tripInput } from "./helper
 import { type Actor } from "@/server/auth/actor";
 import { HttpError } from "@/server/core/http/errors";
 import { deleteAccount } from "@/server/modules/account/account.service";
-import { getDashboard } from "@/server/modules/dashboard/dashboard.service";
+import { getDashboard, getTripRoleCounts } from "@/server/modules/dashboard/dashboard.service";
 import {
   acceptInvitation,
   createInvitation,
@@ -109,6 +109,11 @@ describe("what each role sees", () => {
     for (const who of [owner, coOwner, editor])
       expect((await dash(who)).ownerBookingTasks.map((t) => t.itemId)).toEqual([itemId]);
     expect((await dash(viewer)).ownerBookingTasks).toEqual([]);
+    expect(await getTripRoleCounts(db(), owner)).toEqual({ ownedCount: 1, sharedCount: 0 });
+    expect(await getTripRoleCounts(db(), coOwner)).toEqual({ ownedCount: 1, sharedCount: 0 });
+    expect(await getTripRoleCounts(db(), editor)).toEqual({ ownedCount: 0, sharedCount: 1 });
+    expect(await getTripRoleCounts(db(), viewer)).toEqual({ ownedCount: 0, sharedCount: 1 });
+    expect(await getTripRoleCounts(db(), stranger)).toEqual({ ownedCount: 0, sharedCount: 0 });
   });
 
   it("gives the highest role when someone has several accepted entries, and nothing for pending or revoked ones", async () => {
@@ -133,6 +138,25 @@ describe("what each role sees", () => {
     await grant(tripId, revokedOwner, "revoked", "owner");
     await expectHttp(getTripDetail(db(), pendingOwner, tripId, NOW), 404);
     await expectHttp(getTripDetail(db(), revokedOwner, tripId, NOW), 404);
+    expect(await getTripRoleCounts(db(), viewer)).toEqual({ ownedCount: 0, sharedCount: 1 });
+    expect(await getTripRoleCounts(db(), pendingOwner)).toEqual({ ownedCount: 0, sharedCount: 0 });
+    expect(await getTripRoleCounts(db(), revokedOwner)).toEqual({ ownedCount: 0, sharedCount: 0 });
+  });
+
+  it("counts owned, co-owned, shared editor/viewer, and excludes revoked trips in getTripRoleCounts", async () => {
+    const coOwnedTrip = await createTrip(db(), owner, { ...tripInput, title: "Co-owned Trip" }, NOW);
+    const sharedViewerTrip = await createTrip(db(), owner, { ...tripInput, title: "Viewer Shared Trip" }, NOW);
+    const revokedTrip = await createTrip(db(), owner, { ...tripInput, title: "Revoked Trip" }, NOW);
+    await grant(coOwnedTrip.id, editor, "accepted", "owner");
+    await grant(coOwnedTrip.id, coOwner, "accepted", "viewer");
+    await grant(sharedViewerTrip.id, editor, "accepted", "viewer");
+    await grant(revokedTrip.id, editor, "revoked", "owner");
+
+    expect(await getTripRoleCounts(db(), owner)).toEqual({ ownedCount: 4, sharedCount: 0 });
+    // `editor` has accepted co-owner on `coOwnedTrip` (1 owned), editor on `tripId` + viewer on `sharedViewerTrip` (2 shared), and revoked on `revokedTrip` (excluded).
+    expect(await getTripRoleCounts(db(), editor)).toEqual({ ownedCount: 1, sharedCount: 2 });
+    // `coOwner` has accepted co-owner on `tripId` (1 owned) and accepted viewer on `coOwnedTrip` (1 shared).
+    expect(await getTripRoleCounts(db(), coOwner)).toEqual({ ownedCount: 1, sharedCount: 1 });
   });
 });
 

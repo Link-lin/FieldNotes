@@ -24,7 +24,7 @@ import { bumpTripVersion, updateTripRow } from "@/server/modules/trips/trips.rep
 import { countUsage } from "@/server/modules/usage/usage.service";
 import * as ai from "@/shared/ai-chat";
 import { flightReadyToBook } from "@/shared/booking";
-import type { FieldError } from "@/shared/dto";
+import type { FieldError, PlanItemDTO } from "@/shared/dto";
 import { PAID_AMOUNT_PATTERN, trimAmount } from "@/shared/money";
 import { canManage } from "@/shared/roles";
 import { itemInputSchema, toFieldErrors, tripFieldsSchema, type ItemInput } from "@/shared/schemas";
@@ -292,7 +292,8 @@ export async function applyProposal(
     assertCreatorAccess(ops, proposalRow.created_by_user_id, actor.userId);
 
     const targets = selectTargetOps(ops, body);
-    if (!targets.length) return { proposal: proposalDto(proposalRow), appliedItemIds: [], conflicts: [] };
+    if (!targets.length)
+      return { proposal: proposalDto(proposalRow), appliedItemIds: [], appliedItems: [], conflicts: [] };
     if (targets.some((op) => op.kind === "set_trip_details") && !canManage(access.role)) throw forbidden();
 
     const override = body.override;
@@ -300,7 +301,11 @@ export async function applyProposal(
 
     await itemsRepo.purgeExpired(tx, trip.id);
     let liveCount = await itemsRepo.liveCount(tx, trip.id);
-    const [appliedItemIds, conflicts] = [[] as string[], [] as ai.ApplyProposalConflict[]];
+    const [appliedItemIds, appliedItems, conflicts] = [
+      [] as string[],
+      [] as PlanItemDTO[],
+      [] as ai.ApplyProposalConflict[],
+    ];
     let [tripUpdated, itemsMutated] = [false, false];
 
     const recordNewItem = async (source: "ai" | "manual", values: ItemValues) => {
@@ -308,8 +313,9 @@ export async function applyProposal(
       liveCount += 1;
       if (source === "ai") aiItemsCreated += 1;
       appliedItemIds.push(inserted.id);
-      if (wantsAutoPin(itemDto(inserted, trip.time_zone, dateInZone(trip.time_zone, now.getTime()))))
-        autoPinIds.push(inserted.id);
+      const dto = itemDto(inserted, trip.time_zone, dateInZone(trip.time_zone, now.getTime()));
+      appliedItems.push(dto);
+      if (wantsAutoPin(dto)) autoPinIds.push(inserted.id);
     };
 
     for (const op of [...targets].sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind])) {
@@ -369,9 +375,10 @@ export async function applyProposal(
           conflicts.push({ opId: op.opId, message: `"${op.itemTitle}" was edited since this proposal was created.` });
           continue;
         }
-        if (placeChanged(checked.data, row) && wantsAutoPin(itemDto(updated, trip.time_zone, today)))
-          autoPinIds.push(updated.id);
+        const updatedDto = itemDto(updated, trip.time_zone, today);
+        if (placeChanged(checked.data, row) && wantsAutoPin(updatedDto)) autoPinIds.push(updated.id);
         appliedItemIds.push(updated.id);
+        appliedItems.push(updatedDto);
         if (override?.patch) op.patch = override.patch;
         syncVerifiedOnOp(op, override, hasVerified);
         op.status = "applied";
@@ -470,7 +477,7 @@ export async function applyProposal(
     }
 
     if (itemsMutated && !tripUpdated) await bumpTripVersion(tx, trip.id);
-    return { proposal: await saveProposal(tx, proposalRow.id, ops, now), appliedItemIds, conflicts };
+    return { proposal: await saveProposal(tx, proposalRow.id, ops, now), appliedItemIds, appliedItems, conflicts };
   });
 
   if (aiItemsCreated > 0) await countUsage(db, [{ name: "ai_item_created", count: aiItemsCreated }]);

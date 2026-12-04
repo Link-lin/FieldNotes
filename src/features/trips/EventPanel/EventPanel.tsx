@@ -130,6 +130,10 @@ export function EventPanel(props: Props) {
 
   async function leave(action: (fresh: PlanItemDTO | null) => void, askedAboutChanges = false) {
     if (leaving.current) return;
+    if (!edits.busy() && (askedAboutChanges || !isDirty()) && !notesRef.current?.pending()) {
+      action(freshest());
+      return;
+    }
     leaving.current = true;
     if (edits.busy()) {
       setWaiting(true);
@@ -142,7 +146,7 @@ export function EventPanel(props: Props) {
       return;
     }
     let notes: Awaited<ReturnType<NotesEditorHandle["flush"]>> = { ok: true };
-    if (notesRef.current) {
+    if (notesRef.current?.pending()) {
       setWaiting(true);
       notes = await notesRef.current.flush();
     }
@@ -370,7 +374,6 @@ export function EventPanel(props: Props) {
           props.focusTitle && canEdit ? () => ref.current?.querySelector<HTMLElement>("#ev-title") ?? null : undefined
         }
         panelRef={ref}
-        contentKey={item.id}
         barWraps
         bar={
           <div className={styles.step}>
@@ -441,7 +444,7 @@ export function EventPanel(props: Props) {
         }
         notices={notices}
       >
-        <header className={styles.head}>
+        <header key={`head-${item.id}`} className={styles.head}>
           <p className={styles.when}>
             {props.num ? <StopNumber n={props.num.n} need={props.num.need} /> : null}
             <span>{when}</span>
@@ -475,101 +478,107 @@ export function EventPanel(props: Props) {
           vectorGlyphsUrl={props.vectorGlyphsUrl}
         />
 
-        <section className={styles.section} aria-label="Details">
-          <EventProperties
-            tripId={trip.id}
-            today={trip.today}
+        <div key={`sections-${item.id}`} className={styles.sections}>
+          <section className={styles.section} aria-label="Details">
+            <EventProperties
+              tripId={trip.id}
+              today={trip.today}
+              item={item}
+              canEdit={canEdit}
+              defaultCurrency={props.defaultCurrency}
+              recentCurrencies={props.recentCurrencies}
+              members={props.members}
+              currentUserId={props.currentUserId}
+              onSaved={onSaved}
+              onTypeAcross={(type) => {
+                setTypeError(null);
+                setTypeAcross(type);
+              }}
+            />
+          </section>
+
+          {item.flightDetails ? (
+            <FlightSection trip={trip} item={item} canEdit={canEdit} onSaved={onSaved} />
+          ) : (
+            <WhenSection trip={trip} item={item} canEdit={canEdit} onSaved={onSaved} />
+          )}
+
+          <PlaceSection
+            trip={trip}
             item={item}
             canEdit={canEdit}
-            defaultCurrency={props.defaultCurrency}
-            recentCurrencies={props.recentCurrencies}
-            members={props.members}
-            currentUserId={props.currentUserId}
+            placeLookup={props.placeLookup ?? false}
+            fallbackCenter={props.fallbackCenter}
+            vectorTileUrl={props.vectorTileUrl}
+            vectorGlyphsUrl={props.vectorGlyphsUrl}
             onSaved={onSaved}
-            onTypeAcross={(type) => {
-              setTypeError(null);
-              setTypeAcross(type);
-            }}
           />
-        </section>
 
-        {item.flightDetails ? (
-          <FlightSection trip={trip} item={item} canEdit={canEdit} onSaved={onSaved} />
-        ) : (
-          <WhenSection trip={trip} item={item} canEdit={canEdit} onSaved={onSaved} />
-        )}
+          {item.links.length ? (
+            <section className={styles.section} aria-labelledby={`${titleId}-links`}>
+              <h3 className={styles.label} id={`${titleId}-links`}>
+                Links
+              </h3>
+              <div className={styles.links}>
+                {item.links.map((l, i) => (
+                  <ButtonLink key={i} variant="quiet" external href={l.url}>
+                    {l.label} · {providerLabel(l.url)} ↗
+                  </ButtonLink>
+                ))}
+              </div>
+            </section>
+          ) : null}
 
-        <PlaceSection
-          trip={trip}
-          item={item}
-          canEdit={canEdit}
-          placeLookup={props.placeLookup ?? false}
-          fallbackCenter={props.fallbackCenter}
-          vectorTileUrl={props.vectorTileUrl}
-          vectorGlyphsUrl={props.vectorGlyphsUrl}
-          onSaved={onSaved}
-        />
+          {canEdit ? (
+            <NotesEditor
+              ref={notesRef}
+              tripId={trip.id}
+              item={item}
+              onSaved={(saved) => {
+                remember(saved);
+                props.onNotesSaved(saved);
+              }}
+            />
+          ) : (
+            <section className={styles.section} aria-labelledby={`${titleId}-notes`}>
+              <h3 className={styles.label} id={`${titleId}-notes`}>
+                Notes
+              </h3>
+              {item.notes ? <p className={styles.notes}>{item.notes}</p> : <p className="note">No notes.</p>}
+            </section>
+          )}
 
-        {item.links.length ? (
-          <section className={styles.section} aria-labelledby={`${titleId}-links`}>
-            <h3 className={styles.label} id={`${titleId}-links`}>
-              Links
-            </h3>
-            <div className={styles.links}>
-              {item.links.map((l, i) => (
-                <ButtonLink key={i} variant="quiet" external href={l.url}>
-                  {l.label} · {providerLabel(l.url)} ↗
-                </ButtonLink>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {canEdit ? (
-          <NotesEditor
-            ref={notesRef}
-            tripId={trip.id}
-            item={item}
-            onSaved={(saved) => {
-              remember(saved);
-              props.onNotesSaved(saved);
-            }}
-          />
-        ) : (
-          <section className={styles.section} aria-labelledby={`${titleId}-notes`}>
-            <h3 className={styles.label} id={`${titleId}-notes`}>
-              Notes
-            </h3>
-            {item.notes ? <p className={styles.notes}>{item.notes}</p> : <p className="note">No notes.</p>}
-          </section>
-        )}
-
-        {typeAcross ? (
-          <Modal
-            title={
-              typeAcross === "flight"
-                ? "Make this a flight?"
-                : `Make this ${TYPE_LABEL[typeAcross].toLowerCase()} instead of a flight?`
-            }
-            onClose={() => setTypeAcross(null)}
-            fallbackFocus={() => ref.current?.querySelector<HTMLElement>('[data-inline-edit="Type"]') ?? null}
-            subtitle={
-              typeAcross === "flight"
-                ? `A flight keeps its airports and local times instead of a date and time, so this event's date, time, zone and duration are cleared. Add the flight's details afterwards.${item.bookingStatus === "booked" ? " It's marked booked, and a flight counts as booked only once both airports and times are in, so it will need booking again until you add them." : ""}`
-                : "This clears the flight's airline, number, airports and times. Add the date and time afterwards."
-            }
-          >
-            {typeError ? <FormError>{typeError}</FormError> : null}
-            <ModalActions>
-              <Button variant="quiet" onClick={() => setTypeAcross(null)} disabled={typeBusy}>
-                Keep the type
-              </Button>
-              <Button variant="dangerFill" onClick={() => void changeTypeAcross()} disabled={typeBusy}>
-                {typeBusy ? "Changing…" : "Change type and clear times"}
-              </Button>
-            </ModalActions>
-          </Modal>
-        ) : null}
+          {typeAcross ? (
+            <Modal
+              title={
+                typeAcross === "flight"
+                  ? "Make this a flight?"
+                  : `Make this ${TYPE_LABEL[typeAcross].toLowerCase()} instead of a flight?`
+              }
+              onClose={() => setTypeAcross(null)}
+              fallbackFocus={() => ref.current?.querySelector<HTMLElement>('[data-inline-edit="Type"]') ?? null}
+              subtitle={
+                typeAcross === "flight"
+                  ? `A flight keeps its airports and local times instead of a date and time, so this event's date, time, zone and duration are cleared. Add the flight's details afterwards.${item.bookingStatus === "booked" ? " It's marked booked, and a flight counts as booked only once both airports and times are in, so it will need booking again until you add them." : ""}`
+                  : "This clears the flight's airline, number, airports and times. Add the date and time afterwards."
+              }
+            >
+              {(close) => (
+                <>
+                  {typeError ? <FormError>{typeError}</FormError> : null}
+                  <ModalActions>
+                    <Button variant="quiet" onClick={close} disabled={typeBusy}>
+                      Keep the type
+                    </Button>
+                    <Button variant="dangerFill" onClick={() => void changeTypeAcross()} disabled={typeBusy}>
+                      {typeBusy ? "Changing…" : "Change type and clear times"}
+                    </Button>
+                  </ModalActions>
+                </>
+              )}
+            </Modal>
+          ) : null}
+        </div>
       </SidePanel>
     </PanelEdits.Provider>
   );

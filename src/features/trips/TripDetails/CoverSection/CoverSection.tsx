@@ -65,7 +65,13 @@ async function sendCover(
  * DASH-8: the trip's cover in the trip details (owners). Choosing an image makes its two sizes on this device and saves
  * them at once; Replace and Remove offer Undo, which puts the previous images back.
  */
-export function CoverSection({ trip }: { trip: TripDetailDTO["trip"] }) {
+export function CoverSection({
+  trip,
+  onSaved,
+}: {
+  trip: TripDetailDTO["trip"];
+  onSaved?: (trip: TripSummaryDTO) => void;
+}) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const cover = trip.cover;
@@ -88,7 +94,8 @@ export function CoverSection({ trip }: { trip: TripDetailDTO["trip"] }) {
     const previous = offerUndo && before ? await storedImages(before) : null;
     const r = await sendCover(trip.id, files, base);
     if (!r.ok) return r;
-    router.refresh();
+    if (onSaved) onSaved(r.trip);
+    else router.refresh();
     const now = r.trip.cover;
     const version = now?.version ?? "";
     // Undo puts back the images that were there, or removes a cover the trip didn't have.

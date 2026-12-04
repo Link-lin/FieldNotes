@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { CHECKLIST_CATEGORIES, type ChecklistCategory, type ChecklistItemDTO, type TripDetailDTO } from "@/shared/dto";
 import { Banner } from "@/components/ui/Banner/Banner";
 import { Button } from "@/components/ui/Button/Button";
@@ -10,7 +9,7 @@ import { Field } from "@/components/ui/Field/Field";
 import { CheckIcon, EditIcon, PlusIcon, SparkleIcon, TrashIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { useToast } from "@/components/ui/Toast/Toast";
-import { api } from "@/lib/api";
+import { api, markOwnWrite } from "@/lib/api";
 import { cx } from "@/lib/cx";
 import { focusById } from "@/lib/dom";
 import { CHECKLIST_CATEGORY_LABEL } from "@/lib/format";
@@ -23,6 +22,8 @@ type Props = {
   canEdit: boolean;
   aiConfigured: boolean;
   onSuggestWithAi?: () => void;
+  onChecklistChange: (updater: (prev: ChecklistItemDTO[]) => ChecklistItemDTO[]) => void;
+  onScheduleRefresh: () => void;
 };
 
 type ItemDraft = { label: string; category: ChecklistCategory; note: string };
@@ -90,34 +91,36 @@ function ChecklistFields({
 }
 
 /** PREP-1, PREP-2, PREP-3: Trip packing & pre-trip checklist grouped by category. */
-export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }: Props) {
-  const router = useRouter();
+export function PrepView({
+  trip,
+  items,
+  canEdit,
+  aiConfigured,
+  onSuggestWithAi,
+  onChecklistChange,
+  onScheduleRefresh,
+}: Props) {
   const toast = useToast();
   const idPrefix = useId();
   const fid = (name: string) => `${idPrefix}-${name}`;
 
   const [filter, setFilter] = useState<"all" | ChecklistCategory>("all");
-  const [optimisticPacked, setOptimisticPacked] = useState<Record<string, boolean>>({});
   const [addDraft, setAddDraft] = useState<ItemDraft>({ label: "", category: "gear", note: "" });
   const addAct = useBusyAction();
   const editAct = useBusyAction();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<ItemDraft>({ label: "", category: "other", note: "" });
-  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const effectiveItems = useMemo(
-    () => items.map((item) => (item.id in optimisticPacked ? { ...item, packed: optimisticPacked[item.id]! } : item)),
-    [items, optimisticPacked],
-  );
-  const totalCount = effectiveItems.length;
-  const packedCount = effectiveItems.filter((i) => i.packed).length;
-  const progressPct = totalCount > 0 ? Math.round((packedCount / totalCount) * 100) : 0;
+  const totalCount = items.length;
+  const packedCount = items.filter((i) => i.packed).length;
+  const progressRatio = totalCount > 0 ? packedCount / totalCount : 0;
+  const progressPct = Math.round(progressRatio * 100);
 
   const countByCategory = useMemo(() => {
     const map = new Map<ChecklistCategory, number>();
-    for (const item of effectiveItems) map.set(item.category, (map.get(item.category) ?? 0) + 1);
+    for (const item of items) map.set(item.category, (map.get(item.category) ?? 0) + 1);
     return map;
-  }, [effectiveItems]);
+  }, [items]);
 
   const groups = useMemo(
     () =>
@@ -125,73 +128,125 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
         .map((category) => ({
           category,
           title: CHECKLIST_CATEGORY_LABEL[category],
-          items: effectiveItems.filter((i) => i.category === category),
+          items: items.filter((i) => i.category === category),
         }))
         .filter((g) => g.items.length > 0),
-    [effectiveItems, filter],
+    [items, filter],
   );
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
-    if (!canEdit || addAct.busy) return;
+    if (!canEdit) return;
     const label = addDraft.label.trim();
     if (!label) {
       addAct.setError("Add a checklist item.");
       return document.getElementById(fid("label"))?.focus();
     }
-    const created = await addAct.run(() =>
-      api<{ items: ChecklistItemDTO[] }>("POST", `/api/trips/${trip.id}/checklist`, {
-        label,
-        category: addDraft.category,
-        note: addDraft.note.trim() || null,
-      }),
-    );
-    if (!created) return;
+    addAct.setError(null);
+    const prevDraft = addDraft;
+    const note = addDraft.note.trim() || null;
+    const tempId = `opt-prep-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const nowIso = new Date().toISOString();
+    const optimisticItem: ChecklistItemDTO = {
+      id: tempId,
+      category: addDraft.category,
+      label,
+      note,
+      packed: false,
+      source: "manual",
+      sortOrder: (items.at(-1)?.sortOrder ?? items.length) + 1,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    onChecklistChange((prev) => [...prev, optimisticItem]);
     if (filter !== "all" && filter !== addDraft.category) setFilter("all");
     setAddDraft((d) => ({ ...d, label: "", note: "" }));
-    router.refresh();
     focusById(fid("label"));
+    markOwnWrite();
+
+    const res = await api<{ items: ChecklistItemDTO[] }>("POST", `/api/trips/${trip.id}/checklist`, {
+      label,
+      category: prevDraft.category,
+      note,
+    });
+    if (!res.ok || !res.data.items[0]) {
+      onChecklistChange((prev) => prev.filter((c) => c.id !== tempId));
+      setAddDraft(prevDraft);
+      addAct.setError(res.ok ? "Couldn't add item." : res.message);
+      return;
+    }
+    const created = res.data.items[0];
+    onChecklistChange((prev) => prev.map((c) => (c.id === tempId ? created : c)));
+    markOwnWrite();
+    onScheduleRefresh();
   }
 
   async function togglePacked(item: ChecklistItemDTO) {
-    if (!canEdit) return;
+    if (!canEdit || item.id.startsWith("opt-prep-")) return;
     const next = !item.packed;
-    setOptimisticPacked((prev) => ({ ...prev, [item.id]: next }));
+    onChecklistChange((prev) => prev.map((c) => (c.id === item.id ? { ...c, packed: next } : c)));
+    markOwnWrite();
     const res = await api<ChecklistItemDTO>("PATCH", `/api/trips/${trip.id}/checklist/${item.id}`, { packed: next });
-    setOptimisticPacked((prev) => {
-      const copy = { ...prev };
-      delete copy[item.id];
-      return copy;
-    });
-    if (!res.ok) return toast({ message: res.message });
-    router.refresh();
+    if (!res.ok) {
+      onChecklistChange((prev) => prev.map((c) => (c.id === item.id ? { ...c, packed: item.packed } : c)));
+      return toast({ message: res.message });
+    }
+    onChecklistChange((prev) => prev.map((c) => (c.id === item.id ? res.data : c)));
+    markOwnWrite();
+    onScheduleRefresh();
   }
 
   async function submitEdit(e: React.FormEvent, item: ChecklistItemDTO) {
     e.preventDefault();
-    if (!canEdit || editAct.busy) return;
+    if (!canEdit || item.id.startsWith("opt-prep-")) return;
     const label = editDraft.label.trim();
     if (!label) return editAct.setError("Add a checklist item.");
-    const saved = await editAct.run(() =>
-      api<ChecklistItemDTO>("PATCH", `/api/trips/${trip.id}/checklist/${item.id}`, {
-        label,
-        category: editDraft.category,
-        note: editDraft.note.trim() || null,
-      }),
+    editAct.setError(null);
+    const snapshot = item;
+    const draftSnapshot = editDraft;
+    const nextNote = editDraft.note.trim() || null;
+    onChecklistChange((prev) =>
+      prev.map((c) => (c.id === item.id ? { ...c, label, category: editDraft.category, note: nextNote } : c)),
     );
-    if (!saved) return;
     setEditingId(null);
-    router.refresh();
+    markOwnWrite();
+
+    const res = await api<ChecklistItemDTO>("PATCH", `/api/trips/${trip.id}/checklist/${item.id}`, {
+      label,
+      category: draftSnapshot.category,
+      note: nextNote,
+    });
+    if (!res.ok) {
+      onChecklistChange((prev) => prev.map((c) => (c.id === item.id ? snapshot : c)));
+      setEditDraft(draftSnapshot);
+      setEditingId(item.id);
+      editAct.setError(res.message);
+      return;
+    }
+    onChecklistChange((prev) => prev.map((c) => (c.id === item.id ? res.data : c)));
+    markOwnWrite();
+    onScheduleRefresh();
   }
 
   async function handleDelete(item: ChecklistItemDTO) {
-    if (!canEdit || deletingId) return;
-    setDeletingId(item.id);
-    const res = await api<void>("DELETE", `/api/trips/${trip.id}/checklist/${item.id}`);
-    setDeletingId(null);
-    if (!res.ok) return toast({ message: res.message });
+    if (!canEdit || item.id.startsWith("opt-prep-")) return;
+    const snapshotIndex = items.findIndex((c) => c.id === item.id);
     if (editingId === item.id) setEditingId(null);
-    router.refresh();
+    onChecklistChange((prev) => prev.filter((c) => c.id !== item.id));
+    markOwnWrite();
+
+    const res = await api<void>("DELETE", `/api/trips/${trip.id}/checklist/${item.id}`);
+    if (!res.ok) {
+      onChecklistChange((prev) => {
+        if (prev.some((c) => c.id === item.id)) return prev;
+        const next = [...prev];
+        next.splice(Math.min(Math.max(0, snapshotIndex), next.length), 0, item);
+        return next;
+      });
+      return toast({ message: res.message });
+    }
+    markOwnWrite();
+    onScheduleRefresh();
   }
 
   return (
@@ -217,7 +272,7 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
             aria-valuetext={`${packedCount} of ${totalCount} packed (${progressPct}%)`}
             data-complete={packedCount === totalCount ? "true" : undefined}
           >
-            <div className={styles.progressFill} style={{ width: `${progressPct}%` }} />
+            <div className={styles.progressFill} style={{ transform: `scaleX(${progressRatio})` }} />
           </div>
         ) : null}
         {canEdit && aiConfigured && onSuggestWithAi ? (
@@ -326,7 +381,7 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
                     <ul className={styles.list}>
                       {group.items.map((item) => {
                         const isEditing = editingId === item.id;
-                        const isDeleting = deletingId === item.id;
+                        const isTemp = item.id.startsWith("opt-prep-");
                         const checkId = fid(`check-${item.id}`);
                         return (
                           <li
@@ -386,7 +441,7 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
                                     id={checkId}
                                     type="checkbox"
                                     checked={item.packed}
-                                    disabled={!canEdit}
+                                    disabled={!canEdit || isTemp}
                                     onChange={() => void togglePacked(item)}
                                     data-prep-write={canEdit ? "true" : undefined}
                                     data-checklist-toggle={item.id}
@@ -406,7 +461,7 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
                                     <Button
                                       variant="quiet"
                                       className={styles.iconBtn}
-                                      disabled={isDeleting}
+                                      disabled={isTemp}
                                       onClick={() => {
                                         editAct.setError(null);
                                         setEditingId(item.id);
@@ -424,7 +479,7 @@ export function PrepView({ trip, items, canEdit, aiConfigured, onSuggestWithAi }
                                     <Button
                                       variant="quiet"
                                       className={styles.iconBtn}
-                                      disabled={isDeleting}
+                                      disabled={isTemp}
                                       onClick={() => void handleDelete(item)}
                                       aria-label={`Delete ${item.label}`}
                                       data-prep-write

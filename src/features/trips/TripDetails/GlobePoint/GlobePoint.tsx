@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { LatLon, PlaceDTO } from "@/shared/dto";
+import type { LatLon, PlaceDTO, TripSummaryDTO } from "@/shared/dto";
 import { Button } from "@/components/ui/Button/Button";
 import { EditSection } from "@/components/ui/EditSection/EditSection";
 import { Field } from "@/components/ui/Field/Field";
@@ -29,6 +29,7 @@ type Props = {
   fallbackCenter?: LatLon | null;
   vectorTileUrl?: string;
   vectorGlyphsUrl?: string;
+  onSaved?: (trip: TripSummaryDTO) => void;
 };
 
 const at = (p: LatLon) =>
@@ -43,6 +44,7 @@ export function GlobePoint({
   fallbackCenter = null,
   vectorTileUrl,
   vectorGlyphsUrl,
+  onSaved,
 }: Props) {
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -53,7 +55,8 @@ export function GlobePoint({
   const save = async (next: LatLon | null, from: LatLon | null) => {
     const r = await saveTripFields(tripId, { atlasLocation: next }, { atlasLocation: from });
     if (!r.ok) return tripFailure(r);
-    router.refresh();
+    if (onSaved) onSaved(r.trip);
+    else router.refresh();
     return { ok: true as const };
   };
   const field = useInlineField<LatLon | null>({

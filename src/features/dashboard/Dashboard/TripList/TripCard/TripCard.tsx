@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { TripSummaryDTO } from "@/shared/dto";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
 import { DotsIcon, EditIcon, ShareIcon, StatusIcon } from "@/components/ui/Icon/icons";
+import { LinkPending } from "@/components/ui/LinkPending/LinkPending";
 import { Menu, MenuLink } from "@/components/ui/Menu/Menu";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { TripCover } from "@/components/ui/TripCover/TripCover";
@@ -40,7 +41,7 @@ export function TripCard({
       data-selected={selected}
       data-menu-open={menuOpen || undefined}
       data-cover={trip.cover ? true : undefined}
-      style={{ animationDelay: `${index * 70}ms` }}
+      style={{ animationDelay: `${Math.min(index, 6) * 35}ms` }}
     >
       <div className={styles.top}>
         <span className={cx("mono", styles.when)}>
@@ -84,7 +85,7 @@ export function TripCard({
       </div>
       <h2 className={styles.title}>
         <Link href={`/trips/${trip.id}`} data-trip-link={trip.id}>
-          {trip.title}
+          <LinkPending showDot>{trip.title}</LinkPending>
         </Link>
       </h2>
       <p className={styles.dest}>
@@ -107,7 +108,7 @@ export function TripCard({
       ) : null}
       <div className={styles.actions}>
         <ButtonLink variant="link" href={`/trips/${trip.id}`} data-open={trip.id} data-trip-link={trip.id}>
-          Open trip
+          <LinkPending showDot>Open trip</LinkPending>
         </ButtonLink>
         {booking?.total ? (
           <ButtonLink
@@ -117,8 +118,10 @@ export function TripCard({
             data-trip-link={trip.id}
             data-booking-link={trip.id}
           >
-            Bookings {booking.total}
-            {booking.overdue ? ` · ${booking.overdue} overdue` : ""}
+            <LinkPending showDot>
+              Bookings {booking.total}
+              {booking.overdue ? ` · ${booking.overdue} overdue` : ""}
+            </LinkPending>
           </ButtonLink>
         ) : null}
         {trip.atlasLocation ? (

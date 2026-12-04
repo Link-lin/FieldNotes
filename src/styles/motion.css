@@ -8,6 +8,7 @@
     --kf-rise: rise;
     --kf-fade-in: fade-in;
     --kf-pop-in: pop-in;
+    --kf-pop-out: pop-out;
     --kf-grow: grow;
     --kf-march: march;
     --kf-fly: fly;
@@ -16,7 +17,10 @@
     --kf-fade-out: fade-out;
     --kf-panel-in: panel-in;
     --kf-panel-out: panel-out;
+    --kf-dock-in: dock-in;
+    --kf-dock-out: dock-out;
     --kf-settle: settle;
+    --kf-settle-out: settle-out;
     --kf-flag-wave: flag-wave;
     --kf-dot-fade: dot-fade;
     --kf-wave-drift: wave-drift;
@@ -32,6 +36,12 @@
     from {
       opacity: 0;
       transform: scale(0.94) translateY(6px);
+    }
+  }
+  @keyframes pop-out {
+    to {
+      opacity: 0;
+      transform: scale(0.96) translateY(4px);
     }
   }
   @keyframes grow { from { transform: scaleX(0); } }
@@ -51,10 +61,28 @@
   @keyframes fade-out { to { opacity: 0; } }
   @keyframes panel-in { from { transform: translateX(100%); } }
   @keyframes panel-out { to { transform: translateX(100%); } }
+  @keyframes dock-in {
+    from {
+      opacity: 0;
+      transform: translateX(18px);
+    }
+  }
+  @keyframes dock-out {
+    to {
+      opacity: 0;
+      transform: translateX(18px);
+    }
+  }
   @keyframes settle {
     from {
       opacity: 0;
       transform: translateY(6px) scale(0.99);
+    }
+  }
+  @keyframes settle-out {
+    to {
+      opacity: 0;
+      transform: translateY(4px) scale(0.99);
     }
   }
   @keyframes flag-wave {

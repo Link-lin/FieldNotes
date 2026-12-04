@@ -27,15 +27,14 @@ function parseTripView(raw: string | undefined): TripView {
 }
 
 export default async function TripRoute({ params, searchParams }: Props) {
-  const { tripId } = await params;
   const actor = await pageActor();
-  const { day, view, chat, gmail } = await searchParams;
-  const data = await tripDetailForPage(actor, tripId).catch((err: unknown) => {
-    if (err instanceof HttpError && err.status === 404) notFound();
-    throw err;
-  });
+  const [{ tripId }, { day, view, chat, gmail }] = await Promise.all([params, searchParams]);
   const db = getDb();
-  const [gmailStatus, sharedRow] = await Promise.all([
+  const [data, gmailStatus, sharedRow] = await Promise.all([
+    tripDetailForPage(actor, tripId).catch((err: unknown) => {
+      if (err instanceof HttpError && err.status === 404) notFound();
+      throw err;
+    }),
     getGmailStatus(db, actor.userId),
     db
       .selectFrom("trip_viewers")

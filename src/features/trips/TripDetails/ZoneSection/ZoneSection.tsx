@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import type { TripSummaryDTO } from "@/shared/dto";
 import { EditSection } from "@/components/ui/EditSection/EditSection";
 import { api } from "@/lib/api";
 import { useInlineField } from "@/lib/use-inline-field";
@@ -10,13 +11,13 @@ import { zoneLabel } from "@/components/ui/TimeZoneSelect/zones";
 import { impactBlocks, ZoneImpact, type Choice, type Impact } from "../ZoneImpact/ZoneImpact";
 import { saveTripFields, tripFailure } from "../../trip-edit";
 
-type Props = { tripId: string; zone: string; version: number };
+type Props = { tripId: string; zone: string; version: number; onSaved?: (trip: TripSummaryDTO) => void };
 
 /**
  * DASH-6, TRIP-4: the trip's time zone, edited in place. Save first shows what the change does to event times and
  * booking dates (and asks which of a repeated time is meant); Confirm and save then makes it.
  */
-export function ZoneSection({ tripId, zone, version }: Props) {
+export function ZoneSection({ tripId, zone, version, onSaved }: Props) {
   const router = useRouter();
   const [impact, setImpact] = useState<Impact | null>(null);
   const [choices, setChoices] = useState<Record<string, Choice>>({});
@@ -32,7 +33,8 @@ export function ZoneSection({ tripId, zone, version }: Props) {
         { confirmTimeZoneImpact: true, timeDisambiguationByItem: choices },
       );
       if (!r.ok) return tripFailure(r);
-      router.refresh();
+      if (onSaved) onSaved(r.trip);
+      else router.refresh();
       return { ok: true };
     },
   });

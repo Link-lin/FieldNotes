@@ -34,32 +34,34 @@ export function GlobeCallout({
         : "Point set by an owner"
       : "Approximate destination";
   return (
-    <div className={styles.callout} ref={ref}>
-      {same.length > 1 ? (
-        <>
-          <div className="mono muted">{same.length} trips share this point</div>
-          <div className={styles.list}>
-            {same.map((o) => (
-              <button key={o.id} type="button" aria-current={o.id === selected.id} onClick={() => onSelect(o.id)}>
-                <b>{o.title}</b>
-                <small>{dateRangeLabel(o)}</small>
-              </button>
-            ))}
-          </div>
-        </>
-      ) : null}
-      <h3 className={styles.title}>{selected.title}</h3>
-      <div className="mono muted">{dateRangeLabel(selected)}</div>
-      <div className={styles.actions}>
-        <Tag tone={selected.status}>
-          <StatusIcon status={selected.status} />
-          {STATUS_LABEL[selected.status]}
-        </Tag>
-        <ButtonLink variant="fill" href={`/trips/${selected.id}`} data-trip-link={selected.id}>
-          Open trip
-        </ButtonLink>
+    <div className={styles.calloutWrap} ref={ref}>
+      <div className={styles.callout}>
+        {same.length > 1 ? (
+          <>
+            <div className="mono muted">{same.length} trips share this point</div>
+            <div className={styles.list}>
+              {same.map((o) => (
+                <button key={o.id} type="button" aria-current={o.id === selected.id} onClick={() => onSelect(o.id)}>
+                  <b>{o.title}</b>
+                  <small>{dateRangeLabel(o)}</small>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : null}
+        <h3 className={styles.title}>{selected.title}</h3>
+        <div className="mono muted">{dateRangeLabel(selected)}</div>
+        <div className={styles.actions}>
+          <Tag tone={selected.status}>
+            <StatusIcon status={selected.status} />
+            {STATUS_LABEL[selected.status]}
+          </Tag>
+          <ButtonLink variant="fill" href={`/trips/${selected.id}`} data-trip-link={selected.id}>
+            Open trip
+          </ButtonLink>
+        </div>
+        <div className="muted">{setBy}</div>
       </div>
-      <div className="muted">{setBy}</div>
     </div>
   );
 }

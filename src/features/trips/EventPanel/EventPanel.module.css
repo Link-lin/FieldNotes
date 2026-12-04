@@ -64,6 +64,11 @@
   gap: 6px;
 }
 .tags:empty { display: none; }
+.sections {
+  display: grid;
+  gap: var(--space-5);
+  animation: var(--kf-settle) var(--dur-base) var(--ease-out) both;
+}
 .section {
   display: grid;
   gap: var(--space-3);

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
+import type { PlanItemDTO, TripDetailDTO, TripSummaryDTO } from "@/shared/dto";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
 import {
   CalendarIcon,
@@ -51,6 +51,7 @@ export function TripHeader({
   aiRunDetail = null,
   onToggleChat,
   onOpenPalette,
+  onTripSaved,
 }: {
   trip: TripDetailDTO["trip"];
   canEdit: boolean;
@@ -71,6 +72,7 @@ export function TripHeader({
   aiRunDetail?: string | null;
   onToggleChat?: () => void;
   onOpenPalette?: () => void;
+  onTripSaved?: (trip: TripSummaryDTO) => void;
 }) {
   const router = useRouter();
   const offline = !useOnline();
@@ -135,6 +137,7 @@ export function TripHeader({
             headingId="trip-title"
             className={styles.title}
             focusable
+            onSaved={onTripSaved}
           />
           <div className={styles.facts}>
             {facts.destination ? <span className={styles.dest}>{facts.destination}</span> : null}

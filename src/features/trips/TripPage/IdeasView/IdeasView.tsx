@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   IDEA_TYPES,
   type IdeaStarResultDTO,
@@ -23,7 +22,7 @@ import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { useToast } from "@/components/ui/Toast/Toast";
-import { api } from "@/lib/api";
+import { api, markOwnWrite } from "@/lib/api";
 import { focusById } from "@/lib/dom";
 import { fmtDay, plural, TYPE_LABEL } from "@/lib/format";
 import { useOnline } from "@/lib/map-support";
@@ -39,6 +38,8 @@ type Props = {
   recentCurrencies: string[];
   onBrainstormWithAi?: () => void;
   onPromoted: (item: PlanItemDTO) => void;
+  onIdeasChange: (updater: (prev: TripIdeaDTO[]) => TripIdeaDTO[]) => void;
+  onScheduleRefresh: () => void;
 };
 
 type IdeaDraft = { title: string; type: IdeaType; location: string; amount: string; currency: string; notes: string };
@@ -48,7 +49,6 @@ type PromoteDraft = {
   durationMinutes: string;
   bookingStatus: "not_required" | "needs_booking";
 };
-type StarOverride = { starCount: number; starredByMe: boolean; inFlight: boolean };
 
 const emptyDraft = (currency: string): IdeaDraft => ({
   title: "",
@@ -176,8 +176,9 @@ export function IdeasView({
   recentCurrencies,
   onBrainstormWithAi,
   onPromoted,
+  onIdeasChange,
+  onScheduleRefresh,
 }: Props) {
-  const router = useRouter();
   const toast = useToast();
   const idPrefix = useId();
   const fid = (name: string) => `${idPrefix}-${name}`;
@@ -185,23 +186,15 @@ export function IdeasView({
   const tripDates = useMemo(() => dateRange(trip.startDate, trip.endDate), [trip.startDate, trip.endDate]);
 
   const [sortMode, setSortMode] = useState<"starred" | "added">("starred");
-  const [prevServerIdeas, setPrevServerIdeas] = useState(ideas);
-  const [starOverrides, setStarOverrides] = useState<Record<string, StarOverride>>({});
-  if (ideas !== prevServerIdeas) {
-    setPrevServerIdeas(ideas);
-    if (Object.keys(starOverrides).length > 0) {
-      setStarOverrides((prev) => Object.fromEntries(Object.entries(prev).filter(([, entry]) => entry.inFlight)));
-    }
-  }
+  const [starringIds, setStarringIds] = useState<Record<string, boolean>>({});
 
   const orderedIdeas = useMemo(() => {
-    const merged = ideas.map((idea, index) => {
-      const over = starOverrides[idea.id];
-      return { idea: over ? { ...idea, starCount: over.starCount, starredByMe: over.starredByMe } : idea, index };
-    });
-    if (sortMode === "starred") merged.sort((a, b) => b.idea.starCount - a.idea.starCount || a.index - b.index);
-    return merged.map((entry) => entry.idea);
-  }, [ideas, sortMode, starOverrides]);
+    if (sortMode === "added") return ideas;
+    return ideas
+      .map((idea, index) => ({ idea, index }))
+      .sort((a, b) => b.idea.starCount - a.idea.starCount || a.index - b.index)
+      .map((entry) => entry.idea);
+  }, [ideas, sortMode]);
 
   const [addDraft, setAddDraft] = useState<IdeaDraft>(() => emptyDraft(defaultCurrency));
   const [links, setLinks] = useState<Array<{ label: string; url: string }>>([]);
@@ -219,7 +212,6 @@ export function IdeasView({
   });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<IdeaDraft>(() => emptyDraft(defaultCurrency));
-  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   function applyPastedUrl(rawUrl: string, overwriteTitle: boolean): boolean {
     const parsed = parsePastedIdeaLink(rawUrl);
@@ -257,7 +249,7 @@ export function IdeasView({
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
-    if (!canEdit || addAct.busy) return;
+    if (!canEdit) return;
     addAct.setError(null);
 
     let [effectiveTitle, effectiveLocation, effectiveLinks] = [addDraft.title.trim(), addDraft.location.trim(), links];
@@ -282,28 +274,60 @@ export function IdeasView({
     const trimmedAmount = validateAmount(addDraft.amount, addAct, "amount");
     if (trimmedAmount === false) return;
 
-    const created = await addAct.run(() =>
-      api<TripIdeaDTO>("POST", `/api/trips/${trip.id}/ideas`, {
-        type: addDraft.type,
-        title: effectiveTitle,
-        location: effectiveLocation || null,
-        notes: addDraft.notes.trim() || null,
-        links: effectiveLinks,
-        estimatedPrice: trimmedAmount ? { amount: trimmedAmount, currency: addDraft.currency } : null,
-      }),
-    );
-    if (!created) return;
+    const prevDraft = addDraft;
+    const prevLinks = links;
+    const prevLinkDraft = linkDraft;
+    const tempId = `opt-idea-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const nowIso = new Date().toISOString();
+    const estimatedPrice = trimmedAmount ? { amount: trimmedAmount, currency: addDraft.currency } : null;
+    const notes = addDraft.notes.trim() || null;
+    const optimisticIdea: TripIdeaDTO = {
+      id: tempId,
+      type: addDraft.type,
+      title: effectiveTitle,
+      location: effectiveLocation || null,
+      notes,
+      links: effectiveLinks,
+      estimatedPrice,
+      source: "manual",
+      starCount: 0,
+      starredByMe: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    onIdeasChange((prev) => [...prev, optimisticIdea]);
     setAddDraft((d) => ({ ...emptyDraft(d.currency), type: d.type }));
     setLinks([]);
     setLinkDraft("");
-    router.refresh();
-    toast({ message: `Saved "${created.title}" to Ideas.`, quiet: true });
     focusById(fid("title"));
+    markOwnWrite();
+
+    const res = await api<TripIdeaDTO>("POST", `/api/trips/${trip.id}/ideas`, {
+      type: prevDraft.type,
+      title: effectiveTitle,
+      location: effectiveLocation || null,
+      notes,
+      links: effectiveLinks,
+      estimatedPrice,
+    });
+    if (!res.ok) {
+      onIdeasChange((prev) => prev.filter((i) => i.id !== tempId));
+      setAddDraft(prevDraft);
+      setLinks(prevLinks);
+      setLinkDraft(prevLinkDraft);
+      addAct.setError(res.message);
+      return;
+    }
+    onIdeasChange((prev) => prev.map((i) => (i.id === tempId ? res.data : i)));
+    markOwnWrite();
+    onScheduleRefresh();
+    toast({ message: `Saved "${res.data.title}" to Ideas.`, quiet: true });
   }
 
   async function submitPromote(e: React.FormEvent, idea: TripIdeaDTO) {
     e.preventDefault();
-    if (!canEdit || promoteAct.busy) return;
+    if (!canEdit || idea.id.startsWith("opt-idea-")) return;
     promoteAct.setError(null);
     const durRaw = promoteDraft.durationMinutes.trim();
     let durationMinutes: number | null = null;
@@ -316,40 +340,76 @@ export function IdeasView({
     if (promoteDraft.localTime && !promoteDraft.localDate)
       return promoteAct.setError("Choose a trip day to set a time, or clear the time.");
 
-    const promoted = await promoteAct.run(() =>
-      api<{ item: PlanItemDTO; deletedIdeaId: string }>("POST", `/api/trips/${trip.id}/ideas/${idea.id}/promote`, {
-        localDate: promoteDraft.localDate || null,
-        localTime: promoteDraft.localDate && promoteDraft.localTime ? promoteDraft.localTime : null,
-        durationMinutes,
-        bookingStatus: promoteDraft.bookingStatus,
-      }),
-    );
-    if (!promoted) return;
+    const snapshotIdx = ideas.findIndex((i) => i.id === idea.id);
+    const draftSnapshot = promoteDraft;
     setPromotingId(null);
-    onPromoted(promoted.item);
+    onIdeasChange((prev) => prev.filter((i) => i.id !== idea.id));
+    markOwnWrite();
+
+    const res = await api<{ item: PlanItemDTO; deletedIdeaId: string }>(
+      "POST",
+      `/api/trips/${trip.id}/ideas/${idea.id}/promote`,
+      {
+        localDate: draftSnapshot.localDate || null,
+        localTime: draftSnapshot.localDate && draftSnapshot.localTime ? draftSnapshot.localTime : null,
+        durationMinutes,
+        bookingStatus: draftSnapshot.bookingStatus,
+      },
+    );
+    if (!res.ok) {
+      onIdeasChange((prev) => {
+        if (prev.some((i) => i.id === idea.id)) return prev;
+        const next = [...prev];
+        next.splice(Math.min(Math.max(0, snapshotIdx), next.length), 0, idea);
+        return next;
+      });
+      setPromoteDraft(draftSnapshot);
+      setPromotingId(idea.id);
+      promoteAct.setError(res.message);
+      return;
+    }
+    onPromoted(res.data.item);
   }
 
   async function submitEdit(e: React.FormEvent, idea: TripIdeaDTO) {
     e.preventDefault();
-    if (!canEdit || editAct.busy) return;
+    if (!canEdit || idea.id.startsWith("opt-idea-")) return;
     editAct.setError(null);
     const trimmedTitle = editDraft.title.trim();
     if (!trimmedTitle) return editAct.setError("Give the idea a title.");
     const trimmedAmount = validateAmount(editDraft.amount, editAct);
     if (trimmedAmount === false) return;
 
-    const updated = await editAct.run(() =>
-      api<TripIdeaDTO>("PATCH", `/api/trips/${trip.id}/ideas/${idea.id}`, {
-        title: trimmedTitle,
-        type: editDraft.type,
-        location: editDraft.location.trim() || null,
-        notes: editDraft.notes.trim() || null,
-        estimatedPrice: trimmedAmount ? { amount: trimmedAmount, currency: editDraft.currency } : null,
-      }),
+    const snapshot = idea;
+    const draftSnapshot = editDraft;
+    const estimatedPrice = trimmedAmount ? { amount: trimmedAmount, currency: editDraft.currency } : null;
+    const location = editDraft.location.trim() || null;
+    const notes = editDraft.notes.trim() || null;
+    onIdeasChange((prev) =>
+      prev.map((i) =>
+        i.id === idea.id ? { ...i, title: trimmedTitle, type: editDraft.type, location, notes, estimatedPrice } : i,
+      ),
     );
-    if (!updated) return;
     setEditingId(null);
-    router.refresh();
+    markOwnWrite();
+
+    const res = await api<TripIdeaDTO>("PATCH", `/api/trips/${trip.id}/ideas/${idea.id}`, {
+      title: trimmedTitle,
+      type: draftSnapshot.type,
+      location,
+      notes,
+      estimatedPrice,
+    });
+    if (!res.ok) {
+      onIdeasChange((prev) => prev.map((i) => (i.id === idea.id ? snapshot : i)));
+      setEditDraft(draftSnapshot);
+      setEditingId(idea.id);
+      editAct.setError(res.message);
+      return;
+    }
+    onIdeasChange((prev) => prev.map((i) => (i.id === idea.id ? res.data : i)));
+    markOwnWrite();
+    onScheduleRefresh();
     toast({ message: "Idea updated.", quiet: true });
   }
 
@@ -370,41 +430,61 @@ export function IdeasView({
   };
 
   async function handleDelete(idea: TripIdeaDTO) {
-    if (!canEdit || deletingId) return;
-    setDeletingId(idea.id);
-    const res = await api<void>("DELETE", `/api/trips/${trip.id}/ideas/${idea.id}`);
-    setDeletingId(null);
-    if (!res.ok) return toast({ message: res.message });
+    if (!canEdit || idea.id.startsWith("opt-idea-")) return;
+    const snapshotIdx = ideas.findIndex((i) => i.id === idea.id);
     if (promotingId === idea.id) setPromotingId(null);
     if (editingId === idea.id) setEditingId(null);
-    router.refresh();
-    toast({ message: `Removed "${idea.title}".`, quiet: true });
-  }
+    onIdeasChange((prev) => prev.filter((i) => i.id !== idea.id));
+    markOwnWrite();
 
-  async function handleToggleStar(idea: TripIdeaDTO) {
-    if (!canEdit || offline || starOverrides[idea.id]?.inFlight) return;
-    const nextStarred = !idea.starredByMe;
-    const nextCount = Math.max(0, idea.starCount + (nextStarred ? 1 : -1));
-    setStarOverrides((curr) => ({
-      ...curr,
-      [idea.id]: { starCount: nextCount, starredByMe: nextStarred, inFlight: true },
-    }));
-    const res = await api<IdeaStarResultDTO>("POST", `/api/trips/${trip.id}/ideas/${idea.id}/star`, {
-      starred: nextStarred,
-    });
+    const res = await api<void>("DELETE", `/api/trips/${trip.id}/ideas/${idea.id}`);
     if (!res.ok) {
-      setStarOverrides((curr) => {
-        const next = { ...curr };
-        delete next[idea.id];
+      onIdeasChange((prev) => {
+        if (prev.some((i) => i.id === idea.id)) return prev;
+        const next = [...prev];
+        next.splice(Math.min(Math.max(0, snapshotIdx), next.length), 0, idea);
         return next;
       });
       return toast({ message: res.message });
     }
-    setStarOverrides((curr) => ({
-      ...curr,
-      [idea.id]: { starCount: res.data.starCount, starredByMe: res.data.starredByMe, inFlight: false },
-    }));
-    router.refresh();
+    markOwnWrite();
+    onScheduleRefresh();
+    toast({ message: `Removed "${idea.title}".`, quiet: true });
+  }
+
+  async function handleToggleStar(idea: TripIdeaDTO) {
+    if (!canEdit || offline || idea.id.startsWith("opt-idea-") || starringIds[idea.id]) return;
+    const prevStarred = idea.starredByMe;
+    const prevCount = idea.starCount;
+    const nextStarred = !prevStarred;
+    const nextCount = Math.max(0, prevCount + (nextStarred ? 1 : -1));
+    setStarringIds((curr) => ({ ...curr, [idea.id]: true }));
+    onIdeasChange((prev) =>
+      prev.map((i) => (i.id === idea.id ? { ...i, starCount: nextCount, starredByMe: nextStarred } : i)),
+    );
+    markOwnWrite();
+
+    const res = await api<IdeaStarResultDTO>("POST", `/api/trips/${trip.id}/ideas/${idea.id}/star`, {
+      starred: nextStarred,
+    });
+    setStarringIds((curr) => {
+      const next = { ...curr };
+      delete next[idea.id];
+      return next;
+    });
+    if (!res.ok) {
+      onIdeasChange((prev) =>
+        prev.map((i) => (i.id === idea.id ? { ...i, starCount: prevCount, starredByMe: prevStarred } : i)),
+      );
+      return toast({ message: res.message });
+    }
+    onIdeasChange((prev) =>
+      prev.map((i) =>
+        i.id === idea.id ? { ...i, starCount: res.data.starCount, starredByMe: res.data.starredByMe } : i,
+      ),
+    );
+    markOwnWrite();
+    onScheduleRefresh();
   }
 
   return (
@@ -554,7 +634,7 @@ export function IdeasView({
             {orderedIdeas.map((idea) => {
               const isPromoting = promotingId === idea.id;
               const isEditing = editingId === idea.id;
-              const isDeleting = deletingId === idea.id;
+              const isTemp = idea.id.startsWith("opt-idea-");
               return (
                 <li key={idea.id} className={styles.listItem} data-idea-card={idea.id}>
                   <Card className={styles.ideaCard}>
@@ -620,8 +700,8 @@ export function IdeasView({
                                 className={styles.starBtn}
                                 aria-pressed={idea.starredByMe}
                                 aria-label={`${idea.starredByMe ? "Remove star from" : "Star"} ${idea.title} (${plural(idea.starCount, "star")})`}
-                                aria-busy={Boolean(starOverrides[idea.id]?.inFlight) || undefined}
-                                disabled={offline}
+                                aria-busy={Boolean(starringIds[idea.id]) || undefined}
+                                disabled={offline || isTemp}
                                 onClick={() => void handleToggleStar(idea)}
                                 data-idea-write
                                 data-idea-star-btn={idea.id}
@@ -632,7 +712,7 @@ export function IdeasView({
                               <Button
                                 variant={isPromoting ? "quiet" : "outline"}
                                 className={styles.compactBtn}
-                                disabled={isDeleting || promoteAct.busy}
+                                disabled={isTemp || promoteAct.busy}
                                 onClick={() => {
                                   if (isPromoting) return setPromotingId(null);
                                   setEditingId(null);
@@ -655,7 +735,7 @@ export function IdeasView({
                               <Button
                                 variant="quiet"
                                 className={styles.compactBtn}
-                                disabled={isDeleting}
+                                disabled={isTemp}
                                 onClick={() => {
                                   setPromotingId(null);
                                   promoteAct.setError(null);
@@ -680,14 +760,14 @@ export function IdeasView({
                               <Button
                                 variant="quiet"
                                 className={styles.compactBtn}
-                                disabled={isDeleting}
+                                disabled={isTemp}
                                 onClick={() => void handleDelete(idea)}
                                 aria-label={`Delete idea ${idea.title}`}
                                 data-idea-write
                                 data-idea-delete-btn={idea.id}
                               >
                                 <TrashIcon />
-                                {isDeleting ? "Removing…" : "Delete"}
+                                Delete
                               </Button>
                             </div>
                           ) : null}

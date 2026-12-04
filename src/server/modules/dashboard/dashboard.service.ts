@@ -1,6 +1,8 @@
 import "server-only";
+import { cache } from "react";
 import { createHash } from "node:crypto";
 import type { Kysely } from "kysely";
+import { getDb } from "@/server/core/db/client";
 import type { DB } from "@/server/core/db/schema";
 import type { Actor } from "@/server/auth/actor";
 import {
@@ -15,7 +17,7 @@ import { compareItems, itemDto } from "@/server/modules/items/items.mapper";
 import { liveItems, openBookingItems } from "@/server/modules/items/items.repository";
 import { recentCurrencies, recordedSpendingByYear } from "@/server/modules/trips/budget.repository";
 import { tripSummary } from "@/server/modules/trips/trips.mapper";
-import { visibleTrips } from "@/server/modules/trips/trips.repository";
+import { visibleTripRoles, visibleTrips } from "@/server/modules/trips/trips.repository";
 import type {
   ActiveNewTripDraftSummaryDTO,
   BookingTaskDTO,
@@ -33,10 +35,31 @@ const byDue = (a: BookingTaskDTO, b: BookingTaskDTO) =>
 type VisibleTrip = Awaited<ReturnType<typeof visibleTrips>>[number];
 
 // Your own trips (the creator, while allowlisted) are owner trips; the rest take the role of your grant.
-const accessOf = (actor: Actor, r: VisibleTrip): { role: Role; primaryOwner: boolean } =>
+const accessOf = (
+  actor: Actor,
+  r: Pick<VisibleTrip, "owner_user_id" | "member_role">,
+): { role: Role; primaryOwner: boolean } =>
   r.owner_user_id === actor.userId && actor.isOwner
     ? { role: "owner", primaryOwner: true }
     : { role: r.member_role ?? "viewer", primaryOwner: false };
+
+/** Lightweight owned vs. shared trip counts for PrivateLayout and Settings without running full dashboard queries. */
+export async function getTripRoleCounts(
+  db: Kysely<DB>,
+  actor: Actor,
+): Promise<{ ownedCount: number; sharedCount: number }> {
+  const rows = await visibleTripRoles(db, actor);
+  let ownedCount = 0;
+  let sharedCount = 0;
+  for (const r of rows) {
+    if (accessOf(actor, r).role === "owner") ownedCount += 1;
+    else sharedCount += 1;
+  }
+  return { ownedCount, sharedCount };
+}
+
+export const tripRoleCountsForPage = cache((actor: Actor) => getTripRoleCounts(getDb(), actor));
+export const dashboardForPage = cache((actor: Actor) => getDashboard(getDb(), actor));
 
 const iso = (v: Date | string) => (v instanceof Date ? v : new Date(v)).toISOString();
 

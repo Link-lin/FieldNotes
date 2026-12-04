@@ -1,7 +1,11 @@
-.callout {
+.calloutWrap {
   position: absolute;
+  left: 0;
+  top: 0;
   z-index: 3;
   width: 260px;
+}
+.callout {
   background: var(--frost-surface);
   -webkit-backdrop-filter: var(--frost-filter);
   backdrop-filter: var(--frost-filter);
@@ -11,7 +15,7 @@
   padding: 14px;
   display: grid;
   gap: var(--space-2);
-  animation: var(--kf-pop-in) 0.25s var(--pop-ease) both;
+  animation: var(--kf-pop-in) var(--dur-base) var(--pop-ease) both;
 }
 .title {
   margin: 0;

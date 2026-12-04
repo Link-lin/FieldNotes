@@ -111,163 +111,165 @@ export function DuplicatePlacesDialog({
       onClose={onClose}
       triggerSelector={triggerSelector}
     >
-      <form className={styles.form} onSubmit={(e) => void handleSubmit(e)} noValidate data-duplicate-places-form>
-        <Banner tone="info" className={styles.privacyBanner}>
-          Only places and public map links copy over. Dates, flights, prices, paid spend, booking states, confirmation
-          codes, non-map links, and Gmail links are never copied.
-        </Banner>
+      {(close) => (
+        <form className={styles.form} onSubmit={(e) => void handleSubmit(e)} noValidate data-duplicate-places-form>
+          <Banner tone="info" className={styles.privacyBanner}>
+            Only places and public map links copy over. Dates, flights, prices, paid spend, booking states, confirmation
+            codes, non-map links, and Gmail links are never copied.
+          </Banner>
 
-        <Field label="New trip name" htmlFor={fieldId("title")} error={err("title")} errorId={`${fid}-title-err`}>
-          <input
-            id={fieldId("title")}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            maxLength={120}
-            required
-            {...aria("title")}
-          />
-        </Field>
+          <Field label="New trip name" htmlFor={fieldId("title")} error={err("title")} errorId={`${fid}-title-err`}>
+            <input
+              id={fieldId("title")}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={120}
+              required
+              {...aria("title")}
+            />
+          </Field>
 
-        <Field
-          label="Main destination"
-          htmlFor={fieldId("destination")}
-          error={err("destination")}
-          errorId={`${fid}-destination-err`}
-          hint="Pick a suggestion to pin the new trip on the globe, or enter any place name."
-          hintId={`${fid}-destination-hint`}
-        >
-          <DestinationInput
-            id={fieldId("destination")}
-            value={destination}
-            onChange={(val) => {
-              setDestination(val);
-              if (place && val !== place.label) setPlace(null);
-            }}
-            onPick={(picked) => {
-              setPlace(picked);
-              if (!zoneTouched && picked.timeZones[0]) setTimeZone(picked.timeZones[0]);
-            }}
-            invalid={Boolean(err("destination"))}
-            describedBy={err("destination") ? `${fid}-destination-err` : `${fid}-destination-hint`}
-          />
-        </Field>
-
-        <FieldGrid>
           <Field
-            label="Start date"
-            htmlFor={fieldId("startDate")}
-            error={err("startDate")}
-            errorId={`${fid}-startDate-err`}
+            label="Main destination"
+            htmlFor={fieldId("destination")}
+            error={err("destination")}
+            errorId={`${fid}-destination-err`}
+            hint="Pick a suggestion to pin the new trip on the globe, or enter any place name."
+            hintId={`${fid}-destination-hint`}
           >
-            <input
-              id={fieldId("startDate")}
-              type="date"
-              value={startDate}
-              onChange={(e) => {
-                const nextStart = e.target.value;
-                setStartDate(nextStart);
-                if (nextStart && (!endDate || endDate < nextStart)) setEndDate(nextStart);
+            <DestinationInput
+              id={fieldId("destination")}
+              value={destination}
+              onChange={(val) => {
+                setDestination(val);
+                if (place && val !== place.label) setPlace(null);
               }}
-              {...aria("startDate")}
+              onPick={(picked) => {
+                setPlace(picked);
+                if (!zoneTouched && picked.timeZones[0]) setTimeZone(picked.timeZones[0]);
+              }}
+              invalid={Boolean(err("destination"))}
+              describedBy={err("destination") ? `${fid}-destination-err` : `${fid}-destination-hint`}
             />
           </Field>
-          <Field label="End date" htmlFor={fieldId("endDate")} error={err("endDate")} errorId={`${fid}-endDate-err`}>
-            <input
-              id={fieldId("endDate")}
-              type="date"
-              value={endDate}
-              min={startDate || undefined}
-              onChange={(e) => setEndDate(e.target.value)}
-              {...aria("endDate")}
-            />
-          </Field>
-        </FieldGrid>
 
-        <TimeZoneSelect
-          id={fieldId("timeZone")}
-          value={timeZone}
-          onChange={(z) => {
-            setTimeZone(z);
-            setZoneTouched(true);
-          }}
-          place={place}
-          currentZone={trip.timeZone}
-          fromPlace={!zoneTouched}
-          error={err("timeZone")}
-          errorId={`${fid}-timeZone-err`}
-        />
+          <FieldGrid>
+            <Field
+              label="Start date"
+              htmlFor={fieldId("startDate")}
+              error={err("startDate")}
+              errorId={`${fid}-startDate-err`}
+            >
+              <input
+                id={fieldId("startDate")}
+                type="date"
+                value={startDate}
+                onChange={(e) => {
+                  const nextStart = e.target.value;
+                  setStartDate(nextStart);
+                  if (nextStart && (!endDate || endDate < nextStart)) setEndDate(nextStart);
+                }}
+                {...aria("startDate")}
+              />
+            </Field>
+            <Field label="End date" htmlFor={fieldId("endDate")} error={err("endDate")} errorId={`${fid}-endDate-err`}>
+              <input
+                id={fieldId("endDate")}
+                type="date"
+                value={endDate}
+                min={startDate || undefined}
+                onChange={(e) => setEndDate(e.target.value)}
+                {...aria("endDate")}
+              />
+            </Field>
+          </FieldGrid>
 
-        <fieldset className={styles.fieldset}>
-          <legend className={styles.legend}>Where to place copied stops</legend>
-          <div className={styles.modeGrid}>
-            {(
-              [
-                ["ideas", "Save to Ideas shortlist", "Great for planning from scratch"],
-                ["itinerary", "Save as Undated itinerary stops", "Keeps saved map pins ready to assign to days"],
-              ] as const
-            ).map(([mode, titleText, hintText]) => (
-              <label key={mode} className={styles.modeCard} data-selected={destinationMode === mode || undefined}>
-                <input
-                  type="radio"
-                  name={`${fid}-mode`}
-                  value={mode}
-                  checked={destinationMode === mode}
-                  onChange={() => setDestinationMode(mode)}
-                />
-                <span className={styles.modeBody}>
-                  <span className={styles.modeTitle}>{titleText}</span>
-                  <span className={styles.modeHint}>{hintText}</span>
+          <TimeZoneSelect
+            id={fieldId("timeZone")}
+            value={timeZone}
+            onChange={(z) => {
+              setTimeZone(z);
+              setZoneTouched(true);
+            }}
+            place={place}
+            currentZone={trip.timeZone}
+            fromPlace={!zoneTouched}
+            error={err("timeZone")}
+            errorId={`${fid}-timeZone-err`}
+          />
+
+          <fieldset className={styles.fieldset}>
+            <legend className={styles.legend}>Where to place copied stops</legend>
+            <div className={styles.modeGrid}>
+              {(
+                [
+                  ["ideas", "Save to Ideas shortlist", "Great for planning from scratch"],
+                  ["itinerary", "Save as Undated itinerary stops", "Keeps saved map pins ready to assign to days"],
+                ] as const
+              ).map(([mode, titleText, hintText]) => (
+                <label key={mode} className={styles.modeCard} data-selected={destinationMode === mode || undefined}>
+                  <input
+                    type="radio"
+                    name={`${fid}-mode`}
+                    value={mode}
+                    checked={destinationMode === mode}
+                    onChange={() => setDestinationMode(mode)}
+                  />
+                  <span className={styles.modeBody}>
+                    <span className={styles.modeTitle}>{titleText}</span>
+                    <span className={styles.modeHint}>{hintText}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <div className="stack-sm">
+            <label className={styles.checkRow}>
+              <input
+                type="checkbox"
+                checked={includeIdeas}
+                onChange={(e) => setIncludeIdeas(e.target.checked)}
+                data-dup-include-ideas
+              />
+              <span className={styles.checkText}>
+                <span className={styles.checkLabel}>
+                  Include saved Ideas{ideas.length > 0 ? ` (${ideas.length})` : " (none saved)"}
                 </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        <div className="stack-sm">
-          <label className={styles.checkRow}>
-            <input
-              type="checkbox"
-              checked={includeIdeas}
-              onChange={(e) => setIncludeIdeas(e.target.checked)}
-              data-dup-include-ideas
-            />
-            <span className={styles.checkText}>
-              <span className={styles.checkLabel}>
-                Include saved Ideas{ideas.length > 0 ? ` (${ideas.length})` : " (none saved)"}
               </span>
-            </span>
-          </label>
-          <label className={styles.checkRow}>
-            <input
-              type="checkbox"
-              checked={includeNotes}
-              onChange={(e) => setIncludeNotes(e.target.checked)}
-              data-dup-include-notes
-            />
-            <span className={styles.checkText}>
-              <span className={styles.checkLabel}>Include personal notes</span>
-              <span className={styles.checkHint}>Review notes for any private details before sharing.</span>
-            </span>
-          </label>
-        </div>
+            </label>
+            <label className={styles.checkRow}>
+              <input
+                type="checkbox"
+                checked={includeNotes}
+                onChange={(e) => setIncludeNotes(e.target.checked)}
+                data-dup-include-notes
+              />
+              <span className={styles.checkText}>
+                <span className={styles.checkLabel}>Include personal notes</span>
+                <span className={styles.checkHint}>Review notes for any private details before sharing.</span>
+              </span>
+            </label>
+          </div>
 
-        <p className={styles.countSummary} data-dup-count-summary>
-          {copySummary.willCopy > 0
-            ? `Will copy ${plural(copySummary.willCopy, "non-flight place")}${copySummary.uniqueCount > copySummary.cap ? ` (capped at ${copySummary.cap})` : ""}.`
-            : "No non-flight places found — this will create an empty trip."}
-        </p>
+          <p className={styles.countSummary} data-dup-count-summary>
+            {copySummary.willCopy > 0
+              ? `Will copy ${plural(copySummary.willCopy, "non-flight place")}${copySummary.uniqueCount > copySummary.cap ? ` (capped at ${copySummary.cap})` : ""}.`
+              : "No non-flight places found — this will create an empty trip."}
+          </p>
 
-        {message ? <FormError id={fieldId("form-error")}>{message}</FormError> : null}
+          {message ? <FormError id={fieldId("form-error")}>{message}</FormError> : null}
 
-        <ModalActions>
-          <Button type="button" variant="quiet" disabled={busy} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="fill" disabled={busy} data-dup-submit>
-            {busy ? "Creating trip…" : "Create clean trip"}
-          </Button>
-        </ModalActions>
-      </form>
+          <ModalActions>
+            <Button type="button" variant="quiet" disabled={busy} onClick={close}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="fill" disabled={busy} data-dup-submit>
+              {busy ? "Creating trip…" : "Create clean trip"}
+            </Button>
+          </ModalActions>
+        </form>
+      )}
     </Modal>
   );
 }

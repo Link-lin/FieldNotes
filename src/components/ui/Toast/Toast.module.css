@@ -13,10 +13,14 @@
   border-radius: var(--radius-pill);
   font-size: var(--text-md);
   box-shadow: var(--shadow);
-  animation: var(--kf-rise) 0.3s both;
+  animation: var(--kf-settle) var(--dur-base) var(--ease-out) both;
   display: flex;
   align-items: center;
   gap: 10px;
+}
+.toast[data-state="closing"] {
+  animation: var(--kf-settle-out) var(--dur-fast) var(--ease-out) both;
+  pointer-events: none;
 }
 .toast button {
   background: none;

@@ -113,6 +113,8 @@ export function Globe({
   const drawRef = useRef<() => void>(() => {});
   const scheduleThemeRedrawRef = useRef<() => void>(() => {});
   const wakeRef = useRef<() => void>(() => {});
+  const spinToRef = useRef<(target: [number, number], ms?: number) => void>(() => {});
+  const calloutSizeRef = useRef({ w: 260, h: 140 });
   const onSelectRef = useRef(onSelect);
 
   useEffect(() => {
@@ -173,24 +175,57 @@ export function Globe({
         return;
       }
       c.style.visibility = "visible";
-      const pw = c.offsetWidth;
-      const ph = c.offsetHeight;
+      const { w: pw, h: ph } = calloutSizeRef.current;
       let x = selPin.x + 24;
       if (x + pw > s.w - 8) x = selPin.x - pw - 24;
-      c.style.left = `${Math.max(s.sx + 8, Math.min(s.w - pw - 8, x))}px`;
-      c.style.top = `${Math.max(8, Math.min(s.h - ph - 8, selPin.y - ph / 2))}px`;
+      const cx = Math.round(Math.max(s.sx + 8, Math.min(s.w - pw - 8, x)));
+      const cy = Math.round(Math.max(8, Math.min(s.h - ph - 8, selPin.y - ph / 2)));
+      c.style.transform = `translate3d(${cx}px, ${cy}px, 0)`;
     }
     drawRef.current = draw;
 
     let frame = 0;
+    let moveRaf = 0;
     let idleDrawn = false;
     const ensureLoop = () => {
-      if (reduce || frame) return;
+      if (reduce || frame || document.hidden) return;
       idleDrawn = false;
       s.lastFrame = 0;
       frame = requestAnimationFrame(loop);
     };
     wakeRef.current = ensureLoop;
+    const scheduleMoveDraw = () => {
+      if (moveRaf) return;
+      moveRaf = requestAnimationFrame(() => {
+        moveRaf = 0;
+        draw();
+      });
+    };
+    const spinTo = (target: [number, number], ms = 500) => {
+      s.intro = false;
+      s.vel = [0, 0];
+      s.lastAct = performance.now();
+      ensureLoop();
+      if (reduce || ms <= 0) {
+        cancelAnimationFrame(s.anim);
+        s.rot = [...target];
+        draw();
+        return;
+      }
+      const from = [...s.rot] as [number, number];
+      const dLon = ((target[0] - from[0] + 540) % 360) - 180;
+      const t0 = performance.now();
+      cancelAnimationFrame(s.anim);
+      const step = (now: number) => {
+        const k = Math.min(1, (now - t0) / ms);
+        const e = 1 - Math.pow(1 - k, 3);
+        s.rot = [from[0] + dLon * e, from[1] + (target[1] - from[1]) * e];
+        draw();
+        if (k < 1) s.anim = requestAnimationFrame(step);
+      };
+      s.anim = requestAnimationFrame(step);
+    };
+    spinToRef.current = spinTo;
 
     const touch = () => {
       s.lastAct = performance.now();
@@ -258,7 +293,7 @@ export function Globe({
         if (dist > 0) {
           s.zoom = s.target = clampZoom(pinch.zoom0 * (dist / pinch.dist0));
           s.vel = [0, 0];
-          draw();
+          scheduleMoveDraw();
         }
         return;
       }
@@ -275,7 +310,7 @@ export function Globe({
         drag.v[1] * 0.5 + ((-(e.clientY - drag.ly) * k) / step) * 0.5,
       ];
       [drag.lx, drag.ly, drag.lt] = [e.clientX, e.clientY, t];
-      draw();
+      scheduleMoveDraw();
     };
     const onUp = (e: PointerEvent) => {
       activePointers.delete(e.pointerId);
@@ -332,9 +367,11 @@ export function Globe({
       else if (k === "+" || k === "=") s.target = clampZoom(s.target * 1.2);
       else if (k === "-") s.target = clampZoom(s.target / 1.2);
       else if (k === "0") {
-        s.rot = [...homeRef.current];
-        s.vel = [0, 0];
+        e.preventDefault();
         s.target = 1;
+        if (reduce) s.zoom = 1;
+        spinTo(homeRef.current, 500);
+        return;
       } else used = false;
       if (used) {
         e.preventDefault();
@@ -349,11 +386,19 @@ export function Globe({
     window.addEventListener("pointercancel", onCancel);
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("keydown", onKey);
+    const onVisibility = () => {
+      if (!document.hidden && !reduce) ensureLoop();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     let pendingRedraw = 0;
     let pendingRedraw2 = 0;
     let deferNext = false;
     const cancelPendingRedraw = () => {
       deferNext = false;
+      if (moveRaf) {
+        cancelAnimationFrame(moveRaf);
+        moveRaf = 0;
+      }
       if (pendingRedraw) {
         cancelAnimationFrame(pendingRedraw);
         pendingRedraw = 0;
@@ -427,7 +472,6 @@ export function Globe({
       }
       if (document.hidden) {
         s.lastFrame = 0;
-        frame = requestAnimationFrame(loop);
         return;
       }
       const dt = s.lastFrame ? Math.min(64, now - s.lastFrame) : 16;
@@ -480,6 +524,7 @@ export function Globe({
       window.removeEventListener("pointercancel", onCancel);
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("keydown", onKey);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [reduce]);
 
@@ -508,36 +553,29 @@ export function Globe({
       cancelled = true;
     };
   }, [theme]);
-  useEffect(() => {
-    if (!focusKey || !selectedId) return;
-    const t = trips.find((x) => x.id === selectedId);
-    if (!t?.atlasLocation) return;
-    const s = state.current;
-    s.intro = false;
-    s.vel = [0, 0];
-    s.lastAct = performance.now();
-    wakeRef.current();
-    const target = rotationForPoint(t.atlasLocation.latitude, t.atlasLocation.longitude);
-    if (reduce) {
-      s.rot = target;
-      drawRef.current();
-      return;
-    }
-    const from = [...s.rot] as [number, number];
-    const dLon = ((target[0] - from[0] + 540) % 360) - 180;
-    const t0 = performance.now();
-    cancelAnimationFrame(s.anim);
-    const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / 700);
-      const e = 1 - Math.pow(1 - k, 3);
-      s.rot = [from[0] + dLon * e, from[1] + (target[1] - from[1]) * e];
-      drawRef.current();
-      if (k < 1) s.anim = requestAnimationFrame(step);
-    };
-    s.anim = requestAnimationFrame(step);
-  }, [focusKey, selectedId, trips, reduce]);
-
   const selected = trips.find((t) => t.id === selectedId && t.atlasLocation);
+  const selectedLat = selected?.atlasLocation?.latitude ?? null;
+  const selectedLon = selected?.atlasLocation?.longitude ?? null;
+  useEffect(() => {
+    if (!focusKey || !selectedId || selectedLat === null || selectedLon === null) return;
+    spinToRef.current(rotationForPoint(selectedLat, selectedLon), 700);
+  }, [focusKey, selectedId, selectedLat, selectedLon, reduce]);
+
+  useEffect(() => {
+    const c = callout.current;
+    if (!c) return;
+    const measure = () => {
+      const r = c.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        calloutSizeRef.current = { w: r.width, h: r.height };
+        drawRef.current();
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(c);
+    return () => ro.disconnect();
+  }, [selected?.id]);
 
   const zoomBy = (f: number) => {
     const s = state.current;
@@ -576,9 +614,10 @@ export function Globe({
             onZoomIn={() => zoomBy(1.25)}
             onZoomOut={() => zoomBy(0.8)}
             onReset={() => {
-              state.current.rot = [...homeRef.current];
-              state.current.vel = [0, 0];
-              zoomBy(1 / state.current.target);
+              const s = state.current;
+              s.target = 1;
+              if (reduce) s.zoom = 1;
+              spinToRef.current(homeRef.current, 500);
             }}
           />
           {selected ? (

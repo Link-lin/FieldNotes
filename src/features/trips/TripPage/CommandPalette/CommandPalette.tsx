@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { PlanItemDTO, TripDayNoteDTO, TripDetailDTO, TripIdeaDTO } from "@/shared/dto";
 import { cx } from "@/lib/cx";
+import { prefersReducedMotion } from "@/lib/dom";
 import { fmtShort, TYPE_LABEL } from "@/lib/format";
 import { useOnline } from "@/lib/map-support";
 import { useDialog } from "@/lib/use-dialog";
@@ -67,14 +68,23 @@ export function CommandPalette({
   const offline = !useOnline();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [mounted, setMounted] = useState(open);
   const [prevOpen, setPrevOpen] = useState(open);
   if (open !== prevOpen) {
     setPrevOpen(open);
     if (open) {
+      setMounted(true);
       setQuery("");
       setActiveIndex(0);
+    } else if (prefersReducedMotion()) {
+      setMounted(false);
     }
   }
+  useEffect(() => {
+    if (open || !mounted) return;
+    const timer = setTimeout(() => setMounted(false), prefersReducedMotion() ? 0 : 200);
+    return () => clearTimeout(timer);
+  }, [open, mounted]);
   const boxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -87,6 +97,7 @@ export function CommandPalette({
   });
 
   const entries = useMemo<PaletteEntry[]>(() => {
+    if (!mounted) return [];
     const viewEntry = (v: TripView, title: string, subtitle: string, keywords: string): PaletteEntry => ({
       id: `view-${v}`,
       group: "Views",
@@ -207,6 +218,7 @@ export function CommandPalette({
     days,
     ideas,
     items,
+    mounted,
     offline,
     onAddEvent,
     onCopyRecommendations,
@@ -219,20 +231,21 @@ export function CommandPalette({
   ]);
 
   const filtered = useMemo(() => {
+    if (!mounted) return [];
     const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (terms.length === 0) return entries;
     return entries.filter((entry) => {
       const hay = `${entry.title} ${entry.subtitle ?? ""} ${entry.badge ?? ""} ${entry.keywords}`.toLowerCase();
       return terms.every((t) => hay.includes(t));
     });
-  }, [entries, query]);
+  }, [entries, mounted, query]);
 
   const safeIndex = filtered.length === 0 ? -1 : Math.min(activeIndex, filtered.length - 1);
   useEffect(() => {
     if (safeIndex >= 0) optionRefs.current[safeIndex]?.scrollIntoView({ block: "nearest" });
   }, [safeIndex]);
 
-  if (!open || typeof document === "undefined") return null;
+  if (!mounted || typeof document === "undefined") return null;
 
   const choose = (entry: PaletteEntry) => {
     onClose();
@@ -266,7 +279,12 @@ export function CommandPalette({
       className={styles.backdrop}
       data-modal
       data-command-palette
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      data-state={open ? "open" : "closing"}
+      inert={!open || undefined}
+      onClick={(e) => open && e.target === e.currentTarget && onClose()}
+      onAnimationEnd={(e) => {
+        if (!open && e.target === e.currentTarget) setMounted(false);
+      }}
     >
       <div
         ref={boxRef}

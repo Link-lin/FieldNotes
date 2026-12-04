@@ -5,10 +5,10 @@
   z-index: var(--z-modal);
   background: color-mix(in srgb, var(--surface) 62%, transparent);
   backdrop-filter: blur(1.5px) saturate(0.85);
-  animation: var(--kf-fade-in) 0.3s var(--ease-out) both;
+  animation: var(--kf-fade-in) var(--dur-base) var(--ease-out) both;
 }
 .backdrop[data-state="closing"] {
-  animation: var(--kf-fade-out) 0.24s ease-in both;
+  animation: var(--kf-fade-out) var(--dur-fast) var(--ease-out) both;
   pointer-events: none;
 }
 /* The panel slides in from the right edge and back out on close. */
@@ -25,12 +25,12 @@
   box-shadow: var(--shadow-panel);
   overflow-y: auto;
   overscroll-behavior: contain;
-  animation: var(--kf-panel-in) 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: var(--kf-panel-in) var(--dur-slow) var(--ease-out) both;
   will-change: transform;
 }
 .panel[data-size="wide"] { width: min(820px, 100%); }
 .backdrop[data-state="closing"] .panel {
-  animation: var(--kf-panel-out) 0.26s cubic-bezier(0.5, 0, 0.75, 0) both;
+  animation: var(--kf-panel-out) var(--dur-base) var(--ease-out) both;
 }
 .page {
   min-height: 100%;
@@ -61,7 +61,7 @@
   border-radius: var(--radius-2xl);
   background: var(--surface-raised);
   box-shadow: var(--shadow);
-  animation: var(--kf-rise) var(--dur-base) var(--ease-out) both;
+  animation: var(--kf-dock-in) var(--dur-base) var(--ease-out) both;
   will-change: auto;
 }
 .panel[data-presentation="dock"] .body { padding: var(--space-5) var(--space-4) var(--space-7); }
@@ -107,7 +107,10 @@
   color: var(--ink-2);
   display: grid;
   place-items: center;
-  transition: border-color 0.2s, color 0.2s, transform 0.2s;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 .close:hover {
   border-color: var(--ink);
@@ -153,7 +156,7 @@
   width: min(720px, 100%);
   margin: 0 auto;
   padding: var(--space-6) var(--space-5) var(--space-8);
-  animation: var(--kf-rise) 0.34s 0.06s var(--ease-out) both;
+  animation: var(--kf-settle) var(--dur-base) var(--ease-out) both;
 }
 .footer {
   position: sticky;

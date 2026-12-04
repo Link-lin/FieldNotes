@@ -9,6 +9,7 @@
   width: 100%;
   aspect-ratio: 400 / 340;
 }
+.stage[hidden] { display: none; }
 .mapCanvas, .overlay, .routeOverlay {
   position: absolute;
   inset: 0;

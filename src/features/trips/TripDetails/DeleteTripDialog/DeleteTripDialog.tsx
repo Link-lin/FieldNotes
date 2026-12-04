@@ -41,24 +41,28 @@ export function DeleteTripDialog({ trip, onCancel }: { trip: TripDetailDTO["trip
         </>
       }
     >
-      <Field label="Type the trip name to confirm" htmlFor="del-trip-name">
-        <input
-          id="del-trip-name"
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
-          autoComplete="off"
-          placeholder={trip.title}
-        />
-      </Field>
-      {error ? <FormError>{error}</FormError> : null}
-      <ModalActions>
-        <Button variant="quiet" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button variant="dangerFill" disabled={typed !== trip.title || busy} onClick={doDelete}>
-          Delete permanently
-        </Button>
-      </ModalActions>
+      {(close) => (
+        <>
+          <Field label="Type the trip name to confirm" htmlFor="del-trip-name">
+            <input
+              id="del-trip-name"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              autoComplete="off"
+              placeholder={trip.title}
+            />
+          </Field>
+          {error ? <FormError>{error}</FormError> : null}
+          <ModalActions>
+            <Button variant="quiet" onClick={close}>
+              Cancel
+            </Button>
+            <Button variant="dangerFill" disabled={typed !== trip.title || busy} onClick={doDelete}>
+              Delete permanently
+            </Button>
+          </ModalActions>
+        </>
+      )}
     </Modal>
   );
 }
