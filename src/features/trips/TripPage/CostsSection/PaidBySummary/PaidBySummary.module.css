@@ -1,81 +1,12 @@
-.card {
-  display: grid;
-  gap: var(--space-3);
-  margin-top: var(--space-4);
-}
-
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.title {
-  margin: 0;
-  font-size: var(--text-base);
-  font-weight: 700;
-  color: var(--ink);
-}
-
-.sub {
-  color: var(--ink-3);
-  font-size: var(--text-2xs);
-}
-
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-2);
-}
-
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  border: var(--stroke) solid var(--rule);
-  background: var(--surface-inset);
-}
-
-.name {
-  font-size: var(--text-md);
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.name[data-unassigned="true"] {
-  color: var(--ink-2);
-  font-weight: 500;
-}
-
-.amounts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.exact {
-  font-size: var(--text-md);
-  font-weight: 700;
-  color: var(--positive-ink);
-}
-
-.converted {
-  font-size: var(--text-xs);
-  color: var(--ink-2);
-}
-
-.missing {
-  font-size: var(--text-xs);
-  color: var(--ink-3);
-}
+.card { display: grid; gap: var(--space-3); margin-top: var(--space-4); }
+.head, .row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.row { gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); border: var(--stroke) solid var(--rule); background: var(--surface-inset); }
+.title { margin: 0; font-size: var(--text-base); font-weight: 700; color: var(--ink); }
+.sub, .missing { color: var(--ink-3); font-size: var(--text-2xs); }
+.missing, .converted { font-size: var(--text-xs); }
+.converted { color: var(--ink-2); }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.name { font-size: var(--text-md); font-weight: 600; color: var(--ink); }
+.name[data-unassigned="true"] { color: var(--ink-2); font-weight: 500; }
+.amounts { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: var(--space-2); font-variant-numeric: tabular-nums; }
+.exact { font-size: var(--text-md); font-weight: 700; color: var(--positive-ink); }

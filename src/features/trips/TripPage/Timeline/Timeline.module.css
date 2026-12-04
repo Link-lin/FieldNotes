@@ -1,142 +1,22 @@
-.timeline {
-  list-style: none;
-  margin: 0 0 0 var(--timeline-ml);
-  padding: 0 0 0 var(--timeline-pl);
-  border-left: var(--timeline-line);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--timeline-gap);
-}
-
-.proposedRow {
-  position: relative;
-  padding-block: max(var(--timeline-row-py), var(--space-2));
-}
-
-.proposedRow:first-child {
-  padding-top: max(var(--timeline-row-py-first), var(--space-1));
-}
-
-/* Dashed accent marker on the timeline rail for proposed additions. */
+.timeline { list-style: none; margin: 0 0 0 var(--timeline-ml); padding: 0 0 0 var(--timeline-pl); border-left: var(--timeline-line); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--timeline-gap); }
+.proposedRow { position: relative; padding-block: max(var(--timeline-row-py), var(--space-2)); }
+.proposedRow:first-child { padding-top: max(var(--timeline-row-py-first), var(--space-1)); }
 .proposedRow::before {
-  content: "";
-  position: absolute;
-  left: calc(-1 * var(--timeline-pl) - 6px);
-  top: calc(max(var(--timeline-row-py), var(--space-2)) + 14px);
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  border: 2px dashed var(--accent-ink);
+  content: ""; position: absolute; left: calc(-1 * var(--timeline-pl) - 6px); top: calc(max(var(--timeline-row-py), var(--space-2)) + 14px);
+  width: 11px; height: 11px; border-radius: 50%; background: var(--accent-soft); border: 2px dashed var(--accent-ink);
 }
-
-.proposedRow:first-child::before {
-  top: calc(max(var(--timeline-row-py-first), var(--space-1)) + 14px);
-}
-
-.entryGroup {
-  display: contents;
-}
-
-.freeWindowRow {
-  position: relative;
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-2) 0;
-  border-top: var(--timeline-row-divider);
-}
-
-.freeWindowBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
-  border: var(--hairline-dashed);
-  border-radius: var(--radius-md);
-  background: var(--surface-inset);
-}
-
-.freeWindowLabel {
-  color: var(--ink-3);
-  font-size: max(var(--text-2xs), var(--label-min));
-}
-
-.pickIdeasBtn {
-  min-height: 28px;
-  padding: 2px var(--space-2);
-  font-size: var(--text-xs);
-}
-
-.ideaPopover {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: var(--stroke) solid var(--card-outline);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-sm);
-}
-
-.popoverError {
-  margin: 0;
-  color: var(--danger-ink);
-  font-size: var(--text-xs);
-  font-weight: 600;
-}
-
-.ideaList {
-  list-style: none;
-  margin: 0;
-  padding: var(--space-1) var(--space-1) var(--space-1) 0;
-  display: grid;
-  gap: var(--space-2);
-  max-height: 220px;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-}
-
-.ideaOption {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding-bottom: var(--space-2);
-  border-bottom: var(--hairline);
-}
-
-.ideaOption:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-
-.ideaMeta {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  flex: 1 1 180px;
-}
-
-.ideaTitle {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-.ideaSub {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--ink-3);
-  font-size: var(--text-xs);
-}
-
-.placeHereBtn {
-  min-height: 30px;
-  padding: 4px var(--space-3);
-  font-size: var(--text-xs);
-}
+.proposedRow:first-child::before { top: calc(max(var(--timeline-row-py-first), var(--space-1)) + 14px); }
+.entryGroup { display: contents; }
+.freeWindowRow { position: relative; display: grid; gap: var(--space-2); padding: var(--space-2) 0; border-top: var(--timeline-row-divider); }
+.freeWindowBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-3); border: var(--hairline-dashed); border-radius: var(--radius-md); background: var(--surface-inset); }
+.freeWindowLabel { color: var(--ink-3); font-size: max(var(--text-2xs), var(--label-min)); }
+.pickIdeasBtn { min-height: 28px; padding: 2px var(--space-2); font-size: var(--text-xs); }
+.ideaPopover { display: grid; gap: var(--space-2); padding: var(--space-3); border: var(--stroke) solid var(--card-outline); border-radius: var(--radius-md); background: var(--surface-raised); box-shadow: var(--shadow-sm); }
+.popoverError { margin: 0; color: var(--danger-ink); font-size: var(--text-xs); font-weight: 600; }
+.ideaList { list-style: none; margin: 0; padding: var(--space-1) var(--space-1) var(--space-1) 0; display: grid; gap: var(--space-2); max-height: 220px; overflow-y: auto; scrollbar-gutter: stable; }
+.ideaOption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding-bottom: var(--space-2); border-bottom: var(--hairline); }
+.ideaOption:last-child { padding-bottom: 0; border-bottom: 0; }
+.ideaMeta { display: grid; gap: 2px; min-width: 0; flex: 1 1 180px; }
+.ideaTitle { font-size: var(--text-sm); font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.ideaSub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--ink-3); font-size: var(--text-xs); }
+.placeHereBtn { min-height: 30px; padding: 4px var(--space-3); font-size: var(--text-xs); }

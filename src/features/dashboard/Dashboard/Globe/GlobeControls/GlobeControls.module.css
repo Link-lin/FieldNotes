@@ -1,149 +1,39 @@
-/* Globe overlays: drag hint top-right, zoom & reset bottom-left, legend bottom-right (DASH-7). */
-.hint {
-  position: absolute;
-  right: var(--space-6);
-  top: var(--space-5);
-  text-align: right;
-  color: var(--ink-3);
-  pointer-events: none;
-  transition: opacity 0.6s;
-}
+/* Globe overlays: drag hint, zoom & reset, legend. */
+.hint { position: absolute; right: var(--space-6); top: var(--space-5); text-align: right; color: var(--ink-3); pointer-events: none; transition: opacity 0.6s; }
 .hint[data-gone="true"] { opacity: 0; }
-
-.zoom {
-  position: absolute;
-  left: var(--gutter);
-  bottom: var(--globe-bottom, 24px);
-  display: flex;
-  gap: var(--space-2);
-}
-
+.zoom { position: absolute; left: var(--gutter); bottom: var(--globe-bottom, 24px); display: flex; gap: var(--space-2); }
 .zoom button {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: var(--stroke) solid var(--ink);
-  background: var(--surface-raised);
-  color: var(--ink);
-  box-shadow: var(--button-shadow);
-  display: grid;
-  place-items: center;
-  transition:
-    transform var(--button-press-dur) var(--ease-spring),
-    box-shadow var(--button-press-dur) var(--ease-spring),
-    background-color var(--dur-fast) var(--ease-out);
+  width: 44px; height: 44px; border-radius: 50%; border: var(--stroke) solid var(--ink);
+  background: var(--surface-raised); color: var(--ink); box-shadow: var(--button-shadow); display: grid; place-items: center;
+  transition: transform var(--button-press-dur) var(--ease-spring), box-shadow var(--button-press-dur) var(--ease-spring), background-color var(--dur-fast) var(--ease-out);
 }
-
 .zoom button:hover { background: var(--surface-inset); }
 .zoom button:active { transform: var(--button-press); box-shadow: var(--button-shadow-active); }
 .zoom svg { width: 16px; height: 16px; }
 
-.legend {
-  position: absolute;
-  right: var(--space-6);
-  bottom: var(--globe-bottom, 28px);
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  color: var(--ink-2);
-}
-
+.legend { position: absolute; right: var(--space-6); bottom: var(--globe-bottom, 28px); display: flex; flex-wrap: wrap; gap: var(--space-4); color: var(--ink-2); }
 .legend span { display: inline-flex; align-items: center; gap: var(--space-2); }
 .mk { width: 12px; height: 12px; display: inline-block; flex: none; }
-.upcoming {
-  background: var(--globe-marker-upcoming);
-  border-radius: 50%;
-  border: 1.5px solid var(--globe-marker-outline);
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--globe-marker-upcoming);
-}
-.ongoing {
-  background: var(--globe-marker-ongoing);
-  transform: rotate(45deg) scale(0.8);
-  border: 1.5px solid var(--globe-marker-outline);
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--globe-marker-ongoing);
-}
+.upcoming, .ongoing { border: 1.5px solid var(--globe-marker-outline); }
+.upcoming { background: var(--globe-marker-upcoming); border-radius: 50%; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--globe-marker-upcoming); }
+.ongoing { background: var(--globe-marker-ongoing); transform: rotate(45deg) scale(0.8); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--globe-marker-ongoing); }
 .past { border: 2px solid var(--globe-marker-past); border-radius: 50%; background: var(--globe-marker-past-fill); }
 
-/* Instrument & Archipelago: crisp ink-outlined legend chips without Paper's double halo ring. */
-:global([data-theme="instrument"]) .upcoming,
-:global([data-theme="instrument"]) .ongoing,
-:global([data-theme="archipelago"]) .upcoming,
-:global([data-theme="archipelago"]) .ongoing {
-  box-shadow: none;
-}
-
-/* Instrument: borderless white round physical keys. */
-:global([data-theme="instrument"]) .zoom button {
-  border-color: transparent;
-}
-
-/* Archipelago: cream legend pill over sea, with cream bases carrying mini coral/yellow flags matching the globe markers. */
-:global([data-theme="archipelago"]) .legend {
-  padding: 6px var(--space-3);
-  border: var(--stroke) solid var(--ink);
-  border-radius: var(--radius-lg);
-  background: var(--surface-raised);
-  color: var(--ink);
-}
-
-:global([data-theme="archipelago"]) .upcoming,
-:global([data-theme="archipelago"]) .ongoing {
-  position: relative;
-  width: 15px;
-  height: 16px;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  transform: none;
-}
-
-:global([data-theme="archipelago"]) .upcoming::before,
-:global([data-theme="archipelago"]) .ongoing::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 9px;
-  height: 9px;
-  background: var(--surface-raised);
-  border: 1.5px solid var(--ink);
-  border-radius: 50%;
-}
-
-:global([data-theme="archipelago"]) .ongoing::before {
-  bottom: 1px;
-  border-radius: 0;
-  transform: rotate(45deg) scale(0.82);
-}
-
-:global([data-theme="archipelago"]) .upcoming::after,
-:global([data-theme="archipelago"]) .ongoing::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 0;
-  width: 10px;
-  height: 7px;
-  border: 1.5px solid var(--ink);
-  background: var(--globe-marker-upcoming);
-  box-shadow: -1.5px 4px 0 -1.5px var(--ink);
-}
-
-:global([data-theme="archipelago"]) .ongoing::after {
-  background: var(--globe-marker-ongoing);
-}
+:global([data-theme="instrument"]) .zoom button { border-color: transparent; }
+:global([data-theme="instrument"]) :is(.upcoming, .ongoing), :global([data-theme="archipelago"]) :is(.upcoming, .ongoing) { box-shadow: none; }
+:global([data-theme="archipelago"]) .legend { padding: 6px var(--space-3); border: var(--stroke) solid var(--ink); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--ink); }
+:global([data-theme="archipelago"]) :is(.upcoming, .ongoing) { position: relative; width: 15px; height: 16px; border: 0; border-radius: 0; background: none; transform: none; }
+:global([data-theme="archipelago"]) :is(.upcoming, .ongoing)::before { content: ""; position: absolute; left: 0; bottom: 0; width: 9px; height: 9px; background: var(--surface-raised); border: 1.5px solid var(--ink); border-radius: 50%; }
+:global([data-theme="archipelago"]) .ongoing::before { bottom: 1px; border-radius: 0; transform: rotate(45deg) scale(0.82); }
+:global([data-theme="archipelago"]) :is(.upcoming, .ongoing)::after { content: ""; position: absolute; left: 4px; top: 0; width: 10px; height: 7px; border: 1.5px solid var(--ink); background: var(--globe-marker-upcoming); box-shadow: -1.5px 4px 0 -1.5px var(--ink); }
+:global([data-theme="archipelago"]) .ongoing::after { background: var(--globe-marker-ongoing); }
 
 @media (max-width: 1060px) {
   .hint { display: none; }
   .zoom { left: var(--gutter); bottom: var(--space-3); }
   .legend { right: var(--gutter); bottom: var(--space-3); gap: var(--space-3); }
 }
-
 @media (max-width: 520px) {
   .zoom { flex-direction: column; }
-  .legend {
-    padding: 5px var(--space-3);
-    border-radius: var(--radius-lg);
-    background: var(--surface-raised);
-  }
+  .legend { padding: 5px var(--space-3); border-radius: var(--radius-lg); background: var(--surface-raised); }
 }

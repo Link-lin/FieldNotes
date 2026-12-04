@@ -6,6 +6,7 @@ import { Marker, type Map as MapLibreMap, type MapMouseEvent } from "maplibre-gl
 import { prefersReducedMotion } from "@/lib/dom";
 import { useVectorMapStatus } from "@/lib/map-support";
 import { mountMapLibreMap, useLatestRef } from "@/lib/use-maplibre";
+import { MapControls } from "@/features/trips/TripPage/MapPanel/MapChrome";
 import styles from "./PinPickerMap.module.css";
 
 type Props = {
@@ -191,16 +192,13 @@ export function PinPickerMap({
     <div className={styles.wrap} data-pin-picker-map>
       <div className={styles.stage} role="group" aria-label={ariaLabel}>
         <div ref={containerRef} className={styles.canvas} />
-        <div className={styles.controls}>
-          <span className={styles.zoom}>
-            <button type="button" aria-label="Zoom in on pin picker" onClick={(e) => onZoom(e, true)}>
-              +
-            </button>
-            <button type="button" aria-label="Zoom out on pin picker" onClick={(e) => onZoom(e, false)}>
-              −
-            </button>
-          </span>
-        </div>
+        <MapControls
+          compact
+          zoomInLabel="Zoom in on pin picker"
+          zoomOutLabel="Zoom out on pin picker"
+          onZoomIn={(e) => onZoom(e, true)}
+          onZoomOut={(e) => onZoom(e, false)}
+        />
       </div>
       <p className="note">
         {hint ?? (

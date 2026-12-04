@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type ReactNode, type RefObject } from "react";
+import { useEffect, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { haversineKm } from "@/shared/map-links";
 import { BedIcon } from "@/components/ui/Icon/icons";
 import { cx } from "@/lib/cx";
@@ -9,6 +9,7 @@ import type { Stop } from "@/features/trips/trip-days";
 import { compass, edgePointers } from "./DayMap/framing";
 import { km } from "./StopList/StopList";
 import { clampEdgePointerPosition, type ClusteredPin } from "./VectorDayMap/pin-layout";
+import styles from "./MapChrome.module.css";
 
 const NICE_SCALE = [10, 20, 50, 100, 200, 500, 1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6, 2e6, 5e6];
 const short = (s: string, n = 16) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -80,7 +81,7 @@ export function useDismissOpenCluster(
 
 export function MapEmptyState({ className }: { className?: string }) {
   return (
-    <div className={className}>
+    <div className={cx(styles.empty, className)}>
       <b>No places on this map yet</b>
       <span>
         Events appear here once they have a pin: from a map link, a place found by name, or a flight&apos;s arrival
@@ -89,8 +90,6 @@ export function MapEmptyState({ className }: { className?: string }) {
     </div>
   );
 }
-
-type ChromeStyles = Readonly<Record<string, string>>;
 
 export function pinMeta(d: ClusteredPin) {
   const lead = d.together[0]!;
@@ -122,7 +121,6 @@ export function ClusterPopover({
   ariaNote = "at nearly the same place",
   headerAction,
   listRef,
-  styles,
   onCloseList,
   onClearOpen,
   onPin,
@@ -134,7 +132,6 @@ export function ClusterPopover({
   ariaNote?: string;
   headerAction?: ReactNode;
   listRef: RefObject<HTMLDivElement | null>;
-  styles: ChromeStyles;
   onCloseList: (refocus: boolean) => void;
   onClearOpen: () => void;
   onPin: (id: string) => void;
@@ -196,11 +193,9 @@ export function ClusterPopover({
 
 export function AwayPointers({
   pointers,
-  styles,
   onPin,
 }: {
   pointers: readonly MapEdgePointer[];
-  styles: ChromeStyles;
   onPin: (id: string) => void;
 }) {
   return (
@@ -239,54 +234,62 @@ export function AwayPointers({
 }
 
 export function MapControls({
-  styles,
-  disableZoomIn,
-  disableZoomOut,
+  compact = false,
+  disableZoomIn = false,
+  disableZoomOut = false,
+  zoomInLabel = "Zoom in on the map",
+  zoomOutLabel = "Zoom out on the map",
   onZoomIn,
   onZoomOut,
   scaleMeters,
   mpx,
-  showReset,
+  showReset = false,
   onReset,
 }: {
-  styles: ChromeStyles;
-  disableZoomIn: boolean;
-  disableZoomOut: boolean;
-  onZoomIn: () => void;
-  onZoomOut: () => void;
-  scaleMeters: number;
-  mpx: number;
-  showReset: boolean;
-  onReset: () => void;
+  compact?: boolean;
+  disableZoomIn?: boolean;
+  disableZoomOut?: boolean;
+  zoomInLabel?: string;
+  zoomOutLabel?: string;
+  onZoomIn: (e: MouseEvent) => void;
+  onZoomOut: (e: MouseEvent) => void;
+  scaleMeters?: number;
+  mpx?: number;
+  showReset?: boolean;
+  onReset?: () => void;
 }) {
   return (
-    <div className={styles.controls}>
+    <div className={cx(styles.controls, compact && styles.controlsCompact)}>
       <span className={styles.zoom}>
-        <button type="button" aria-label="Zoom in on the map" disabled={disableZoomIn} onClick={onZoomIn}>
+        <button type="button" aria-label={zoomInLabel} disabled={disableZoomIn} onClick={onZoomIn}>
           +
         </button>
-        <button type="button" aria-label="Zoom out on the map" disabled={disableZoomOut} onClick={onZoomOut}>
+        <button type="button" aria-label={zoomOutLabel} disabled={disableZoomOut} onClick={onZoomOut}>
           −
         </button>
       </span>
-      <span className={styles.scale}>
-        <i style={{ width: Math.max(8, scaleMeters / mpx) }} />
-        <span className="mono">{scaleMeters >= 1000 ? `${scaleMeters / 1000} km` : `${scaleMeters} m`}</span>
-      </span>
-      <svg className={styles.north} viewBox="0 0 22 40" aria-hidden="true">
-        <path
-          d="M11 30V6M5 13l6-8 6 8"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <text x="11" y="40" textAnchor="middle" fontFamily="var(--font-data)" fontSize="10" fill="currentColor">
-          N
-        </text>
-      </svg>
-      {showReset ? (
+      {scaleMeters != null && mpx != null ? (
+        <>
+          <span className={styles.scale}>
+            <i style={{ width: Math.max(8, scaleMeters / mpx) }} />
+            <span className="mono">{scaleMeters >= 1000 ? `${scaleMeters / 1000} km` : `${scaleMeters} m`}</span>
+          </span>
+          <svg className={styles.north} viewBox="0 0 22 40" aria-hidden="true">
+            <path
+              d="M11 30V6M5 13l6-8 6 8"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <text x="11" y="40" textAnchor="middle" fontFamily="var(--font-data)" fontSize="10" fill="currentColor">
+              N
+            </text>
+          </svg>
+        </>
+      ) : null}
+      {showReset && onReset ? (
         <button className={cx("mono", styles.reset)} type="button" onClick={onReset}>
           Reset view
         </button>

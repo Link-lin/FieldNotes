@@ -395,7 +395,7 @@ export function VectorDayMap({
 
   useDismissOpenCluster(openLead, listRef, setOpenLead);
 
-  if (!stops.length) return <MapEmptyState className={styles.empty} />;
+  if (!stops.length) return <MapEmptyState />;
 
   const [mapW, mapH] = [viewport.w || 400, viewport.h || 340];
   const projected =
@@ -583,18 +583,16 @@ export function VectorDayMap({
                 ) : undefined
               }
               listRef={listRef}
-              styles={styles}
               onCloseList={closeList}
               onClearOpen={() => setOpenLead(null)}
               onPin={onPin}
             />
           ) : null}
 
-          {viewport.w > 0 ? <AwayPointers pointers={pointers} styles={styles} onPin={onPin} /> : null}
+          {viewport.w > 0 ? <AwayPointers pointers={pointers} onPin={onPin} /> : null}
         </div>
 
         <MapControls
-          styles={styles}
           disableZoomIn={viewport.zoom >= MAX_ZOOM - 0.05}
           disableZoomOut={viewport.zoom <= MIN_ZOOM + 0.05}
           onZoomIn={() => {

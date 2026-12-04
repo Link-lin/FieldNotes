@@ -34,31 +34,34 @@ type Props = {
   initialTripId?: string | null;
 };
 
+const GLOBE_COLOR_VARS: Record<keyof GlobeColors, string> = {
+  oceanA: "--globe-ocean-a",
+  oceanB: "--globe-ocean-b",
+  land: "--globe-land",
+  landStyle: "--globe-land-style",
+  landAccent: "--globe-land-accent",
+  landLine: "--globe-line",
+  grid: "--globe-grid",
+  markerStyle: "--globe-marker-style",
+  markerUpcoming: "--globe-marker-upcoming",
+  markerOngoing: "--globe-marker-ongoing",
+  markerPast: "--globe-marker-past",
+  markerPastFill: "--globe-marker-past-fill",
+  markerOutline: "--globe-marker-outline",
+  ink: "--ink",
+  ink3: "--ink-3",
+  surface: "--surface",
+  surfaceRaised: "--surface-raised",
+  accent: "--accent",
+  fontBody: "--font-body",
+  fontData: "--font-data",
+};
+
 function readGlobeColors(): GlobeColors {
   const cs = getComputedStyle(document.documentElement);
-  const v = (name: string) => cs.getPropertyValue(name).trim();
-  return {
-    oceanA: v("--globe-ocean-a"),
-    oceanB: v("--globe-ocean-b"),
-    land: v("--globe-land"),
-    landStyle: v("--globe-land-style"),
-    landAccent: v("--globe-land-accent"),
-    landLine: v("--globe-line"),
-    grid: v("--globe-grid"),
-    markerStyle: v("--globe-marker-style"),
-    markerUpcoming: v("--globe-marker-upcoming"),
-    markerOngoing: v("--globe-marker-ongoing"),
-    markerPast: v("--globe-marker-past"),
-    markerPastFill: v("--globe-marker-past-fill"),
-    markerOutline: v("--globe-marker-outline"),
-    ink: v("--ink"),
-    ink3: v("--ink-3"),
-    surface: v("--surface"),
-    surfaceRaised: v("--surface-raised"),
-    accent: v("--accent"),
-    fontBody: v("--font-body"),
-    fontData: v("--font-data"),
-  };
+  return Object.fromEntries(
+    Object.entries(GLOBE_COLOR_VARS).map(([k, cssVar]) => [k, cs.getPropertyValue(cssVar).trim()]),
+  ) as GlobeColors;
 }
 
 /**
@@ -216,13 +219,24 @@ export function Globe({
       return Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
     };
 
+    const startDrag = (pointerId: number, x: number, y: number, moved = false) => ({
+      pointerId,
+      x,
+      y,
+      rot: [...s.rot] as [number, number],
+      moved,
+      lx: x,
+      ly: y,
+      lt: performance.now(),
+      v: [0, 0] as [number, number],
+    });
+
     const onDown = (e: PointerEvent) => {
       touch();
       try {
         el.setPointerCapture(e.pointerId);
       } catch {
-        // Synthetic pointerdown forwarded during a theme crossfade has no native pointer capture;
-        // window pointermove/pointerup listeners still track the drag cleanly.
+        // Synthetic pointerdown during theme crossfade has no native pointer capture.
       }
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       s.vel = [0, 0];
@@ -234,28 +248,15 @@ export function Globe({
         return;
       }
       pinch = null;
-      drag = {
-        pointerId: e.pointerId,
-        x: e.clientX,
-        y: e.clientY,
-        rot: [...s.rot] as [number, number],
-        moved: false,
-        lx: e.clientX,
-        ly: e.clientY,
-        lt: performance.now(),
-        v: [0, 0],
-      };
+      drag = startDrag(e.pointerId, e.clientX, e.clientY);
     };
     const onMove = (e: PointerEvent) => {
-      if (activePointers.has(e.pointerId)) {
-        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      }
+      if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pinch && activePointers.size >= 2) {
         s.lastAct = performance.now();
         const dist = pointerDistance();
         if (dist > 0) {
-          const next = clampZoom(pinch.zoom0 * (dist / pinch.dist0));
-          s.zoom = s.target = next;
+          s.zoom = s.target = clampZoom(pinch.zoom0 * (dist / pinch.dist0));
           s.vel = [0, 0];
           draw();
         }
@@ -263,15 +264,16 @@ export function Globe({
       }
       if (!drag || drag.pointerId !== e.pointerId) return;
       s.lastAct = performance.now();
-      const dx = e.clientX - drag.x;
-      const dy = e.clientY - drag.y;
+      const [dx, dy] = [e.clientX - drag.x, e.clientY - drag.y];
       if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
       const k = 60 / (Math.min(s.sw, s.sh) * 0.43 * s.zoom);
       s.rot = [drag.rot[0] + dx * k, clampLat(drag.rot[1] - dy * k)];
       const t = performance.now();
       const step = Math.max(1, t - drag.lt);
-      const inst: [number, number] = [((e.clientX - drag.lx) * k) / step, (-(e.clientY - drag.ly) * k) / step];
-      drag.v = [drag.v[0] * 0.5 + inst[0] * 0.5, drag.v[1] * 0.5 + inst[1] * 0.5];
+      drag.v = [
+        drag.v[0] * 0.5 + (((e.clientX - drag.lx) * k) / step) * 0.5,
+        drag.v[1] * 0.5 + ((-(e.clientY - drag.ly) * k) / step) * 0.5,
+      ];
       [drag.lx, drag.ly, drag.lt] = [e.clientX, e.clientY, t];
       draw();
     };
@@ -280,21 +282,8 @@ export function Globe({
       if (pinch) {
         if (activePointers.size < 2) {
           pinch = null;
-          // If one finger remains on the globe, resume dragging smoothly without firing a click.
           const rem = activePointers.entries().next().value as [number, { x: number; y: number }] | undefined;
-          if (rem) {
-            drag = {
-              pointerId: rem[0],
-              x: rem[1].x,
-              y: rem[1].y,
-              rot: [...s.rot] as [number, number],
-              moved: true,
-              lx: rem[1].x,
-              ly: rem[1].y,
-              lt: performance.now(),
-              v: [0, 0],
-            };
-          }
+          if (rem) drag = startDrag(rem[0], rem[1].x, rem[1].y, true);
         }
         return;
       }

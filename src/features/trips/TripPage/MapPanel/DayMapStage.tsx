@@ -62,7 +62,7 @@ export function DayMapStage({
     onModeChange?.(useFallback ? "outline" : "vector");
   }, [useFallback, onModeChange]);
 
-  if (!stops.length) return <MapEmptyState className={mapPanelStyles.mapEmpty} />;
+  if (!stops.length) return <MapEmptyState />;
   if (useFallback) {
     return (
       <OfflineMapBoundary>

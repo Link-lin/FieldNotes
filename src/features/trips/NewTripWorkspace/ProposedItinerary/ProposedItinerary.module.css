@@ -1,147 +1,24 @@
-.wrap {
-  display: grid;
-  gap: var(--space-4);
-  padding-top: var(--space-4);
-  border-top: var(--hairline);
-}
+.wrap { display: grid; gap: var(--space-4); padding-top: var(--space-4); border-top: var(--hairline); }
+.summaryBar, .cardTop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.summaryBar { align-items: flex-start; gap: var(--space-3); }
+.summaryText { display: grid; gap: var(--space-1); }
+.sectionTitle { font-size: calc(22px * var(--display-scale)); line-height: 1.15; }
+.countNote, .timing { margin: 0; color: var(--ink-2); }
+.countNote { font-size: var(--text-md); }
+.days { display: grid; gap: var(--space-5); }
+.dayGroup, .list { display: grid; gap: var(--space-3); }
+.list { list-style: none; margin: 0; padding: 0; }
+.dayHead, .badges, .cardActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.badges { gap: var(--space-1); }
+.cardActions { margin-left: auto; }
+.actionBtn { background: var(--surface-raised); }
+.dayHeading { margin: 0; color: var(--ink-2); }
 
-.summaryBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.summaryText {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.sectionTitle {
-  font-size: calc(22px * var(--display-scale));
-  line-height: 1.15;
-}
-
-.countNote {
-  margin: 0;
-  font-size: var(--text-md);
-  color: var(--ink-2);
-}
-
-.days {
-  display: grid;
-  gap: var(--space-5);
-}
-
-.dayGroup {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.dayHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.dayHeading {
-  margin: 0;
-  color: var(--ink-2);
-}
-
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-3);
-}
-
-.card {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-lg);
-  border: max(1.5px, var(--stroke)) dashed var(--accent-ink);
-  background: color-mix(in srgb, var(--accent-soft) 36%, var(--surface-raised));
-  animation: var(--kf-settle) var(--dur-base) var(--ease-out) both;
-}
-
-.cardTop {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.badges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.cardActions {
-  margin-left: auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.actionBtn {
-  background: var(--surface-raised);
-}
-
-.cardBody {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.timing {
-  margin: 0;
-  color: var(--ink-2);
-}
-
-.itemTitle {
-  margin: 0;
-  font-size: var(--text-base);
-  font-weight: 600;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-.location {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-  overflow-wrap: anywhere;
-}
-
-.location svg {
-  width: 13px;
-  height: 13px;
-  flex: none;
-  color: var(--ink-3);
-}
-
-.priceRow {
-  padding-top: var(--space-1);
-}
-
-.notes {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-  line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
+.card { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); border: max(1.5px, var(--stroke)) dashed var(--accent-ink); background: color-mix(in srgb, var(--accent-soft) 36%, var(--surface-raised)); animation: var(--kf-settle) var(--dur-base) var(--ease-out) both; }
+.cardBody { display: grid; gap: var(--space-1); }
+.itemTitle { margin: 0; font-size: var(--text-base); font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.location, .notes { margin: 0; font-size: var(--text-sm); color: var(--ink-2); }
+.location { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.location svg { width: 13px; height: 13px; flex: none; color: var(--ink-3); }
+.priceRow { padding-top: var(--space-1); }
+.notes { line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

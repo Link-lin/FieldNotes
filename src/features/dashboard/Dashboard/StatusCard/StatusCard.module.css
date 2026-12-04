@@ -1,97 +1,22 @@
 .card {
-  display: grid;
-  gap: var(--space-1);
-  width: min(340px, calc(100% - 2 * var(--space-4)));
-  padding: var(--space-4) var(--space-5);
-  border: var(--stroke) solid var(--card-outline);
-  border-radius: var(--radius-xl);
-  background: var(--frost-surface);
-  -webkit-backdrop-filter: var(--frost-filter);
-  backdrop-filter: var(--frost-filter);
-  box-shadow: var(--status-shadow);
-  animation: var(--kf-settle) var(--dur-base) var(--ease-spring) both;
+  display: grid; gap: var(--space-1); width: min(340px, calc(100% - 2 * var(--space-4)));
+  padding: var(--space-4) var(--space-5); border: var(--stroke) solid var(--card-outline); border-radius: var(--radius-xl);
+  background: var(--frost-surface); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter);
+  box-shadow: var(--status-shadow); animation: var(--kf-settle) var(--dur-base) var(--ease-spring) both;
 }
+.kind, .detail[data-empty="true"] { color: var(--ink-3); }
+.title, .timing { margin: 0; font-family: var(--font-display); font-size: calc(22px * var(--display-scale)); font-weight: var(--display-weight); font-stretch: var(--display-stretch); }
+.title { line-height: 1.15; color: var(--ink); }
+.timing { margin-top: 2px; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--accent-ink); }
+.detail { margin: 2px 0 0; font-size: var(--text-md); color: var(--ink-2); overflow-wrap: anywhere; }
+.route { margin: 2px 0 0; overflow-wrap: anywhere; }
+.card > .cta { justify-self: start; margin-top: var(--space-2); }
 
-.kind {
-  color: var(--ink-3);
-}
-
-.title {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: calc(22px * var(--display-scale));
-  line-height: 1.15;
-  font-weight: var(--display-weight);
-  font-stretch: var(--display-stretch);
-  color: var(--ink);
-}
-
-.timing {
-  margin: 2px 0 0;
-  font-family: var(--font-display);
-  font-size: calc(22px * var(--display-scale));
-  line-height: 1.1;
-  font-weight: var(--display-weight);
-  font-stretch: var(--display-stretch);
-  font-variant-numeric: tabular-nums;
-  color: var(--accent-ink);
-}
-
-.detail {
-  margin: 2px 0 0;
-  font-size: var(--text-md);
-  color: var(--ink-2);
-  overflow-wrap: anywhere;
-}
-
-.detail[data-empty="true"] {
-  color: var(--ink-3);
-}
-
-.route {
-  margin: 2px 0 0;
-  overflow-wrap: anywhere;
-}
-
-.card > .cta {
-  justify-self: start;
-  margin-top: var(--space-2);
-}
-
-/* Instrument: Doto dot-matrix timing and flight route. */
-:global([data-theme="instrument"]) .timing {
-  font-family: var(--font-panel);
-  font-weight: 800;
-  font-size: var(--panel-timing-size);
-  font-stretch: 100%;
-  animation: var(--kf-dot-fade) var(--dur-dot) steps(3, end);
-}
-
-:global([data-theme="instrument"]) .route {
-  font-family: var(--font-panel);
-  font-weight: 700;
-  font-size: var(--text-md);
-  color: var(--ink);
-}
-
-/* Archipelago: coral ink-outlined CTA inheriting Button's shared press dip. */
-:global([data-theme="archipelago"]) .card > .cta {
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  border-color: var(--ink);
-  font-weight: 800;
-}
-
-:global([data-theme="archipelago"]) .card > .cta:hover {
-  background: var(--accent-fill);
-  opacity: 1;
-}
+:global([data-theme="instrument"]) .timing { font-family: var(--font-panel); font-weight: 800; font-size: var(--panel-timing-size); font-stretch: 100%; animation: var(--kf-dot-fade) var(--dur-dot) steps(3, end); }
+:global([data-theme="instrument"]) .route { font-family: var(--font-panel); font-weight: 700; font-size: var(--text-md); color: var(--ink); }
+:global([data-theme="archipelago"]) .card > .cta { background: var(--accent-fill); color: var(--on-accent); border-color: var(--ink); font-weight: 800; }
+:global([data-theme="archipelago"]) .card > .cta:hover { background: var(--accent-fill); opacity: 1; }
 
 @media (max-width: 1060px) {
-  .card {
-    width: 100%;
-    background: var(--surface-raised);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
+  .card { width: 100%; background: var(--surface-raised); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }

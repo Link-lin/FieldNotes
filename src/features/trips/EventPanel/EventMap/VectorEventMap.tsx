@@ -3,9 +3,9 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LngLat, type Map as MapLibreMap } from "maplibre-gl";
-import { cx as cn } from "@/lib/cx";
 import { prefersReducedMotion } from "@/lib/dom";
 import { hasMovedFromHome, mountMapLibreMap, setGeoJsonSource, unwrapLon, useLatestRef } from "@/lib/use-maplibre";
+import { MapControls } from "@/features/trips/TripPage/MapPanel/MapChrome";
 import styles from "./VectorEventMap.module.css";
 
 export type EventMapMarker = { lat: number; lon: number; label: string; badge?: string; kind: "pin" | "airport" };
@@ -191,37 +191,19 @@ export function VectorEventMap({
             ),
           )}
       </div>
-      <div className={styles.controls}>
-        <span className={styles.zoom}>
-          <button
-            type="button"
-            aria-label="Zoom in on event map"
-            disabled={view.zoom >= MAX_ZOOM - 0.05}
-            onClick={() => mapRef.current?.zoomIn(anim(200))}
-          >
-            +
-          </button>
-          <button
-            type="button"
-            aria-label="Zoom out on event map"
-            disabled={view.zoom <= MIN_ZOOM + 0.05}
-            onClick={() => mapRef.current?.zoomOut(anim(200))}
-          >
-            −
-          </button>
-        </span>
-        {movedFromHome ? (
-          <button
-            type="button"
-            className={cn("mono", styles.reset)}
-            onClick={() =>
-              mapRef.current?.flyTo({ center: view.home.center, zoom: view.home.zoom, ...anim(400), essential: true })
-            }
-          >
-            Reset view
-          </button>
-        ) : null}
-      </div>
+      <MapControls
+        compact
+        disableZoomIn={view.zoom >= MAX_ZOOM - 0.05}
+        disableZoomOut={view.zoom <= MIN_ZOOM + 0.05}
+        zoomInLabel="Zoom in on event map"
+        zoomOutLabel="Zoom out on event map"
+        onZoomIn={() => mapRef.current?.zoomIn(anim(200))}
+        onZoomOut={() => mapRef.current?.zoomOut(anim(200))}
+        showReset={movedFromHome}
+        onReset={() =>
+          mapRef.current?.flyTo({ center: view.home.center, zoom: view.home.zoom, ...anim(400), essential: true })
+        }
+      />
     </div>
   );
 }

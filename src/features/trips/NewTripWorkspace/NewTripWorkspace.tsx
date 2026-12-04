@@ -145,6 +145,29 @@ function mergeDetails(
   };
 }
 
+function patchFormDetails(
+  prev: FormFields,
+  patch: Partial<
+    Record<TextDetail, string> & { timeZone?: string | null; budgetAmount?: string; budgetCurrency?: string }
+  >,
+  touchZone = false,
+): FormFields {
+  const next = { ...prev };
+  for (const k of TEXT_DETAIL_KEYS) {
+    if (patch[k] !== undefined) {
+      next[k] = patch[k]!;
+      if (k === "destination") next.place = null;
+    }
+  }
+  if (patch.timeZone !== undefined) {
+    next.chosenZone = patch.timeZone;
+    if (touchZone) next.zoneTouched = true;
+  }
+  if (patch.budgetAmount !== undefined) next.budgetAmount = patch.budgetAmount;
+  if (patch.budgetCurrency !== undefined) next.budgetCurrency = patch.budgetCurrency;
+  return next;
+}
+
 /** Unified `/trips/new` split workspace (`CHAT-1`, `CHAT-10`): form + live preview + docked AI Planner. */
 export function NewTripWorkspace({
   aiConfigured,
@@ -403,21 +426,15 @@ export function NewTripWorkspace({
     if (!aiFillBackup) return;
     const t = touchedRef.current;
     const has = (f: DetailField) => aiFillBackup.fields.includes(f) && !t.has(f);
-    setForm((prev) => {
-      const next = { ...prev };
-      for (const k of TEXT_DETAIL_KEYS) {
-        if (has(k)) {
-          next[k] = aiFillBackup[k] ?? "";
-          if (k === "destination") next.place = null;
-        }
-      }
-      if (has("timeZone")) next.chosenZone = aiFillBackup.chosenZone ?? null;
-      if (has("budget")) {
-        next.budgetAmount = aiFillBackup.budgetAmount ?? "";
-        if (aiFillBackup.budgetCurrency) next.budgetCurrency = aiFillBackup.budgetCurrency;
-      }
-      return next;
-    });
+    setForm((prev) =>
+      patchFormDetails(prev, {
+        ...Object.fromEntries(TEXT_DETAIL_KEYS.filter(has).map((k) => [k, aiFillBackup[k] ?? ""])),
+        ...(has("timeZone") ? { timeZone: aiFillBackup.chosenZone ?? null } : {}),
+        ...(has("budget")
+          ? { budgetAmount: aiFillBackup.budgetAmount ?? "", budgetCurrency: aiFillBackup.budgetCurrency }
+          : {}),
+      }),
+    );
     setAiFillBackup(null);
     markLocalDirty();
     toast({ message: "Reverted AI-filled trip details.", quiet: true });
@@ -425,27 +442,23 @@ export function NewTripWorkspace({
 
   function applyProposedDetails() {
     if (!proposedDetails) return;
-    setForm((prev) => {
-      const next = { ...prev };
-      for (const k of TEXT_DETAIL_KEYS) {
-        if (proposedDetails[k] !== undefined) {
-          next[k] = proposedDetails[k]!;
-          if (k === "destination") next.place = null;
-        }
-      }
-      if (proposedDetails.timeZone !== undefined) {
-        next.chosenZone = proposedDetails.timeZone;
-        next.zoneTouched = true;
-      }
-      if (proposedDetails.budget !== undefined) {
-        if (proposedDetails.budget === null) next.budgetAmount = "";
-        else {
-          next.budgetAmount = proposedDetails.budget.amount;
-          next.budgetCurrency = proposedDetails.budget.currency;
-        }
-      }
-      return next;
-    });
+    setForm((prev) =>
+      patchFormDetails(
+        prev,
+        {
+          ...Object.fromEntries(
+            TEXT_DETAIL_KEYS.filter((k) => proposedDetails[k] !== undefined).map((k) => [k, proposedDetails[k]!]),
+          ),
+          ...(proposedDetails.timeZone !== undefined ? { timeZone: proposedDetails.timeZone } : {}),
+          ...(proposedDetails.budget === null
+            ? { budgetAmount: "" }
+            : proposedDetails.budget
+              ? { budgetAmount: proposedDetails.budget.amount, budgetCurrency: proposedDetails.budget.currency }
+              : {}),
+        },
+        true,
+      ),
+    );
     setProposedDetails(null);
     clearFeedback();
     markLocalDirty();
@@ -529,55 +542,49 @@ export function NewTripWorkspace({
     });
   }, []);
 
-  const proposedCount = draftItems.length + (proposedDetails ? 1 : 0);
-  const isFormReady = Boolean(
-    form.title.trim() && form.destination.trim() && form.startDate && form.endDate && timeZone,
-  );
+  const [proposedCount, isFormReady] = [
+    draftItems.length + (proposedDetails ? 1 : 0),
+    Boolean(form.title.trim() && form.destination.trim() && form.startDate && form.endDate && timeZone),
+  ];
   const validDates = isDate(form.startDate) && isDate(form.endDate) && form.endDate >= form.startDate;
   const previewDays = validDates ? daysBetween(form.startDate, form.endDate) + 1 : null;
-  let previewBudget: string | null = null;
-  if (form.budgetAmount.trim()) {
+  const fmtB = (b: AiMoney) => {
     try {
-      previewBudget = formatMoney(form.budgetAmount.trim(), form.budgetCurrency);
+      return formatMoney(b.amount, b.currency);
     } catch {
-      previewBudget = `${form.budgetAmount.trim()} ${form.budgetCurrency}`;
+      return `${b.amount} ${b.currency}`;
     }
-  }
+  };
+  const previewBudget = form.budgetAmount.trim()
+    ? fmtB({ amount: form.budgetAmount.trim(), currency: form.budgetCurrency })
+    : null;
 
   const previewFacts = [
     {
       label: "Dates",
       muted: !validDates,
-      value: validDates
-        ? `${dateRangeLabel({ startDate: form.startDate, endDate: form.endDate })} · ${plural(previewDays!, "day")}`
-        : "Not set",
+      value: validDates ? `${dateRangeLabel(form)} · ${plural(previewDays!, "day")}` : "Not set",
     },
     { label: "Time zone", muted: false, value: timeZone },
     { label: "Budget", muted: !previewBudget, value: previewBudget ?? "Optional" },
   ];
 
-  const proposedFacts: Array<{ label: string; value: string }> = proposedDetails
+  const proposedFacts = proposedDetails
     ? [
-        proposedDetails.title ? { label: "Trip name", value: proposedDetails.title } : null,
-        proposedDetails.destination ? { label: "Destination", value: proposedDetails.destination } : null,
-        proposedDetails.startDate || proposedDetails.endDate
-          ? {
-              label: "Dates",
-              value:
-                proposedDetails.startDate && proposedDetails.endDate
-                  ? dateRangeLabel({ startDate: proposedDetails.startDate, endDate: proposedDetails.endDate })
-                  : (proposedDetails.startDate ?? proposedDetails.endDate)!,
-            }
-          : null,
-        proposedDetails.timeZone ? { label: "Time zone", value: proposedDetails.timeZone } : null,
-        proposedDetails.budget !== undefined
-          ? {
-              label: "Budget",
-              value: proposedDetails.budget
-                ? formatMoney(proposedDetails.budget.amount, proposedDetails.budget.currency)
-                : "No budget",
-            }
-          : null,
+        proposedDetails.title && { label: "Trip name", value: proposedDetails.title },
+        proposedDetails.destination && { label: "Destination", value: proposedDetails.destination },
+        (proposedDetails.startDate || proposedDetails.endDate) && {
+          label: "Dates",
+          value:
+            proposedDetails.startDate && proposedDetails.endDate
+              ? dateRangeLabel({ startDate: proposedDetails.startDate, endDate: proposedDetails.endDate })
+              : (proposedDetails.startDate ?? proposedDetails.endDate)!,
+        },
+        proposedDetails.timeZone && { label: "Time zone", value: proposedDetails.timeZone },
+        proposedDetails.budget !== undefined && {
+          label: "Budget",
+          value: proposedDetails.budget ? fmtB(proposedDetails.budget) : "No budget",
+        },
       ].filter((x): x is { label: string; value: string } => Boolean(x))
     : [];
 

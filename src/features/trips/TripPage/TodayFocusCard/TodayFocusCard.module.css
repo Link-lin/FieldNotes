@@ -1,194 +1,35 @@
-.card {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
-  border: var(--stroke) solid var(--card-outline);
-  border-radius: var(--radius-xl);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow);
-}
-
-.header {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.eyebrowRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.eyebrow {
-  color: var(--ink-3);
-  font-size: var(--text-xs);
-}
-
-.focusBody {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.focusLead {
-  display: grid;
-  gap: 3px;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-  cursor: pointer;
-}
-
-.focusLead:hover .focusTitle {
-  color: var(--accent-ink);
-}
-
-.focusTime {
-  color: var(--accent-ink);
-  font-size: var(--text-xs);
-  font-weight: 600;
-}
-
-.focusTitle {
-  font-family: var(--font-display);
-  font-size: clamp(calc(18px * var(--display-scale)), calc(2.2vw * var(--display-scale)), calc(24px * var(--display-scale)));
-  font-weight: var(--display-weight-sm);
-  font-stretch: var(--display-stretch);
-  line-height: 1.2;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-.focusPlace {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-
-.focusPlace svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-}
-
-.actions,
-.stayActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.actionPill {
-  min-height: 30px;
-  padding: 4px var(--space-3);
-  font-size: var(--text-xs);
-}
-
-.actionPill svg {
-  width: 13px;
-  height: 13px;
-  flex: none;
-}
-
+.card { display: grid; gap: var(--space-3); padding: var(--space-4) var(--space-5); border: var(--stroke) solid var(--card-outline); border-radius: var(--radius-xl); background: var(--surface-raised); box-shadow: var(--shadow); }
+.header { display: grid; gap: var(--space-1); }
+.eyebrowRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.eyebrow { color: var(--ink-3); font-size: var(--text-xs); }
+.focusBody { display: grid; gap: var(--space-2); }
+.focusLead { display: grid; gap: 3px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.focusLead:hover .focusTitle, .stayLead:hover .stayName { color: var(--accent-ink); }
+.focusTime { color: var(--accent-ink); font-size: var(--text-xs); font-weight: 600; }
+.focusTitle { font-family: var(--font-display); font-size: clamp(calc(18px * var(--display-scale)), calc(2.2vw * var(--display-scale)), calc(24px * var(--display-scale))); font-weight: var(--display-weight-sm); font-stretch: var(--display-stretch); line-height: 1.2; color: var(--ink); overflow-wrap: anywhere; }
+.focusPlace { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.focusPlace svg, .stayLead svg { width: 14px; height: 14px; flex: none; }
+.actions, .stayActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.actionPill { min-height: 30px; padding: 4px var(--space-3); font-size: var(--text-xs); }
+.actionPill svg { width: 13px; height: 13px; flex: none; }
 .refButton {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 30px;
-  padding: 4px var(--space-3);
-  border: var(--stroke) solid var(--control-border);
-  border-radius: var(--radius-pill);
-  background: var(--surface-inset);
-  color: var(--ink);
-  font-family: var(--font-code);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  max-width: 100%;
-  overflow-wrap: anywhere;
+  display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 4px var(--space-3);
+  border: var(--stroke) solid var(--control-border); border-radius: var(--radius-pill); background: var(--surface-inset);
+  color: var(--ink); font-family: var(--font-code); font-size: var(--text-xs); font-weight: 600; max-width: 100%; overflow-wrap: anywhere;
   transition: border-color var(--dur-fast), background var(--dur-fast);
 }
+.refButton:hover { border-color: var(--ink); background: var(--surface-raised); }
+.refButton svg { width: 12px; height: 12px; flex: none; }
+.emptyNote { margin: 0; color: var(--ink-2); font-size: var(--text-sm); }
 
-.refButton:hover {
-  border-color: var(--ink);
-  background: var(--surface-raised);
-}
+.stayRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); padding-top: var(--space-3); border-top: var(--hairline); }
+.stayLead { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 0; border: 0; background: none; text-align: left; color: var(--ink); font-size: var(--text-sm); min-width: 0; }
+.stayLead svg { color: var(--ink-2); }
+.stayPrefix { color: var(--ink-2); }
+.stayName { font-weight: 600; overflow-wrap: anywhere; }
+.stayNight { color: var(--ink-3); font-size: var(--text-xs); }
 
-.refButton svg {
-  width: 12px;
-  height: 12px;
-  flex: none;
-}
-
-.emptyNote {
-  margin: 0;
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-}
-
-.stayRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  padding-top: var(--space-3);
-  border-top: var(--hairline);
-}
-
-.stayLead {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-  color: var(--ink);
-  font-size: var(--text-sm);
-  min-width: 0;
-}
-
-.stayLead:hover .stayName {
-  color: var(--accent-ink);
-}
-
-.stayLead svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  color: var(--ink-2);
-}
-
-.stayPrefix {
-  color: var(--ink-2);
-}
-
-.stayName {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.stayNight {
-  color: var(--ink-3);
-  font-size: var(--text-xs);
-}
-
-@media (max-width: 600px) {
-  .card {
-    padding: var(--space-4);
-  }
-}
-
+@media (max-width: 600px) { .card { padding: var(--space-4); } }
 @media (pointer: coarse) {
-  .actionPill,
-  .refButton {
-    min-height: var(--tap);
-  }
+  .actionPill, .refButton { min-height: var(--tap); }
 }

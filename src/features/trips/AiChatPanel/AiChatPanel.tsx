@@ -755,6 +755,12 @@ export function AiChatPanel(props: AiChatPanelProps) {
     };
   }
 
+  const runUrl = (kind: "stream" | "cancel", runId: string) => {
+    const base = isTripMode ? `/api/trips/${props.tripId}/chat` : "/api/ai/chat/draft";
+    const id = encodeURIComponent(runId);
+    return kind === "stream" ? `${base}/stream?runId=${id}` : `${base}/runs/${id}/cancel`;
+  };
+
   async function attachToRun(run: ActiveAiRunDTO) {
     if (
       (isTripMode && !run.canStream) ||
@@ -765,12 +771,14 @@ export function AiChatPanel(props: AiChatPanelProps) {
       return;
     attachedRunIdRef.current = currentRunIdRef.current = run.id;
     const { turn, controller } = startTurn(true);
-    const url =
-      props.mode === "trip"
-        ? `/api/trips/${props.tripId}/chat/stream?runId=${encodeURIComponent(run.id)}`
-        : `/api/ai/chat/draft/stream?runId=${encodeURIComponent(run.id)}`;
-    const res = await streamAiRun(url, { signal: controller.signal, onEvent: (e) => applyStreamEvent(e, turn) });
-    await finalizeStream(res, turn, controller);
+    await finalizeStream(
+      await streamAiRun(runUrl("stream", run.id), {
+        signal: controller.signal,
+        onEvent: (e) => applyStreamEvent(e, turn),
+      }),
+      turn,
+      controller,
+    );
   }
 
   const attachToRunRef = useRef(attachToRun);
@@ -889,10 +897,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
       abortRef.current?.abort();
       abortRef.current = null;
       if (targetRunId) {
-        const url = isTripMode
-          ? `/api/trips/${props.tripId}/chat/runs/${encodeURIComponent(targetRunId)}/cancel`
-          : `/api/ai/chat/draft/runs/${encodeURIComponent(targetRunId)}/cancel`;
-        const cancelRes = await api<{ cancelled: boolean; runId: string }>("POST", url);
+        const cancelRes = await api<{ cancelled: boolean; runId: string }>("POST", runUrl("cancel", targetRunId));
         if (!cancelRes.ok && !unmountedRef.current) setErrorState({ message: cancelRes.message });
       }
       if (!unmountedRef.current) {
@@ -957,47 +962,43 @@ export function AiChatPanel(props: AiChatPanelProps) {
     focusComposerOrClose();
   }
 
+  const [pendingCount, busy, composerDisabled] = [
+    isTripMode ? props.pendingProposalCount : 0,
+    streaming || Boolean(privateRun),
+    !resolvedConfigured || Boolean(privateRun),
+  ];
   const tripHasItems = isTripMode && props.hasItems;
   const starters = !isTripMode ? EMPTY_PLAN_STARTERS : tripHasItems ? EXISTING_PLAN_STARTERS : EMPTY_TRIP_STARTERS;
-  const pendingCount = isTripMode ? props.pendingProposalCount : 0;
-  const busy = streaming || Boolean(privateRun);
-  const composerDisabled = !resolvedConfigured || Boolean(privateRun);
   const showEmptyState = resolvedConfigured && !loadingHistory && messageCount === 0 && !busy;
   const interactiveJump = isTripMode && props.showJumpStrip === false;
 
-  const closeClearBar = () => {
-    setConfirmClear(false);
-    focusSoon(() => clearBtnRef.current);
-  };
-  const closePastePanel = () => {
-    patchAttach({ paste: false });
-    attachBtnRef.current?.focus();
-  };
+  const closeClearBar = () => (setConfirmClear(false), focusSoon(() => clearBtnRef.current));
+  const closePastePanel = () => (patchAttach({ paste: false }), attachBtnRef.current?.focus());
 
   const renderedTurns = isTripMode
-    ? tripMessages.map((msg) => {
-        const pid = msg.metadata?.proposalId;
+    ? tripMessages.map((m) => {
+        const pid = m.metadata?.proposalId;
         const reviewed =
           !!pid &&
           parentPendingProposals !== undefined &&
           props.loading !== true &&
           !parentPendingProposals.some((p) => p.id === pid && p.ops.some((o) => o.status === "pending"));
         return {
-          key: msg.id,
-          role: msg.role,
-          content: msg.content,
-          receipts: msg.metadata?.directChanges ?? [],
+          key: m.id,
+          role: m.role,
+          content: m.content,
+          receipts: m.metadata?.directChanges ?? [],
           badge: pid ? proposalBadges[pid] : undefined,
           hasProposal: Boolean(pid),
           reviewed,
         };
       })
-    : props.messages.map((msg, idx) => {
-        const badge = msg.role === "assistant" ? draftProposalByIndex[idx] : undefined;
+    : props.messages.map((m, idx) => {
+        const badge = m.role === "assistant" ? draftProposalByIndex[idx] : undefined;
         return {
-          key: `${idx}-${msg.role}`,
-          role: msg.role,
-          content: msg.content,
+          key: `${idx}-${m.role}`,
+          role: m.role,
+          content: m.content,
           receipts: [] as DirectChangeReceipt[],
           badge,
           hasProposal: Boolean(badge),

@@ -46,18 +46,9 @@ export type GlobeColors = Record<
   string
 >;
 
-type BaseLayerEntry = {
-  canvas: HTMLCanvasElement;
-  xDev: number;
-  yDev: number;
-};
+type BaseLayerEntry = { canvas: HTMLCanvasElement; xDev: number; yDev: number };
 
-/**
- * Per-globe rendering cache: keeps projected Path2D geometry across theme switches and pulse
- * frames, caches Instrument's ink dot pattern per colour/DPR, and keeps up to 3 offscreen base
- * bitmaps (one per theme at the current view) so warm theme switches and idle pulses never
- * re-rasterize land.
- */
+/** Per-globe rendering cache for projected Path2D geometry, Instrument dot pattern, and <=3 offscreen theme layers. */
 export type GlobeCache = {
   geomKey: string;
   graticulePath: Path2D | null;
@@ -96,8 +87,22 @@ function colorWithAlpha(color: string, alpha: number): string {
     return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
   }
   const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(c);
-  if (rgb) return `rgba(${rgb[1]},${rgb[2]},${rgb[3]},${alpha})`;
-  return "transparent";
+  return rgb ? `rgba(${rgb[1]},${rgb[2]},${rgb[3]},${alpha})` : "transparent";
+}
+
+function fillCircle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, style: string | CanvasGradient) {
+  ctx.fillStyle = style;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function strokeCircle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, width: number) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.stroke();
 }
 
 function getDotPattern(
@@ -111,18 +116,12 @@ function getDotPattern(
   if (typeof document === "undefined") return null;
   const tile = document.createElement("canvas");
   const size = Math.max(8, Math.round(9 * dpr));
-  tile.width = size;
-  tile.height = size;
+  tile.width = tile.height = size;
   const tctx = tile.getContext("2d");
   if (!tctx) return null;
-  tctx.fillStyle = ink;
-  tctx.beginPath();
-  tctx.arc(size / 2, size / 2, 1.9 * dpr, 0, Math.PI * 2);
-  tctx.fill();
+  fillCircle(tctx, size / 2, size / 2, 1.9 * dpr, ink);
   const pat = ctx.createPattern(tile, "repeat");
-  if (pat && typeof DOMMatrix !== "undefined" && dpr !== 1) {
-    pat.setTransform(new DOMMatrix().scale(1 / dpr));
-  }
+  if (pat && typeof DOMMatrix !== "undefined" && dpr !== 1) pat.setTransform(new DOMMatrix().scale(1 / dpr));
   cache.dotColor = key;
   cache.dotPattern = pat;
   return pat;
@@ -133,20 +132,16 @@ function getProjectedPaths(projection: GeoProjection, geomKey: string, cache: Gl
     return { graticule: cache.graticulePath, land: cache.landPath, borders: cache.bordersPath };
   }
   const svgPath = geoPath(projection);
-  const graticule = new Path2D(svgPath(GRATICULE) ?? "");
-  const land = new Path2D(svgPath(LAND) ?? "");
-  const borders = new Path2D(svgPath(BORDERS) ?? "");
   cache.geomKey = geomKey;
-  cache.graticulePath = graticule;
-  cache.landPath = land;
-  cache.bordersPath = borders;
-  return { graticule, land, borders };
+  cache.graticulePath = new Path2D(svgPath(GRATICULE) ?? "");
+  cache.landPath = new Path2D(svgPath(LAND) ?? "");
+  cache.bordersPath = new Path2D(svgPath(BORDERS) ?? "");
+  return { graticule: cache.graticulePath, land: cache.landPath, borders: cache.bordersPath };
 }
 
 function fitLabelText(ctx: CanvasRenderingContext2D, text: string, maxTextW: number): string {
   if (ctx.measureText(text).width <= maxTextW) return text;
-  let lo = 1;
-  let hi = text.length;
+  let [lo, hi] = [1, text.length];
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
     if (ctx.measureText(`${text.slice(0, mid)}…`).width <= maxTextW) lo = mid;
@@ -155,10 +150,7 @@ function fitLabelText(ctx: CanvasRenderingContext2D, text: string, maxTextW: num
   return `${text.slice(0, Math.max(1, lo))}…`;
 }
 
-/**
- * View state. w/h: canvas size; sx/sy/sw/sh: the stage the globe is centred in (on desktop the
- * canvas also runs under the trip column); rot/zoom: the camera; pulse: animation clock.
- */
+/** View state: w/h canvas size; sx/sy/sw/sh globe stage; rot/zoom camera; pulse animation clock. */
 export type GlobeView = {
   rot: [number, number];
   zoom: number;
@@ -170,7 +162,6 @@ export type GlobeView = {
   sh: number;
   dpr: number;
   pulse: number;
-  /** Floating status card keep-out rect in canvas CSS coordinates (desktop >= 1061 px only). */
   cardKeepOut?: Box | null;
 };
 
@@ -210,118 +201,69 @@ function drawBaseLayer(
   const isDots = colors.landStyle === "dots";
   const isIslands = colors.landStyle === "islands";
 
+  // Backdrop glow/drop shadow, ocean gradient sphere, and graticule shared across themes.
+  const glow = isIslands
+    ? ctx.createRadialGradient(cx, cy + 12, R * 0.86, cx, cy + 12, R * 1.1)
+    : ctx.createRadialGradient(cx, cy, R * 0.97, cx, cy, R * 1.09);
+  const glowColor = isIslands ? colors.ink : colors.surfaceRaised;
+  glow.addColorStop(0, colorWithAlpha(glowColor, isIslands ? 0.24 : 0.9));
+  glow.addColorStop(1, colorWithAlpha(glowColor, 0));
+  fillCircle(ctx, cx, isIslands ? cy + 12 : cy, R * (isIslands ? 1.1 : 1.09), glow);
+
+  const ocean = ctx.createRadialGradient(
+    cx - R * (isIslands ? 0.28 : 0.3),
+    cy - R * (isIslands ? 0.34 : 0.35),
+    R * 0.05,
+    cx,
+    cy,
+    R,
+  );
+  ocean.addColorStop(0, colors.oceanA);
+  ocean.addColorStop(1, colors.oceanB);
+  fillCircle(ctx, cx, cy, R, ocean);
+
+  ctx.strokeStyle = colors.grid;
+  ctx.lineWidth = 1;
+  ctx.stroke(paths.graticule);
+
   if (isIslands) {
-    // Archipelago: pure source-over layering (zero source-atop / destination-over readbacks on GPU).
-    // Ocean + graticule first, then a sphere-clipped sand beach + ink outline around lush green
-    // interiors so even small islands stay vibrant and crisp at full 2x DPR in < 16 ms.
-    const drop = ctx.createRadialGradient(cx, cy + 12, R * 0.86, cx, cy + 12, R * 1.1);
-    drop.addColorStop(0, colorWithAlpha(colors.ink, 0.24));
-    drop.addColorStop(1, colorWithAlpha(colors.ink, 0));
-    ctx.fillStyle = drop;
-    ctx.beginPath();
-    ctx.arc(cx, cy + 12, R * 1.1, 0, Math.PI * 2);
-    ctx.fill();
-
-    const ocean = ctx.createRadialGradient(cx - R * 0.28, cy - R * 0.34, R * 0.05, cx, cy, R);
-    ocean.addColorStop(0, colors.oceanA);
-    ocean.addColorStop(1, colors.oceanB);
-    ctx.fillStyle = ocean;
-    ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = colors.grid;
-    ctx.lineWidth = 1;
-    ctx.stroke(paths.graticule);
-
     const green = colors.landAccent && colors.landAccent !== "transparent" ? colors.landAccent : colors.land;
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
     ctx.clip();
-
-    // Outer ink outline (1.75 px beyond the sand edge), then golden sand beach, then green interior.
     ctx.lineJoin = "bevel";
-    ctx.strokeStyle = colors.landLine;
-    ctx.lineWidth = 9.5;
-    ctx.stroke(paths.land);
-
-    ctx.strokeStyle = colors.land;
-    ctx.lineWidth = 6.5;
-    ctx.stroke(paths.land);
-
+    for (const [color, width] of [
+      [colors.landLine, 9.5],
+      [colors.land, 6.5],
+    ] as const) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke(paths.land);
+    }
     ctx.fillStyle = green;
     ctx.fill(paths.land);
-
     ctx.strokeStyle = colors.landLine;
     ctx.globalAlpha = 0.45;
     ctx.lineWidth = 0.7;
     ctx.stroke(paths.borders);
     ctx.restore();
-
-    // Bold ink outer rim on top of the sphere.
-    ctx.strokeStyle = colors.landLine;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    ctx.stroke();
-
-    drawCountryNames(ctx, projection, center, R, s, colors, keepOut);
-    return;
-  }
-
-  // Halo + ocean sphere (Paper & Instrument).
-  const halo = ctx.createRadialGradient(cx, cy, R * 0.97, cx, cy, R * 1.09);
-  halo.addColorStop(0, colorWithAlpha(colors.surfaceRaised, 0.9));
-  halo.addColorStop(1, colorWithAlpha(colors.surfaceRaised, 0));
-  ctx.fillStyle = halo;
-  ctx.beginPath();
-  ctx.arc(cx, cy, R * 1.09, 0, Math.PI * 2);
-  ctx.fill();
-
-  const ocean = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.05, cx, cy, R);
-  ocean.addColorStop(0, colors.oceanA);
-  ocean.addColorStop(1, colors.oceanB);
-  ctx.fillStyle = ocean;
-  ctx.beginPath();
-  ctx.arc(cx, cy, R, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Graticule.
-  ctx.strokeStyle = colors.grid;
-  ctx.lineWidth = 1;
-  ctx.stroke(paths.graticule);
-
-  // Land art per theme role token (`solid`, `dots`).
-  if (isDots) {
-    const pat = getDotPattern(ctx, colors.ink, s.dpr, cache);
-    ctx.save();
-    ctx.fillStyle = pat ?? colors.land;
-    ctx.fill(paths.land);
-    ctx.strokeStyle = colors.landLine;
-    ctx.lineWidth = 0.7;
-    ctx.globalAlpha = 0.65;
-    ctx.stroke(paths.borders);
-    ctx.restore();
-    // Crisp sphere rim on Instrument's white globe.
-    ctx.strokeStyle = colors.landLine;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    ctx.stroke();
+    strokeCircle(ctx, cx, cy, R, colors.landLine, 2.5);
   } else {
-    // Paper: exact pre-theme solid land, coastline stroke, and borders.
-    ctx.fillStyle = colors.land;
-    ctx.fill(paths.land);
-    ctx.strokeStyle = colors.landLine;
-    ctx.lineWidth = 1;
-    ctx.stroke(paths.land);
     ctx.save();
+    ctx.fillStyle = isDots ? (getDotPattern(ctx, colors.ink, s.dpr, cache) ?? colors.land) : colors.land;
+    ctx.fill(paths.land);
+    if (!isDots) {
+      ctx.strokeStyle = colors.landLine;
+      ctx.lineWidth = 1;
+      ctx.stroke(paths.land);
+    }
     ctx.strokeStyle = colors.landLine;
-    ctx.globalAlpha = 0.75;
-    ctx.lineWidth = 0.6;
+    ctx.globalAlpha = isDots ? 0.65 : 0.75;
+    ctx.lineWidth = isDots ? 0.7 : 0.6;
     ctx.stroke(paths.borders);
     ctx.restore();
+    if (isDots) strokeCircle(ctx, cx, cy, R, colors.landLine, 1.4);
   }
 
   drawCountryNames(ctx, projection, center, R, s, colors, keepOut);
@@ -339,21 +281,15 @@ export function drawGlobe(
   cache: GlobeCache = createGlobeCache(),
 ): Pin[] {
   if (!s.w) return [];
-  const narrow = s.sw < 560;
-  const R = (narrow ? Math.min(s.sw * 0.44, s.sh * 0.46) : Math.min(s.sh * 0.43, s.sw * 0.42)) * s.zoom;
-  // When a floating StatusCard occupies the top-left corner on wide screens, nudge the sphere right
-  // (and slightly down if a top-left marker/flag still touches the card) within spare stage margin.
+  const R = (s.sw < 560 ? Math.min(s.sw * 0.44, s.sh * 0.46) : Math.min(s.sh * 0.43, s.sw * 0.42)) * s.zoom;
   const spareRight = s.cardKeepOut && s.zoom <= 1.05 ? Math.max(0, (s.sw - R * 2.26) / 2 - 8) : 0;
-  const cardShiftX = Math.min(96, spareRight);
-  const cx = s.sx + s.sw / 2 + cardShiftX;
+  const cx = s.sx + s.sw / 2 + Math.min(96, spareRight);
   let cy = s.sy + s.sh / 2;
   const center: [number, number] = [-s.rot[0], -s.rot[1]];
   projection.scale(R).translate([cx, cy]).rotate([s.rot[0], s.rot[1]]);
 
   if (s.cardKeepOut && s.zoom <= 1.05) {
     const [cardX, cardY, cardW, cardH] = s.cardKeepOut;
-    const cardRight = cardX + cardW;
-    const cardBottom = cardY + cardH;
     let maxOverlapY = 0;
     for (const g of allGroups) {
       if (geoDistance([g.lon, g.lat], center) > Math.PI / 2 - 0.05) continue;
@@ -361,15 +297,12 @@ export function drawGlobe(
       if (!p) continue;
       const [px, py] = p;
       const pinTop = py - 40;
-      const pinRight = px + 30;
-      const pinLeft = px - 13;
-      if (pinLeft < cardRight && pinRight > cardX && pinTop < cardBottom && py + 12 > cardY) {
-        maxOverlapY = Math.max(maxOverlapY, cardBottom - pinTop);
+      if (px - 13 < cardX + cardW && px + 30 > cardX && pinTop < cardY + cardH && py + 12 > cardY) {
+        maxOverlapY = Math.max(maxOverlapY, cardY + cardH - pinTop);
       }
     }
     if (maxOverlapY > 0) {
-      const spareBottom = Math.max(0, (s.sh - R * 2) / 2 - 14);
-      const cardShiftY = Math.min(46, maxOverlapY + 6, spareBottom);
+      const cardShiftY = Math.min(46, maxOverlapY + 6, Math.max(0, (s.sh - R * 2) / 2 - 14));
       if (cardShiftY > 0) {
         cy += cardShiftY;
         projection.translate([cx, cy]);
@@ -381,19 +314,16 @@ export function drawGlobe(
   const geomKey = `${r2(s.rot[0])}|${r2(s.rot[1])}|${r2(R)}|${r2(cx)}|${r2(cy)}`;
   const paths = getProjectedPaths(projection, geomKey, cache);
 
-  // Draw order: past -> upcoming -> ongoing -> selected on top.
   const groups = [...allGroups].sort((a, b) => {
     const aSel = Number(a.trips.some((t) => t.id === selectedId));
     const bSel = Number(b.trips.some((t) => t.id === selectedId));
-    if (aSel !== bSel) return aSel - bSel;
-    return statusPriority(groupStatus(b.trips)) - statusPriority(groupStatus(a.trips));
+    return aSel - bSel || statusPriority(groupStatus(b.trips)) - statusPriority(groupStatus(a.trips));
   });
   const isFlagTheme = colors.markerStyle === "flag";
   const markerFont = `600 11.5px ${colors.fontBody}`;
   ctx.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
   ctx.font = markerFont;
 
-  // Clamp marker labels strictly inside both the visible stage and the globe sphere circle.
   const stageBounds: Bounds = {
     minX: Math.max(6, s.sx + 6, cx - R + 6),
     maxX: Math.min(s.w - 6, s.sx + s.sw - 6, cx + R - 6),
@@ -402,9 +332,9 @@ export function drawGlobe(
   };
   const sphereCircle: Circle = { cx, cy, r: Math.max(10, R - 6) };
   const avoidBoxes: Box[] = s.cardKeepOut ? [s.cardKeepOut] : [];
+  const maxLabelTextW = Math.max(40, stageBounds.maxX - stageBounds.minX - 20);
 
-  // Pre-project visible on-stage markers and their footprints so labels and country names never cover any marker.
-  type VisiblePin = {
+  const visiblePins: Array<{
     g: Group;
     x: number;
     y: number;
@@ -412,48 +342,39 @@ export function drawGlobe(
     st: ReturnType<typeof groupStatus>;
     name: string;
     labelW: number;
-    markerBox: Box;
     hasFlag: boolean;
-  };
-  const visiblePins: VisiblePin[] = [];
+  }> = [];
   const markerBoxes: Box[] = [];
-  const maxLabelTextW = Math.max(40, stageBounds.maxX - stageBounds.minX - 20);
 
   for (const g of groups) {
     if (geoDistance([g.lon, g.lat], center) > Math.PI / 2 - 0.05) continue;
     const p = projection([g.lon, g.lat]);
     if (!p) continue;
     const [x, y] = p;
-    // Skip markers projected outside the visible stage (e.g. when zoomed in) so no phantom labels appear.
     if (x < s.sx + 4 || x > s.sx + s.sw - 4 || y < s.sy + 4 || y > s.sy + s.sh - 4) continue;
     const sel = g.trips.some((t) => t.id === selectedId);
     const st = groupStatus(g.trips);
     const hasFlag = isFlagTheme && st !== "past";
-    const rawName = g.trips[0]!.title + (g.trips.length > 1 ? `  +${g.trips.length - 1}` : "");
-    const name = fitLabelText(ctx, rawName, maxLabelTextW);
-    const labelW = ctx.measureText(name).width + 16;
-    const markerBox: Box = hasFlag ? [x - 13, y - 40, 44, 52] : [x - 13, y - 13, 26, 26];
-    markerBoxes.push(markerBox);
-    visiblePins.push({ g, x, y, sel, st, name, labelW, markerBox, hasFlag });
+    const name = fitLabelText(
+      ctx,
+      g.trips[0]!.title + (g.trips.length > 1 ? `  +${g.trips.length - 1}` : ""),
+      maxLabelTextW,
+    );
+    markerBoxes.push(hasFlag ? [x - 13, y - 40, 44, 52] : [x - 13, y - 13, 26, 26]);
+    visiblePins.push({ g, x, y, sel, st, name, labelW: ctx.measureText(name).width + 16, hasFlag });
   }
 
-  // Place labels in priority order (selected first, then ongoing > upcoming > past), while markers draw in z-order.
+  const placedLabels: Box[] = [];
+  const labelForPin: Array<Box | null> = new Array(visiblePins.length).fill(null);
   const placementOrder = visiblePins
     .map((_, idx) => idx)
     .sort((ia, ib) => {
-      const a = visiblePins[ia]!;
-      const b = visiblePins[ib]!;
-      if (a.sel !== b.sel) return a.sel ? -1 : 1;
-      return statusPriority(a.st) - statusPriority(b.st);
+      const [a, b] = [visiblePins[ia]!, visiblePins[ib]!];
+      return a.sel !== b.sel ? (a.sel ? -1 : 1) : statusPriority(a.st) - statusPriority(b.st);
     });
-  const placedLabels: Box[] = [];
-  const labelForPin: Array<Box | null> = new Array(visiblePins.length).fill(null);
   for (const idx of placementOrder) {
     const vp = visiblePins[idx]!;
-    const otherPins: Array<readonly [number, number]> = [];
-    for (let j = 0; j < visiblePins.length; j++) {
-      if (j !== idx) otherPins.push([visiblePins[j]!.x, visiblePins[j]!.y]);
-    }
+    const otherPins = visiblePins.flatMap((v, j) => (j === idx ? [] : ([[v.x, v.y]] as const)));
     const box = placeMarkerLabel(vp.x, vp.y, vp.labelW, 22, stageBounds, markerBoxes, placedLabels, {
       flag: vp.hasFlag,
       force: vp.sel,
@@ -466,27 +387,29 @@ export function drawGlobe(
   }
 
   const keepOut: Box[] = [...markerBoxes, ...placedLabels, ...avoidBoxes];
-  const keepOutKey = keepOut
-    .map((b) => `${Math.round(b[0])},${Math.round(b[1])},${Math.round(b[2])},${Math.round(b[3])}`)
-    .join(";");
-  const styleKey = `${colors.oceanA}|${colors.oceanB}|${colors.land}|${colors.landStyle}|${colors.landAccent}|${colors.landLine}|${colors.grid}|${colors.ink}|${colors.ink3}|${colors.surfaceRaised}|${colors.fontData}`;
+  const keepOutKey = keepOut.map((b) => b.map(Math.round).join(",")).join(";");
+  const styleKey = [
+    colors.oceanA,
+    colors.oceanB,
+    colors.land,
+    colors.landStyle,
+    colors.landAccent,
+    colors.landLine,
+    colors.grid,
+    colors.ink,
+    colors.ink3,
+    colors.surfaceRaised,
+    colors.fontData,
+  ].join("|");
 
-  // Align offscreen base layer to exact device pixels at full s.dpr for every theme (sharp on 1.25x/1.5x/2x).
   const pad = Math.ceil(R * 1.14);
   const bxDev = Math.max(0, Math.floor((cx - pad) * s.dpr));
   const byDev = Math.max(0, Math.floor((cy - pad) * s.dpr));
-  const rightDev = Math.min(Math.round(s.w * s.dpr), Math.ceil((cx + pad) * s.dpr));
-  const bottomDev = Math.min(Math.round(s.h * s.dpr), Math.ceil((cy + pad + 14) * s.dpr));
-  const targetW = Math.max(1, rightDev - bxDev);
-  const targetH = Math.max(1, bottomDev - byDev);
-  const bx = bxDev / s.dpr;
-  const by = byDev / s.dpr;
-  const bw = targetW / s.dpr;
-  const bh = targetH / s.dpr;
+  const targetW = Math.max(1, Math.min(Math.round(s.w * s.dpr), Math.ceil((cx + pad) * s.dpr)) - bxDev);
+  const targetH = Math.max(1, Math.min(Math.round(s.h * s.dpr), Math.ceil((cy + pad + 14) * s.dpr)) - byDev);
   const baseKey = `${geomKey}|${bxDev},${byDev},${targetW}x${targetH}@${s.dpr}|${styleKey}|${keepOutKey}`;
 
   if (typeof document !== "undefined") {
-    // Keep up to 3 rendered theme bitmaps for the current view geometry so warm theme switches are instant blits.
     const viewGeom = `${geomKey}|${s.w}x${s.h}@${s.dpr}`;
     if (cache.baseGeomKey !== viewGeom) {
       cache.baseLayers.clear();
@@ -497,9 +420,8 @@ export function drawGlobe(
       let baseCanvas: HTMLCanvasElement;
       if (cache.baseLayers.size >= 3) {
         const oldestKey = cache.baseLayers.keys().next().value as string;
-        const oldest = cache.baseLayers.get(oldestKey)!;
+        baseCanvas = cache.baseLayers.get(oldestKey)!.canvas;
         cache.baseLayers.delete(oldestKey);
-        baseCanvas = oldest.canvas;
       } else {
         baseCanvas = document.createElement("canvas");
       }
@@ -509,7 +431,23 @@ export function drawGlobe(
       }
       const bctx = baseCanvas.getContext("2d");
       if (bctx) {
-        drawBaseLayer(bctx, projection, s, R, cx, cy, center, colors, paths, keepOut, cache, bx, by, bw, bh);
+        drawBaseLayer(
+          bctx,
+          projection,
+          s,
+          R,
+          cx,
+          cy,
+          center,
+          colors,
+          paths,
+          keepOut,
+          cache,
+          bxDev / s.dpr,
+          byDev / s.dpr,
+          targetW / s.dpr,
+          targetH / s.dpr,
+        );
       }
       entry = { canvas: baseCanvas, xDev: bxDev, yDev: byDev };
       cache.baseLayers.set(baseKey, entry);
@@ -522,63 +460,41 @@ export function drawGlobe(
     drawBaseLayer(ctx, projection, s, R, cx, cy, center, colors, paths, keepOut, cache);
   }
 
-  // Outer dashed orbit ring (animated on pulse; skipped in Archipelago where the bold ink rim frames the sphere).
   if (colors.landStyle !== "islands" && Math.min(cx - s.sx, s.sx + s.sw - cx, cy - s.sy, s.sy + s.sh - cy) > R * 1.13) {
     ctx.save();
     ctx.setLineDash([2, 8]);
     ctx.lineDashOffset = -s.pulse / 120;
-    ctx.strokeStyle = colors.landLine;
     ctx.globalAlpha = 0.8;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(cx, cy, R * 1.13, 0, Math.PI * 2);
-    ctx.stroke();
+    strokeCircle(ctx, cx, cy, R * 1.13, colors.landLine, 1);
     ctx.restore();
   }
 
-  const out: Pin[] = [];
-  for (let i = 0; i < visiblePins.length; i++) {
-    const vp = visiblePins[i]!;
+  return visiblePins.map((vp, i) => {
     const { g, x, y, sel, st } = vp;
-    out.push({ x, y, g });
-
     if (sel) {
       ctx.save();
-      ctx.strokeStyle = colors.ink;
-      ctx.lineWidth = 1.5;
       ctx.setLineDash([4, 4]);
       ctx.lineDashOffset = -s.pulse / 60;
-      ctx.beginPath();
-      ctx.arc(x, y, 16, 0, Math.PI * 2);
-      ctx.stroke();
+      strokeCircle(ctx, x, y, 16, colors.ink, 1.5);
       ctx.restore();
     }
 
     const app = markerAppearance(st, colors);
-
-    // Decorative pulse ring on upcoming markers (skipped under reduced motion).
     if (st === "upcoming" && !reduce && s.pulse) {
       const k = (s.pulse % 2000) / 2000;
       ctx.save();
       ctx.globalAlpha = (1 - k) * 0.55;
-      ctx.strokeStyle = app.style === "flag" ? colors.ink : app.fill;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(x, y, 7 + k * 15, 0, Math.PI * 2);
-      ctx.stroke();
+      strokeCircle(ctx, x, y, 7 + k * 15, app.style === "flag" ? colors.ink : app.fill, 2);
       ctx.restore();
     }
 
-    // Archipelago flag pole + pennant above the status-shaped base.
     if (app.style === "flag" && app.flagFill) {
       const poleTop = st === "ongoing" ? y - 38 : y - 33;
-      const flagW = st === "ongoing" ? 28 : 24;
-      const flagH = st === "ongoing" ? 18 : 15;
+      const [flagW, flagH] = st === "ongoing" ? [28, 18] : [24, 15];
       ctx.save();
       ctx.strokeStyle = app.stroke;
       ctx.lineWidth = 2;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
+      ctx.lineCap = ctx.lineJoin = "round";
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.lineTo(x, poleTop);
@@ -596,39 +512,24 @@ export function drawGlobe(
       ctx.restore();
     }
 
-    // Status shape base: circle (upcoming), diamond (ongoing), ring (past).
     ctx.save();
+    ctx.fillStyle = app.fill;
+    ctx.strokeStyle = app.stroke;
+    ctx.lineWidth = app.shape === "ring" ? 2.5 : 2;
+    ctx.beginPath();
     if (app.shape === "diamond") {
       const r = app.style === "flag" ? 8.5 : 10;
-      ctx.fillStyle = app.fill;
-      ctx.strokeStyle = app.stroke;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
       ctx.moveTo(x, y - r);
       ctx.lineTo(x + r, y);
       ctx.lineTo(x, y + r);
       ctx.lineTo(x - r, y);
       ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    } else if (app.shape === "circle") {
-      const r = app.style === "flag" ? 6.5 : 7;
-      ctx.fillStyle = app.fill;
-      ctx.strokeStyle = app.stroke;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
     } else {
-      ctx.fillStyle = app.fill;
-      ctx.strokeStyle = app.stroke;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(x, y, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      const r = app.shape === "circle" ? (app.style === "flag" ? 6.5 : 7) : 6;
+      ctx.arc(x, y, r, 0, Math.PI * 2);
     }
+    ctx.fill();
+    ctx.stroke();
     ctx.restore();
 
     const box = labelForPin[i];
@@ -648,15 +549,11 @@ export function drawGlobe(
       ctx.fillText(vp.name, bx + 8, by + bh / 2 + 0.5);
       ctx.restore();
     }
-  }
-  return out;
+    return { x, y, g };
+  });
 }
 
-/**
- * Country names, largest countries first. A name shows only when the country is big enough on
- * screen to hold it, faces the viewer, sits in the globe's own stage (not under the trip list),
- * and clears the markers and every name already placed. Zooming in reveals smaller countries.
- */
+/** Country names, largest first, clearing markers and previously placed names. */
 function drawCountryNames(
   ctx: CanvasRenderingContext2D,
   projection: GeoProjection,
@@ -672,12 +569,13 @@ function drawCountryNames(
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
   if ("letterSpacing" in ctx) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = "0.08em";
-  const haloColor = colors.landStyle === "dots" ? colors.surfaceRaised : colors.land;
-  const minSpan = colors.landStyle === "dots" ? 56 : 34;
+  const isDots = colors.landStyle === "dots";
+  const haloColor = isDots ? colors.surfaceRaised : colors.land;
+  const minSpan = isDots ? 56 : 34;
   const placed: Box[] = [];
   for (const c of COUNTRY_LABELS) {
-    const span = Math.sqrt(c.area) * R; // rough on-screen size of the country in pixels
-    if (span < minSpan) break; // sorted by area: every later country is smaller still
+    const span = Math.sqrt(c.area) * R;
+    if (span < minSpan) break;
     if (geoDistance(c.at, center) > Math.PI / 2 - 0.3) continue;
     const p = projection(c.at);
     if (!p) continue;
@@ -688,7 +586,6 @@ function drawCountryNames(
     if (box[0] < s.sx + 8 || box[0] + box[2] > s.w - 8 || box[1] < 4 || box[1] + box[3] > s.h - 4) continue;
     if (keepOut.some((k) => boxesOverlap(k, box)) || placed.some((k) => boxesOverlap(k, box))) continue;
     placed.push(box);
-    const isDots = colors.landStyle === "dots";
     ctx.strokeStyle = haloColor;
     ctx.lineWidth = isDots ? 5 : 3;
     ctx.globalAlpha = isDots ? 1 : 0.9;

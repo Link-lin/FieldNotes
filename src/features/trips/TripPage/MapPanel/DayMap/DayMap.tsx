@@ -332,7 +332,7 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
     if (!ptrs.current.size) drag.current = null;
   }
 
-  if (!stops.length) return <MapEmptyState className={styles.empty} />;
+  if (!stops.length) return <MapEmptyState />;
 
   const runs = buildRouteRuns(pts.map((p) => ({ ...p.s, x: p.x, y: p.y })));
 
@@ -458,15 +458,13 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
           top={Math.max(8, open.y - 18)}
           heading={`Same place · ${open.group.length} stops`}
           listRef={list}
-          styles={styles}
           onCloseList={closeList}
           onClearOpen={() => setOpenLead(null)}
           onPin={onPin}
         />
       ) : null}
-      {screenW > 0 ? <AwayPointers pointers={pointers} styles={styles} onPin={onPin} /> : null}
+      {screenW > 0 ? <AwayPointers pointers={pointers} onPin={onPin} /> : null}
       <MapControls
-        styles={styles}
         disableZoomIn={vb.w < minW * 1.01}
         disableZoomOut={z < 0.51}
         onZoomIn={() => zoomTo(vb.x + vb.w / 2, vb.y + vb.h / 2, vb.w / 1.5)}
