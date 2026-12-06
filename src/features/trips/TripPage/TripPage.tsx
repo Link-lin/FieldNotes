@@ -1930,6 +1930,7 @@ export function TripPage({
                       const unscheduled = list.filter((i) => !i.sortInstant);
                       const { timed: proposedTimed, unscheduled: proposedUnscheduled } = splitProposedAdditions(
                         canEdit ? (proposalView.additionsByDate.get(d) ?? []) : [],
+                        canEdit ? stagedEdits : undefined,
                       );
                       const hasTimed = timed.length > 0 || proposedTimed.length > 0;
                       const hasUnscheduled = unscheduled.length > 0 || proposedUnscheduled.length > 0;

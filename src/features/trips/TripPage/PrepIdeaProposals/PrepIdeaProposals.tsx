@@ -113,6 +113,36 @@ function ProposalCardShell({
 
 type ChecklistRowState = AiChecklistItemInput & { checked: boolean; expanded: boolean };
 
+function mergeStagedRows<T, R extends { checked: boolean; expanded: boolean }>(
+  originals: readonly T[],
+  staged: readonly T[] | undefined,
+  toRow: (item: T, checked: boolean) => R,
+  isSame: (a: T, b: T) => boolean,
+): R[] {
+  if (!staged) return originals.map((item) => toRow(item, true));
+  if (staged.length === originals.length) return staged.map((item) => toRow(item, true));
+  const usedOrig = new Set<number>();
+  const matchedOrigToStaged = new Map<number, T>();
+  const unmatchedStaged: T[] = [];
+  for (const s of staged) {
+    const idx = originals.findIndex((o, i) => !usedOrig.has(i) && isSame(o, s));
+    if (idx !== -1) {
+      usedOrig.add(idx);
+      matchedOrigToStaged.set(idx, s);
+    } else {
+      unmatchedStaged.push(s);
+    }
+  }
+  const rows: R[] = originals.map((orig, i) => {
+    const matched = matchedOrigToStaged.get(i);
+    if (matched) return toRow(matched, true);
+    if (unmatchedStaged.length > 0) return toRow(unmatchedStaged.shift()!, true);
+    return toRow(orig, false);
+  });
+  for (const extra of unmatchedStaged) rows.push(toRow(extra, true));
+  return rows;
+}
+
 function ChecklistProposalCard({
   proposalId,
   op,
@@ -134,8 +164,16 @@ function ChecklistProposalCard({
   onApply: ApplyOp;
   onDismiss: (proposalId: string, opId: string) => void;
 }) {
-  const toInitialRows = (): ChecklistRowState[] =>
+  const toOriginalRows = (): ChecklistRowState[] =>
     op.items.map((item) => ({ ...item, checked: true, expanded: false }));
+
+  const toInitialRows = (): ChecklistRowState[] =>
+    mergeStagedRows(
+      op.items,
+      stagedOverride?.checklistItems,
+      (item, checked) => ({ ...item, checked, expanded: false }),
+      (a, b) => a.category === b.category && a.label === b.label && (a.note ?? null) === (b.note ?? null),
+    );
 
   const [prevOp, setPrevOp] = useState(op);
   const [rows, setRows] = useState<ChecklistRowState[]>(toInitialRows);
@@ -186,7 +224,7 @@ function ChecklistProposalCard({
       applyDisabled={checkedCount === 0 || hasBlank}
       edited={isEdited}
       opId={op.opId}
-      onReset={() => commitRows(toInitialRows())}
+      onReset={() => commitRows(toOriginalRows())}
       onAskAi={
         onAskAi
           ? () => onAskAi({ kind: "proposal", proposalId, opId: op.opId, label: "Proposed packing items" })
@@ -316,14 +354,30 @@ function IdeasProposalCard({
   onApply: ApplyOp;
   onDismiss: (proposalId: string, opId: string) => void;
 }) {
+  const toIdeaRow = (idea: AiIdeaInput, checked: boolean): IdeaRowState => ({
+    ...idea,
+    checked,
+    expanded: false,
+    priceAmt: idea.estimatedPrice ? trimAmount(idea.estimatedPrice.amount) : "",
+    priceCurr: idea.estimatedPrice?.currency ?? defaultCurrencyCode,
+  });
+
+  const toOriginalRows = (): IdeaRowState[] => op.items.map((idea) => toIdeaRow(idea, true));
+
   const toInitialRows = (): IdeaRowState[] =>
-    op.items.map((idea) => ({
-      ...idea,
-      checked: true,
-      expanded: false,
-      priceAmt: idea.estimatedPrice ? trimAmount(idea.estimatedPrice.amount) : "",
-      priceCurr: idea.estimatedPrice?.currency ?? defaultCurrencyCode,
-    }));
+    mergeStagedRows(
+      op.items,
+      stagedOverride?.ideas,
+      toIdeaRow,
+      (a, b) =>
+        a.type === b.type &&
+        a.title === b.title &&
+        (a.location ?? null) === (b.location ?? null) &&
+        (a.notes ?? null) === (b.notes ?? null) &&
+        (a.estimatedPrice ? trimAmount(a.estimatedPrice.amount) : "") ===
+          (b.estimatedPrice ? trimAmount(b.estimatedPrice.amount) : "") &&
+        (a.estimatedPrice?.currency ?? defaultCurrencyCode) === (b.estimatedPrice?.currency ?? defaultCurrencyCode),
+    );
 
   const [prevOp, setPrevOp] = useState(op);
   const [rows, setRows] = useState<IdeaRowState[]>(toInitialRows);
@@ -390,7 +444,7 @@ function IdeasProposalCard({
       applyDisabled={checkedCount === 0 || hasBlank || badPrice}
       edited={isEdited}
       opId={op.opId}
-      onReset={() => commitRows(toInitialRows())}
+      onReset={() => commitRows(toOriginalRows())}
       onAskAi={
         onAskAi ? () => onAskAi({ kind: "proposal", proposalId, opId: op.opId, label: "Proposed ideas" }) : undefined
       }

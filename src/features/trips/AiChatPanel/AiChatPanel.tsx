@@ -1129,6 +1129,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
     currentRunIdRef.current = attachedRunIdRef.current = null;
     setActiveRun(null);
     commitTripMessages(() => []);
+    setShowJumpToLatest(false);
     setProposalMetaById({});
     setUndoStates({});
     props.onCleared();

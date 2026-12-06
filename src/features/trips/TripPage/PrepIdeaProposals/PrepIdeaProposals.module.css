@@ -65,6 +65,11 @@
   font-weight: 700;
   color: var(--ink);
 }
+.itemTitle {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--ink);
+}
 .compactBtn {
   min-height: 30px;
   padding: 5px 12px;

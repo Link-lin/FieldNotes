@@ -683,7 +683,7 @@ export type DraftChatRequest = z.infer<typeof draftChatRequestSchema>;
 
 export const aiUiContextSchema = p.strictObj({
   activeView: z.enum(["itinerary", "bookings", "ideas", "prep"]).optional(),
-  activeDay: p.dateStr.optional(),
+  activeDay: z.union([p.dateStr, z.literal("all"), z.literal("unscheduled")]).optional(),
 });
 export type AiUiContext = z.infer<typeof aiUiContextSchema>;
 

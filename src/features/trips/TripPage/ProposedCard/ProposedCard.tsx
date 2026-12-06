@@ -613,8 +613,13 @@ export function ProposedEditOverlay({
           recentCurrencies={recentCurrencies}
           fallbackCurrency={defaultCurrency}
           busy={busy}
+          serverError={st.serverError}
           onSave={(edited) => {
-            const patch = buildPatchFromEditedItem(item, edited);
+            st.setServerError(null);
+            const preservePrice = Boolean(
+              st.isConfirmedQuote && (op.patch.plannedPrice != null || stagedOverride?.patch?.plannedPrice != null),
+            );
+            const patch = buildPatchFromEditedItem(item, edited, { preservePrice });
             if (Object.keys(patch).length === 0 && !st.emailVerifiedBooking) {
               st.setServerError("Change at least one field, or click Cancel.");
               return;
@@ -654,7 +659,8 @@ export function ProposedEditOverlay({
             onStageOverride
               ? (edited, nextVerified, nextRecordPaid) => {
                   st.setServerError(null);
-                  const patch = buildPatchFromEditedItem(item, edited);
+                  const nextConfirmQuote = Boolean(st.hasVerifiedSource && nextVerified?.priceLabel === "quote");
+                  const patch = buildPatchFromEditedItem(item, edited, { preservePrice: nextConfirmQuote });
                   const hasVerified = Boolean(
                     st.hasVerifiedSource &&
                     nextVerified &&
@@ -679,7 +685,8 @@ export function ProposedEditOverlay({
           }
           onSubmit={async (edited, nextVerified, nextRecordPaid) => {
             st.setServerError(null);
-            const patch = buildPatchFromEditedItem(item, edited);
+            const nextConfirmQuote = Boolean(st.hasVerifiedSource && nextVerified?.priceLabel === "quote");
+            const patch = buildPatchFromEditedItem(item, edited, { preservePrice: nextConfirmQuote });
             const hasVerified = Boolean(
               st.hasVerifiedSource &&
               nextVerified &&

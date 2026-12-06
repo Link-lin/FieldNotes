@@ -146,10 +146,16 @@ function formatUiContextLine(trip: TripRow, uiContext?: AiUiContext): string | n
   const viewName = uiContext.activeView ? VIEW_LABELS[uiContext.activeView] : null;
   let dayDesc: string | null = null;
   if (uiContext.activeDay) {
-    const inRange = uiContext.activeDay >= trip.start_date && uiContext.activeDay <= trip.end_date;
-    dayDesc = inRange
-      ? `Day ${daysBetween(trip.start_date, uiContext.activeDay) + 1} (${uiContext.activeDay})`
-      : uiContext.activeDay;
+    if (uiContext.activeDay === "all") {
+      dayDesc = "the whole trip (All days)";
+    } else if (uiContext.activeDay === "unscheduled") {
+      dayDesc = "Unscheduled items";
+    } else {
+      const inRange = uiContext.activeDay >= trip.start_date && uiContext.activeDay <= trip.end_date;
+      dayDesc = inRange
+        ? `Day ${daysBetween(trip.start_date, uiContext.activeDay) + 1} (${uiContext.activeDay})`
+        : uiContext.activeDay;
+    }
   }
   if (dayDesc && viewName) return `The traveler is currently looking at ${dayDesc} in the ${viewName} view.`;
   if (dayDesc) return `The traveler is currently looking at ${dayDesc}.`;

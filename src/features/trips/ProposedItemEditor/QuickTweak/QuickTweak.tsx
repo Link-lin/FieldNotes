@@ -21,6 +21,7 @@ export function QuickTweak({
   recentCurrencies = [],
   fallbackCurrency,
   busy = false,
+  serverError,
   onSave,
   onFullEdit,
   onCancel,
@@ -30,6 +31,7 @@ export function QuickTweak({
   recentCurrencies?: string[];
   fallbackCurrency?: string;
   busy?: boolean;
+  serverError?: string | null;
   onSave: (edited: AiProposedItem) => void;
   onFullEdit: (draftSoFar: AiProposedItem) => void;
   onCancel: () => void;
@@ -74,22 +76,37 @@ export function QuickTweak({
     const trimmedPrice = priceAmount.trim();
     const plannedPrice = trimmedPrice ? { amount: trimmedPrice, currency: priceCurrency } : null;
     if (isFlight) {
-      const hasExactDep = Boolean(item.departure.localDateTime && flightDepDate);
+      if (item.departure.localDateTime) {
+        const depDate = flightDepDate.trim();
+        const depTime = localTime.trim();
+        if (depDate && depTime) {
+          return {
+            ...item,
+            title,
+            plannedPrice,
+            plannedDepartureDate: null,
+            departure: {
+              ...item.departure,
+              localDateTime: `${depDate}T${depTime}`,
+            },
+          };
+        }
+        return {
+          ...item,
+          title,
+          plannedPrice,
+          plannedDepartureDate: depDate || null,
+          departure: {
+            ...item.departure,
+            localDateTime: null,
+          },
+        };
+      }
       return {
         ...item,
         title,
         plannedPrice,
-        ...(hasExactDep
-          ? {
-              plannedDepartureDate: null,
-              departure: {
-                ...item.departure,
-                localDateTime: localTime ? `${flightDepDate}T${localTime}` : null,
-              },
-            }
-          : {
-              plannedDepartureDate: localDate.trim() || null,
-            }),
+        plannedDepartureDate: localDate.trim() || null,
       };
     }
     return {
@@ -253,6 +270,12 @@ export function QuickTweak({
           invalid={!!err("plannedPrice")}
         />
       </Field>
+
+      {serverError ? (
+        <p className={styles.error} role="alert" data-quick-tweak-error={opId}>
+          {serverError}
+        </p>
+      ) : null}
 
       <div className={styles.actions}>
         <Button

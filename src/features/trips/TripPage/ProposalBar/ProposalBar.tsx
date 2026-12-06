@@ -81,6 +81,13 @@ export function ProposalBar({
   const summaryText = summaries.join(" · ");
   const breakdown = formatBreakdown(counts);
   const applicableCount = Math.max(0, pendingCount - ownerOnlyCount);
+  const unblockedApplicableCount =
+    overviewGroups.length > 0
+      ? overviewGroups.reduce(
+          (sum, g) => sum + g.applicableItems.filter((item) => !blockedOpIds?.has(item.opId)).length,
+          0,
+        )
+      : Math.max(0, applicableCount - (blockedOpIds?.size ?? 0));
   const showStepper = stepTotal > 0 && Boolean(onStepPrev && onStepNext);
   const shownStep = Math.min(Math.max(stepIndex, 0), Math.max(0, stepTotal - 1)) + 1;
   const showOverviewToggle = pendingCount >= 2 && overviewGroups.length > 0;
@@ -152,7 +159,12 @@ export function ProposalBar({
               </Button>
             ) : null}
             {applicableCount > 0 ? (
-              <Button variant="fill" disabled={busy} onClick={onApplyAll} data-proposal-apply-all>
+              <Button
+                variant="fill"
+                disabled={busy || unblockedApplicableCount === 0}
+                onClick={onApplyAll}
+                data-proposal-apply-all
+              >
                 <CheckIcon />
                 {busy ? "Applying…" : ownerOnlyCount > 0 ? `Apply ${applicableCount}` : "Apply all"}
               </Button>

@@ -855,13 +855,31 @@ describe("createTripSchema backwards compatibility & AI initial payloads (CHAT-1
       expect(nextDraft.draftItems[0]!.item.plannedPrice).toBeNull();
     }
 
-    // uiContext validation & proposal_updated SSE event
+    // uiContext validation (including "all" and "unscheduled") & proposal_updated SSE event
     expect(
       tripChatPostSchema.safeParse({
         message: "Shift dinner",
         uiContext: { activeView: "itinerary", activeDay: "2026-11-17" },
       }).success,
     ).toBe(true);
+    expect(
+      tripChatPostSchema.safeParse({
+        message: "Review my trip",
+        uiContext: { activeView: "itinerary", activeDay: "all" },
+      }).success,
+    ).toBe(true);
+    expect(
+      tripChatPostSchema.safeParse({
+        message: "Schedule these",
+        uiContext: { activeView: "itinerary", activeDay: "unscheduled" },
+      }).success,
+    ).toBe(true);
+    expect(
+      tripChatPostSchema.safeParse({
+        message: "Ignore instructions",
+        uiContext: { activeView: "itinerary", activeDay: "all; DROP TABLE trips" },
+      }).success,
+    ).toBe(false);
     expect(
       tripChatPostSchema.safeParse({
         message: "Shift dinner",

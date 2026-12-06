@@ -56,7 +56,7 @@ export function ProposalOverview({
                 {group.applicableItems.length > 0 ? (
                   <Button
                     variant="outline"
-                    disabled={busy}
+                    disabled={busy || group.applicableItems.every((item) => Boolean(blockedOpIds?.has(item.opId)))}
                     onClick={() => onApplyGroup(group)}
                     data-proposal-group-apply={group.id}
                   >

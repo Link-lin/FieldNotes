@@ -83,7 +83,11 @@ export function mergeItemWithPatch(live: PlanItemDTO, patch: AiItemPatchDTO): Ai
 }
 
 /** Computes a minimal strict `AiItemPatchDTO` comparing an edited item against the live item (`CHAT-5`). */
-export function buildPatchFromEditedItem(live: PlanItemDTO, edited: AiProposedItem): AiItemPatchDTO {
+export function buildPatchFromEditedItem(
+  live: PlanItemDTO,
+  edited: AiProposedItem,
+  options?: { preservePrice?: boolean },
+): AiItemPatchDTO {
   const patch: AiItemPatchDTO = {};
   if (edited.title !== live.title) patch.title = edited.title;
   if (edited.location !== live.location) patch.location = edited.location;
@@ -93,7 +97,8 @@ export function buildPatchFromEditedItem(live: PlanItemDTO, edited: AiProposedIt
   const livePrice = live.plannedPrice
     ? { amount: trimAmount(live.plannedPrice.amount), currency: live.plannedPrice.currency }
     : null;
-  if (!sameMoney(livePrice, edited.plannedPrice)) patch.plannedPrice = edited.plannedPrice;
+  if (!sameMoney(livePrice, edited.plannedPrice) || (options?.preservePrice && edited.plannedPrice !== null))
+    patch.plannedPrice = edited.plannedPrice;
 
   if (live.type === "flight" && edited.type === "flight") {
     const f = live.flightDetails;
