@@ -20,6 +20,7 @@ export const POST = route<{ tripId: string }, typeof tripChatPostSchema>(
       later,
       undefined,
       body.bookingAttachment,
+      body.uiContext,
     );
     return sseResponse((streamSignal) => subscribeToAiRun(runId, streamSignal, actor.userId), req.signal);
   },

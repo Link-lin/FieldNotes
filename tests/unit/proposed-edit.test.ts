@@ -79,4 +79,16 @@ describe("proposed-edit helpers (edit before accepting)", () => {
     expect(buildPatchFromEditedItem(baseItem, merged)).toEqual({ links: [gmailLink] });
     expect(buildPatchFromEditedItem(baseItem, { ...merged, links: [] })).toEqual({});
   });
+
+  it("preserves plannedPrice when preservePrice is set for a verified quote matching a live estimate amount", () => {
+    const merged = mergeItemWithPatch(baseItem, {
+      localTime: "19:00",
+      plannedPrice: { amount: "20", currency: "USD" },
+    });
+    expect(buildPatchFromEditedItem(baseItem, merged)).toEqual({ localTime: "19:00" });
+    expect(buildPatchFromEditedItem(baseItem, merged, { preservePrice: true })).toEqual({
+      localTime: "19:00",
+      plannedPrice: { amount: "20", currency: "USD" },
+    });
+  });
 });

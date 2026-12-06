@@ -22,14 +22,17 @@ import { validateItemValues } from "@/server/modules/items/items.rules";
 import { getItem, ITEM_CAP, updateItemByAi } from "@/server/modules/items/items.service";
 import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
 import { listDayNotes } from "@/server/modules/trips/day-notes.repository";
-import { dayNotesDto } from "@/server/modules/trips/trips.mapper";
+import { listExchangeRates } from "@/server/modules/trips/exchange-rates.repository";
+import { listLiveExpenses } from "@/server/modules/trips/expenses.repository";
+import { expenseDto } from "@/server/modules/trips/expenses.service";
+import { dayNotesDto, exchangeRateDto, paidTotalsOf, plannedTotalsOf } from "@/server/modules/trips/trips.mapper";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
 import { countUsage } from "@/server/modules/usage/usage.service";
 import * as ai from "@/shared/ai-chat";
 import type { GmailConnectionState } from "@/shared/dto";
 import type { ItemInput } from "@/shared/schemas";
 import { dateInZone } from "@/shared/time";
-import { canAccessProposalRow, chatMessageDto, proposalDto } from "./chat.mapper";
+import { canAccessProposalRow, chatMessageDto, parseProposalOps, proposalDto } from "./chat.mapper";
 import * as chatRepo from "./chat.repository";
 import { buildDraftContext, buildTripContext } from "./context";
 import * as provider from "./provider";
@@ -199,17 +202,30 @@ export const getAccessiblePendingProposals = (db: Conn, tripId: string, uid: str
 export async function getTripChatState(db: Db, actor: Actor, tripId: string): Promise<ai.TripChatStateDTO> {
   const access = await requireTripEditor(db, actor, tripId);
   await reconcileOrphanedAiRuns(db, tripId);
-  const [messages, pendingProposals, gmail, activeRun] = await Promise.all([
+  const [messageRows, pendingProposals, gmail, activeRun] = await Promise.all([
     chatRepo.recentMessages(db, tripId, 100),
     getAccessiblePendingProposals(db, tripId, actor.userId),
     gmailSvc.getGmailStatus(db, actor.userId),
     getActiveAiRunForTrip(db, tripId, actor.userId, editRole(access.role)),
   ]);
+  const messages = messageRows.map(chatMessageDto);
+  const msgProposalIds = [
+    ...new Set(messages.map((m) => m.metadata?.proposalId).filter((id): id is string => Boolean(id))),
+  ];
+  const proposalRows = msgProposalIds.length ? await chatRepo.listProposalsByIds(db, tripId, msgProposalIds) : [];
+  const proposalSummaries: Record<string, ai.ProposalSummaryDTO> = {};
+  for (const row of proposalRows) {
+    if (!canAccessProposalRow(row, actor.userId)) continue;
+    const dto = proposalDto(row);
+    const { previewTitles, totalCount } = ai.proposalPreviewTitles(dto.ops);
+    proposalSummaries[dto.id] = { status: dto.status, summary: dto.summary, previewTitles, totalCount };
+  }
   return {
     aiConfigured: aiConfig() !== null,
     gmailStatus: gmail.status,
-    messages: messages.map(chatMessageDto),
+    messages,
     pendingProposals,
+    ...(Object.keys(proposalSummaries).length ? { proposalSummaries } : {}),
     activeRun,
   };
 }
@@ -229,23 +245,31 @@ type LiveTripSnapshot = Awaited<ReturnType<typeof loadTripSnapshot>>;
 async function loadTripSnapshot(db: Db, actor: Actor, tripId: string, now: Date) {
   const { trip, role } = await requireTripEditor(db, actor, tripId);
   const today = dateInZone(trip.time_zone, now.getTime());
-  const [rows, dayNoteRows, checklistRows, ideaRows, pendingProposals] = await Promise.all([
+  const [rows, dayNoteRows, checklistRows, ideaRows, expenseRows, rateRows, pendingProposals] = await Promise.all([
     itemsRepo.liveItems(db, trip.id),
     listDayNotes(db, trip.id),
     listChecklistItems(db, trip.id),
     listIdeas(db, trip.id, actor.userId),
+    listLiveExpenses(db, trip.id),
+    listExchangeRates(db, trip.id),
     getAccessiblePendingProposals(db, trip.id, actor.userId),
   ]);
   const itemsById = new Map(rows.map((row) => [row.id, { dto: itemDto(row, trip.time_zone, today), row }]));
   const ideasById = new Map(ideaRows.map((row) => [row.id, { dto: ideaDto(row), row }]));
+  const items = [...itemsById.values()].map((x) => x.dto).sort(compareItems);
+  const expenses = expenseRows.map(expenseDto);
   return {
     trip,
     role: editRole(role),
     today,
-    items: [...itemsById.values()].map((x) => x.dto).sort(compareItems),
+    items,
     dayNotes: dayNotesDto(dayNoteRows),
     checklist: checklistRows.map(checklistItemDto),
     ideas: [...ideasById.values()].map((x) => x.dto),
+    expenses,
+    plannedTotals: plannedTotalsOf(items),
+    paidTotals: paidTotalsOf(items, expenses),
+    exchangeRates: rateRows.map(exchangeRateDto),
     ideasById,
     itemsById,
     pendingProposals,
@@ -456,6 +480,7 @@ const propCtx = (s: LiveTripSnapshot, g: GmailTracker) => ({
   liveItemCount: s.items.length,
   ideasById: s.ideasById,
   ideasCount: s.ideas.length,
+  pendingProposals: s.pendingProposals,
   readEmails: g.readEmails,
   uploadEvidence: g.uploadEvidence,
 });
@@ -470,6 +495,7 @@ export async function* runTripChatEngine(p: {
   later?: Later;
   transientUserMessageOverride?: string;
   uploadEvidence?: ai.UploadEvidence;
+  uiContext?: ai.AiUiContext;
 }): AsyncGenerator<ai.AiStreamEvent> {
   const [directChanges, createdProposalIds] = [[] as ai.DirectChangeReceipt[], [] as string[]];
   const turnMessages = toTurnMessages(
@@ -498,7 +524,8 @@ export async function* runTripChatEngine(p: {
     refresh,
     toolsList: (g) =>
       tools.tripChatTools(snapshot.role, { gmailConnected: g.connected, hasBookingAttachment: hasUpload }),
-    buildInstructions: (gmailStatus) => buildTripContext({ ...snapshot, gmailStatus, hasBookingAttachment: hasUpload }),
+    buildInstructions: (gmailStatus) =>
+      buildTripContext({ ...snapshot, gmailStatus, hasBookingAttachment: hasUpload, uiContext: p.uiContext }),
     onDomainTool: async function* (tc, parsedValue, g) {
       if (tc.name === "apply_small_change") {
         if (g.emailContentSeen) return errRes("email_read_direct_apply_locked", MSG.directEmailLocked);
@@ -514,16 +541,61 @@ export async function* runTripChatEngine(p: {
       if (tc.name === "propose_changes") {
         const v = tools.validateTripProposalArgs(parsedValue, propCtx(snapshot, g));
         if (!v.ok) return fieldsRes(v.errors);
-        const dto = proposalDto(
-          await chatRepo.insertProposal(p.db, {
-            tripId: p.tripId,
-            createdByUserId: p.actor.userId,
-            messageId: null,
-            ...v.data,
-          }),
-        );
+        const supersedeIds = v.data.supersedeOpIds ?? [];
+        const { dto, superseded } = await p.db.transaction().execute(async (tx) => {
+          const updatedOld: ai.TripProposalDTO[] = [];
+          if (supersedeIds.length) {
+            const byPid = new Map<string, Set<string>>();
+            for (const prop of snapshot.pendingProposals) {
+              for (const op of prop.ops) {
+                if (op.status === "pending" && supersedeIds.includes(op.opId)) {
+                  const set = byPid.get(prop.id) ?? new Set<string>();
+                  set.add(op.opId);
+                  byPid.set(prop.id, set);
+                }
+              }
+            }
+            const now = new Date();
+            for (const [oldPid, opSet] of byPid.entries()) {
+              const row = await chatRepo.loadProposalForUpdate(tx, p.tripId, oldPid);
+              const curOps = parseProposalOps(row.ops_json);
+              if (!canAccessProposalRow(row, p.actor.userId)) continue;
+              let changed = false;
+              for (const op of curOps) {
+                if (op.status === "pending" && opSet.has(op.opId)) {
+                  op.status = "dismissed";
+                  changed = true;
+                }
+              }
+              if (!changed) continue;
+              const nextStatus = curOps.some((o) => o.status === "pending")
+                ? "pending"
+                : curOps.some((o) => o.status === "applied")
+                  ? "applied"
+                  : "discarded";
+              const updatedRow = await chatRepo.updateProposal(tx, oldPid, {
+                ops: curOps,
+                status: nextStatus,
+                resolvedAt: nextStatus === "pending" ? null : now,
+              });
+              updatedOld.push(proposalDto(updatedRow));
+            }
+          }
+          const created = proposalDto(
+            await chatRepo.insertProposal(tx, {
+              tripId: p.tripId,
+              createdByUserId: p.actor.userId,
+              messageId: null,
+              summary: v.data.summary,
+              ops: v.data.ops,
+            }),
+          );
+          if (updatedOld.length) await bumpTripVersion(tx, p.tripId);
+          return { dto: created, superseded: updatedOld };
+        });
         createdProposalIds.push(dto.id);
         stale = true;
+        for (const oldProp of superseded) yield { type: "proposal_updated", proposal: oldProp };
         yield { type: "proposal", proposal: dto };
         return { output: jsonOut({ ok: true, proposalId: dto.id, opCount: dto.ops.length }) };
       }
@@ -531,14 +603,14 @@ export async function* runTripChatEngine(p: {
     },
     defaultReply: () =>
       directChanges.length && createdProposalIds.length
-        ? "I updated your plan and prepared suggestions for you to review on the trip page."
+        ? "Done — I updated that on your plan and staged the remaining suggestions for you to review."
         : directChanges.length === 1
           ? directChanges[0]!.summary
           : directChanges.length > 1
-            ? `Applied ${directChanges.length} updates to your trip.`
+            ? `Updated ${directChanges.length} spots on your trip.`
             : createdProposalIds.length
-              ? "I prepared suggestions on the trip page for you to review and apply."
-              : "Let me know what you'd like to plan or adjust next.",
+              ? "I’ve staged those suggestions on your plan — feel free to tweak or apply them whenever you’re ready."
+              : "Tell me what you’d like to plan, swap, or adjust next.",
     onFinalText: async function* (content) {
       const hasMeta = directChanges.length || createdProposalIds.length;
       const metadata: ai.ChatMessageMetadata | null = hasMeta
@@ -597,11 +669,13 @@ export async function* runDraftChatEngine(p: {
   uploadEvidence?: ai.UploadEvidence;
 }): AsyncGenerator<ai.AiStreamEvent> {
   let emitted = false;
-  const [draftTrip, draftItems] = [{ ...p.body.draftTrip } as Partial<ai.DraftTripState>, [...p.body.draftItems]];
+  const draftTrip = { ...p.body.draftTrip } as Partial<ai.DraftTripState>;
+  let draftItems = [...p.body.draftItems];
   const hasUp = Boolean(p.uploadEvidence);
   const ctxFor = (g: GmailTracker) => ({
     draftTrip,
     draftItemCount: draftItems.length,
+    draftItems,
     readEmails: g.readEmails,
     uploadEvidence: g.uploadEvidence,
   });
@@ -627,7 +701,15 @@ export async function* runDraftChatEngine(p: {
         if (op.kind === "set_trip_details") {
           for (const k of ["title", "destination", "startDate", "endDate", "timeZone", "budget"] as const)
             if (op[k] !== undefined) (draftTrip as Record<string, unknown>)[k] = op[k];
-        } else if (op.kind === "add_item") draftItems.push({ opId: op.opId, item: op.item });
+        } else if (op.kind === "add_item") {
+          draftItems.push({ opId: op.opId, item: op.item });
+        } else if (op.kind === "update_item") {
+          draftItems = draftItems.map((d) =>
+            d.opId === op.itemId ? { ...d, item: ai.applyPatchToProposedItem(d.item, op.patch) } : d,
+          );
+        } else if (op.kind === "delete_item") {
+          draftItems = draftItems.filter((d) => d.opId !== op.itemId);
+        }
       }
       emitted = true;
       yield { type: "draft_proposal", summary: v.data.summary, ops: v.data.ops };
@@ -635,8 +717,8 @@ export async function* runDraftChatEngine(p: {
     },
     defaultReply: () =>
       emitted
-        ? "I drafted a starter plan on the left — review the details and click Create trip when you're ready."
-        : "Tell me where you'd like to go, your rough dates or length, budget, and interests.",
+        ? "I’ve updated the draft on the left — tweak anything you like and click Create trip when you’re ready."
+        : "Tell me where you’d like to go, your rough dates or trip length, budget, and what kind of pace you enjoy.",
     onFinalText: async function* (text) {
       const content =
         text.length <= ai.MAX_CHAT_MESSAGE_CHARS ? text : `${text.slice(0, ai.MAX_CHAT_MESSAGE_CHARS - 1)}…`;

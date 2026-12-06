@@ -35,9 +35,15 @@ type Props = {
   recentCurrencies?: string[];
   fallbackCurrency?: string;
   submitLabel: string;
+  secondarySubmitLabel?: string;
   busy?: boolean;
   serverError?: string | null;
   onSubmit: (
+    edited: AiProposedItem,
+    emailVerifiedBooking?: EmailVerifiedBooking,
+    recordPaid?: boolean,
+  ) => void | Promise<void>;
+  onSaveDraft?: (
     edited: AiProposedItem,
     emailVerifiedBooking?: EmailVerifiedBooking,
     recordPaid?: boolean,
@@ -100,9 +106,11 @@ export function ProposedItemEditor({
   recentCurrencies = [],
   fallbackCurrency,
   submitLabel,
+  secondarySubmitLabel,
   busy = false,
   serverError = null,
   onSubmit,
+  onSaveDraft,
   onCancel,
 }: Props) {
   const idPrefix = useId();
@@ -124,9 +132,11 @@ export function ProposedItemEditor({
   const err = (path: string) => fieldError(errors, path);
   const fieldId = (name: string) => `${idPrefix}-${name}`;
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (busy) return;
+  function validateAndCollect(): {
+    edited: AiProposedItem;
+    nextVerified?: EmailVerifiedBooking;
+    recordPaid: boolean;
+  } | null {
     setErrors([]);
 
     const trimmedPrice = form.priceAmount.trim();
@@ -160,10 +170,10 @@ export function ProposedItemEditor({
       let durationMinutes: number | null = null;
       if (trimmedDur) {
         const num = Number(trimmedDur);
-        if (!Number.isInteger(num) || num < 1 || num > 20160)
-          return setErrors([
-            { path: "durationMinutes", code: "invalid", message: "Use whole minutes between 1 and 20160." },
-          ]);
+        if (!Number.isInteger(num) || num < 1 || num > 20160) {
+          setErrors([{ path: "durationMinutes", code: "invalid", message: "Use whole minutes between 1 and 20160." }]);
+          return null;
+        }
         durationMinutes = num;
       }
       candidate = {
@@ -186,7 +196,7 @@ export function ProposedItemEditor({
       const fieldErrors = toFieldErrors(parsed.error);
       setErrors(fieldErrors);
       if (fieldErrors[0]?.path) focusById(fieldId(fieldErrors[0].path.replace(/\./g, "-")));
-      return;
+      return null;
     }
 
     if (
@@ -202,7 +212,8 @@ export function ProposedItemEditor({
           message: "Add departure and arrival airports, local times, and time zones before marking a flight Booked.",
         },
       ]);
-      return focusById(fieldId("bookingStatus"));
+      focusById(fieldId("bookingStatus"));
+      return null;
     }
 
     const trimmedRef = form.confirmationRef.trim();
@@ -214,13 +225,28 @@ export function ProposedItemEditor({
         }
       : undefined;
 
-    void onSubmit(
-      parsed.data,
+    return {
+      edited: parsed.data,
       nextVerified,
-      Boolean(
+      recordPaid: Boolean(
         emailVerified && canRecordPaid && form.priceLabel === "quote" && parsed.data.plannedPrice && form.recordPaid,
       ),
-    );
+    };
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    const collected = validateAndCollect();
+    if (!collected) return;
+    void onSubmit(collected.edited, collected.nextVerified, collected.recordPaid);
+  }
+
+  function handleSaveDraft() {
+    if (busy || !onSaveDraft) return;
+    const collected = validateAndCollect();
+    if (!collected) return;
+    void onSaveDraft(collected.edited, collected.nextVerified, collected.recordPaid);
   }
 
   const bookingField = (
@@ -547,6 +573,11 @@ export function ProposedItemEditor({
         <Button type="button" variant="quiet" className={styles.cancelBtn} disabled={busy} onClick={onCancel}>
           Cancel
         </Button>
+        {onSaveDraft ? (
+          <Button type="button" variant="outline" disabled={busy} onClick={handleSaveDraft} data-proposed-save-draft>
+            {secondarySubmitLabel ?? "Save draft"}
+          </Button>
+        ) : null}
         <Button type="submit" variant="fill" disabled={busy}>
           <CheckIcon />
           {busy ? "Saving…" : submitLabel}

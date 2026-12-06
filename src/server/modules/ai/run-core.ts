@@ -40,7 +40,7 @@ export type ManagedRunBase = {
   toolSteps: Array<Extract<AiStreamEvent, { type: "tool_status" }>>;
   accumulatedText: string;
   receipts: Array<Extract<AiStreamEvent, { type: "direct_change" }>>;
-  proposals: Array<Extract<AiStreamEvent, { type: "proposal" | "draft_proposal" }>>;
+  proposals: Array<Extract<AiStreamEvent, { type: "proposal" | "proposal_updated" | "draft_proposal" }>>;
   gmailExpired: Extract<AiStreamEvent, { type: "gmail_expired" }> | null;
   gmailUsed: boolean;
   terminalEvent: TerminalAiEvent | null;
@@ -104,7 +104,11 @@ function bufferEvent(run: ManagedRunBase, e: AiStreamEvent) {
   } else if (e.type === "token" && run.accumulatedText.length < 20_000)
     run.accumulatedText = (run.accumulatedText + e.text).slice(0, 20_000);
   else if (e.type === "direct_change" && run.receipts.length < 10) run.receipts.push(e);
-  else if ((e.type === "proposal" || e.type === "draft_proposal") && run.proposals.length < 10) run.proposals.push(e);
+  else if (
+    (e.type === "proposal" || e.type === "proposal_updated" || e.type === "draft_proposal") &&
+    run.proposals.length < 20
+  )
+    run.proposals.push(e);
   else if (e.type === "gmail_expired") run.gmailExpired = e;
 }
 

@@ -3,6 +3,7 @@ import type {
   AddIdeasOp,
   AddItemOp,
   AiProposedItem,
+  ApplyProposalOverride,
   DeleteItemOp,
   PromoteIdeaOp,
   ProposalOp,
@@ -22,6 +23,7 @@ export type ProposedIdeasAddition = { proposalId: string; op: AddIdeasOp };
 export type ProposedIdeaPromotion = { proposalId: string; op: PromoteIdeaOp };
 
 export type ProposalTarget = {
+  proposalId: string;
   opId: string;
   kind: ProposalOp["kind"];
   date: string | null;
@@ -102,17 +104,21 @@ export function proposedItemTime(item: AiProposedItem): string | null {
     : item.localTime;
 }
 
-export function splitProposedAdditions(additions: readonly ProposedAddition[]): {
+export function splitProposedAdditions(
+  additions: readonly ProposedAddition[],
+  stagedEdits?: Readonly<Record<string, ApplyProposalOverride>>,
+): {
   timed: ProposedAddition[];
   unscheduled: ProposedAddition[];
 } {
   const timed: ProposedAddition[] = [];
   const unscheduled: ProposedAddition[] = [];
+  const timeOf = (entry: ProposedAddition) => proposedItemTime(stagedEdits?.[entry.op.opId]?.item ?? entry.op.item);
   for (const entry of additions) {
-    if (proposedItemTime(entry.op.item)) timed.push(entry);
+    if (timeOf(entry)) timed.push(entry);
     else unscheduled.push(entry);
   }
-  timed.sort((a, b) => (proposedItemTime(a.op.item) ?? "").localeCompare(proposedItemTime(b.op.item) ?? ""));
+  timed.sort((a, b) => (timeOf(a) ?? "").localeCompare(timeOf(b) ?? ""));
   return { timed, unscheduled };
 }
 
@@ -133,6 +139,7 @@ export function buildProposalView(
   itemDateById?: ReadonlyMap<string, string | null>,
   includeTripDetails = true,
   formatDateLabel: (date: string) => DateGroupLabel = fmtDay,
+  stagedEdits: Readonly<Record<string, ApplyProposalOverride>> = {},
 ): ProposalView {
   const ordered = pendingProposals
     .filter((p) => p.status === "pending")
@@ -172,13 +179,14 @@ export function buildProposalView(
       else if (op.kind === "add_item") {
         if (op.emailEvidence || op.uploadEvidence) hasEmailEvidence = true;
         const entry: ProposedAddition = { proposalId: proposal.id, op };
-        const date = proposedItemDate(op.item);
+        const effItem = stagedEdits[op.opId]?.item ?? op.item;
+        const date = proposedItemDate(effItem);
         if (date) {
           additionsByDate.set(date, [...(additionsByDate.get(date) ?? []), entry]);
           bumpDate(date);
         } else {
           undatedAdditions.push(entry);
-          (op.item.type === "flight" ? undatedFlightAdditions : undatedOtherAdditions).push(entry);
+          (effItem.type === "flight" ? undatedFlightAdditions : undatedOtherAdditions).push(entry);
         }
       } else if (op.kind === "update_item" || op.kind === "delete_item") {
         if (op.kind === "update_item" && (op.emailEvidence || op.uploadEvidence)) hasEmailEvidence = true;
@@ -195,7 +203,7 @@ export function buildProposalView(
   }
 
   for (const [date, list] of additionsByDate.entries()) {
-    const { timed, unscheduled } = splitProposedAdditions(list);
+    const { timed, unscheduled } = splitProposedAdditions(list, stagedEdits);
     additionsByDate.set(date, [...timed, ...unscheduled]);
   }
 
@@ -206,8 +214,14 @@ export function buildProposalView(
     update: editsByItemId.size,
     delete: deletesByItemId.size,
     tripDetails: tripDetailOp ? 1 : 0,
-    checklist: checklistOps.reduce((acc, entry) => acc + entry.op.items.length, 0),
-    ideas: ideaOps.reduce((acc, entry) => acc + entry.op.items.length, 0),
+    checklist: checklistOps.reduce(
+      (acc, entry) => acc + (stagedEdits[entry.op.opId]?.checklistItems?.length ?? entry.op.items.length),
+      0,
+    ),
+    ideas: ideaOps.reduce(
+      (acc, entry) => acc + (stagedEdits[entry.op.opId]?.ideas?.length ?? entry.op.items.length),
+      0,
+    ),
     promotions: promoteIdeaOps.length,
   };
 
@@ -233,6 +247,7 @@ export function buildProposalView(
   ) => {
     if (!entry.skipTarget) {
       orderedTargets.push({
+        proposalId: entry.proposalId,
         opId: entry.opId,
         kind: entry.kind,
         date: entry.date,
@@ -257,12 +272,13 @@ export function buildProposalView(
 
   if (tripDetailOp) {
     const { op, proposalId } = tripDetailOp;
+    const td = stagedEdits[op.opId]?.tripDetails ?? op;
     const changed = [
-      op.title !== undefined && "title",
-      op.destination !== undefined && "destination",
-      (op.startDate !== undefined || op.endDate !== undefined) && "dates",
-      op.timeZone !== undefined && "time zone",
-      op.budget !== undefined && "budget",
+      td.title !== undefined && "title",
+      td.destination !== undefined && "destination",
+      (td.startDate !== undefined || td.endDate !== undefined) && "dates",
+      td.timeZone !== undefined && "time zone",
+      td.budget !== undefined && "budget",
     ].filter((x): x is string => Boolean(x));
     const bucket: ProposalOverviewItem[] = [];
     pushTargetAndItem(bucket, {
@@ -304,6 +320,7 @@ export function buildProposalView(
     let editCount = 0;
     let delCount = 0;
     const addPush = (a: ProposedAddition) => {
+      const effItem = stagedEdits[a.op.opId]?.item ?? a.op.item;
       pushTargetAndItem(bucket, {
         proposalId: a.proposalId,
         opId: a.op.opId,
@@ -311,7 +328,7 @@ export function buildProposalView(
         date,
         view: "itinerary",
         selector: `[data-proposed-card="${a.op.opId}"]`,
-        targetLabel: a.op.item.title,
+        targetLabel: effItem.title,
         badge: "New",
       });
       addCount += 1;
@@ -320,6 +337,7 @@ export function buildProposalView(
     const editPush = () => {
       for (const e of editsByItemId.values()) {
         if (!matchDate(e.op.itemId)) continue;
+        const effTitle = stagedEdits[e.op.opId]?.patch?.title ?? e.op.itemTitle;
         pushTargetAndItem(bucket, {
           proposalId: e.proposalId,
           opId: e.op.opId,
@@ -327,7 +345,7 @@ export function buildProposalView(
           date,
           view: "itinerary",
           selector: `[data-proposed-edit-overlay="${e.op.opId}"]`,
-          targetLabel: e.op.itemTitle,
+          targetLabel: effTitle,
           badge: "Edit",
         });
         editCount += 1;
@@ -380,6 +398,7 @@ export function buildProposalView(
   const ideasBucket: ProposalOverviewItem[] = [];
   let ideaCount = 0;
   for (const entry of ideaOps) {
+    const effLen = stagedEdits[entry.op.opId]?.ideas?.length ?? entry.op.items.length;
     pushTargetAndItem(ideasBucket, {
       proposalId: entry.proposalId,
       opId: entry.op.opId,
@@ -387,18 +406,20 @@ export function buildProposalView(
       date: null,
       view: "ideas",
       selector: `[data-proposed-ideas="${entry.op.opId}"]`,
-      targetLabel: `Proposed ideas (${entry.op.items.length})`,
-      itemLabel: `+${plural(entry.op.items.length, "idea")}`,
+      targetLabel: `Proposed ideas (${effLen})`,
+      itemLabel: `+${plural(effLen, "idea")}`,
       badge: "Ideas",
     });
-    ideaCount += entry.op.items.length;
+    ideaCount += effLen;
   }
   for (const entry of promoteIdeaOps) {
+    const promoOv = stagedEdits[entry.op.opId]?.promoteIdea;
+    const effDate = promoOv?.localDate !== undefined ? promoOv.localDate : entry.op.localDate;
     pushTargetAndItem(ideasBucket, {
       proposalId: entry.proposalId,
       opId: entry.op.opId,
       kind: "promote_idea",
-      date: entry.op.localDate,
+      date: effDate,
       view: "ideas",
       selector: `[data-proposed-promote="${entry.op.opId}"]`,
       targetLabel: `Promote ${entry.op.ideaTitle}`,
@@ -426,6 +447,7 @@ export function buildProposalView(
   const prepBucket: ProposalOverviewItem[] = [];
   let prepCount = 0;
   for (const entry of checklistOps) {
+    const effLen = stagedEdits[entry.op.opId]?.checklistItems?.length ?? entry.op.items.length;
     pushTargetAndItem(prepBucket, {
       proposalId: entry.proposalId,
       opId: entry.op.opId,
@@ -433,11 +455,11 @@ export function buildProposalView(
       date: null,
       view: "prep",
       selector: `[data-proposed-checklist="${entry.op.opId}"]`,
-      targetLabel: `Proposed packing items (${entry.op.items.length})`,
-      itemLabel: `+${plural(entry.op.items.length, "packing item")}`,
+      targetLabel: `Proposed packing items (${effLen})`,
+      itemLabel: `+${plural(effLen, "packing item")}`,
       badge: "Prep",
     });
-    prepCount += entry.op.items.length;
+    prepCount += effLen;
   }
   if (prepBucket.length > 0) {
     overviewGroups.push({

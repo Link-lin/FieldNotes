@@ -2,16 +2,18 @@
 
 import { useRouter } from "next/navigation";
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type {
-  ActiveAiRunDTO,
-  ApplyProposalConflict,
-  ApplyProposalOverride,
-  ApplyProposalResponse,
-  DirectChangeReceipt,
-  DismissProposalResponse,
-  TripChatMessageDTO,
-  TripChatStateDTO,
-  TripProposalDTO,
+import {
+  proposalPreviewTitles,
+  type ActiveAiRunDTO,
+  type ApplyProposalConflict,
+  type ApplyProposalOverride,
+  type ApplyProposalResponse,
+  type DirectChangeReceipt,
+  type DismissProposalResponse,
+  type ProposalSummaryDTO,
+  type TripChatMessageDTO,
+  type TripChatStateDTO,
+  type TripProposalDTO,
 } from "@/shared/ai-chat";
 import type {
   GmailBannerStatus,
@@ -130,6 +132,16 @@ function mergeProposalList(list: TripProposalDTO[], updated: TripProposalDTO): T
   const pending = updated.status === "pending" && updated.ops.some((op) => op.status === "pending");
   const rest = list.filter((p) => p.id !== updated.id);
   return pending ? [...rest, updated] : rest;
+}
+
+function toProposalSummary(proposal: TripProposalDTO, prev?: ProposalSummaryDTO): ProposalSummaryDTO {
+  const { previewTitles, totalCount } = proposalPreviewTitles(proposal.ops);
+  return {
+    status: proposal.status,
+    summary: proposal.summary,
+    previewTitles: prev?.previewTitles.length ? prev.previewTitles : previewTitles,
+    totalCount: prev?.totalCount ?? totalCount,
+  };
 }
 
 function groupByProposal(
@@ -318,6 +330,9 @@ export function TripPage({
   );
   const [proposalBusy, setProposalBusy] = useState(false);
   const [proposalConflicts, setProposalConflicts] = useState<ApplyProposalConflict[]>([]);
+  const [stagedEditsState, setStagedEditsState] = useState<Record<string, ApplyProposalOverride>>({});
+  const [blockedOpIdsState, setBlockedOpIdsState] = useState<string[]>([]);
+  const [proposalSummaries, setProposalSummaries] = useState<Record<string, ProposalSummaryDTO>>({});
   const [chatContext, setChatContext] = useState<AiChatContext | null>(null);
   const [autoPrompt, setAutoPrompt] = useState<AiAutoPrompt | null>(null);
   const [chatFocusRequest, setChatFocusRequest] = useState(0);
@@ -363,6 +378,7 @@ export function TripPage({
       if (!res.ok) return;
       setChatMessages(res.data.messages);
       setPendingProposals(filterSettledProposals(res.data.pendingProposals, settledSetsRef.current));
+      if (res.data.proposalSummaries) setProposalSummaries((prev) => ({ ...prev, ...res.data.proposalSummaries }));
       setChatConfigured(res.data.aiConfigured);
       setGmailStatus(res.data.gmailStatus);
       setActiveAiRun(res.data.activeRun);
@@ -435,15 +451,57 @@ export function TripPage({
   const itemDateById = useMemo(() => new Map<string, string | null>(items.map((i) => [i.id, i.timelineDate])), [items]);
   const liveItemVersions = useMemo(() => new Map<string, number>(items.map((i) => [i.id, i.version])), [items]);
 
+  const pendingOpIds = useMemo(
+    () => new Set(pendingProposals.flatMap((p) => p.ops.filter((o) => o.status === "pending").map((o) => o.opId))),
+    [pendingProposals],
+  );
+  const stagedEdits = useMemo(() => {
+    const out: Record<string, ApplyProposalOverride> = {};
+    for (const [id, ov] of Object.entries(stagedEditsState)) {
+      if (pendingOpIds.has(id)) out[id] = ov;
+    }
+    return out;
+  }, [stagedEditsState, pendingOpIds]);
+  const stagedOpIds = useMemo(() => new Set(Object.keys(stagedEdits)), [stagedEdits]);
+  const blockedOpIds = useMemo(
+    () => new Set(blockedOpIdsState.filter((id) => pendingOpIds.has(id))),
+    [blockedOpIdsState, pendingOpIds],
+  );
+  const handleStageOverride = useCallback((opId: string, override: ApplyProposalOverride | null) => {
+    setStagedEditsState((prev) => {
+      if (!override) {
+        if (!(opId in prev)) return prev;
+        const next = { ...prev };
+        delete next[opId];
+        return next;
+      }
+      return { ...prev, [opId]: override };
+    });
+  }, []);
+  const handleBlockedOpChange = useCallback((opId: string, blocked: boolean) => {
+    setBlockedOpIdsState((prev) => {
+      const has = prev.includes(opId);
+      if (blocked === has) return prev;
+      return blocked ? [...prev, opId] : prev.filter((id) => id !== opId);
+    });
+  }, []);
+
   const proposalView = useMemo(
     () =>
       canEdit
-        ? buildProposalView(pendingProposals, liveDays, itemDateById, canManage, (d) => ({
-            title: `${dayTag(trip, d)} · ${fmtDay(d)}`,
-            shortLabel: isOutside(trip, d) ? fmtShort(d) : `Day ${dayNumber(trip, d)}`,
-          }))
+        ? buildProposalView(
+            pendingProposals,
+            liveDays,
+            itemDateById,
+            canManage,
+            (d) => ({
+              title: `${dayTag(trip, d)} · ${fmtDay(d)}`,
+              shortLabel: isOutside(trip, d) ? fmtShort(d) : `Day ${dayNumber(trip, d)}`,
+            }),
+            stagedEdits,
+          )
         : buildProposalView([], liveDays),
-    [canEdit, canManage, pendingProposals, liveDays, itemDateById, trip],
+    [canEdit, canManage, pendingProposals, liveDays, itemDateById, trip, stagedEdits],
   );
 
   const days = useMemo(
@@ -808,6 +866,10 @@ export function TripPage({
     conflicts: ApplyProposalConflict[] = [],
   ) {
     setPendingProposals((prev) => mergeProposalList(prev, proposal));
+    setProposalSummaries((prev) => ({
+      ...prev,
+      [proposal.id]: toProposalSummary(proposal, prev[proposal.id]),
+    }));
     if (proposal.status !== "pending") markProposalSettled(proposal.id);
     else if (scopedOpIds) {
       for (const id of scopedOpIds) {
@@ -880,14 +942,35 @@ export function TripPage({
         return res.message;
       }
       setPendingProposals((prev) => mergeProposalList(prev, res.data.proposal));
+      setProposalSummaries((prev) => ({
+        ...prev,
+        [res.data.proposal.id]: toProposalSummary(res.data.proposal, prev[res.data.proposal.id]),
+      }));
+      if (opId) handleStageOverride(opId, null);
       markOwnWrite();
       toast({ message: opId ? "Proposal dismissed." : "Proposal discarded.", quiet: true });
       focusAfterProposalAction(targetItemId);
       return null;
     }
 
+    const effectiveOverride = override ?? (opId ? stagedEdits[opId] : undefined);
+    const propForBatch = !opId ? pendingProposals.find((p) => p.id === proposalId) : null;
+    const allPendingOverrides: Record<string, ApplyProposalOverride> = {};
+    if (!opId && propForBatch) {
+      for (const o of propForBatch.ops) {
+        if (o.status === "pending" && stagedEdits[o.opId]) allPendingOverrides[o.opId] = stagedEdits[o.opId]!;
+      }
+    }
     setProposalBusy(true);
-    const res = await postProposal(proposalId, "apply", opId ? { opId, ...(override ? { override } : {}) } : {});
+    const res = await postProposal(
+      proposalId,
+      "apply",
+      opId
+        ? { opId, ...(effectiveOverride ? { override: effectiveOverride } : {}) }
+        : Object.keys(allPendingOverrides).length > 0
+          ? { overrides: allPendingOverrides }
+          : {},
+    );
     setProposalBusy(false);
     if (!res.ok) {
       if (!override) toast({ message: res.message });
@@ -920,20 +1003,21 @@ export function TripPage({
     handleProposalOp("apply", pid, oid, ov);
   const dismissProposal = (pid: string, oid?: string) => handleProposalOp("dismiss", pid, oid);
 
-  const pendingProposalRequests = (skipOwnerOnly = false) =>
+  const pendingProposalRequests = (skipOwnerOnly = false, excludeBlocked = false) =>
     pendingProposals
       .filter((p) => p.status === "pending" && p.ops.some((o) => o.status === "pending"))
       .map((prop) => {
-        if (
-          !skipOwnerOnly ||
-          canManage ||
-          !prop.ops.some((o) => o.status === "pending" && o.kind === "set_trip_details")
-        )
-          return { proposalId: prop.id };
-        const opIds = prop.ops
-          .filter((o) => o.status === "pending" && o.kind !== "set_trip_details")
-          .map((o) => o.opId);
-        return opIds.length === 0 ? null : { proposalId: prop.id, opIds };
+        const eligibleOps = prop.ops.filter(
+          (o) =>
+            o.status === "pending" &&
+            (!skipOwnerOnly || canManage || o.kind !== "set_trip_details") &&
+            (!excludeBlocked || !blockedOpIds.has(o.opId)),
+        );
+        if (eligibleOps.length === 0) return null;
+        const allPendingCount = prop.ops.filter((o) => o.status === "pending").length;
+        return eligibleOps.length === allPendingCount
+          ? { proposalId: prop.id }
+          : { proposalId: prop.id, opIds: eligibleOps.map((o) => o.opId) };
       })
       .filter((r): r is { proposalId: string; opIds?: string[] } => r !== null);
 
@@ -996,10 +1080,26 @@ export function TripPage({
 
     setProposalBusy(true);
     const results = await Promise.all(
-      requests.map(async (req) => ({
-        req,
-        res: await postProposal(req.proposalId, "apply", req.opIds ? { opIds: req.opIds } : {}),
-      })),
+      requests.map(async (req) => {
+        const prop = pendingProposals.find((p) => p.id === req.proposalId);
+        const targetIds =
+          req.opIds ??
+          prop?.ops
+            .filter((o) => o.status === "pending" && (canManage || o.kind !== "set_trip_details"))
+            .map((o) => o.opId) ??
+          [];
+        const overrides: Record<string, ApplyProposalOverride> = {};
+        for (const oid of targetIds) {
+          if (stagedEdits[oid]) overrides[oid] = stagedEdits[oid]!;
+        }
+        return {
+          req,
+          res: await postProposal(req.proposalId, "apply", {
+            ...(req.opIds ? { opIds: req.opIds } : {}),
+            ...(Object.keys(overrides).length > 0 ? { overrides } : {}),
+          }),
+        };
+      }),
     );
     setProposalBusy(false);
 
@@ -1132,15 +1232,17 @@ export function TripPage({
         : null,
     });
 
+  const askAiAboutProposal = (context: AiChatContext) => launchAi(context);
+
   function fillDayWithAi(date: string) {
     const title = isOutside(trip, date) ? fmtDay(date) : `Day ${dayNumber(trip, date)} (${date})`;
-    launchAi(dayContextOf(date), `Plan ${title} around my trip destination, budget, and existing stops.`);
+    launchAi(dayContextOf(date), `Help me plan ${title} around my destination, budget, and what I already have.`);
   }
 
   const askAiToFixWarning = (w: TripSanityWarning) =>
     launchAi(
       dayContextOf(w.date),
-      `Please help fix this schedule issue on ${fullDayLabel(w.date)} (${w.date}): ${w.title}. ${w.detail}`,
+      `Can you help smooth out this schedule note on ${fullDayLabel(w.date)} (${w.date})? ${w.title} — ${w.detail}`,
     );
 
   function switchForDate(targetView: TripView, targetDate: string | null, allowUnlisted = true): boolean {
@@ -1164,7 +1266,7 @@ export function TripPage({
   function waitForEl(selector: string, onFound: (el: HTMLElement) => void, ready = () => true, attempts = 0) {
     const el = ready() ? (root.current?.querySelector<HTMLElement>(selector) ?? null) : null;
     if (el) return onFound(el);
-    if (attempts < 4) requestAnimationFrame(() => waitForEl(selector, onFound, ready, attempts + 1));
+    if (attempts < 12) requestAnimationFrame(() => waitForEl(selector, onFound, ready, attempts + 1));
   }
 
   function jumpToSanityWarning(warning: TripSanityWarning) {
@@ -1392,7 +1494,16 @@ export function TripPage({
     [],
   );
 
-  function handleJumpToPlan(closeChat = false) {
+  function handleJumpToPlan(closeChat = false, proposalId?: string) {
+    if (proposalId) {
+      const targetIdx = proposalView.orderedTargets.findIndex((t) => t.proposalId === proposalId);
+      if (targetIdx >= 0) {
+        if (closeChat) setChatState(false);
+        setProposalStepIndex(targetIdx);
+        navigateToProposalTarget(proposalView.orderedTargets[targetIdx]!, false);
+        return;
+      }
+    }
     if (!closeChat && proposalView.orderedTargets.length > 0) return stepToProposal(0);
     const nextView = view === "bookings" ? (proposalView.orderedTargets[0]?.view ?? "itinerary") : null;
     if (closeChat) setChatOpen(false);
@@ -1418,6 +1529,18 @@ export function TripPage({
         () => !document.getElementById("app-root")?.inert,
       ),
     );
+  }
+
+  function handleSelectReceipt(itemId: string) {
+    const found = itemById.get(itemId);
+    if (!found) return;
+    const switchedTab = switchForDate("itinerary", found.timelineDate, true);
+    scheduleAfterSwitch(switchedTab, () => {
+      panels.openEvent(found);
+      waitForEl(`[data-timeline] [data-hl="${CSS.escape(itemId)}"]`, (el) => {
+        el.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+      });
+    });
   }
 
   const ownerOnlyPendingCount = canManage
@@ -1561,6 +1684,9 @@ export function TripPage({
       isSharedTrip={isSharedTrip}
       recentCurrencies={data.recentCurrencies}
       defaultCurrency={defaultCurrency}
+      stagedEdits={canEdit ? stagedEdits : undefined}
+      onStageProposalOverride={canEdit ? handleStageOverride : undefined}
+      onAskAiProposal={canEdit && chatConfigured ? askAiAboutProposal : undefined}
       onApplyProposalOp={canEdit ? (pid, oid, ov) => applyProposal(pid, oid, ov) : undefined}
       onDismissProposalOp={canEdit ? (pid, oid) => void dismissProposal(pid, oid) : undefined}
     />
@@ -1580,22 +1706,22 @@ export function TripPage({
             ownerOnlyCount={ownerOnlyPendingCount}
             isSharedTrip={isSharedTrip}
             hasEmailEvidence={proposalView.hasEmailEvidence}
+            stagedOpIds={stagedOpIds}
+            blockedOpIds={blockedOpIds}
             stepIndex={proposalStepIndex}
             stepTotal={proposalView.orderedTargets.length}
             onStepPrev={() => stepToProposal(proposalStepIndex - 1)}
             onStepNext={() => stepToProposal(proposalStepIndex + 1)}
             onJumpToTarget={jumpToProposalTarget}
-            onApplyGroup={(group: ProposalOverviewGroup) =>
-              void runBatchProposal(
-                "apply",
-                groupByProposal(group.applicableItems),
-                new Set(group.applicableItems.map((i) => i.opId)),
-                {
-                  partialConflictMsg: (n) => `Applied available ${group.shortLabel} changes; ${n} had conflicts.`,
-                  successMsg: `Applied ${group.shortLabel} changes.`,
-                },
-              )
-            }
+            onApplyItem={(item) => void applyProposal(item.proposalId, item.opId)}
+            onDismissItem={(item) => void dismissProposal(item.proposalId, item.opId)}
+            onApplyGroup={(group: ProposalOverviewGroup) => {
+              const itemsToApply = group.applicableItems.filter((i) => !blockedOpIds.has(i.opId));
+              void runBatchProposal("apply", groupByProposal(itemsToApply), new Set(itemsToApply.map((i) => i.opId)), {
+                partialConflictMsg: (n) => `Applied available ${group.shortLabel} changes; ${n} had conflicts.`,
+                successMsg: `Applied ${group.shortLabel} changes.`,
+              });
+            }}
             onDismissGroup={(group: ProposalOverviewGroup) =>
               void runBatchProposal("dismiss", groupByProposal(group.items), new Set(group.items.map((i) => i.opId)), {
                 refresh: true,
@@ -1603,7 +1729,7 @@ export function TripPage({
               })
             }
             onApplyAll={() =>
-              void runBatchProposal("apply", pendingProposalRequests(true), null, {
+              void runBatchProposal("apply", pendingProposalRequests(true, true), null, {
                 partialConflictMsg: (n) => `Applied available changes; ${n} had conflicts.`,
                 successMsg: "All proposed changes applied.",
               })
@@ -1623,8 +1749,12 @@ export function TripPage({
             ideaOps={view === "prep" ? [] : proposalView.ideaOps}
             promoteIdeaOps={view === "prep" ? [] : proposalView.promoteIdeaOps}
             busy={proposalBusy}
-            onApply={(pid, oid) => void applyProposal(pid, oid)}
+            stagedEdits={stagedEdits}
+            onStageOverride={handleStageOverride}
+            onBlockedChange={handleBlockedOpChange}
+            onApply={(pid, oid, ov) => void applyProposal(pid, oid, ov)}
             onDismiss={(pid, oid) => void dismissProposal(pid, oid)}
+            onAskAi={canEdit && chatConfigured ? askAiAboutProposal : undefined}
           />
         ) : null}
       </>
@@ -1671,8 +1801,11 @@ export function TripPage({
                   op={proposalView.tripDetailOp.op}
                   busy={proposalBusy}
                   recentCurrencies={data.recentCurrencies}
+                  stagedOverride={stagedEdits[proposalView.tripDetailOp.op.opId]}
+                  onStageOverride={handleStageOverride}
                   onApply={(pid, oid, ov) => applyProposal(pid, oid, ov)}
                   onDismiss={(pid, oid) => void dismissProposal(pid, oid)}
+                  onAskAi={canEdit && chatConfigured ? askAiAboutProposal : undefined}
                 />
               ) : null}
             </div>
@@ -1730,7 +1863,7 @@ export function TripPage({
                   ? () =>
                       launchAi(
                         null,
-                        `Brainstorm 4–6 candidate restaurants, sights, or backup activities for ${trip.destination} that fit this trip and save them to my Ideas shortlist.`,
+                        `Suggest 4–6 ideas for ${trip.destination} — good restaurants, sights, or flexible backups that fit my trip — and add them to my Ideas list.`,
                       )
                   : undefined
               }
@@ -1749,7 +1882,7 @@ export function TripPage({
                   ? () =>
                       launchAi(
                         null,
-                        `Suggest a tailored packing and pre-trip checklist for ${trip.destination} (${trip.startDate} to ${trip.endDate}) based on my itinerary, avoiding items already on my checklist.`,
+                        `Put together a practical packing and prep checklist for ${trip.destination} (${trip.startDate} to ${trip.endDate}) based on what I have planned, skipping things I already listed.`,
                       )
                   : undefined
               }
@@ -1797,6 +1930,7 @@ export function TripPage({
                       const unscheduled = list.filter((i) => !i.sortInstant);
                       const { timed: proposedTimed, unscheduled: proposedUnscheduled } = splitProposedAdditions(
                         canEdit ? (proposalView.additionsByDate.get(d) ?? []) : [],
+                        canEdit ? stagedEdits : undefined,
                       );
                       const hasTimed = timed.length > 0 || proposedTimed.length > 0;
                       const hasUnscheduled = unscheduled.length > 0 || proposedUnscheduled.length > 0;
@@ -2005,7 +2139,11 @@ export function TripPage({
           gmailStatus={gmailStatus}
           onGmailExpired={() => setGmailStatus("expired")}
           hasItems={items.length > 0}
+          hasChecklist={checklist.length > 0}
+          hasIdeas={liveIdeas.length > 0}
           pendingProposalCount={proposalView.pendingCount}
+          proposalSummaries={proposalSummaries}
+          uiContext={{ activeView: view, activeDay: day }}
           loading={effectiveChatOpen && !chatLoaded}
           activeRun={activeAiRun}
           onActiveRunChange={setActiveAiRun}
@@ -2024,13 +2162,28 @@ export function TripPage({
           onProposal={(proposal) => {
             setPendingProposals((prev) => mergeProposalList(prev, proposal));
             setProposalConflicts([]);
+            setProposalSummaries((prev) => ({
+              ...prev,
+              [proposal.id]: toProposalSummary(proposal, prev[proposal.id]),
+            }));
           }}
+          onProposalUpdated={(proposal) => {
+            setPendingProposals((prev) => mergeProposalList(prev, proposal));
+            setProposalSummaries((prev) => ({
+              ...prev,
+              [proposal.id]: toProposalSummary(proposal, prev[proposal.id]),
+            }));
+          }}
+          onSelectReceipt={handleSelectReceipt}
           onUndoDirectChange={undoDirectChange}
           onCleared={() => {
             for (const p of pendingProposals) markProposalSettled(p.id);
             setChatMessages([]);
             setPendingProposals([]);
             setProposalConflicts([]);
+            setStagedEditsState({});
+            setBlockedOpIdsState([]);
+            setProposalSummaries({});
           }}
           onClose={() => setChatState(false)}
           onJumpToPlan={handleJumpToPlan}

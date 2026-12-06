@@ -5,7 +5,9 @@ import {
   proposedItemTime,
   splitProposedAdditions,
 } from "@/features/trips/TripPage/proposal-view";
-import type { AddItemOp, AiProposedItem, ProposalOp, TripProposalDTO } from "@/shared/ai-chat";
+import { parseMessageBlocks, tokenizeMessageInline } from "@/features/trips/AiChatPanel/MessageBody/message-blocks";
+import { parseUserContext } from "@/features/trips/AiChatPanel/user-context";
+import type { AddItemOp, AiProposedItem, ApplyProposalOverride, ProposalOp, TripProposalDTO } from "@/shared/ai-chat";
 
 const TRIP_ID = "11111111-1111-4111-8111-111111111111";
 const ITEM_A = "22222222-2222-4222-8222-222222222221";
@@ -558,5 +560,86 @@ describe("proposal-view helpers (CHAT-4)", () => {
       "ideas",
       "prep",
     ]);
+  });
+
+  it("reflects staged pre-apply edits in buildProposalView/splitProposedAdditions and parses markdown/context chips", () => {
+    const p1 = proposal(PROP_1, [
+      {
+        opId: "op-move",
+        kind: "add_item",
+        status: "pending",
+        item: activity({ title: "TeamLab", localDate: "2026-10-20", localTime: "10:00" }),
+      },
+      {
+        opId: "op-prep",
+        kind: "add_checklist_items",
+        status: "pending",
+        items: [
+          { category: "documents", label: "Passport", note: null },
+          { category: "tech", label: "Adapter", note: null },
+        ],
+      },
+    ]);
+    const stagedEdits: Record<string, ApplyProposalOverride> = {
+      "op-move": {
+        item: activity({ title: "TeamLab Planets", localDate: "2026-10-21", localTime: "14:30" }),
+      },
+      "op-prep": {
+        checklistItems: [{ category: "documents", label: "Passport copy", note: null }],
+      },
+    };
+    const split = splitProposedAdditions(
+      [
+        { proposalId: p1.id, op: p1.ops[0] as AddItemOp },
+        {
+          proposalId: p1.id,
+          op: {
+            opId: "op-earlier",
+            kind: "add_item",
+            status: "pending",
+            item: activity({ title: "Coffee", localDate: "2026-10-21", localTime: "15:00" }),
+          },
+        },
+      ],
+      stagedEdits,
+    );
+    expect(split.timed.map((e) => e.op.opId)).toEqual(["op-move", "op-earlier"]);
+
+    const view = buildProposalView([p1], ["2026-10-20", "2026-10-21"], new Map(), true, undefined, stagedEdits);
+    expect(view.pendingCountByDate.get("2026-10-20")).toBeUndefined();
+    expect(view.pendingCountByDate.get("2026-10-21")).toBe(1);
+    const day2Target = view.orderedTargets.find((t) => t.opId === "op-move");
+    expect(day2Target?.proposalId).toBe(p1.id);
+    expect(day2Target?.label).toBe("TeamLab Planets");
+    expect(view.orderedTargets.find((t) => t.opId === "op-prep")?.label).toBe("Proposed packing items (1)");
+
+    // MessageBody pure parser: italics, blockquotes, and mid-stream unclosed bold
+    const blocks = parseMessageBlocks("> Quoted suggestion\n> Line two\n\nNormal *italic* and **bold**");
+    expect(blocks[0]).toEqual({ kind: "quote", lines: ["Quoted suggestion", "Line two"] });
+    expect(tokenizeMessageInline("Try *ramen* and **Gion**")).toEqual([
+      { kind: "text", text: "Try " },
+      { kind: "em", text: "ramen" },
+      { kind: "text", text: " and " },
+      { kind: "strong", text: "Gion" },
+    ]);
+    expect(tokenizeMessageInline("Working on **Day 2", true)).toEqual([
+      { kind: "text", text: "Working on " },
+      { kind: "strong", text: "Day 2" },
+    ]);
+
+    // User context & attachment chip parsing (including staged proposal context)
+    const parsed = parseUserContext(
+      `[About staged proposal "Dinner in Gion" (proposalId: ${PROP_1}, opId: op-1, kind: add_item) on 2026-10-20]\nMake this cheaper\n[Attached PDF: Ryokan.pdf]`,
+    );
+    expect(parsed).toEqual({
+      contextLabel: "Dinner in Gion · 2026-10-20",
+      attachmentLabel: "PDF: Ryokan.pdf",
+      body: "Make this cheaper",
+    });
+    expect(parseUserContext("Check this\n[Attached booking confirmation text]")).toEqual({
+      contextLabel: null,
+      attachmentLabel: "Booking text",
+      body: "Check this",
+    });
   });
 });

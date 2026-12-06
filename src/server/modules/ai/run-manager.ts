@@ -5,7 +5,7 @@ import type { Actor } from "@/server/auth/actor";
 import type { DB, TripAiRunRow } from "@/server/core/db/schema";
 import type { Later } from "@/server/core/later";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
-import type { ActiveAiRunDTO, BookingAttachment } from "@/shared/ai-chat";
+import type { ActiveAiRunDTO, AiUiContext, BookingAttachment } from "@/shared/ai-chat";
 import * as chatRepo from "./chat.repository";
 import { prepareBookingAttachment, runTripChatEngine, validateTripChatTurnStart } from "./chat.service";
 import * as core from "./run-core";
@@ -69,6 +69,7 @@ export async function startBackgroundTripChatTurn(
   later?: Later,
   now = new Date(),
   bookingAttachment?: BookingAttachment,
+  uiContext?: AiUiContext,
 ): Promise<{ runId: string }> {
   const config = await validateTripChatTurnStart(db, actor, tripId);
   await reconcileOrphanedAiRuns(db, tripId);
@@ -116,6 +117,7 @@ export async function startBackgroundTripChatTurn(
         config,
         signal: run.controller.signal,
         later,
+        ...(uiContext ? { uiContext } : {}),
         ...core.attachOpts(prepared),
       }),
     onFinishTx: (tx, run) => bumpTripVersion(tx, run.scopeId),

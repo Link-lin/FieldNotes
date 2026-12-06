@@ -1,6 +1,6 @@
-import type { AiItemPatchDTO, AiProposedItem } from "@/shared/ai-chat";
+import type { AiItemPatchDTO, AiProposedItem, ProposalFieldChange } from "@/shared/ai-chat";
 import type { PlanItemDTO } from "@/shared/dto";
-import { trimAmount } from "@/shared/money";
+import { formatMoney, trimAmount } from "@/shared/money";
 
 const cleanText = (v: string | null | undefined): string | null => v?.trim() || null;
 
@@ -83,7 +83,11 @@ export function mergeItemWithPatch(live: PlanItemDTO, patch: AiItemPatchDTO): Ai
 }
 
 /** Computes a minimal strict `AiItemPatchDTO` comparing an edited item against the live item (`CHAT-5`). */
-export function buildPatchFromEditedItem(live: PlanItemDTO, edited: AiProposedItem): AiItemPatchDTO {
+export function buildPatchFromEditedItem(
+  live: PlanItemDTO,
+  edited: AiProposedItem,
+  options?: { preservePrice?: boolean },
+): AiItemPatchDTO {
   const patch: AiItemPatchDTO = {};
   if (edited.title !== live.title) patch.title = edited.title;
   if (edited.location !== live.location) patch.location = edited.location;
@@ -93,7 +97,8 @@ export function buildPatchFromEditedItem(live: PlanItemDTO, edited: AiProposedIt
   const livePrice = live.plannedPrice
     ? { amount: trimAmount(live.plannedPrice.amount), currency: live.plannedPrice.currency }
     : null;
-  if (!sameMoney(livePrice, edited.plannedPrice)) patch.plannedPrice = edited.plannedPrice;
+  if (!sameMoney(livePrice, edited.plannedPrice) || (options?.preservePrice && edited.plannedPrice !== null))
+    patch.plannedPrice = edited.plannedPrice;
 
   if (live.type === "flight" && edited.type === "flight") {
     const f = live.flightDetails;
@@ -121,4 +126,49 @@ export function buildPatchFromEditedItem(live: PlanItemDTO, edited: AiProposedIt
   }
 
   return patch;
+}
+
+const BOOKING_LABELS = { not_required: "Not required", needs_booking: "Needs booking", booked: "Booked" } as const;
+
+/** Computes client-side before -> after diff rows for a staged `update_item` pre-apply edit. */
+export function buildPatchFieldChangesPreview(live: PlanItemDTO, edited: AiProposedItem): ProposalFieldChange[] {
+  const fmtP = (p: { amount: string; currency: string } | null) => (p ? formatMoney(p.amount, p.currency) : null);
+  const lnk = (ls: ReadonlyArray<{ label: string }>) => (ls.length ? ls.map((l) => l.label).join(", ") : null);
+  const pairs: Array<[string, string | null, string | null]> = [
+    ["Title", live.title, edited.title],
+    ["Type", live.type, edited.type],
+    ["Location", live.location, edited.location],
+    ["Notes", live.notes, edited.notes],
+    ["Links", lnk(live.links), lnk(edited.links)],
+    ["Price", fmtP(live.plannedPrice), fmtP(edited.plannedPrice)],
+  ];
+  if (live.bookingStatus !== "booked") {
+    pairs.push(["Booking", BOOKING_LABELS[live.bookingStatus], BOOKING_LABELS[edited.bookingStatus]]);
+  }
+  if (live.type === "flight" && edited.type === "flight") {
+    const f = live.flightDetails;
+    pairs.push(
+      ["Planned departure", f?.plannedDepartureDate ?? null, edited.plannedDepartureDate],
+      ["Airline", f?.airline ?? null, edited.airline],
+      ["Flight number", f?.flightNumber ?? null, edited.flightNumber],
+      ["Departure airport", f?.departure.airportCode ?? null, edited.departure.airportCode],
+      ["Departure time", f?.departure.localDateTime ?? null, edited.departure.localDateTime],
+      ["Departure time zone", f?.departure.timeZone ?? null, edited.departure.timeZone],
+      ["Arrival airport", f?.arrival.airportCode ?? null, edited.arrival.airportCode],
+      ["Arrival time", f?.arrival.localDateTime ?? null, edited.arrival.localDateTime],
+      ["Arrival time zone", f?.arrival.timeZone ?? null, edited.arrival.timeZone],
+    );
+  } else if (live.type !== "flight" && edited.type !== "flight") {
+    const dur = (n: number | null) => (n !== null ? `${n} min` : null);
+    pairs.push(
+      ["Date", live.localDate, edited.localDate],
+      ["Time", live.localTime, edited.localTime],
+      ["Time zone", live.timeZone, edited.timeZone],
+      ["Duration", dur(live.durationMinutes), dur(edited.durationMinutes)],
+    );
+  }
+  return pairs
+    .filter(([, b, a]) => b !== a)
+    .slice(0, 30)
+    .map(([field, before, after]) => ({ field, before, after }));
 }

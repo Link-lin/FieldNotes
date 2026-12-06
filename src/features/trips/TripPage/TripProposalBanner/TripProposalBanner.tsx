@@ -14,9 +14,10 @@ import { Banner } from "@/components/ui/Banner/Banner";
 import { Button } from "@/components/ui/Button/Button";
 import { defaultCurrency } from "@/components/ui/CurrencyOptions/CurrencyOptions";
 import { Field } from "@/components/ui/Field/Field";
-import { CheckIcon, EditIcon } from "@/components/ui/Icon/icons";
+import { CheckIcon, EditIcon, ResetIcon, SparkleIcon } from "@/components/ui/Icon/icons";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { TimeZoneSelect } from "@/components/ui/TimeZoneSelect/TimeZoneSelect";
+import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { cx } from "@/lib/cx";
 import { focusSoon } from "@/lib/dom";
 import { fieldError } from "@/lib/form-errors";
@@ -57,6 +58,9 @@ export function TripProposalBanner({
   op,
   busy,
   recentCurrencies = [],
+  stagedOverride,
+  onStageOverride,
+  onAskAi,
   onApply,
   onDismiss,
 }: {
@@ -65,19 +69,26 @@ export function TripProposalBanner({
   op: SetTripDetailsOp;
   busy: boolean;
   recentCurrencies?: string[];
+  stagedOverride?: ApplyProposalOverride;
+  onStageOverride?: (opId: string, override: ApplyProposalOverride | null) => void;
+  onAskAi?: (ctx: AiChatContext) => void;
   onApply: (proposalId: string, opId: string, override?: ApplyProposalOverride) => Promise<string | null> | void;
   onDismiss: (proposalId: string, opId: string) => void;
 }) {
   const idPrefix = useId();
   const [editing, setEditing] = useState(false);
+  const effOp: SetTripDetailsOp = stagedOverride?.tripDetails
+    ? { opId: op.opId, kind: op.kind, status: op.status, ...stagedOverride.tripDetails }
+    : op;
+  const hasStagedEdit = Boolean(stagedOverride?.tripDetails);
   const initDraft = () => {
-    const b = op.budget !== undefined ? op.budget : trip.budget;
+    const b = effOp.budget !== undefined ? effOp.budget : trip.budget;
     return {
-      title: op.title ?? trip.title,
-      destination: op.destination ?? trip.destination,
-      startDate: op.startDate ?? trip.startDate,
-      endDate: op.endDate ?? trip.endDate,
-      timeZone: op.timeZone ?? trip.timeZone,
+      title: effOp.title ?? trip.title,
+      destination: effOp.destination ?? trip.destination,
+      startDate: effOp.startDate ?? trip.startDate,
+      endDate: effOp.endDate ?? trip.endDate,
+      timeZone: effOp.timeZone ?? trip.timeZone,
       budgetAmount: b ? trimAmount(b.amount) : "",
       budgetCurrency: b?.currency ?? defaultCurrency(recentCurrencies),
     };
@@ -92,7 +103,7 @@ export function TripProposalBanner({
     if (editing) titleInputRef.current?.focus();
   }, [editing]);
 
-  const diffs = tripDetailDiffs(trip, op);
+  const diffs = tripDetailDiffs(trip, effOp);
   if (diffs.length === 0 && !editing) return null;
 
   const err = (path: string) => fieldError(errors, path);
@@ -106,9 +117,7 @@ export function TripProposalBanner({
     focusSoon(() => editBtnRef.current);
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (busy) return;
+  function validateCandidate(): SetTripDetailsOverride | null {
     setErrors([]);
     setServerError(null);
 
@@ -133,10 +142,26 @@ export function TripProposalBanner({
       if (!fieldErrors.some((f) => f.path)) {
         setServerError(fieldErrors[0]?.message ?? "Change at least one trip detail, or click Cancel.");
       }
-      return;
+      return null;
     }
-    const errMsg = await onApply(proposalId, op.opId, { tripDetails: parsed.data });
+    return parsed.data;
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    const validated = validateCandidate();
+    if (!validated) return;
+    const errMsg = await onApply(proposalId, op.opId, { tripDetails: validated });
     if (typeof errMsg === "string" && errMsg) setServerError(errMsg);
+  }
+
+  function handleSaveDraft() {
+    if (busy || !onStageOverride) return;
+    const validated = validateCandidate();
+    if (!validated) return;
+    onStageOverride(op.opId, { tripDetails: validated });
+    cancelEditing();
   }
 
   return (
@@ -149,6 +174,11 @@ export function TripProposalBanner({
       <div className={styles.head}>
         <div className={styles.titleRow}>
           <span className={cx("mono", styles.pill)}>Proposed</span>
+          {hasStagedEdit ? (
+            <span className={cx("mono", styles.editedPill)} data-proposed-edited={op.opId}>
+              Edited
+            </span>
+          ) : null}
           <strong className={styles.heading}>Trip detail updates</strong>
         </div>
         {!editing ? (
@@ -156,8 +186,9 @@ export function TripProposalBanner({
             <Button
               variant="fill"
               disabled={busy}
-              onClick={() => void onApply(proposalId, op.opId)}
+              onClick={() => void onApply(proposalId, op.opId, stagedOverride)}
               aria-label="Apply proposed trip details"
+              data-proposed-apply={op.opId}
             >
               <CheckIcon />
               {busy ? "Applying…" : "Apply"}
@@ -179,12 +210,46 @@ export function TripProposalBanner({
               <EditIcon />
               Edit
             </Button>
+            {onAskAi ? (
+              <Button
+                variant="quiet"
+                className={styles.quietRaised}
+                disabled={busy}
+                onClick={() =>
+                  onAskAi({
+                    kind: "proposal",
+                    proposalId,
+                    opId: op.opId,
+                    label: "Trip detail updates",
+                  })
+                }
+                aria-label="Ask AI about proposed trip details"
+                data-proposed-ask-ai={op.opId}
+              >
+                <SparkleIcon />
+                Ask AI
+              </Button>
+            ) : null}
+            {hasStagedEdit && onStageOverride ? (
+              <Button
+                variant="quiet"
+                className={styles.quietRaised}
+                disabled={busy}
+                onClick={() => onStageOverride(op.opId, null)}
+                aria-label="Reset edits to proposed trip details"
+                data-proposed-reset={op.opId}
+              >
+                <ResetIcon />
+                Reset
+              </Button>
+            ) : null}
             <Button
               variant="quiet"
               className={styles.quietRaised}
               disabled={busy}
               onClick={() => onDismiss(proposalId, op.opId)}
               aria-label="Dismiss proposed trip details"
+              data-proposed-dismiss={op.opId}
             >
               Dismiss
             </Button>
@@ -279,6 +344,18 @@ export function TripProposalBanner({
             >
               Cancel
             </Button>
+            {onStageOverride ? (
+              <Button
+                type="button"
+                variant="outline"
+                className={styles.quietRaised}
+                disabled={busy}
+                onClick={handleSaveDraft}
+                data-trip-proposal-save-draft
+              >
+                Save draft
+              </Button>
+            ) : null}
             <Button type="submit" variant="fill" disabled={busy}>
               <CheckIcon />
               {busy ? "Saving…" : "Save & Apply"}

@@ -492,12 +492,176 @@ describe("context builder and tool validation", () => {
       }
     }
 
-    // Rejects update_item in draft mode
-    const draftUpdate = validateDraftProposalArgs(
+    // Rejects unknown itemId in draft update_item
+    const missingDraftUpdate = validateDraftProposalArgs(
       { summary: "Edit", ops: [{ kind: "update_item", itemId: itemRow.id, patch: { title: "X" } }] },
-      { draftTrip: {}, draftItemCount: 0 },
+      { draftTrip: {}, draftItemCount: 0, draftItems: [] },
     );
-    expect(draftUpdate.ok).toBe(false);
+    expect(missingDraftUpdate.ok).toBe(false);
+
+    // Accepts valid draft update_item and delete_item targeting draftItems while preserving Booked prohibition
+    const existingDraftItems = [
+      {
+        opId: "draft-dinner",
+        item: {
+          type: "meal" as const,
+          title: "Dinner in Gion",
+          bookingStatus: "needs_booking" as const,
+          localDate: "2026-11-16",
+          localTime: "18:30",
+          timeZone: null,
+          durationMinutes: 90,
+          location: "Gion",
+          notes: null,
+          links: [],
+          plannedPrice: { amount: "80", currency: "USD" },
+        },
+      },
+    ];
+    const validDraftEdit = validateDraftProposalArgs(
+      {
+        summary: "Push dinner to 19:30",
+        ops: [{ kind: "update_item", itemId: "draft-dinner", patch: { localTime: "19:30" } }],
+      },
+      { draftTrip: {}, draftItemCount: existingDraftItems.length, draftItems: existingDraftItems },
+    );
+    expect(validDraftEdit.ok).toBe(true);
+    if (validDraftEdit.ok && validDraftEdit.data.ops[0]?.kind === "update_item") {
+      expect(validDraftEdit.data.ops[0].itemId).toBe("draft-dinner");
+      expect(validDraftEdit.data.ops[0].patch.localTime).toBe("19:30");
+    }
+
+    const validDraftDelete = validateDraftProposalArgs(
+      {
+        summary: "Drop dinner",
+        ops: [{ kind: "delete_item", itemId: "draft-dinner" }],
+      },
+      { draftTrip: {}, draftItemCount: existingDraftItems.length, draftItems: existingDraftItems },
+    );
+    expect(validDraftDelete.ok).toBe(true);
+
+    // Validates supersedeOpIds against pendingProposals & rejects unknown opId
+    const pendingProposalsList = [
+      {
+        id: "33333333-3333-4333-8333-333333333331",
+        tripId: trip.id,
+        messageId: null,
+        status: "pending" as const,
+        summary: "Dinner tweak",
+        ops: [
+          {
+            opId: "pending-op-1",
+            kind: "update_item" as const,
+            status: "pending" as const,
+            itemId: itemRow.id,
+            itemTitle: "Dinner in Gion",
+            baseVersion: 4,
+            patch: { localTime: "20:00" },
+            changes: [{ field: "Time", before: "18:30", after: "20:00" }],
+          },
+        ],
+        createdAt: "2026-10-01T00:00:00.000Z",
+        resolvedAt: null,
+      },
+    ];
+    const withSupersede = validateTripProposalArgs(
+      {
+        summary: "Earlier time",
+        supersedeOpIds: ["pending-op-1"],
+        ops: [
+          {
+            kind: "update_item",
+            itemId: itemRow.id,
+            patch: { localTime: "18:00" },
+          },
+        ],
+      },
+      { trip, role: "editor", itemsById, liveItemCount: 1, pendingProposals: pendingProposalsList },
+    );
+    expect(withSupersede.ok).toBe(true);
+    if (withSupersede.ok) expect(withSupersede.data.supersedeOpIds).toEqual(["pending-op-1"]);
+
+    const badSupersede = validateTripProposalArgs(
+      {
+        summary: "Earlier time",
+        supersedeOpIds: ["not-pending"],
+        ops: [{ kind: "update_item", itemId: itemRow.id, patch: { localTime: "18:00" } }],
+      },
+      { trip, role: "editor", itemsById, liveItemCount: 1, pendingProposals: pendingProposalsList },
+    );
+    expect(badSupersede.ok).toBe(false);
+
+    // buildTripContext includes uiContext, paidPrice/bookingDueDate, expenses, FX rates, & full pending ops without confirmationRef
+    const richCtx = buildTripContext({
+      trip,
+      role: "owner",
+      items: [
+        {
+          ...itemDtoObj,
+          confirmationRef: "SECRET-REF-1",
+          paidPrice: { amount: "85", currency: "USD", paidDate: "2026-10-01" },
+          bookingDueDate: "2026-10-15",
+        },
+      ],
+      expenses: [
+        {
+          id: "exp-1",
+          title: "Rail Pass",
+          category: "transport",
+          amount: "290",
+          currency: "USD",
+          expenseDate: "2026-10-01",
+          notes: null,
+          paidByUserId: trip.owner_user_id,
+          createdAt: "2026-10-01T00:00:00.000Z",
+          updatedAt: "2026-10-01T00:00:00.000Z",
+        },
+      ],
+      plannedTotals: [
+        { currency: "USD", total: "80", unverifiedCount: 1, priceCount: 1, byType: [{ type: "meal", amount: "80" }] },
+      ],
+      paidTotals: [{ currency: "USD", total: "375", paidCount: 2 }],
+      exchangeRates: [
+        {
+          fromCurrency: "JPY",
+          toCurrency: "USD",
+          rate: "0.0067",
+          source: "manual",
+          fetchedAt: null,
+          updatedAt: "2026-10-01T00:00:00.000Z",
+        },
+      ],
+      pendingProposals: [
+        {
+          id: "33333333-3333-4333-8333-333333333331",
+          tripId: trip.id,
+          messageId: null,
+          status: "pending",
+          summary: "Dinner tweak",
+          ops: [
+            {
+              opId: "pending-op-1",
+              kind: "update_item",
+              status: "pending",
+              itemId: itemRow.id,
+              itemTitle: "Dinner in Gion",
+              baseVersion: 4,
+              patch: { localTime: "20:00" },
+              changes: [{ field: "Time", before: "18:30", after: "20:00" }],
+            },
+          ],
+          createdAt: "2026-10-01T00:00:00.000Z",
+          resolvedAt: null,
+        },
+      ],
+      today: "2026-09-26",
+      uiContext: { activeView: "itinerary", activeDay: "2026-11-16" },
+    });
+    expect(richCtx).toContain("Day 2 (2026-11-16)");
+    expect(richCtx).toContain("Rail Pass");
+    expect(richCtx).toContain("2026-10-15");
+    expect(richCtx).toContain('"localTime":"20:00"');
+    expect(richCtx).not.toContain("SECRET-REF-1");
 
     // Undo before fields extracts only changed ITEM_FIELDS keys
     const beforeInput = itemInputOf(itemDtoObj);

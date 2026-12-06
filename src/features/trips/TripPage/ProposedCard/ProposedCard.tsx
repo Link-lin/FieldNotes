@@ -17,20 +17,29 @@ import { durationText } from "@/shared/trip-insights";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
 import {
   CheckIcon,
+  ClockIcon,
   EditIcon,
   MailIcon,
   NoteIcon,
   PinIcon,
   PlaneIcon,
+  ResetIcon,
+  SparkleIcon,
   TrashIcon,
   WarnIcon,
 } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
+import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { cx } from "@/lib/cx";
 import { focusSoon } from "@/lib/dom";
 import { TYPE_LABEL } from "@/lib/format";
 import { ProposedItemEditor } from "../../ProposedItemEditor/ProposedItemEditor";
-import { buildPatchFromEditedItem, mergeItemWithPatch } from "../../ProposedItemEditor/proposed-edit";
+import { QuickTweak } from "../../ProposedItemEditor/QuickTweak/QuickTweak";
+import {
+  buildPatchFieldChangesPreview,
+  buildPatchFromEditedItem,
+  mergeItemWithPatch,
+} from "../../ProposedItemEditor/proposed-edit";
 import { titleRestatesRoute } from "../../trip-days";
 import styles from "./ProposedCard.module.css";
 
@@ -181,6 +190,19 @@ function RecordPaidNote({
 }
 
 type OpApply = (proposalId: string, opId: string, override?: ApplyProposalOverride) => Promise<string | null> | void;
+type StageOverride = (opId: string, override: ApplyProposalOverride | null) => void;
+
+function mergeStage(
+  current: ApplyProposalOverride | undefined,
+  patch: Partial<ApplyProposalOverride>,
+): ApplyProposalOverride | null {
+  const next: ApplyProposalOverride = { ...current, ...patch };
+  if (!next.recordPaid) delete next.recordPaid;
+  if (next.item === undefined) delete next.item;
+  if (next.patch === undefined) delete next.patch;
+  if (next.emailVerifiedBooking === undefined) delete next.emailVerifiedBooking;
+  return Object.keys(next).length > 0 ? next : null;
+}
 
 /** Shared shell state + action header + inline editor for both ProposedCard and ProposedEditOverlay. */
 function useProposalEditorState(
@@ -189,27 +211,69 @@ function useProposalEditorState(
   busy: boolean,
   onApply: OpApply,
   onDismiss: (proposalId: string, opId: string) => void,
+  stagedOverride?: ApplyProposalOverride,
+  onStageOverride?: StageOverride,
+  onAskAi?: (ctx: AiChatContext) => void,
 ) {
-  const [editing, setEditing] = useState(false);
-  const [recordPaid, setRecordPaid] = useState(false);
+  const [mode, setMode] = useState<"view" | "tweak" | "edit">("view");
+  const [tweakDraftItem, setTweakDraftItem] = useState<AiProposedItem | null>(null);
+  const [localRecordPaid, setLocalRecordPaid] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const editBtnRef = useRef<HTMLButtonElement | null>(null);
+  const tweakBtnRef = useRef<HTMLButtonElement | null>(null);
   const hasVerifiedSource = Boolean(op.emailEvidence || op.uploadEvidence);
-  const ev = op.emailVerifiedBooking;
+  const ev = stagedOverride?.emailVerifiedBooking ?? op.emailVerifiedBooking;
+  const recordPaid = onStageOverride ? Boolean(stagedOverride?.recordPaid) : localRecordPaid;
+  const hasStagedEdit = Boolean(stagedOverride?.item || stagedOverride?.patch || stagedOverride?.emailVerifiedBooking);
+
+  const setRecordPaid = (checked: boolean) => {
+    if (onStageOverride) onStageOverride(op.opId, mergeStage(stagedOverride, { recordPaid: checked || undefined }));
+    else setLocalRecordPaid(checked);
+  };
+
+  const resetStaged = () => {
+    if (!onStageOverride) return;
+    onStageOverride(
+      op.opId,
+      mergeStage(stagedOverride, {
+        item: undefined,
+        patch: undefined,
+        emailVerifiedBooking: undefined,
+      }),
+    );
+  };
 
   const actions = (applyText: string, verb: string, label: string, className?: string) =>
-    editing ? null : (
+    mode !== "view" ? null : (
       <div className={className}>
         <Button
           variant="fill"
           className={styles.compactBtn}
           disabled={busy}
-          onClick={() => void onApply(proposalId, op.opId, recordPaid ? { recordPaid: true } : undefined)}
+          onClick={() =>
+            void onApply(proposalId, op.opId, stagedOverride ?? (recordPaid ? { recordPaid: true } : undefined))
+          }
           aria-label={`Apply proposed ${verb} ${label}`}
           data-proposed-apply={op.opId}
         >
           <CheckIcon />
           {applyText}
+        </Button>
+        <Button
+          ref={tweakBtnRef}
+          variant="quiet"
+          className={cx(styles.compactBtn, styles.quietRaised)}
+          disabled={busy}
+          onClick={() => {
+            setServerError(null);
+            setTweakDraftItem(null);
+            setMode("tweak");
+          }}
+          aria-label={`Quick tweak ${verb === "event" ? "proposed event" : "proposed changes for"} ${label}`}
+          data-proposed-tweak-btn={op.opId}
+        >
+          <ClockIcon />
+          Tweak
         </Button>
         <Button
           ref={editBtnRef}
@@ -218,7 +282,8 @@ function useProposalEditorState(
           disabled={busy}
           onClick={() => {
             setServerError(null);
-            setEditing(true);
+            setTweakDraftItem(null);
+            setMode("edit");
           }}
           aria-label={`Edit ${verb === "event" ? "proposed event" : "proposed changes for"} ${label}`}
           data-proposed-edit-btn={op.opId}
@@ -226,6 +291,39 @@ function useProposalEditorState(
           <EditIcon />
           Edit
         </Button>
+        {onAskAi ? (
+          <Button
+            variant="quiet"
+            className={cx(styles.compactBtn, styles.quietRaised)}
+            disabled={busy}
+            onClick={() =>
+              onAskAi({
+                kind: "proposal",
+                proposalId,
+                opId: op.opId,
+                label,
+              })
+            }
+            aria-label={`Ask AI about ${label}`}
+            data-proposed-ask-ai={op.opId}
+          >
+            <SparkleIcon />
+            Ask AI
+          </Button>
+        ) : null}
+        {hasStagedEdit && onStageOverride ? (
+          <Button
+            variant="quiet"
+            className={cx(styles.compactBtn, styles.quietRaised)}
+            disabled={busy}
+            onClick={resetStaged}
+            aria-label={`Reset edits to ${label}`}
+            data-proposed-reset={op.opId}
+          >
+            <ResetIcon />
+            Reset
+          </Button>
+        ) : null}
         <Button
           variant="quiet"
           className={cx(styles.compactBtn, styles.quietRaised)}
@@ -239,24 +337,30 @@ function useProposalEditorState(
       </div>
     );
 
-  const cancelEdit = () => {
-    setEditing(false);
+  const closeMode = (returnTo: "tweak" | "edit" = "edit") => {
+    setMode("view");
+    setTweakDraftItem(null);
     setServerError(null);
-    focusSoon(() => editBtnRef.current);
+    focusSoon(() => (returnTo === "tweak" ? tweakBtnRef.current : editBtnRef.current));
   };
 
   return {
-    editing,
+    mode,
+    setMode,
+    tweakDraftItem,
+    setTweakDraftItem,
     recordPaid,
     setRecordPaid,
     serverError,
     setServerError,
     hasVerifiedSource,
+    hasStagedEdit,
+    emailVerifiedBooking: ev,
     isBookedFromVerified: Boolean(hasVerifiedSource && ev?.bookingStatus === "booked"),
     isConfirmedQuote: Boolean(hasVerifiedSource && ev?.priceLabel === "quote"),
     verifiedRef: hasVerifiedSource ? (ev?.confirmationRef ?? null) : null,
     actions,
-    cancelEdit,
+    closeMode,
   };
 }
 
@@ -269,6 +373,9 @@ export function ProposedCard({
   isSharedTrip = false,
   recentCurrencies = [],
   defaultCurrency,
+  stagedOverride,
+  onStageOverride,
+  onAskAi,
   onApply,
   onDismiss,
 }: {
@@ -279,11 +386,15 @@ export function ProposedCard({
   isSharedTrip?: boolean;
   recentCurrencies?: string[];
   defaultCurrency?: string;
+  stagedOverride?: ApplyProposalOverride;
+  onStageOverride?: StageOverride;
+  onAskAi?: (ctx: AiChatContext) => void;
   onApply: OpApply;
   onDismiss: (proposalId: string, opId: string) => void;
 }) {
-  const st = useProposalEditorState(proposalId, op, busy, onApply, onDismiss);
-  const { item, emailEvidence, uploadEvidence, emailVerifiedBooking } = op;
+  const st = useProposalEditorState(proposalId, op, busy, onApply, onDismiss, stagedOverride, onStageOverride, onAskAi);
+  const { emailEvidence, uploadEvidence } = op;
+  const item = stagedOverride?.item ?? op.item;
   const timeText = proposedTimeLine(item, tripZone);
   const isFlight = item.type === "flight";
   const carrier = isFlight ? [item.airline, item.flightNumber].filter(Boolean).join(" ") : "";
@@ -293,6 +404,11 @@ export function ProposedCard({
       <div className={styles.topRow}>
         <div className={styles.metaRow}>
           <span className={cx("mono", styles.proposedPill)}>Proposed</span>
+          {st.hasStagedEdit ? (
+            <span className={cx("mono", styles.editedPill)} data-proposed-edited={op.opId}>
+              Edited
+            </span>
+          ) : null}
           <Tag tone="soft">{TYPE_LABEL[item.type]}</Tag>
           {timeText ? <span className={styles.time}>{timeText}</span> : null}
         </div>
@@ -301,19 +417,58 @@ export function ProposedCard({
 
       <EvidenceBlock email={emailEvidence} upload={uploadEvidence} />
 
-      {st.editing ? (
-        <ProposedItemEditor
+      {st.mode === "tweak" ? (
+        <QuickTweak
+          opId={op.opId}
           item={item}
+          recentCurrencies={recentCurrencies}
+          fallbackCurrency={defaultCurrency}
+          busy={busy}
+          onSave={(edited) => {
+            onStageOverride?.(
+              op.opId,
+              mergeStage(stagedOverride, {
+                item: edited,
+                ...(edited.plannedPrice ? {} : { recordPaid: undefined }),
+              }),
+            );
+            st.closeMode("tweak");
+          }}
+          onFullEdit={(draftSoFar) => {
+            st.setTweakDraftItem(draftSoFar);
+            st.setMode("edit");
+          }}
+          onCancel={() => st.closeMode("tweak")}
+        />
+      ) : st.mode === "edit" ? (
+        <ProposedItemEditor
+          item={st.tweakDraftItem ?? item}
           emailVerified={st.hasVerifiedSource}
           verifiedSource={uploadEvidence ? "upload" : "email"}
-          initialEmailVerifiedBooking={emailVerifiedBooking}
+          initialEmailVerifiedBooking={st.emailVerifiedBooking}
           canRecordPaid
           initialRecordPaid={st.recordPaid}
           recentCurrencies={recentCurrencies}
           fallbackCurrency={defaultCurrency}
           submitLabel="Save & Apply"
+          secondarySubmitLabel={onStageOverride ? "Save draft" : undefined}
           busy={busy}
           serverError={st.serverError}
+          onSaveDraft={
+            onStageOverride
+              ? (edited, nextVerified, nextRecordPaid) => {
+                  onStageOverride(
+                    op.opId,
+                    mergeStage(stagedOverride, {
+                      item: edited,
+                      emailVerifiedBooking: st.hasVerifiedSource ? nextVerified : undefined,
+                      recordPaid: st.hasVerifiedSource && nextRecordPaid ? true : undefined,
+                    }),
+                  );
+                  st.closeMode("edit");
+                }
+              : undefined
+          }
           onSubmit={async (edited, nextVerified, nextRecordPaid) => {
             st.setServerError(null);
             const err = await onApply(proposalId, op.opId, {
@@ -323,7 +478,7 @@ export function ProposedCard({
             });
             if (typeof err === "string" && err) st.setServerError(err);
           }}
-          onCancel={st.cancelEdit}
+          onCancel={() => st.closeMode("edit")}
         />
       ) : (
         <>
@@ -401,6 +556,9 @@ export function ProposedEditOverlay({
   isSharedTrip = false,
   recentCurrencies = [],
   defaultCurrency,
+  stagedOverride,
+  onStageOverride,
+  onAskAi,
   onApply,
   onDismiss,
 }: {
@@ -411,13 +569,19 @@ export function ProposedEditOverlay({
   isSharedTrip?: boolean;
   recentCurrencies?: string[];
   defaultCurrency?: string;
+  stagedOverride?: ApplyProposalOverride;
+  onStageOverride?: StageOverride;
+  onAskAi?: (ctx: AiChatContext) => void;
   onApply: OpApply;
   onDismiss: (proposalId: string, opId: string) => void;
 }) {
-  const st = useProposalEditorState(proposalId, op, busy, onApply, onDismiss);
-  const { emailEvidence, uploadEvidence, emailVerifiedBooking } = op;
-  const changes =
-    op.changes.length > 0
+  const st = useProposalEditorState(proposalId, op, busy, onApply, onDismiss, stagedOverride, onStageOverride, onAskAi);
+  const { emailEvidence, uploadEvidence } = op;
+  const effPatch = stagedOverride?.patch ?? op.patch;
+  const merged = mergeItemWithPatch(item, effPatch);
+  const changes = stagedOverride?.patch
+    ? buildPatchFieldChangesPreview(item, merged)
+    : op.changes.length > 0
       ? op.changes
       : Object.keys(op.patch).map((field) => ({ field, before: null, after: "Updated" }));
 
@@ -429,30 +593,100 @@ export function ProposedEditOverlay({
       data-proposed-edit-overlay={op.opId}
     >
       <div className={styles.overlayHead}>
-        <span className={cx("mono", styles.proposedPill)}>Proposed edit</span>
+        <div className={styles.metaRow}>
+          <span className={cx("mono", styles.proposedPill)}>Proposed edit</span>
+          {st.hasStagedEdit ? (
+            <span className={cx("mono", styles.editedPill)} data-proposed-edited={op.opId}>
+              Edited
+            </span>
+          ) : null}
+        </div>
         {st.actions("Apply edit", "edit to", op.itemTitle, styles.overlayActions)}
       </div>
 
       <EvidenceBlock email={emailEvidence} upload={uploadEvidence} />
 
-      {st.editing ? (
+      {st.mode === "tweak" ? (
+        <QuickTweak
+          opId={op.opId}
+          item={merged}
+          recentCurrencies={recentCurrencies}
+          fallbackCurrency={defaultCurrency}
+          busy={busy}
+          serverError={st.serverError}
+          onSave={(edited) => {
+            st.setServerError(null);
+            const preservePrice = Boolean(
+              st.isConfirmedQuote && (op.patch.plannedPrice != null || stagedOverride?.patch?.plannedPrice != null),
+            );
+            const patch = buildPatchFromEditedItem(item, edited, { preservePrice });
+            if (Object.keys(patch).length === 0 && !st.emailVerifiedBooking) {
+              st.setServerError("Change at least one field, or click Cancel.");
+              return;
+            }
+            onStageOverride?.(
+              op.opId,
+              mergeStage(stagedOverride, {
+                patch,
+                ...(edited.plannedPrice ? {} : { recordPaid: undefined }),
+              }),
+            );
+            st.closeMode("tweak");
+          }}
+          onFullEdit={(draftSoFar) => {
+            st.setTweakDraftItem(draftSoFar);
+            st.setMode("edit");
+          }}
+          onCancel={() => st.closeMode("tweak")}
+        />
+      ) : st.mode === "edit" ? (
         <ProposedItemEditor
-          item={mergeItemWithPatch(item, op.patch)}
+          item={st.tweakDraftItem ?? merged}
           isBookedLocked={item.bookingStatus === "booked"}
           lockType={item.type === "flight"}
           emailVerified={st.hasVerifiedSource}
           verifiedSource={uploadEvidence ? "upload" : "email"}
-          initialEmailVerifiedBooking={emailVerifiedBooking}
+          initialEmailVerifiedBooking={st.emailVerifiedBooking}
           canRecordPaid={item.paidPrice === null}
           initialRecordPaid={st.recordPaid}
           recentCurrencies={recentCurrencies}
           fallbackCurrency={defaultCurrency}
           submitLabel="Save & Apply"
+          secondarySubmitLabel={onStageOverride ? "Save draft" : undefined}
           busy={busy}
           serverError={st.serverError}
+          onSaveDraft={
+            onStageOverride
+              ? (edited, nextVerified, nextRecordPaid) => {
+                  st.setServerError(null);
+                  const nextConfirmQuote = Boolean(st.hasVerifiedSource && nextVerified?.priceLabel === "quote");
+                  const patch = buildPatchFromEditedItem(item, edited, { preservePrice: nextConfirmQuote });
+                  const hasVerified = Boolean(
+                    st.hasVerifiedSource &&
+                    nextVerified &&
+                    (nextVerified.bookingStatus !== undefined ||
+                      nextVerified.priceLabel !== undefined ||
+                      nextVerified.confirmationRef !== undefined),
+                  );
+                  if (Object.keys(patch).length === 0 && !hasVerified && !nextRecordPaid) {
+                    return st.setServerError("Change at least one field, or click Cancel.");
+                  }
+                  onStageOverride(
+                    op.opId,
+                    mergeStage(stagedOverride, {
+                      patch: Object.keys(patch).length > 0 || hasVerified ? patch : undefined,
+                      emailVerifiedBooking: st.hasVerifiedSource ? nextVerified : undefined,
+                      recordPaid: st.hasVerifiedSource && nextRecordPaid ? true : undefined,
+                    }),
+                  );
+                  st.closeMode("edit");
+                }
+              : undefined
+          }
           onSubmit={async (edited, nextVerified, nextRecordPaid) => {
             st.setServerError(null);
-            const patch = buildPatchFromEditedItem(item, edited);
+            const nextConfirmQuote = Boolean(st.hasVerifiedSource && nextVerified?.priceLabel === "quote");
+            const patch = buildPatchFromEditedItem(item, edited, { preservePrice: nextConfirmQuote });
             const hasVerified = Boolean(
               st.hasVerifiedSource &&
               nextVerified &&
@@ -470,7 +704,7 @@ export function ProposedEditOverlay({
             });
             if (typeof err === "string" && err) st.setServerError(err);
           }}
-          onCancel={st.cancelEdit}
+          onCancel={() => st.closeMode("edit")}
         />
       ) : (
         <>
@@ -485,7 +719,7 @@ export function ProposedEditOverlay({
               ) : null}
             </div>
           ) : null}
-          <ProposedLinks links={op.patch.links} />
+          <ProposedLinks links={effPatch.links} />
           <ul className={styles.changeList}>
             {changes.map((c, idx) => (
               <li key={`${c.field}-${idx}`} className={styles.changeItem}>
@@ -502,10 +736,10 @@ export function ProposedEditOverlay({
             opId={op.opId}
             price={
               st.isConfirmedQuote &&
-              op.patch.plannedPrice !== null &&
-              op.patch.plannedPrice !== undefined &&
+              effPatch.plannedPrice !== null &&
+              effPatch.plannedPrice !== undefined &&
               item.paidPrice === null
-                ? op.patch.plannedPrice
+                ? effPatch.plannedPrice
                 : null
             }
             checked={st.recordPaid}
@@ -524,12 +758,14 @@ export function ProposedDeleteOverlay({
   proposalId,
   op,
   busy = false,
+  onAskAi,
   onConfirmDelete,
   onKeep,
 }: {
   proposalId: string;
   op: DeleteItemOp;
   busy?: boolean;
+  onAskAi?: (ctx: AiChatContext) => void;
   onConfirmDelete: (proposalId: string, opId: string) => void;
   onKeep: (proposalId: string, opId: string) => void;
 }) {
@@ -557,9 +793,29 @@ export function ProposedDeleteOverlay({
             <TrashIcon />
             Confirm delete
           </Button>
+          {onAskAi ? (
+            <Button
+              variant="quiet"
+              className={cx(styles.compactBtn, styles.quietRaised)}
+              disabled={busy}
+              onClick={() =>
+                onAskAi({
+                  kind: "proposal",
+                  proposalId,
+                  opId: op.opId,
+                  label: op.itemTitle,
+                })
+              }
+              aria-label={`Ask AI about removing ${op.itemTitle}`}
+              data-proposed-ask-ai={op.opId}
+            >
+              <SparkleIcon />
+              Ask AI
+            </Button>
+          ) : null}
           <Button
             variant="quiet"
-            className={styles.compactBtn}
+            className={cx(styles.compactBtn, styles.quietRaised)}
             disabled={busy}
             onClick={() => onKeep(proposalId, op.opId)}
             aria-label={`Keep ${op.itemTitle}`}

@@ -194,11 +194,33 @@
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: var(--space-3);
 }
+.proposedFactCheck {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--surface-raised) 70%, transparent);
+  cursor: pointer;
+}
+.proposedFactCheck input[type="checkbox"] {
+  flex: none;
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
 .proposedFact {
   display: grid;
   gap: 2px;
 }
-.proposedFact dt { color: var(--accent-ink); }
+.proposedFactLabel {
+  color: var(--accent-ink);
+}
+@media (pointer: coarse) {
+  .proposedFactCheck {
+    min-height: 44px;
+    align-items: center;
+  }
+}
 .formCard {
   padding: var(--space-5);
   box-shadow: var(--shadow);

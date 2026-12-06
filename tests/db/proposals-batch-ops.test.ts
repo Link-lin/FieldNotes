@@ -3,6 +3,7 @@ import type { Actor } from "@/server/auth/actor";
 import * as chatRepo from "@/server/modules/ai/chat.repository";
 import { applyProposal, dismissProposal } from "@/server/modules/ai/proposal.service";
 import { createItem, updateItem } from "@/server/modules/items/items.service";
+import { createIdea } from "@/server/modules/ideas/ideas.service";
 import { createTrip, getTripDetail } from "@/server/modules/trips/trips.service";
 import type { ApplyProposalResponse, ProposalOp } from "@/shared/ai-chat";
 import { event, grant, makeActor, NOW, reset, testDb, tripInput } from "./helpers";
@@ -372,5 +373,192 @@ describe("batch opIds on proposal apply and dismiss (CHAT-11)", () => {
     const aRes = await applyProposal(testDb(), owner, trip.id, gmailProposal.id, { opIds: ["op-mail-1"] }, NOW);
     expect(aRes.proposal.status).toBe("applied");
     expect(aRes.appliedItemIds).toHaveLength(1);
+  });
+
+  it("supports Milestone 15 batch overrides across add_item, update_item, checklist, ideas, promote_idea, and recordPaid with security guards", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    await grant(trip.id, editor, "accepted", "editor");
+    const existing = await createItem(
+      testDb(),
+      owner,
+      trip.id,
+      event({ title: "Original Ramen", localDate: "2026-11-16", localTime: "12:00" }),
+      NOW,
+    );
+    const idea = await createIdea(testDb(), owner, trip.id, {
+      type: "activity",
+      title: "Tea Ceremony",
+      location: "Uji",
+      notes: null,
+      links: [],
+      estimatedPrice: null,
+    });
+
+    const proposal = await stageProposal(trip.id, owner.userId, [
+      {
+        opId: "op-add",
+        kind: "add_item",
+        status: "pending",
+        item: {
+          type: "activity",
+          bookingStatus: "needs_booking",
+          title: "Ryokan Stay",
+          location: "Gion",
+          notes: null,
+          links: [],
+          plannedPrice: { amount: "450", currency: "USD" },
+          localDate: "2026-11-16",
+          localTime: "15:00",
+          timeZone: null,
+          durationMinutes: null,
+        },
+        uploadEvidence: { kind: "pdf", label: "Ryokan.pdf" },
+        emailVerifiedBooking: { bookingStatus: "booked", priceLabel: "quote", confirmationRef: "RYK-1" },
+      },
+      {
+        opId: "op-upd",
+        kind: "update_item",
+        status: "pending",
+        itemId: existing.id,
+        itemTitle: existing.title,
+        baseVersion: existing.version,
+        patch: { localTime: "12:30" },
+        changes: [{ field: "Time", before: "12:00", after: "12:30" }],
+      },
+      {
+        opId: "op-chk",
+        kind: "add_checklist_items",
+        status: "pending",
+        items: [
+          { category: "documents", label: "Passport", note: null },
+          { category: "tech", label: "Unwanted Adapter", note: null },
+        ],
+      },
+      {
+        opId: "op-ideas",
+        kind: "add_ideas",
+        status: "pending",
+        items: [
+          { type: "meal", title: "Matcha Cafe", location: "Uji", notes: null, estimatedPrice: null },
+          { type: "other", title: "Skip This", location: null, notes: null, estimatedPrice: null },
+        ],
+      },
+      {
+        opId: "op-promo",
+        kind: "promote_idea",
+        status: "pending",
+        ideaId: idea.id,
+        ideaTitle: idea.title,
+        localDate: "2026-11-17",
+        localTime: "10:00",
+        durationMinutes: 60,
+        bookingStatus: "not_required",
+      },
+    ]);
+
+    // Rejects unknown opId in overrides and mismatched override kind cleanly (422)
+    await expect(
+      applyProposal(
+        testDb(),
+        owner,
+        trip.id,
+        proposal.id,
+        {
+          opIds: ["op-chk"],
+          overrides: {
+            "not-in-selection": { checklistItems: [{ category: "other", label: "X", note: null }] },
+          },
+        },
+        NOW,
+      ),
+    ).rejects.toMatchObject({ status: 422 });
+
+    await expect(
+      applyProposal(
+        testDb(),
+        owner,
+        trip.id,
+        proposal.id,
+        {
+          opIds: ["op-upd"],
+          overrides: {
+            "op-upd": { checklistItems: [{ category: "other", label: "Wrong kind", note: null }] },
+          },
+        },
+        NOW,
+      ),
+    ).rejects.toMatchObject({ status: 422 });
+
+    // Rejects collaborator applying verified upload/email proposal with overrides (creator-only 403)
+    await expect(
+      applyProposal(
+        testDb(),
+        editor,
+        trip.id,
+        proposal.id,
+        { overrides: { "op-chk": { checklistItems: [{ category: "documents", label: "Passport", note: null }] } } },
+        NOW,
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+
+    // Owner applies all pending ops with per-op overrides simultaneously
+    session.actor = owner;
+    const batchRes = await applyRoute.POST(
+      postJson(`/api/trips/${trip.id}/proposals/${proposal.id}/apply`, {
+        overrides: {
+          "op-add": {
+            item: {
+              type: "activity",
+              bookingStatus: "needs_booking",
+              title: "Edited Ryokan Stay",
+              location: "Gion",
+              notes: null,
+              links: [],
+              plannedPrice: { amount: "450", currency: "USD" },
+              localDate: "2026-11-16",
+              localTime: "16:00",
+              timeZone: null,
+              durationMinutes: null,
+            },
+            recordPaid: true,
+          },
+          "op-upd": { patch: { localTime: "13:00" } },
+          "op-chk": { checklistItems: [{ category: "documents", label: "Passport + copy", note: "Keep dry" }] },
+          "op-ideas": {
+            ideas: [
+              { type: "meal", title: "Uji Matcha Parlor", location: "Uji", notes: "Afternoon", estimatedPrice: null },
+            ],
+          },
+          "op-promo": {
+            promoteIdea: {
+              localDate: "2026-11-18",
+              localTime: "14:00",
+              durationMinutes: 90,
+              bookingStatus: "needs_booking",
+            },
+          },
+        },
+      }),
+      ctx({ tripId: trip.id, proposalId: proposal.id }),
+    );
+    expect(batchRes.status).toBe(200);
+    const d = (await batchRes.json()) as ApplyProposalResponse;
+    expect(d.proposal.status).toBe("applied");
+    expect(new Set(d.appliedItems?.map((x) => x.title))).toEqual(
+      new Set(["Edited Ryokan Stay", "Original Ramen", "Tea Ceremony"]),
+    );
+
+    const detail = await getTripDetail(testDb(), owner, trip.id, NOW);
+    const addedItem = detail.items.find((i) => i.title === "Edited Ryokan Stay")!;
+    expect(addedItem.bookingStatus).toBe("booked");
+    expect(addedItem.confirmationRef).toBe("RYK-1");
+    expect(addedItem.paidPrice).toMatchObject({ amount: "450", currency: "USD" });
+    expect(detail.items.find((i) => i.id === existing.id)?.localTime).toBe("13:00");
+    const promoted = detail.items.find((i) => i.title === "Tea Ceremony")!;
+    expect(promoted.localDate).toBe("2026-11-18");
+    expect(promoted.localTime).toBe("14:00");
+    expect(promoted.bookingStatus).toBe("needs_booking");
+    expect(detail.checklist.map((c) => c.label)).toEqual(["Passport + copy"]);
+    expect(detail.ideas.map((i) => i.title)).toEqual(["Uji Matcha Parlor"]);
   });
 });

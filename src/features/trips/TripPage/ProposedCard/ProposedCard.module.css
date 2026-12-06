@@ -32,7 +32,7 @@
   min-width: 0;
 }
 .cardActions, .overlayActions { flex: 0 1 auto; }
-.proposedPill, .deletePill {
+.proposedPill, .editedPill, .deletePill {
   display: inline-flex;
   align-items: center;
   padding: 2px 9px;
@@ -45,6 +45,11 @@
   border: var(--stroke) solid var(--accent-ink);
   background: var(--accent-soft);
   color: var(--accent-ink);
+}
+.editedPill {
+  border: var(--stroke) solid var(--caution-ink);
+  background: var(--caution-soft);
+  color: var(--caution-ink);
 }
 .time {
   font: 500 var(--text-xs) var(--font-data);

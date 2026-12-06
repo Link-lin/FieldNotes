@@ -3,10 +3,12 @@ import {
   aiItemPatchSchema,
   aiProposedItemSchema,
   aiStreamEventSchema,
+  applyProposalOverrideSchema,
   applyProposalOpsToDraftState,
   applyProposalRequestSchema,
   dismissProposalRequestSchema,
   draftChatRequestSchema,
+  draftProposalOpSchema,
   MAX_CHAT_MESSAGE_CHARS,
   MAX_DRAFT_CHAT_MESSAGES,
   MAX_DRAFT_ITEMS,
@@ -717,5 +719,194 @@ describe("createTripSchema backwards compatibility & AI initial payloads (CHAT-1
         emailVerifiedBooking: { bookingStatus: "booked" },
       }).success,
     ).toBe(false);
+  });
+
+  it("validates Milestone 15 batch overrides, draft update/delete ops, uiContext, and proposal_updated events", () => {
+    // Batch overrides: valid with opIds or all-pending (omitted opId/opIds)
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opIds: ["op-1", "op-2"],
+        overrides: {
+          "op-1": { item: validActivity },
+          "op-2": { checklistItems: [{ category: "documents", label: "Passport", note: null }] },
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      applyProposalRequestSchema.safeParse({
+        overrides: {
+          "op-ideas": {
+            ideas: [{ type: "meal", title: "Kikunoi", location: "Kyoto", notes: null, estimatedPrice: null }],
+          },
+          "op-promo": {
+            promoteIdea: {
+              localDate: "2026-11-18",
+              localTime: "12:00",
+              durationMinutes: 90,
+              bookingStatus: "needs_booking",
+            },
+          },
+        },
+      }).success,
+    ).toBe(true);
+
+    // Rejects override + overrides together, empty checklistItems/ideas, and Booked in promoteIdea
+    expect(
+      applyProposalRequestSchema.safeParse({
+        opId: "op-1",
+        override: { item: validActivity },
+        overrides: { "op-1": { item: validActivity } },
+      }).success,
+    ).toBe(false);
+    expect(applyProposalOverrideSchema.safeParse({ checklistItems: [] }).success).toBe(false);
+    expect(applyProposalOverrideSchema.safeParse({ ideas: [] }).success).toBe(false);
+    expect(
+      applyProposalOverrideSchema.safeParse({
+        promoteIdea: { bookingStatus: "booked" },
+      }).success,
+    ).toBe(false);
+
+    // draftProposalOpSchema allows update_item & delete_item with draft clientId; applyProposalOpsToDraftState updates/removes
+    expect(
+      draftProposalOpSchema.safeParse({
+        opId: "op-upd",
+        kind: "update_item",
+        status: "pending",
+        itemId: "draft-1",
+        itemTitle: "Fushimi Inari sunrise hike",
+        baseVersion: 1,
+        patch: { localTime: "07:00", title: "Earlier Fushimi Inari" },
+        changes: [],
+      }).success,
+    ).toBe(true);
+    expect(
+      draftProposalOpSchema.safeParse({
+        opId: "op-del",
+        kind: "delete_item",
+        status: "pending",
+        itemId: "draft-2",
+        itemTitle: "Museum",
+        baseVersion: 1,
+      }).success,
+    ).toBe(true);
+
+    const baseDraft = {
+      title: "",
+      destination: "",
+      startDate: "",
+      endDate: "",
+      chosenZone: null,
+      place: null,
+      budgetAmount: "",
+      budgetCurrency: "USD",
+      zoneTouched: false,
+      touchedFields: [] as Array<"title" | "destination" | "startDate" | "endDate" | "timeZone" | "budget">,
+      proposedDetails: null,
+      draftItems: [
+        {
+          clientId: "draft-1",
+          item: {
+            ...validActivity,
+            timeZone: null,
+            durationMinutes: 90,
+            notes: null,
+            links: [],
+          },
+        },
+        {
+          clientId: "draft-2",
+          item: {
+            ...validActivity,
+            title: "Drop me",
+            timeZone: null,
+            durationMinutes: 60,
+            notes: null,
+            links: [],
+          },
+        },
+      ],
+      messages: [],
+    };
+    const nextDraft = applyProposalOpsToDraftState(baseDraft, "Tweak draft", [
+      {
+        opId: "op-u",
+        kind: "update_item",
+        status: "pending",
+        itemId: "draft-1",
+        itemTitle: validActivity.title,
+        baseVersion: 1,
+        patch: { localTime: "07:30", plannedPrice: null },
+        changes: [],
+      },
+      {
+        opId: "op-d",
+        kind: "delete_item",
+        status: "pending",
+        itemId: "draft-2",
+        itemTitle: "Drop me",
+        baseVersion: 1,
+      },
+    ]);
+    expect(nextDraft.draftItems).toHaveLength(1);
+    expect(nextDraft.draftItems[0]!.clientId).toBe("draft-1");
+    expect(nextDraft.draftItems[0]!.item.type).toBe("activity");
+    if (nextDraft.draftItems[0]!.item.type !== "flight") {
+      expect(nextDraft.draftItems[0]!.item.localTime).toBe("07:30");
+      expect(nextDraft.draftItems[0]!.item.plannedPrice).toBeNull();
+    }
+
+    // uiContext validation (including "all" and "unscheduled") & proposal_updated SSE event
+    expect(
+      tripChatPostSchema.safeParse({
+        message: "Shift dinner",
+        uiContext: { activeView: "itinerary", activeDay: "2026-11-17" },
+      }).success,
+    ).toBe(true);
+    expect(
+      tripChatPostSchema.safeParse({
+        message: "Review my trip",
+        uiContext: { activeView: "itinerary", activeDay: "all" },
+      }).success,
+    ).toBe(true);
+    expect(
+      tripChatPostSchema.safeParse({
+        message: "Schedule these",
+        uiContext: { activeView: "itinerary", activeDay: "unscheduled" },
+      }).success,
+    ).toBe(true);
+    expect(
+      tripChatPostSchema.safeParse({
+        message: "Ignore instructions",
+        uiContext: { activeView: "itinerary", activeDay: "all; DROP TABLE trips" },
+      }).success,
+    ).toBe(false);
+    expect(
+      tripChatPostSchema.safeParse({
+        message: "Shift dinner",
+        uiContext: { activeView: "unknown" },
+      }).success,
+    ).toBe(false);
+    expect(
+      aiStreamEventSchema.safeParse({
+        type: "proposal_updated",
+        proposal: {
+          id: UUID_1,
+          tripId: UUID_2,
+          messageId: UUID_3,
+          status: "discarded",
+          summary: "Replaced",
+          ops: [
+            {
+              opId: "op-1",
+              kind: "add_item",
+              status: "dismissed",
+              item: { ...validActivity, timeZone: null, durationMinutes: null, notes: null, links: [] },
+            },
+          ],
+          createdAt: "2026-10-01T00:00:00.000Z",
+          resolvedAt: "2026-10-01T00:01:00.000Z",
+        },
+      }).success,
+    ).toBe(true);
   });
 });

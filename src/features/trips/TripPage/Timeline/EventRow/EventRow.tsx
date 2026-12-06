@@ -25,6 +25,7 @@ import { fmtDay, priceText } from "@/lib/format";
 import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
 import { eventTimeText, hasTime } from "@/features/trips/trip-days";
 import { FlightCard } from "@/features/trips/FlightCard/FlightCard";
+import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import type { ProposedDelete, ProposedEdit } from "../../proposal-view";
 import { ProposedDeleteOverlay, ProposedEditOverlay } from "../../ProposedCard/ProposedCard";
 import styles from "./EventRow.module.css";
@@ -53,6 +54,9 @@ export function EventRow({
   isSharedTrip = false,
   recentCurrencies = [],
   defaultCurrency,
+  stagedEdits,
+  onStageProposalOverride,
+  onAskAiProposal,
   onApplyProposalOp,
   onDismissProposalOp,
 }: {
@@ -78,6 +82,9 @@ export function EventRow({
   isSharedTrip?: boolean;
   recentCurrencies?: string[];
   defaultCurrency?: string;
+  stagedEdits?: Readonly<Record<string, ApplyProposalOverride>>;
+  onStageProposalOverride?: (opId: string, override: ApplyProposalOverride | null) => void;
+  onAskAiProposal?: (ctx: AiChatContext) => void;
   onApplyProposalOp?: (
     proposalId: string,
     opId: string,
@@ -296,6 +303,9 @@ export function EventRow({
               isSharedTrip={isSharedTrip}
               recentCurrencies={recentCurrencies}
               defaultCurrency={defaultCurrency}
+              stagedOverride={stagedEdits?.[pendingEdit.op.opId]}
+              onStageOverride={onStageProposalOverride}
+              onAskAi={onAskAiProposal}
               onApply={onApplyProposalOp}
               onDismiss={onDismissProposalOp}
             />
@@ -305,6 +315,7 @@ export function EventRow({
               proposalId={pendingDelete.proposalId}
               op={pendingDelete.op}
               busy={proposalBusy}
+              onAskAi={onAskAiProposal}
               onConfirmDelete={onApplyProposalOp}
               onKeep={onDismissProposalOp}
             />

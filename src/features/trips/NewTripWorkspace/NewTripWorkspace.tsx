@@ -4,15 +4,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  applyProposalOpsToDraftState,
   MAX_CHAT_MESSAGE_CHARS,
   MAX_INITIAL_ITEMS,
   MAX_INITIAL_MESSAGES,
   type ActiveAiRunDTO,
   type AiMoney,
+  type AiProposedItem,
+  type DraftProposalOp,
   type DraftTripState,
   type NewTripDraftStateDTO,
   type PersistedNewTripDraft,
-  type ProposalOp,
   type SetTripDetailsOp,
 } from "@/shared/ai-chat";
 import type { FieldError, GmailBannerStatus, GmailConnectionState, PlaceDTO, TripSummaryDTO } from "@/shared/dto";
@@ -37,8 +39,9 @@ import { browserZone, useClientValue } from "@/lib/client-value";
 import { cx } from "@/lib/cx";
 import { focusById, focusSoon, scrollBehavior } from "@/lib/dom";
 import { fieldAria, fieldError, focusFirstFieldError } from "@/lib/form-errors";
-import { dateRangeLabel, plural } from "@/lib/format";
+import { dateRangeLabel, fmtDay, plural } from "@/lib/format";
 import { useGmailBannerToast } from "@/lib/use-action";
+import { proposedItemDate, proposedItemTime } from "../TripPage/proposal-view";
 import { ProposedItinerary, type DraftItemEntry } from "./ProposedItinerary/ProposedItinerary";
 import styles from "./NewTripWorkspace.module.css";
 
@@ -187,8 +190,15 @@ export function NewTripWorkspace({
   const [proposedDetails, setProposedDetails] = useState<ProposedTripDetails | null>(
     () => initDraft?.proposedDetails ?? null,
   );
+  const [deselectedDetailFields, setDeselectedDetailFields] = useState<DetailField[]>([]);
+  const [draftPrefill, setDraftPrefill] = useState<{ id: number; text: string } | null>(null);
   const [aiFillBackup, setAiFillBackup] = useState<AiFillBackup | null>(null);
   const [draftItems, setDraftItems] = useState<DraftItemEntry[]>(() => toDraftEntries(initDraft));
+  const draftItemsRef = useRef(draftItems);
+  useEffect(() => {
+    draftItemsRef.current = draftItems;
+  }, [draftItems]);
+  const draftAskSeqRef = useRef(0);
   const [activeDraftRun, setActiveDraftRun] = useState<ActiveAiRunDTO | null>(
     () => initialDraftState?.activeRun ?? null,
   );
@@ -304,6 +314,7 @@ export function NewTripWorkspace({
         touchedRef.current = new Set(d.touchedFields);
         setTouchedFields(d.touchedFields);
         setProposedDetails(d.proposedDetails);
+        setDeselectedDetailFields([]);
         setDraftItems(toDraftEntries(d));
         dirtyLocalRef.current = false;
         setDirtyLocal(false);
@@ -326,8 +337,9 @@ export function NewTripWorkspace({
   }, [form, timeZone]);
 
   const handleDraftProposal = useCallback(
-    (summary: string, ops: ProposalOp[]) => {
-      let [autoFilled, conflictsCount, addedCount] = [0, 0, 0];
+    (summary: string, ops: DraftProposalOp[]) => {
+      let [autoFilled, conflictsCount, addedCount, editedCount, deletedCount] = [0, 0, 0, 0, 0];
+      const itemOps: DraftProposalOp[] = [];
       for (const op of ops) {
         if (op.kind === "set_trip_details") {
           const [cur, touched] = [formRef.current, touchedRef.current];
@@ -385,31 +397,89 @@ export function NewTripWorkspace({
           if (Object.keys(conflicts).length > 0) {
             conflictsCount += 1;
             setProposedDetails((prev) => mergeDetails(prev, conflicts, summary));
+            setDeselectedDetailFields([]);
           }
-        } else if (op.kind === "add_item") {
-          addedCount += 1;
-          setDraftItems((prev) => {
-            const entry: DraftItemEntry = {
-              opId: op.opId,
-              item: op.item,
-              ...(op.emailEvidence ? { emailEvidence: op.emailEvidence } : {}),
-              ...(op.uploadEvidence ? { uploadEvidence: op.uploadEvidence } : {}),
-            };
-            const idx = prev.findIndex((e) => e.opId === op.opId);
-            if (idx >= 0) return prev.map((e, i) => (i === idx ? entry : e));
-            return prev.length >= MAX_INITIAL_ITEMS ? prev : [...prev, entry];
-          });
+        } else {
+          itemOps.push(op);
+          if (op.kind === "add_item") addedCount += 1;
+          else if (op.kind === "update_item") editedCount += 1;
+          else if (op.kind === "delete_item") deletedCount += 1;
         }
       }
-      if (autoFilled > 0 || conflictsCount > 0 || addedCount > 0) {
+
+      const prevEntries = draftItemsRef.current;
+      if (itemOps.length > 0) {
+        const evidenceById = new Map<
+          string,
+          { emailEvidence?: DraftItemEntry["emailEvidence"]; uploadEvidence?: DraftItemEntry["uploadEvidence"] }
+        >();
+        for (const entry of prevEntries) {
+          if (entry.emailEvidence || entry.uploadEvidence) {
+            evidenceById.set(entry.opId, {
+              ...(entry.emailEvidence ? { emailEvidence: entry.emailEvidence } : {}),
+              ...(entry.uploadEvidence ? { uploadEvidence: entry.uploadEvidence } : {}),
+            });
+          }
+        }
+        for (const op of itemOps) {
+          if (op.kind === "add_item" && (op.emailEvidence || op.uploadEvidence)) {
+            evidenceById.set(op.opId, {
+              ...(op.emailEvidence ? { emailEvidence: op.emailEvidence } : {}),
+              ...(op.uploadEvidence ? { uploadEvidence: op.uploadEvidence } : {}),
+            });
+          }
+        }
+        const appliedState = applyProposalOpsToDraftState(
+          {
+            title: "",
+            destination: "",
+            startDate: "",
+            endDate: "",
+            chosenZone: null,
+            place: null,
+            budgetAmount: "",
+            budgetCurrency: formRef.current.budgetCurrency,
+            zoneTouched: false,
+            touchedFields: [],
+            proposedDetails: null,
+            draftItems: prevEntries.map((e) => ({ clientId: e.opId, item: e.item })),
+            messages: [],
+          },
+          summary,
+          itemOps,
+        );
+        const nextEntries: DraftItemEntry[] = appliedState.draftItems.slice(0, MAX_INITIAL_ITEMS).map((d) => ({
+          opId: d.clientId,
+          item: d.item,
+          ...(evidenceById.get(d.clientId) ?? {}),
+        }));
+        setDraftItems(nextEntries);
+        markLocalDirty();
+      }
+
+      if (autoFilled > 0 || conflictsCount > 0 || addedCount > 0 || editedCount > 0 || deletedCount > 0) {
         const parts = [
           ...(autoFilled > 0 ? ["filled trip details"] : conflictsCount > 0 ? ["proposed trip updates"] : []),
           ...(addedCount > 0 ? [`staged ${plural(addedCount, "event")}`] : []),
+          ...(editedCount > 0 ? [`updated ${plural(editedCount, "event")}`] : []),
+          ...(deletedCount > 0 ? [`removed ${plural(deletedCount, "event")}`] : []),
         ];
-        toast({ message: `AI ${parts.join(" and ")} on the plan.`, quiet: true });
+        const canUndoItems = editedCount > 0 || deletedCount > 0;
+        toast({
+          message: `AI ${parts.join(" and ")} on the plan.`,
+          actionLabel: canUndoItems ? "Undo" : undefined,
+          onAction: canUndoItems
+            ? () => {
+                setDraftItems(prevEntries);
+                markLocalDirty();
+                toast({ message: "Reverted AI draft changes.", quiet: true });
+              }
+            : undefined,
+          quiet: !canUndoItems,
+        });
       }
     },
-    [toast],
+    [markLocalDirty, toast],
   );
 
   function undoAiFill() {
@@ -432,27 +502,38 @@ export function NewTripWorkspace({
 
   function applyProposedDetails() {
     if (!proposedDetails) return;
-    setForm((prev) =>
-      patchFormDetails(
-        prev,
-        {
-          ...Object.fromEntries(
-            TEXT_DETAIL_KEYS.filter((k) => proposedDetails[k] !== undefined).map((k) => [k, proposedDetails[k]!]),
-          ),
-          ...(proposedDetails.timeZone !== undefined ? { timeZone: proposedDetails.timeZone } : {}),
-          ...(proposedDetails.budget === null
-            ? { budgetAmount: "" }
-            : proposedDetails.budget
-              ? { budgetAmount: proposedDetails.budget.amount, budgetCurrency: proposedDetails.budget.currency }
-              : {}),
-        },
-        true,
-      ),
-    );
+    const allow = (k: DetailField) => !deselectedDetailFields.includes(k);
+    const patch: Partial<FormFields> & { timeZone?: string } = {};
+    for (const k of TEXT_DETAIL_KEYS) {
+      if (allow(k) && proposedDetails[k] !== undefined) patch[k] = proposedDetails[k]!;
+    }
+    if (allow("timeZone") && proposedDetails.timeZone !== undefined) patch.timeZone = proposedDetails.timeZone;
+    if (allow("budget") && proposedDetails.budget !== undefined) {
+      if (proposedDetails.budget === null) patch.budgetAmount = "";
+      else {
+        patch.budgetAmount = proposedDetails.budget.amount;
+        patch.budgetCurrency = proposedDetails.budget.currency;
+      }
+    }
+    if (Object.keys(patch).length === 0) return;
+    setForm((prev) => patchFormDetails(prev, patch, true));
     setProposedDetails(null);
+    setDeselectedDetailFields([]);
     clearFeedback();
     markLocalDirty();
-    toast({ message: "Applied AI trip details.", quiet: true });
+    toast({ message: "Applied selected AI trip details.", quiet: true });
+  }
+
+  function askAiAboutDraftItem(_opId: string, item: AiProposedItem) {
+    const date = proposedItemDate(item);
+    const time = proposedItemTime(item);
+    const when = [date, time].filter(Boolean).join(" · ");
+    draftAskSeqRef.current += 1;
+    setDraftPrefill({
+      id: draftAskSeqRef.current,
+      text: `About "${item.title}"${when ? ` (${when})` : ""}: `,
+    });
+    setMobilePane("chat");
   }
 
   const err = (path: string) => fieldError(errors, path);
@@ -510,6 +591,7 @@ export function NewTripWorkspace({
     touchedRef.current = new Set();
     setTouchedFields([]);
     setProposedDetails(null);
+    setDeselectedDetailFields([]);
     setAiFillBackup(null);
     setDraftItems([]);
     setMessages([]);
@@ -559,24 +641,31 @@ export function NewTripWorkspace({
     { label: "Budget", muted: !previewBudget, value: previewBudget ?? "Optional" },
   ];
 
-  const proposedFacts = proposedDetails
+  const proposedFacts: Array<{ key: DetailField; label: string; value: string }> = proposedDetails
     ? [
-        proposedDetails.title && { label: "Trip name", value: proposedDetails.title },
-        proposedDetails.destination && { label: "Destination", value: proposedDetails.destination },
-        (proposedDetails.startDate || proposedDetails.endDate) && {
-          label: "Dates",
-          value:
-            proposedDetails.startDate && proposedDetails.endDate
-              ? dateRangeLabel({ startDate: proposedDetails.startDate, endDate: proposedDetails.endDate })
-              : (proposedDetails.startDate ?? proposedDetails.endDate)!,
-        },
-        proposedDetails.timeZone && { label: "Time zone", value: proposedDetails.timeZone },
-        proposedDetails.budget !== undefined && {
-          label: "Budget",
-          value: proposedDetails.budget ? fmtB(proposedDetails.budget) : "No budget",
-        },
-      ].filter((x): x is { label: string; value: string } => Boolean(x))
+        proposedDetails.title ? { key: "title" as const, label: "Trip name", value: proposedDetails.title } : null,
+        proposedDetails.destination
+          ? { key: "destination" as const, label: "Destination", value: proposedDetails.destination }
+          : null,
+        proposedDetails.startDate
+          ? { key: "startDate" as const, label: "Start date", value: fmtDay(proposedDetails.startDate) }
+          : null,
+        proposedDetails.endDate
+          ? { key: "endDate" as const, label: "End date", value: fmtDay(proposedDetails.endDate) }
+          : null,
+        proposedDetails.timeZone
+          ? { key: "timeZone" as const, label: "Time zone", value: proposedDetails.timeZone }
+          : null,
+        proposedDetails.budget !== undefined
+          ? {
+              key: "budget" as const,
+              label: "Budget",
+              value: proposedDetails.budget ? fmtB(proposedDetails.budget) : "No budget",
+            }
+          : null,
+      ].filter((x): x is { key: DetailField; label: string; value: string } => x !== null)
     : [];
+  const selectedProposedCount = proposedFacts.filter((f) => !deselectedDetailFields.includes(f.key)).length;
 
   return (
     <div className={styles.workspace} data-one-screen data-new-trip-workspace data-mobile-pane={mobilePane}>
@@ -739,23 +828,39 @@ export function NewTripWorkspace({
                     <strong className={styles.proposedDetailsSummary}>{proposedDetails.summary}</strong>
                   </div>
                 </div>
-                <dl className={styles.proposedGrid}>
-                  {proposedFacts.map((f) => (
-                    <div key={f.label} className={styles.proposedFact}>
-                      <dt className="mono">{f.label}</dt>
-                      <dd>{f.value}</dd>
-                    </div>
-                  ))}
-                </dl>
+                <div className={styles.proposedGrid}>
+                  {proposedFacts.map((f) => {
+                    const checked = !deselectedDetailFields.includes(f.key);
+                    return (
+                      <label key={f.key} className={styles.proposedFactCheck}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const nextChecked = e.target.checked;
+                            setDeselectedDetailFields((prev) =>
+                              nextChecked ? prev.filter((k) => k !== f.key) : [...new Set([...prev, f.key])],
+                            );
+                          }}
+                        />
+                        <span className={styles.proposedFact}>
+                          <span className={cx("mono", styles.proposedFactLabel)}>{f.label}</span>
+                          <span>{f.value}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
                 <div className="cluster">
-                  <Button variant="fill" onClick={applyProposedDetails}>
-                    Apply details
+                  <Button variant="fill" disabled={selectedProposedCount === 0} onClick={applyProposedDetails}>
+                    {selectedProposedCount < proposedFacts.length ? "Apply selected" : "Apply details"}
                   </Button>
                   <Button
                     variant="quiet"
                     className={styles.proposedDismiss}
                     onClick={() => {
                       setProposedDetails(null);
+                      setDeselectedDetailFields([]);
                       markLocalDirty();
                     }}
                   >
@@ -907,6 +1012,7 @@ export function NewTripWorkspace({
                 setDraftItems([]);
                 markLocalDirty();
               }}
+              onAskAi={aiConfigured ? askAiAboutDraftItem : undefined}
             />
           </div>
         </div>
@@ -935,6 +1041,7 @@ export function NewTripWorkspace({
           draftItems={draftItems}
           draftSnapshot={currentPersistedDraft}
           messages={messages}
+          draftPrefill={draftPrefill}
           onMessagesChange={setMessages}
           onDraftProposal={handleDraftProposal}
           activeRun={activeDraftRun}

@@ -10,6 +10,7 @@ import {
   updateItemBooking,
 } from "@/server/modules/items/items.service";
 import { createTrip, deleteTrip, getTripDetail } from "@/server/modules/trips/trips.service";
+import { createTripExpense } from "@/server/modules/trips/expenses.service";
 import {
   aiStreamEventSchema,
   type AiStreamEvent,
@@ -1149,5 +1150,145 @@ describe("/api/ai/chat/draft, extended POST /api/trips, cascade delete, and rate
     const draftPropIdx = draftEvents.findIndex((e) => e.type === "draft_proposal");
     expect(draftStatusIdx).toBeGreaterThanOrEqual(0);
     expect(draftPropIdx).toBeGreaterThan(draftStatusIdx);
+  });
+
+  it("supports Milestone 15 supersedeOpIds, proposalSummaries, uiContext + expenses/FX prompt context, and draft update/delete", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    const dinner = await createItem(
+      testDb(),
+      owner,
+      trip.id,
+      event({ title: "Gion Dinner", localDate: "2026-11-16", localTime: "18:30" }),
+      NOW,
+    );
+    await createTripExpense(testDb(), owner, trip.id, {
+      title: "JR Pass",
+      category: "transport",
+      amount: "290",
+      currency: "USD",
+      expenseDate: "2026-10-05",
+      notes: null,
+    });
+
+    session.actor = owner;
+
+    // 1. Stage initial pending proposal + verify GET /chat returns proposalSummaries and uiContext reaches prompt
+    queue.push(
+      responsesToolCall("call_p1", "propose_changes", {
+        summary: "Push dinner to 19:00",
+        ops: [{ kind: "update_item", itemId: dinner.id, patch: { localTime: "19:00" } }],
+      }),
+      responsesText("Staged dinner move."),
+    );
+    const r1 = await chatRoute.POST(
+      req("POST", {
+        message: "Move dinner to 19:00",
+        uiContext: { activeView: "itinerary", activeDay: "2026-11-16" },
+      }),
+      ctx({ tripId: trip.id }),
+    );
+    expect(r1.status).toBe(200);
+    const ev1 = await readSseEvents(r1);
+    const prop1 = ev1.find((e) => e.type === "proposal");
+    expect(prop1?.type).toBe("proposal");
+    const op1Id = prop1 && prop1.type === "proposal" ? prop1.proposal.ops[0]!.opId : "";
+    expect(op1Id).toBeTruthy();
+
+    const firstPromptText = JSON.stringify(seenRequests[seenRequests.length - 1]!.body);
+    expect(firstPromptText).toContain("Day 2 (2026-11-16)");
+    expect(firstPromptText).toContain("JR Pass");
+
+    const chatStateBeforeRes = await chatRoute.GET(req("GET"), ctx({ tripId: trip.id }));
+    const chatStateBefore = (await chatStateBeforeRes.json()) as TripChatStateDTO;
+    expect(chatStateBefore.proposalSummaries?.[prop1!.type === "proposal" ? prop1!.proposal.id : ""]).toMatchObject({
+      status: "pending",
+      summary: "Push dinner to 19:00",
+      previewTitles: ["Gion Dinner"],
+      totalCount: 1,
+    });
+
+    // 2. User asks to tweak in chat -> AI stages new proposal with supersedeOpIds: [op1Id], emitting proposal_updated
+    queue.push(
+      responsesToolCall("call_p2", "propose_changes", {
+        summary: "Push dinner to 20:00",
+        supersedeOpIds: [op1Id],
+        ops: [{ kind: "update_item", itemId: dinner.id, patch: { localTime: "20:00" } }],
+      }),
+      responsesText("Updated to 20:00 instead."),
+    );
+    const r2 = await chatRoute.POST(req("POST", { message: "Actually make that 20:00" }), ctx({ tripId: trip.id }));
+    expect(r2.status).toBe(200);
+    const ev2 = await readSseEvents(r2);
+    const updatedEv = ev2.find((e) => e.type === "proposal_updated");
+    expect(updatedEv?.type).toBe("proposal_updated");
+    if (updatedEv?.type === "proposal_updated") {
+      expect(updatedEv.proposal.id).toBe(prop1!.type === "proposal" ? prop1!.proposal.id : "");
+      expect(updatedEv.proposal.status).toBe("discarded");
+      expect(updatedEv.proposal.ops[0]?.status).toBe("dismissed");
+    }
+
+    const chatStateAfterRes = await chatRoute.GET(req("GET"), ctx({ tripId: trip.id }));
+    const chatStateAfter = (await chatStateAfterRes.json()) as TripChatStateDTO;
+    expect(chatStateAfter.pendingProposals).toHaveLength(1);
+    expect(chatStateAfter.pendingProposals[0]?.summary).toBe("Push dinner to 20:00");
+
+    // 3. Draft chat (/trips/new): update_item and delete_item update persisted draft state
+    queue.push(
+      responsesToolCall("call_d1", "propose_changes", {
+        summary: "Update & trim draft items",
+        ops: [
+          { kind: "update_item", itemId: "draft-op-1", patch: { localTime: "10:30" } },
+          { kind: "delete_item", itemId: "draft-op-2", reason: "Not needed" },
+        ],
+      }),
+      responsesText("Updated draft items."),
+    );
+    const draftEditRes = await draftRoute.POST(
+      req("POST", {
+        messages: [{ role: "user", content: "Move the first stop to 10:30 and remove the second" }],
+        draftTrip: { destination: "Kyoto", startDate: "2026-11-15", endDate: "2026-11-18", timeZone: "Asia/Tokyo" },
+        draftItems: [
+          {
+            opId: "draft-op-1",
+            item: {
+              type: "activity",
+              title: "Kiyomizu-dera",
+              bookingStatus: "not_required",
+              localDate: "2026-11-16",
+              localTime: "09:00",
+              timeZone: null,
+              durationMinutes: 90,
+              location: "Kyoto",
+              notes: null,
+              links: [],
+              plannedPrice: null,
+            },
+          },
+          {
+            opId: "draft-op-2",
+            item: {
+              type: "meal",
+              title: "Extra Snack",
+              bookingStatus: "not_required",
+              localDate: "2026-11-16",
+              localTime: "11:00",
+              timeZone: null,
+              durationMinutes: 45,
+              location: null,
+              notes: null,
+              links: [],
+              plannedPrice: null,
+            },
+          },
+        ],
+      }),
+    );
+    expect(draftEditRes.status).toBe(200);
+    const draftEvents = await readSseEvents(draftEditRes);
+    const dp = draftEvents.find((e) => e.type === "draft_proposal");
+    expect(dp?.type).toBe("draft_proposal");
+    if (dp?.type === "draft_proposal") {
+      expect(dp.ops.map((o) => o.kind)).toEqual(["update_item", "delete_item"]);
+    }
   });
 });

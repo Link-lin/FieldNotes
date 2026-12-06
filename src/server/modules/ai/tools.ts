@@ -124,12 +124,16 @@ const GMAIL_TOOLS = [
     "messageId",
   ]),
 ];
-function proposeTool(desc: string, kinds: string[], extra: Record<string, unknown>) {
+function proposeTool(desc: string, kinds: string[], extra: Record<string, unknown>, allowSupersede = false) {
   const item = obj({ kind: en(kinds), ...TRIP_DETAILS, item: ITEM_SCHEMA, ...extra }, ["kind"]);
   return def(
     "propose_changes",
     desc,
-    { summary: s(300, 1), ops: { type: "array", minItems: 1, maxItems: MAX_PROPOSAL_OPS, items: item } },
+    {
+      summary: s(300, 1),
+      ops: { type: "array", minItems: 1, maxItems: MAX_PROPOSAL_OPS, items: item },
+      ...(allowSupersede ? { supersedeOpIds: { type: "array", maxItems: MAX_PROPOSAL_OPS, items: s(64, 1) } } : {}),
+    },
     ["summary", "ops"],
   );
 }
@@ -168,7 +172,12 @@ export function tripChatTools(role: "owner" | "editor", options: ToolOpts = {}):
   const kinds = role === "owner" ? ["set_trip_details", ...BASE_TRIP_KINDS] : BASE_TRIP_KINDS;
   return [
     smallTool,
-    proposeTool("Stage a validated proposal rendered on the trip page for user confirmation.", kinds, propExtra),
+    proposeTool(
+      "Stage a validated proposal rendered on the trip page for user confirmation. Pass supersedeOpIds to replace existing pending proposal ops.",
+      kinds,
+      propExtra,
+      true,
+    ),
     ...(gmail ? GMAIL_TOOLS : []),
   ];
 }
@@ -177,12 +186,18 @@ export function tripChatTools(role: "owner" | "editor", options: ToolOpts = {}):
 export function draftChatTools(options: ToolOpts = {}): ProviderToolDefinition[] {
   const gmail = options.gmailConnected === true;
   const extra = {
+    itemId: s(),
+    patch: PATCH_SCHEMA,
+    reason: s(300),
     ...(gmail ? { emailMessageId: GMAIL_OP.emailMessageId } : {}),
     ...(options.hasBookingAttachment ? UPLOAD_OP : {}),
   };
   const desc =
-    "Propose trip details and/or starter itinerary items for /trips/new (set_trip_details and add_item only).";
-  return [proposeTool(desc, ["set_trip_details", "add_item"], extra), ...(gmail ? GMAIL_TOOLS : [])];
+    "Propose trip details and/or add, update, or remove draft itinerary items for /trips/new (pass a draft item's opId as itemId for update_item or delete_item).";
+  return [
+    proposeTool(desc, ["set_trip_details", "add_item", "update_item", "delete_item"], extra),
+    ...(gmail ? GMAIL_TOOLS : []),
+  ];
 }
 
 export const validateGmailSearchArgs = (raw: unknown) =>
@@ -294,7 +309,7 @@ const ERR_MSG = {
   smallAction:
     "apply_small_change only supports a single 'add_item' or 'update_item'. Use propose_changes for deletions, trip details, or multi-item changes.",
   ownerOnly: "Only trip owners can change trip details. Remove set_trip_details and propose item changes only.",
-  draftOnly: "In draft mode, only set_trip_details and add_item operations are allowed.",
+  draftOnly: "In draft mode, only set_trip_details, add_item, update_item, and delete_item operations are allowed.",
   badKind:
     "Op kind must be set_trip_details, add_item, update_item, delete_item, add_checklist_items, add_ideas, or promote_idea.",
 };
@@ -404,6 +419,11 @@ function validateProposedItem(rawItem: unknown, tz: string, prefix: string, veri
   return res.ok ? ok({ item: parsed.data, input: res.data }) : res;
 }
 
+function parseItemPatch(rawPatch: unknown, isFlight: boolean, prefix: string) {
+  const drop = [...(isFlight ? NON_FLIGHT_ONLY_KEYS : ["flightDetails"]), "title", "type", "bookingStatus"];
+  return zodCheck(ai.aiItemPatchSchema, normBookingStatus(dropEmptyKeys(rawPatch, drop), "title"), prefix);
+}
+
 function validateItemPatch(
   rawPatch: unknown,
   curDto: PlanItemDTO,
@@ -412,13 +432,7 @@ function validateItemPatch(
   prefix: string,
   verified?: ai.EmailVerifiedBooking,
 ) {
-  const drop = [
-    ...(curDto.type === "flight" ? NON_FLIGHT_ONLY_KEYS : ["flightDetails"]),
-    "title",
-    "type",
-    "bookingStatus",
-  ];
-  const parsed = zodCheck(ai.aiItemPatchSchema, normBookingStatus(dropEmptyKeys(rawPatch, drop), "title"), prefix);
+  const parsed = parseItemPatch(rawPatch, curDto.type === "flight", prefix);
   if (!parsed.ok) return parsed;
   const applied = applyAiPatch(curDto, parsed.data, verified);
   if ("errors" in applied) return { ok: false as const, errors: prefixErrs(prefix, applied.errors) };
@@ -428,6 +442,37 @@ function validateItemPatch(
         patch: parsed.data,
         mergedInput: res.data,
         changes: buildProposalFieldChanges(itemInputOf(curDto), res.data),
+      })
+    : res;
+}
+
+function validateDraftItemPatch(rawPatch: unknown, curItem: ai.AiProposedItem, tz: string, prefix: string) {
+  const parsed = parseItemPatch(rawPatch, curItem.type === "flight", prefix);
+  if (!parsed.ok) return parsed;
+  const p = parsed.data;
+  if (!Object.keys(p).length) return fail(prefix, "invalid", "Nothing to change: send at least one field.");
+  if (curItem.type === "flight") {
+    if (p.type !== undefined)
+      return fail(`${prefix}.type`, "invalid", "A flight can't become another type. Delete it and add the right one.");
+    for (const k of NON_FLIGHT_ONLY_KEYS)
+      if (p[k] !== undefined)
+        return fail(
+          `${prefix}.${k}`,
+          "invalid",
+          "A flight uses flightDetails (airports and local times) instead of this field.",
+        );
+    if (p.bookingStatus === "Not required")
+      return fail(`${prefix}.bookingStatus`, "invalid", "A flight always requires booking.");
+  } else if (p.flightDetails !== undefined) {
+    return fail(`${prefix}.flightDetails`, "invalid", "Only a flight has flightDetails.");
+  }
+  const patched = ai.applyPatchToProposedItem(curItem, p);
+  const res = validateProposedItem(patched, tz, prefix);
+  return res.ok
+    ? ok({
+        patch: p,
+        patchedItem: res.data.item,
+        changes: buildProposalFieldChanges(ai.proposedItemToItemInput(curItem), res.data.input),
       })
     : res;
 }
@@ -469,7 +514,8 @@ export function validateSmallChangeArgs(
     : patchRes;
 }
 
-export type ValidatedProposal = { summary: string; ops: ai.ProposalOp[] };
+export type ValidatedProposal = { summary: string; ops: ai.ProposalOp[]; supersedeOpIds?: string[] };
+export type ValidatedDraftProposal = { summary: string; ops: ai.DraftProposalOp[] };
 
 function validateSetTripDetails(
   op: Record<string, unknown>,
@@ -494,14 +540,18 @@ function validateSetTripDetails(
   return ok({ op: parsed.data, startDate: nextStart, endDate: nextEnd, timeZone: parsed.data.timeZone });
 }
 
-function parseProposalEnvelope(rawArgs: unknown): ValidationOutcome<{ summary: string; ops: unknown[] }> {
+function parseProposalEnvelope(
+  rawArgs: unknown,
+): ValidationOutcome<{ summary: string; ops: unknown[]; supersedeRaw?: unknown }> {
   if (!isObj(rawArgs)) return fail("", "invalid", "Expected a JSON object.");
   const summary = zodCheck(summarySchema, rawArgs.summary, "summary");
   if (!Array.isArray(rawArgs.ops) || !rawArgs.ops.length)
     return fail("ops", "invalid", "Provide at least one operation in ops.");
   if (rawArgs.ops.length > MAX_PROPOSAL_OPS)
     return fail("ops", "too_many", `A single proposal can include at most ${MAX_PROPOSAL_OPS} operations.`);
-  return summary.ok ? ok({ summary: summary.data, ops: rawArgs.ops }) : { ok: false, errors: summary.errors };
+  return summary.ok
+    ? ok({ summary: summary.data, ops: rawArgs.ops, supersedeRaw: rawArgs.supersedeOpIds })
+    : { ok: false, errors: summary.errors };
 }
 
 type EvCtx = { readEmails?: ReadonlyMap<string, ai.EmailEvidence>; uploadEvidence?: ai.UploadEvidence };
@@ -512,13 +562,19 @@ type TripProposalCtx = EvCtx & {
   liveItemCount: number;
   ideasById?: ReadonlyMap<string, { dto: TripIdeaDTO; row: TripIdeaRow }>;
   ideasCount?: number;
+  pendingProposals?: readonly ai.TripProposalDTO[];
 };
-type DraftProposalCtx = EvCtx & { draftTrip: Partial<ai.DraftTripState>; draftItemCount: number };
+type DraftProposalCtx = EvCtx & {
+  draftTrip: Partial<ai.DraftTripState>;
+  draftItemCount: number;
+  draftItems?: ReadonlyArray<{ opId: string; item: ai.AiProposedItem }>;
+};
 type RunPropOpts = EvCtx & {
   allowDetails: boolean;
   allowVerified: boolean;
   tripCtx?: TripProposalCtx;
   draftCap?: number;
+  draftItems?: ReadonlyMap<string, ai.AiProposedItem>;
 };
 
 function runProposalValidation(
@@ -526,16 +582,52 @@ function runProposalValidation(
   idPrefix: string,
   initState: { tz: string; start: string | null; end: string | null },
   opts: RunPropOpts,
-): ValidationOutcome<ValidatedProposal> {
+): ValidationOutcome<{ summary: string; ops: Array<ai.ProposalOp | ai.DraftProposalOp>; supersedeOpIds?: string[] }> {
   const env = parseProposalEnvelope(rawArgs);
   if (!env.ok) return env;
   const state = { ...initState };
-  const [validated, errors] = [[] as ai.ProposalOp[], [] as FieldError[]];
+  const [validated, errors] = [[] as Array<ai.ProposalOp | ai.DraftProposalOp>, [] as FieldError[]];
   const push = <T>(res: ValidationOutcome<T>, onOk: (v: T) => void) =>
     res.ok ? onOk(res.data) : errors.push(...res.errors);
   const addErr = (p: string, c: string, m: string) => errors.push(err(p, c, m));
   const stage = (body: Record<string, unknown>) => validated.push(ai.proposalOpSchema.parse(body));
+  const liveDrafts = !opts.tripCtx ? new Map(opts.draftItems ?? []) : null;
   let [addCount, deleteCount, ideaAddCount, ideaPromoteCount] = [0, 0, 0, 0];
+
+  let supersedeOpIds: string[] | undefined;
+  if (env.data.supersedeRaw !== undefined) {
+    if (!opts.tripCtx) {
+      addErr("supersedeOpIds", "invalid", "supersedeOpIds is only supported on existing trips.");
+    } else if (!Array.isArray(env.data.supersedeRaw)) {
+      addErr("supersedeOpIds", "invalid", "supersedeOpIds must be an array of pending opIds.");
+    } else if (env.data.supersedeRaw.length > MAX_PROPOSAL_OPS) {
+      addErr("supersedeOpIds", "too_many", `Specify at most ${MAX_PROPOSAL_OPS} supersedeOpIds.`);
+    } else {
+      const pendingSet = new Set(
+        (opts.tripCtx.pendingProposals ?? []).flatMap((p) =>
+          p.ops.filter((o) => o.status === "pending").map((o) => o.opId),
+        ),
+      );
+      const seen = new Set<string>();
+      const out: string[] = [];
+      env.data.supersedeRaw.forEach((rawId, idx) => {
+        if (typeof rawId !== "string" || !rawId.trim() || rawId.trim().length > 64) {
+          addErr(`supersedeOpIds[${idx}]`, "invalid", "Provide a valid pending opId.");
+          return;
+        }
+        const id = rawId.trim();
+        if (!pendingSet.has(id)) {
+          addErr(`supersedeOpIds[${idx}]`, "not_found", "No active pending proposal operation matches that opId.");
+          return;
+        }
+        if (!seen.has(id)) {
+          seen.add(id);
+          out.push(id);
+        }
+      });
+      if (out.length) supersedeOpIds = out;
+    }
+  }
 
   for (let i = 0; i < env.data.ops.length; i++) {
     const [op, path, opId] = [env.data.ops[i], `ops[${i}]`, `${idPrefix}-${i + 1}-${randomUUID().slice(0, 8)}`];
@@ -558,16 +650,75 @@ function runProposalValidation(
       else
         push(validateProposedItem(ev.data.item, state.tz, `${path}.item`, ev.data.emailVerifiedBooking), (r) => {
           const links = ev.data.emailEvidence ? appendGmailLink(r.item.links, ev.data.emailEvidence) : r.item.links;
+          const nextItem = { ...r.item, links };
+          liveDrafts?.set(opId, nextItem);
           stage({
             opId,
             kind: "add_item",
             status: "pending",
-            item: { ...r.item, links },
+            item: nextItem,
             ...evidenceProps(ev.data, opts.allowVerified),
           });
         });
     } else if (!opts.tripCtx) {
-      addErr(`${path}.kind`, "invalid", ERR_MSG.draftOnly);
+      if (op.kind === "update_item" || op.kind === "delete_item") {
+        const rawTarget =
+          typeof op.itemId === "string" && op.itemId.trim()
+            ? op.itemId.trim()
+            : typeof op.opId === "string" && op.opId.trim()
+              ? op.opId.trim()
+              : "";
+        const curDraft = rawTarget ? liveDrafts?.get(rawTarget) : undefined;
+        if (!rawTarget || !curDraft) {
+          addErr(`${path}.itemId`, "not_found", "No draft item with that opId exists in the current draft.");
+        } else if (op.kind === "delete_item") {
+          const reason = typeof op.reason === "string" && op.reason.trim() ? op.reason.trim().slice(0, 300) : undefined;
+          deleteCount += 1;
+          liveDrafts?.delete(rawTarget);
+          validated.push(
+            ai.draftDeleteItemOpSchema.parse({
+              opId,
+              kind: "delete_item",
+              status: "pending",
+              itemId: rawTarget,
+              itemTitle: curDraft.title,
+              baseVersion: 1,
+              ...(reason ? { reason } : {}),
+            }),
+          );
+        } else {
+          const ev = resolveOpVerification(op, path, opts.readEmails, false, opts.uploadEvidence);
+          if (!ev.ok) errors.push(...ev.errors);
+          else {
+            let pCand = ev.data.patch;
+            if (ev.data.emailEvidence && isObj(pCand)) {
+              const cur = Array.isArray(pCand.links)
+                ? (pCand.links as Array<{ label: string; url: string }>)
+                : curDraft.links;
+              const next = appendGmailLink(cur, ev.data.emailEvidence);
+              if (next.length !== cur.length) pCand = { ...pCand, links: next };
+            }
+            push(validateDraftItemPatch(pCand, curDraft, state.tz, `${path}.patch`), (d) => {
+              liveDrafts?.set(rawTarget, d.patchedItem);
+              validated.push(
+                ai.draftUpdateItemOpSchema.parse({
+                  opId,
+                  kind: "update_item",
+                  status: "pending",
+                  itemId: rawTarget,
+                  itemTitle: curDraft.title,
+                  baseVersion: 1,
+                  patch: d.patch,
+                  changes: d.changes,
+                  ...evidenceProps(ev.data, false),
+                }),
+              );
+            });
+          }
+        }
+      } else {
+        addErr(`${path}.kind`, "invalid", ERR_MSG.draftOnly);
+      }
     } else if (op.kind === "update_item" || op.kind === "delete_item") {
       const found = resolveLiveItem(opts.tripCtx.itemsById, op.itemId, `${path}.itemId`, "Provide a valid item UUID.");
       if (!found.ok) errors.push(...found.errors);
@@ -646,18 +797,27 @@ function runProposalValidation(
       opts.tripCtx.ideasCount - ideaPromoteCount + ideaAddCount > MAX_TRIP_IDEAS
     )
       addErr("ops", "ideas_cap", capMsg(MAX_TRIP_IDEAS, "idea"));
-  } else if ((opts.draftCap ?? 0) + addCount > ai.MAX_DRAFT_ITEMS) {
+  } else if ((opts.draftCap ?? 0) - deleteCount + addCount > ai.MAX_DRAFT_ITEMS) {
     addErr(
       "ops",
       "draft_cap",
       `A new trip draft can hold at most ${ai.MAX_DRAFT_ITEMS} proposed events before saving.`,
     );
   }
-  return errors.length ? { ok: false, errors } : ok({ summary: env.data.summary, ops: validated });
+  return errors.length
+    ? { ok: false, errors }
+    : ok({
+        summary: env.data.summary,
+        ops: validated,
+        ...(supersedeOpIds ? { supersedeOpIds } : {}),
+      });
 }
 
 /** Validates `propose_changes` on an existing trip. */
-export const validateTripProposalArgs = (raw: unknown, { readEmails, uploadEvidence, ...tripCtx }: TripProposalCtx) => {
+export const validateTripProposalArgs = (
+  raw: unknown,
+  { readEmails, uploadEvidence, ...tripCtx }: TripProposalCtx,
+): ValidationOutcome<ValidatedProposal> => {
   const { time_zone: tz, start_date: start, end_date: end } = tripCtx.trip;
   return runProposalValidation(
     raw,
@@ -670,12 +830,15 @@ export const validateTripProposalArgs = (raw: unknown, { readEmails, uploadEvide
       readEmails,
       uploadEvidence,
     },
-  );
+  ) as ValidationOutcome<ValidatedProposal>;
 };
 
-/** Validates `propose_changes` in `/trips/new` draft mode (`set_trip_details` and `add_item` only). */
-export const validateDraftProposalArgs = (raw: unknown, c: DraftProposalCtx) => {
-  const { draftTrip: dt, draftItemCount: draftCap, readEmails, uploadEvidence } = c;
+/** Validates `propose_changes` in `/trips/new` draft mode (`set_trip_details`, `add_item`, `update_item`, and `delete_item`). */
+export const validateDraftProposalArgs = (
+  raw: unknown,
+  c: DraftProposalCtx,
+): ValidationOutcome<ValidatedDraftProposal> => {
+  const { draftTrip: dt, draftItemCount: draftCap, draftItems, readEmails, uploadEvidence } = c;
   const tz = dt.timeZone && isTimeZone(dt.timeZone) ? dt.timeZone : "UTC";
   const [start, end] = [dt.startDate?.trim() || null, dt.endDate?.trim() || null];
   return runProposalValidation(
@@ -686,10 +849,11 @@ export const validateDraftProposalArgs = (raw: unknown, c: DraftProposalCtx) => 
       allowDetails: true,
       allowVerified: false,
       draftCap,
+      draftItems: new Map((draftItems ?? []).map((d) => [d.opId, d.item])),
       readEmails,
       uploadEvidence,
     },
-  );
+  ) as ValidationOutcome<ValidatedDraftProposal>;
 };
 
 const BOOKING_LABELS = { not_required: "Not required", needs_booking: "Needs booking", booked: "Booked" } as const;
