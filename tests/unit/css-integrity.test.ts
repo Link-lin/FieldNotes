@@ -135,6 +135,18 @@ describe("CSS & theme static integrity", () => {
     const badTextColorPattern = /(?:^|[\s{;])color\s*:\s*var\(--(?:accent|positive)\)/;
     const unclamped2xsPattern = /font-size\s*:\s*var\(--text-2xs\)/;
     const accentColorOverridePattern = /\baccent-color\s*:/;
+    const spaceTokenByPx: Record<string, string> = {
+      "4px": "--space-1",
+      "8px": "--space-2",
+      "12px": "--space-3",
+      "16px": "--space-4",
+      "20px": "--space-5",
+      "24px": "--space-6",
+      "28px": "--space-7",
+      "32px": "--space-8",
+      "40px": "--space-10",
+    };
+    const gapDeclPattern = /(?:^|[\s{;])(?:(?:row|column)-)?gap\s*:\s*([^;}]+)/;
 
     for (const file of moduleCssFiles) {
       const rel = relative(ROOT, file);
@@ -162,10 +174,22 @@ describe("CSS & theme static integrity", () => {
         if (accentColorOverridePattern.test(trimmed)) {
           violations.push(`${rel}:${idx + 1}: accent-color override breaks @layer base checkbox contract (${trimmed})`);
         }
+        const gapMatch = trimmed.match(gapDeclPattern);
+        if (gapMatch) {
+          for (const part of gapMatch[1]!.trim().split(/\s+/)) {
+            const token = spaceTokenByPx[part];
+            if (token) {
+              violations.push(`${rel}:${idx + 1}: literal gap ${part}; use var(${token}) (${trimmed})`);
+            }
+          }
+        }
       }
     }
 
     expect(violations).toEqual([]);
+
+    const buttonCss = readFileSync(join(SRC_DIR, "components/ui/Button/Button.module.css"), "utf8");
+    expect(buttonCss).toMatch(/@media\s*\(pointer:\s*coarse\)\s*\{[^}]*\.button\b[^}]*min-height:\s*44px/);
 
     const tokens = readFileSync(join(SRC_DIR, "styles/tokens.css"), "utf8");
     expect(tokens).toMatch(/--seg-duration:\s*0s;/);

@@ -39,6 +39,19 @@ const config = [
     },
   },
   {
+    files: ["src/features/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[object.name='navigator'][property.name='onLine']",
+          message:
+            "Use useOnline() from @/lib/map-support instead of reading navigator.onLine directly in feature components (avoids SSR hydration mismatches).",
+        },
+      ],
+    },
+  },
+  {
     files: ["src/shared/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": [

@@ -102,4 +102,4 @@
   font-size: var(--text-base);
 }
 .block { width: 100%; }
-@media (pointer: coarse) { .quiet, .link { min-height: 44px; } }
+@media (pointer: coarse) { .button, .quiet, .link { min-height: 44px; } }
