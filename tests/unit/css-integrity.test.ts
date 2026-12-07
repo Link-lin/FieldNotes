@@ -6,6 +6,17 @@ import { describe, expect, it } from "vitest";
 const ROOT = resolve(process.cwd());
 const SRC_DIR = join(ROOT, "src");
 
+/** Exact documented theme-art CSS modules allowed to use `:global([data-theme=...])` (themes-v1.md). */
+const ALLOWED_DATA_THEME_MODULES = new Set([
+  "src/features/dashboard/Dashboard/Globe/GlobeControls/GlobeControls.module.css",
+  "src/features/dashboard/Dashboard/StatusCard/StatusCard.module.css",
+  "src/features/trips/TripPage/DayKeys/DayKeys.module.css",
+  "src/features/trips/TripPage/DaySection/DaySection.module.css",
+  "src/features/trips/TripPage/MapPanel/DayMap/DayMap.module.css",
+  "src/features/trips/TripPage/TripHeader/TripHeader.module.css",
+  "src/features/trips/TripPage/TripHeader/UpNext/UpNext.module.css",
+]);
+
 function walk(dir: string, ext: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
@@ -50,6 +61,7 @@ function stripAtPrintBlocks(css: string): string {
 
 describe("CSS & theme static integrity", () => {
   const cssFiles = walk(SRC_DIR, ".css");
+  const moduleCssFiles = cssFiles.filter((f) => f.endsWith(".module.css"));
   const tsxFiles = walk(SRC_DIR, ".tsx");
 
   it("parses every stylesheet cleanly with balanced braces, zero empty blocks, and zero crammed single-line rules", async () => {
@@ -113,25 +125,70 @@ describe("CSS & theme static integrity", () => {
     expect(missing).toEqual([]);
   });
 
-  it("keeps feature CSS modules free of raw colors outside @media print and preserves core theme/motion invariants", () => {
-    const rawColorLeaks: string[] = [];
+  it("enforces role-token, typography, theme-art, and checkbox contracts across all CSS modules", () => {
+    const violations: string[] = [];
     const colorPattern = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch)\(/;
+    const legacyTokenPattern =
+      /var\(--(?:paper|line|ctl|vermilion|forest|pass|ocean|land|serif|sans|mono)(?:-|\))|var\(--card\)/;
+    const fontFamilyValuePattern = /font-family\s*:\s*([^;}]+)/;
+    const allowedFontFamilyValue = /^(?:var\(--(?:font-|label-font)[^)]*\)|inherit)$/;
+    const badTextColorPattern = /(?:^|[\s{;])color\s*:\s*var\(--(?:accent|positive)\)/;
+    const unclamped2xsPattern = /font-size\s*:\s*var\(--text-2xs\)/;
+    const accentColorOverridePattern = /\baccent-color\s*:/;
 
-    for (const file of cssFiles) {
-      if (!file.endsWith(".module.css")) continue;
+    for (const file of moduleCssFiles) {
       const rel = relative(ROOT, file);
-      const nonPrint = stripAtPrintBlocks(stripComments(readFileSync(file, "utf8")));
+      const clean = stripComments(readFileSync(file, "utf8"));
+      const nonPrint = stripAtPrintBlocks(clean);
+
+      if (/\[data-theme\b/.test(clean) && !ALLOWED_DATA_THEME_MODULES.has(rel)) {
+        violations.push(`${rel}: unauthorized [data-theme] selector outside documented theme-art allowlist`);
+      }
+
       for (const [idx, line] of nonPrint.split("\n").entries()) {
-        if (colorPattern.test(line)) rawColorLeaks.push(`${rel}:${idx + 1}: ${line.trim()}`);
+        const trimmed = line.trim();
+        if (colorPattern.test(trimmed)) violations.push(`${rel}:${idx + 1}: raw color (${trimmed})`);
+        if (legacyTokenPattern.test(trimmed)) violations.push(`${rel}:${idx + 1}: legacy token (${trimmed})`);
+        const ffMatch = trimmed.match(fontFamilyValuePattern);
+        if (ffMatch && !allowedFontFamilyValue.test(ffMatch[1]!.trim())) {
+          violations.push(`${rel}:${idx + 1}: raw font-family (${trimmed})`);
+        }
+        if (badTextColorPattern.test(trimmed)) {
+          violations.push(`${rel}:${idx + 1}: non-ink accent/positive text color (${trimmed})`);
+        }
+        if (unclamped2xsPattern.test(trimmed)) {
+          violations.push(`${rel}:${idx + 1}: unclamped var(--text-2xs); use max(var(--text-2xs), var(--label-min))`);
+        }
+        if (accentColorOverridePattern.test(trimmed)) {
+          violations.push(`${rel}:${idx + 1}: accent-color override breaks @layer base checkbox contract (${trimmed})`);
+        }
       }
     }
 
-    expect(rawColorLeaks).toEqual([]);
+    expect(violations).toEqual([]);
 
     const tokens = readFileSync(join(SRC_DIR, "styles/tokens.css"), "utf8");
     expect(tokens).toMatch(/--seg-duration:\s*0s;/);
 
     const motion = readFileSync(join(SRC_DIR, "styles/motion.css"), "utf8");
     expect(motion).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  });
+
+  it("avoids fixed literal inline styles in UI components (inline styles must carry runtime-computed values)", () => {
+    const fixedInline: string[] = [];
+    // Match `style={{ prop: "literal", ... }}` where every value is a static string or plain number literal.
+    const staticObjPattern =
+      /style=\{\{\s*(?:[a-zA-Z_$][\w$]*\s*:\s*(?:"[^"]*"|'[^']*'|-?\d+(?:\.\d+)?)\s*,?\s*)+\}\}/g;
+
+    for (const file of tsxFiles) {
+      const rel = relative(ROOT, file);
+      if (!rel.startsWith("src/components/") && !rel.startsWith("src/features/")) continue;
+      const src = readFileSync(file, "utf8");
+      for (const m of src.matchAll(staticObjPattern)) {
+        fixedInline.push(`${rel}: ${m[0]}`);
+      }
+    }
+
+    expect(fixedInline).toEqual([]);
   });
 });
