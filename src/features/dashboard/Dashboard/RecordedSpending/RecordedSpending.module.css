@@ -10,7 +10,7 @@
 }
 .eyebrow {
   color: var(--ink-3);
-  font-size: var(--text-2xs);
+  font-size: max(var(--text-2xs), var(--label-min));
 }
 .title {
   margin: 0;
@@ -46,7 +46,7 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .totalRow {
   display: flex;

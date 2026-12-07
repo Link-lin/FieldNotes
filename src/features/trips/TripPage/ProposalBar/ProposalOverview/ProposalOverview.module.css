@@ -109,7 +109,7 @@
 .itemActions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   flex: none;
 }
 .itemActionBtn {
@@ -131,7 +131,7 @@
 }
 .chipBadge {
   color: var(--ink-3);
-  font-size: var(--text-2xs);
+  font-size: max(var(--text-2xs), var(--label-min));
   flex: none;
 }
 .chip[data-destructive="true"] .chipBadge { color: var(--danger-ink); }

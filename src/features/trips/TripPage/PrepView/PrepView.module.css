@@ -102,7 +102,7 @@
 }
 .pillCount {
   font-family: var(--font-data);
-  font-size: var(--text-2xs);
+  font-size: max(var(--text-2xs), var(--label-min));
   font-variant-numeric: tabular-nums;
   opacity: 0.82;
 }

@@ -194,7 +194,7 @@
   background: transparent;
   justify-items: center;
   text-align: center;
-  gap: 4px;
+  gap: var(--space-1);
   color: var(--ink);
 }
 :global([data-theme="archipelago"]) .key:hover { border-bottom-color: transparent; }

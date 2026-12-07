@@ -76,7 +76,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
+  gap: 6px var(--space-3);
   color: var(--ink-2);
 }
 .dest {
@@ -135,7 +135,7 @@
 .runningIndicator {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   flex: none;
 }
 .runningText {
@@ -300,7 +300,6 @@
   color: var(--accent-ink);
 }
 :global([data-theme="instrument"]) .actions > .chatAction .runningIndicator { margin-top: -2px; }
-:global([data-theme="instrument"]) .actions > .chatAction .runningText { font-size: var(--text-2xs); }
 :global([data-theme="instrument"]) .actions > .chatAction .proposalBadge {
   position: absolute;
   top: -3px;
@@ -496,7 +495,7 @@
   :global([data-theme="archipelago"]) .actions > .exportMenu > .action {
     padding: 8px 6px;
   }
-  .actions > .chatAction .runningText { font-size: var(--text-2xs); }
+  .actions > .chatAction .runningText { font-size: max(var(--text-2xs), var(--label-min)); }
   .actions:not(:has(> :only-child)) > .action:not(.addAction) .keyCap,
   .actions:not(:has(> :only-child)) > .exportMenu > .action .keyCap {
     display: none;

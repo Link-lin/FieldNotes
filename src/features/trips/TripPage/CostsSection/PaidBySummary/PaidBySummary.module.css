@@ -25,7 +25,7 @@
 }
 .sub, .missing {
   color: var(--ink-3);
-  font-size: var(--text-2xs);
+  font-size: max(var(--text-2xs), var(--label-min));
 }
 .missing, .converted { font-size: var(--text-xs); }
 .converted { color: var(--ink-2); }

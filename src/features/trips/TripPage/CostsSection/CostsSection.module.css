@@ -23,7 +23,7 @@
 }
 .headlineSub {
   color: var(--ink-3);
-  font-size: var(--text-2xs);
+  font-size: max(var(--text-2xs), var(--label-min));
 }
 .total {
   font-family: var(--font-display);
@@ -73,7 +73,7 @@
 }
 .paidLabel {
   color: var(--ink-3);
-  font-size: var(--text-2xs);
+  font-size: max(var(--text-2xs), var(--label-min));
 }
 .paidAmount {
   font-size: var(--text-base);
@@ -115,7 +115,7 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .breakdown li {
   display: flex;

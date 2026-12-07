@@ -70,7 +70,7 @@
   gap: var(--space-2);
   min-height: var(--tap);
   padding: var(--space-2) var(--space-3);
-  border: var(--stroke) solid var(--card-outline);
+  border: var(--stroke) solid var(--control-border);
   border-radius: var(--radius-md);
   background: var(--surface-inset);
   color: var(--ink);
@@ -78,7 +78,7 @@
   text-align: left;
   cursor: pointer;
 }
-.stopToggle:hover { border-color: var(--control-border); }
+.stopToggle:hover { border-color: var(--ink); }
 .stopToggle:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;

@@ -341,7 +341,7 @@
 .receiptBadge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   font-family: var(--label-font);
   font-size: max(var(--text-2xs), var(--label-min));
   font-weight: var(--label-weight-strong);
