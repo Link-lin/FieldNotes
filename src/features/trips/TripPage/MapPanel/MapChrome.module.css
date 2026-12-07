@@ -191,7 +191,7 @@
   min-height: 24px;
   max-width: calc(100% - 8px);
   padding: 2px 9px 2px 7px;
-  border: var(--stroke) solid var(--card-outline);
+  border: var(--stroke) solid var(--control-border);
   border-radius: var(--radius-pill);
   background: var(--surface-raised);
   color: var(--ink-2);

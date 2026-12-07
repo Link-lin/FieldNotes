@@ -50,7 +50,7 @@
     height: 18px;
     padding: 0 5px;
     line-height: 1;
-    font-size: var(--text-2xs);
+    font-size: max(var(--text-2xs), var(--label-min));
   }
   .count[data-overdue="true"] {
     background: var(--danger-soft);
