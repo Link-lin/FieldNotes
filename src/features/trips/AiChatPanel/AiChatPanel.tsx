@@ -1039,10 +1039,12 @@ export function AiChatPanel(props: AiChatPanelProps) {
 
   const tripAutoPrompt = isTripMode ? props.autoPrompt : undefined;
   useEffect(() => {
-    if (!tripAutoPrompt || !resolvedConfigured || lastAutoPromptIdRef.current === tripAutoPrompt.id) return;
+    // Sent before the history has arrived, the message would be overwritten by it.
+    if (!tripAutoPrompt || !resolvedConfigured || loadingHistory) return;
+    if (lastAutoPromptIdRef.current === tripAutoPrompt.id) return;
     lastAutoPromptIdRef.current = tripAutoPrompt.id;
     void sendPromptRef.current(tripAutoPrompt.text, tripAutoPrompt.context ?? null);
-  }, [tripAutoPrompt, resolvedConfigured]);
+  }, [tripAutoPrompt, resolvedConfigured, loadingHistory]);
 
   const draftPrefill = !isTripMode ? props.draftPrefill : undefined;
   useEffect(() => {
