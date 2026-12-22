@@ -73,6 +73,10 @@ export class CdpClient {
   public readonly consoleErrors: string[] = [];
   public readonly pageErrors: string[] = [];
   public readonly serverErrors: string[] = [];
+  /** What moved the page, and what was done to it meanwhile: printed when a run fails. */
+  public readonly navigations: string[] = [];
+  private mainFrame = "";
+  private awaitingLoad: Array<() => void> = [];
 
   constructor(private readonly origin: string) {}
 
@@ -106,6 +110,10 @@ export class CdpClient {
       } else if (msg.method === "Runtime.exceptionThrown") {
         const d = msg.params?.exceptionDetails as { text?: string; exception?: { description?: string } } | undefined;
         this.pageErrors.push(d?.exception?.description ?? d?.text ?? "Uncaught page exception");
+      } else if (msg.method === "Page.loadEventFired") {
+        this.awaitingLoad.splice(0).forEach((loaded) => loaded());
+      } else if (msg.method?.startsWith("Page.") || msg.method === "Network.requestWillBeSent") {
+        this.recordNavigation(msg.method, msg.params ?? {});
       } else if (msg.method === "Network.responseReceived") {
         const r = msg.params?.response as { url?: string; status?: number } | undefined;
         if (r?.url?.startsWith(this.origin) && typeof r.status === "number" && r.status >= 500) {
@@ -116,9 +124,40 @@ export class CdpClient {
     await this.send("Page.enable");
     await this.send("Runtime.enable");
     await this.send("Network.enable");
+    const { frameTree } = (await this.send("Page.getFrameTree")) as { frameTree: { frame: { id: string } } };
+    this.mainFrame = frameTree.frame.id;
+  }
+
+  note(line: string): void {
+    this.navigations.push(`${new Date().toISOString().slice(11, 23)} ${line}`);
+    if (this.navigations.length > 200) this.navigations.shift();
+  }
+
+  private recordNavigation(method: string, params: Record<string, unknown>): void {
+    const p = params as {
+      frameId?: string;
+      frame?: { id: string; parentId?: string; url: string };
+      url?: string;
+      reason?: string;
+      type?: string;
+      request?: { url: string };
+      initiator?: { type: string; url?: string; stack?: { callFrames: Array<{ url: string; lineNumber: number }> } };
+      redirectResponse?: unknown;
+    };
+    if ((p.frame?.id ?? p.frameId) !== this.mainFrame) return;
+    if (method === "Page.frameNavigated") this.note(`navigated ${p.frame!.url}`);
+    else if (method === "Page.navigatedWithinDocument") this.note(`within the document ${p.url}`);
+    else if (method === "Page.frameRequestedNavigation") this.note(`page asks (${p.reason}) ${p.url}`);
+    else if (method === "Network.requestWillBeSent" && p.type === "Document") {
+      const at = p.initiator?.stack?.callFrames[0];
+      const by = at ? `${at.url}:${at.lineNumber + 1}` : (p.initiator?.url ?? "");
+      this.note(`document request ${p.request!.url} by ${p.initiator?.type} ${by}`.trimEnd());
+    }
   }
 
   send(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    if (method === "Page.navigate" || method === "Page.reload") this.note(`harness: ${method} ${params.url ?? ""}`);
+    if (method === "Network.emulateNetworkConditions") this.note(`harness: offline ${params.offline}`);
     const id = this.nextId++;
     return new Promise((done, fail) => {
       this.pending.set(id, { resolve: done, reject: fail });
@@ -139,10 +178,48 @@ export class CdpClient {
     });
   }
 
+  /**
+   * Does something that loads a page, and returns once it has loaded. Nothing may be asked of a page on its way out:
+   * the question is answered by the old page, or fails with "Inspected target navigated or closed".
+   */
+  async loading(action: () => Promise<unknown>, timeoutMs = 15_000): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const loaded = new Promise<void>((done, fail) => {
+      timer = setTimeout(() => fail(new Error("No page loaded")), timeoutMs);
+      this.awaitingLoad.push(done);
+    });
+    try {
+      await Promise.all([loaded, action()]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async goto(url: string): Promise<void> {
-    await this.send("Page.navigate", { url });
-    await this.waitFor('document.readyState === "complete"', 15_000);
+    await this.loading(() => this.send("Page.navigate", { url }));
     await sleep(300);
+  }
+
+  async reload(): Promise<void> {
+    await this.loading(() => this.send("Page.reload"));
+  }
+
+  /** Waits until React has taken the element over: before that, a click or typing on server-rendered markup is lost. */
+  async ready(selector: string): Promise<string> {
+    const el = `document.querySelector(${JSON.stringify(selector)})`;
+    await this.waitFor(`${el} && !${el}.disabled && Object.keys(${el}).some((key) => key.startsWith("__reactProps"))`);
+    return el;
+  }
+
+  async click(selector: string): Promise<void> {
+    const el = await this.ready(selector);
+    await this.eval(`${el}.click()`);
+  }
+
+  async type(selector: string, text: string): Promise<void> {
+    const el = await this.ready(selector);
+    await this.eval(`${el}.focus()`);
+    await this.send("Input.insertText", { text });
   }
 
   async eval<T = unknown>(body: string): Promise<T> {
@@ -150,6 +227,9 @@ export class CdpClient {
       expression: `(async () => { ${body} })()`,
       awaitPromise: true,
       returnByValue: true,
+    }).catch((err: Error) => {
+      this.note(`harness: eval failed (${err.message}): ${body.slice(0, 160)}`);
+      throw err;
     })) as { result?: { value?: T }; exceptionDetails?: { text?: string; exception?: { description?: string } } };
     if (res.exceptionDetails) {
       throw new Error(res.exceptionDetails.exception?.description ?? res.exceptionDetails.text ?? "Eval failed");
@@ -291,11 +371,13 @@ export async function startE2eStack(
         stdio: ["ignore", "pipe", "pipe"],
       });
       await waitForHttp(`${origin}/api/health`, 20_000);
+      cdp?.note("harness: server up");
     };
     const stopServer = async () => {
       const exited = new Promise((done) => nextProc!.once("exit", done));
       nextProc!.kill("SIGTERM");
       await exited;
+      cdp?.note("harness: server stopped");
     };
     await startServer();
 
@@ -386,20 +468,14 @@ async function runLiveDay({ cdp, origin, dbUrl, startServer, stopServer }: E2eSt
           .where("deleted_at", "is", null)
           .execute()
       ).map((r) => `${r.title} ${r.local_time?.slice(0, 5)} ${r.outcome ?? "open"}`);
-    const tap = async (selector: string) => {
-      await cdp.waitFor(`document.querySelector('${selector}:not(:disabled)')`);
-      await cdp.eval(`document.querySelector('${selector}').click()`);
-    };
     const card = (text: string) =>
       cdp.waitFor(`document.querySelector("[data-sky-card]")?.textContent.includes("${text}")`);
 
     await cdp.setViewport(390, 844, true);
     await cdp.goto(`${origin}/trips/${trip.id}`);
     for (const line of ["13:00 Smoke beach", "14:00 Smoke garden"]) {
-      await cdp.waitFor(`document.querySelector('[data-quick-add-input="${trip.today}"]')`);
-      await cdp.eval(`document.querySelector('[data-quick-add-input="${trip.today}"]').focus()`);
-      await cdp.send("Input.insertText", { text: line });
-      await tap(`[data-quick-add-submit="${trip.today}"]`);
+      await cdp.type(`[data-quick-add-input="${trip.today}"]`, line);
+      await cdp.click(`[data-quick-add-submit="${trip.today}"]`);
       await cdp.waitFor(
         `document.querySelector("[data-timeline]").textContent.includes("${line.slice(6)}") && !document.querySelector("[data-timeline]").textContent.includes("Waiting to send")`,
       );
@@ -412,24 +488,24 @@ async function runLiveDay({ cdp, origin, dbUrl, startServer, stopServer }: E2eSt
 
     await stopServer();
     await setOffline(cdp, true);
-    await cdp.eval(`document.querySelector('a[href="/trips/${trip.id}"]').click()`);
+    // With no server the app loads the saved copy as a whole page (saved-navigation).
+    await cdp.loading(() => cdp.click(`a[href="/trips/${trip.id}"]`));
     await card("Smoke beach");
-    await tap('[data-sky-action="late"]');
-    await tap('[data-late="30"]');
-    await tap("[data-late-apply]");
+    await cdp.click('[data-sky-action="late"]');
+    await cdp.click('[data-late="30"]');
+    await cdp.click("[data-late-apply]");
     await cdp.waitFor(`!document.querySelector("[data-running-late]")`);
-    await tap('[data-sky-action="skip"]');
+    await cdp.click('[data-sky-action="skip"]');
     await card("Smoke garden");
-    await tap('[data-sky-action="else"]');
-    await tap("[data-something-else] [data-do-now]");
+    await cdp.click('[data-sky-action="else"]');
+    await cdp.click("[data-something-else] [data-do-now]");
     // Asked only when the idea would run into what is next.
     await sleep(300);
     await cdp.eval(`document.querySelector("[data-clash-keep]")?.click()`);
     await cdp.waitFor(`!document.querySelector("[data-something-else]")`);
     const shown = `[...document.querySelectorAll("[data-timeline] li[data-hl]")].map((li) => li.textContent).join("|")`;
     const before = await cdp.eval<string>(`return ${shown}`);
-    await cdp.send("Page.reload");
-    await sleep(500);
+    await cdp.reload();
     await cdp.waitFor(`${shown} === ${JSON.stringify(before)}`);
     if (!before.includes("Waiting to send")) throw new Error(`Live day: nothing shows as waiting (${before}).`);
     if ((await planned()).includes("Smoke beach 13:30 skipped")) {
@@ -482,14 +558,12 @@ async function runOffline({ cdp, origin, dbUrl, startServer, stopServer }: E2eSt
 
     await stopServer();
     await offline(true);
-    await cdp.eval(`document.querySelector('a[href="/trips/${event.trip_id}"]').click()`);
+    await cdp.loading(() => cdp.click(`a[href="/trips/${event.trip_id}"]`));
     await cdp.waitFor(`document.documentElement.hasAttribute("data-saved-copy") && ${row}`);
-    await cdp.eval(`document.querySelector('[data-menu="${event.id}"]').click()`);
-    await cdp.waitFor(`${row}.querySelector('[data-outcome="skipped"]')`);
-    await cdp.eval(`${row}.querySelector('[data-outcome="skipped"]').click()`);
+    await cdp.click(`[data-menu="${event.id}"]`);
+    await cdp.click(`li[data-hl="${event.id}"] [data-outcome="skipped"]`);
     await cdp.waitFor(waiting);
-    await cdp.send("Page.reload");
-    await sleep(500);
+    await cdp.reload();
     await cdp.waitFor(waiting);
     if ((await saved()).outcome !== null) throw new Error("Offline: the change reached a stopped server.");
 
@@ -506,9 +580,8 @@ async function runOffline({ cdp, origin, dbUrl, startServer, stopServer }: E2eSt
     const ideas = async (title: string) =>
       (await db.selectFrom("trip_ideas").select("id").where("title", "=", title).execute()).length;
     const addIdea = async (title: string) => {
-      await cdp.eval(`document.querySelector("[data-idea-add-form] input").focus()`);
-      await cdp.send("Input.insertText", { text: title });
-      await cdp.eval(`document.querySelector("[data-idea-add-submit]").click()`);
+      await cdp.type("[data-idea-add-form] input", title);
+      await cdp.click("[data-idea-add-submit]");
     };
     const until = async (done: () => Promise<boolean>, what: string) => {
       for (const end = Date.now() + 45_000; !(await done()); await sleep(200))
@@ -518,7 +591,6 @@ async function runOffline({ cdp, origin, dbUrl, startServer, stopServer }: E2eSt
       source: `IDBFactory.prototype.open = () => { throw new Error("refused"); };`,
     })) as { identifier: string };
     await cdp.goto(`${origin}/trips/${event.trip_id}?view=ideas`);
-    await cdp.waitFor(`document.querySelector("[data-idea-add-form]")`);
     await addIdea("Saved without storage");
     await until(async () => (await ideas("Saved without storage")) === 1, "a change made without storage was lost");
     await stopServer();
@@ -534,10 +606,9 @@ async function runOffline({ cdp, origin, dbUrl, startServer, stopServer }: E2eSt
     // On a slow line, another person's change arrives without the page loading again over what is being typed.
     await cdp.goto(`${origin}/trips/${event.trip_id}`);
     await cdp.waitFor(row);
-    await cdp.eval(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Add").click()`);
-    await cdp.waitFor(`document.querySelector("#ev-title")`);
-    await cdp.eval(`window.__samePage = true; document.querySelector("#ev-title").focus()`);
-    await cdp.send("Input.insertText", { text: "Typed on a slow line" });
+    await cdp.click("[data-add-top]");
+    await cdp.type("#ev-title", "Typed on a slow line");
+    await cdp.eval(`window.__samePage = true`);
     await setOffline(cdp, false, 4500);
     await db.updateTable("plan_items").set({ title: "Dinner moved by Mei" }).where("id", "=", event.id).execute();
     await db
@@ -610,6 +681,9 @@ async function runSmoke(): Promise<void> {
     // Last, because a browser with no server logs the requests that fail.
     await runLiveDay(stack);
     await runOffline(stack);
+  } catch (err) {
+    console.error(`What moved the page before the failure:\n${stack.cdp.navigations.join("\n")}`);
+    throw err;
   } finally {
     await stack.stop();
   }
