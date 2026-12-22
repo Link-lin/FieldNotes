@@ -20,8 +20,8 @@
   width: var(--tap);
   height: var(--tap);
   border-radius: 50%;
-  border: var(--stroke) solid var(--control-border);
-  background: none;
+  border: var(--stroke) solid var(--button-quiet-border);
+  background: var(--button-bg);
   display: grid;
   place-items: center;
   color: var(--ink-2);
@@ -31,7 +31,8 @@
   height: 16px;
 }
 .more:hover, .more[aria-expanded="true"] {
-  border-color: var(--ink);
+  border-color: var(--button-quiet-hover-border);
+  background: var(--button-hover-bg);
   color: var(--ink);
 }
 .moreMenu .menuPopup {

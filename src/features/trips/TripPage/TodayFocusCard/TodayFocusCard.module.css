@@ -2,7 +2,7 @@
   display: grid;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-5);
-  border: var(--stroke) solid var(--card-outline);
+  border: var(--stroke) solid var(--card-border);
   border-radius: var(--radius-xl);
   background: var(--surface-raised);
   box-shadow: var(--shadow);

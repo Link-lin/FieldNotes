@@ -9,7 +9,7 @@
   display: grid;
   gap: var(--space-4);
   background: var(--surface-raised);
-  border: var(--stroke) solid var(--card-outline);
+  border: var(--stroke) solid var(--card-border);
   border-radius: var(--radius-2xl);
   padding: var(--space-8) var(--space-7);
   box-shadow: var(--shadow);

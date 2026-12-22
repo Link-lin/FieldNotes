@@ -36,33 +36,12 @@
 }
 @font-face {
   font-family: "Archivo Fallback";
-  src: local("Helvetica Neue Bold"), local("HelveticaNeue-Bold"), local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("DejaVu Sans Bold");
-  font-weight: 700 800;
-  font-stretch: 112%;
-  size-adjust: 115.4%;
-  ascent-override: 75.1%;
-  descent-override: 17.3%;
-  line-gap-override: 0%;
-  unicode-range: U+0000-00FF, U+0100-02BA, U+02BB-02BC, U+02BD-02C5, U+02C6, U+02C7-02CC, U+02CE-02D7, U+02DA, U+02DC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Archivo Fallback";
-  src: local("Helvetica Neue Bold"), local("HelveticaNeue-Bold"), local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("DejaVu Sans Bold");
-  font-weight: 700 800;
-  font-stretch: 125%;
-  size-adjust: 128.1%;
-  ascent-override: 69.4%;
-  descent-override: 15.6%;
-  line-gap-override: 0%;
-  unicode-range: U+0000-00FF, U+0100-02BA, U+02BB-02BC, U+02BD-02C5, U+02C6, U+02C7-02CC, U+02CE-02D7, U+02DA, U+02DC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Doto Fallback";
-  src: local("Menlo Bold"), local("Menlo-Bold"), local("SFMono-Bold"), local("Consolas Bold"), local("DejaVu Sans Mono Bold"), local("Liberation Mono Bold"), local("Courier New Bold");
-  font-weight: 500 800;
-  size-adjust: 99.7%;
-  ascent-override: 96.2%;
-  descent-override: 25.1%;
+  src: local("Helvetica Neue Medium"), local("HelveticaNeue-Medium"), local("Arial"), local("ArialMT"), local("Liberation Sans"), local("DejaVu Sans");
+  font-weight: 500 700;
+  font-stretch: 100%;
+  size-adjust: 98.9%;
+  ascent-override: 88.8%;
+  descent-override: 21.2%;
   line-gap-override: 0%;
   unicode-range: U+0000-00FF, U+0100-02BA, U+02BB-02BC, U+02BD-02C5, U+02C6, U+02C7-02CC, U+02CE-02D7, U+02DA, U+02DC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
@@ -170,7 +149,7 @@
   h1 {
     font: var(--display-weight) clamp(calc(40px * var(--display-scale)), calc(5.4vw * var(--display-scale)), calc(72px * var(--display-scale)))/1.03 var(--font-display);
     font-stretch: var(--display-stretch);
-    letter-spacing: -0.01em;
+    letter-spacing: var(--display-tracking);
     margin: 0;
     text-wrap: balance;
   }
@@ -182,6 +161,7 @@
     margin: 0;
     font: var(--display-weight) calc(26px * var(--display-scale))/1.15 var(--font-display);
     font-stretch: var(--display-stretch);
+    letter-spacing: var(--display-tracking);
     text-wrap: var(--heading-wrap);
   }
   h3 { margin: 0; }

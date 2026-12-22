@@ -38,15 +38,16 @@
   gap: 5px;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  border: var(--stroke) solid var(--control-border);
-  background: var(--surface-inset);
+  border: var(--stroke) solid var(--button-quiet-border);
+  background: var(--button-bg);
   color: var(--ink-2);
   font-size: var(--text-xs);
   cursor: pointer;
   transition: border-color var(--dur-fast), color var(--dur-fast);
 }
 .paletteTrigger:hover {
-  border-color: var(--ink-2);
+  border-color: var(--button-quiet-hover-border);
+  background: var(--button-hover-bg);
   color: var(--ink);
 }
 .paletteTrigger:focus-visible {
@@ -201,111 +202,6 @@
   font-stretch: var(--display-stretch);
   padding-block: var(--space-2);
 }
-/* Instrument theme art: round physical keys. */
-:global([data-theme="instrument"]) .actions {
-  align-items: flex-start;
-  gap: var(--space-4);
-}
-:global([data-theme="instrument"]) .actions > .action,
-:global([data-theme="instrument"]) .actions > .exportMenu > .action {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 6px;
-  padding: 0;
-  min-width: 60px;
-  min-height: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  box-shadow: none;
-  color: var(--ink);
-  transform: none;
-}
-:global([data-theme="instrument"]) .actions > .action:is(:hover, :active),
-:global([data-theme="instrument"]) .actions > .exportMenu > .action:is(:hover, :active) {
-  background: transparent;
-  box-shadow: none;
-  color: var(--ink);
-  transform: none;
-  opacity: 1;
-}
-:global([data-theme="instrument"]) .actions > .action:focus-visible,
-:global([data-theme="instrument"]) .actions > .exportMenu > .action:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 4px;
-}
-:global([data-theme="instrument"]) .keyCap {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: var(--surface-raised);
-  border: var(--stroke) solid var(--control-border);
-  box-shadow: var(--shadow-key);
-  color: var(--ink);
-  transition: transform var(--button-press-dur) var(--ease-spring), box-shadow var(--button-press-dur) var(--ease-spring), border-color var(--dur-fast);
-}
-:global([data-theme="instrument"]) .keyCap svg {
-  width: 18px;
-  height: 18px;
-}
-:global([data-theme="instrument"]) .actions > .action:hover .keyCap,
-:global([data-theme="instrument"]) .actions > .exportMenu > .action:hover .keyCap {
-  border-color: var(--ink);
-}
-:global([data-theme="instrument"]) .actions > .action:active .keyCap,
-:global([data-theme="instrument"]) .actions > .exportMenu > .action:active .keyCap {
-  transform: var(--button-press);
-  box-shadow: var(--shadow-key-pressed);
-}
-:global([data-theme="instrument"]) .actions > .addAction .keyCap {
-  background: var(--accent-fill);
-  border-color: transparent;
-  color: var(--on-accent);
-  box-shadow: var(--shadow-key-ink);
-}
-:global([data-theme="instrument"]) .actions > .addAction:hover .keyCap { border-color: transparent; }
-:global([data-theme="instrument"]) .actions > .addAction:active .keyCap {
-  transform: var(--button-press);
-  box-shadow: var(--shadow-key-ink-pressed);
-}
-:global([data-theme="instrument"]) .actionLabel {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--ink-2);
-  text-align: center;
-  text-wrap: balance;
-  max-width: 96px;
-}
-:global([data-theme="instrument"]) .actions > :is(.addAction, .chatAction[data-active="true"], .chatAction[data-ai-running="true"]) .actionLabel {
-  color: var(--ink);
-}
-:global([data-theme="instrument"]) .actions > .chatAction[data-active="true"] .keyCap {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--on-ink);
-  box-shadow: var(--shadow-key-ink);
-}
-:global([data-theme="instrument"]) .actions > .chatAction[data-ai-running="true"] {
-  background: transparent;
-  border-color: transparent;
-}
-:global([data-theme="instrument"]) .actions > .chatAction[data-ai-running="true"] .keyCap {
-  background: var(--accent-soft);
-  border-color: var(--accent-ink);
-  color: var(--accent-ink);
-}
-:global([data-theme="instrument"]) .actions > .chatAction .runningIndicator { margin-top: -2px; }
-:global([data-theme="instrument"]) .actions > .chatAction .proposalBadge {
-  position: absolute;
-  top: -3px;
-  right: 4px;
-  border: 2px solid var(--surface);
-}
 /* Archipelago theme art: ink-outlined pills. */
 :global([data-theme="archipelago"]) .globeCap { display: contents; }
 :global([data-theme="archipelago"]) .actions > .action,
@@ -329,7 +225,7 @@
 :global([data-theme="archipelago"]) .actions > .action:active,
 :global([data-theme="archipelago"]) .actions > .exportMenu > .action:active {
   transform: var(--button-press);
-  box-shadow: var(--button-shadow-active);
+  box-shadow: none;
 }
 :global([data-theme="archipelago"]) .actions > .addAction,
 :global([data-theme="archipelago"]) .actions > .addAction:hover {
@@ -375,11 +271,6 @@
   :global([data-theme="archipelago"]) .actions > .action:not(.addAction) .keyCap,
   :global([data-theme="archipelago"]) .actions > .exportMenu > .action .keyCap {
     display: none;
-  }
-  :global([data-theme="instrument"]) .actions { gap: var(--space-3); }
-  :global([data-theme="instrument"]) .actions > .action,
-  :global([data-theme="instrument"]) .actions > .exportMenu > .action {
-    padding: 0;
   }
 }
 @container (max-width: 960px) {
@@ -517,46 +408,6 @@
     left: 50%;
     right: auto;
     margin-left: -124px;
-  }
-  :global([data-theme="instrument"]) .actions {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--space-3) var(--space-2);
-  }
-  :global([data-theme="instrument"]) .actions:has(> :only-child) { grid-template-columns: auto; }
-  :global([data-theme="instrument"]) .actions:has(> :nth-child(2):last-child) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  :global([data-theme="instrument"]) .actions:has(> :nth-child(3):last-child),
-  :global([data-theme="instrument"]) .actions:has(> :nth-child(5):last-child),
-  :global([data-theme="instrument"]) .actions:has(> :nth-child(6):last-child) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  :global([data-theme="instrument"]) .actions > .addAction { grid-column: auto !important; }
-  :global([data-theme="instrument"]) .actions > .action,
-  :global([data-theme="instrument"]) .actions > .exportMenu > .action {
-    min-width: 0;
-    min-height: 0;
-    padding: 0;
-    white-space: normal;
-  }
-  :global([data-theme="instrument"]) .actions:not(:has(> :only-child)) > .action:not(.addAction) .keyCap,
-  :global([data-theme="instrument"]) .actions:not(:has(> :only-child)) > .exportMenu > .action .keyCap {
-    display: grid;
-  }
-  :global([data-theme="instrument"]) .actions:has(> :nth-child(6):last-child) > .exportMenu .exportPopup {
-    left: 50%;
-    right: auto;
-    margin-left: -124px;
-  }
-  :global([data-theme="instrument"]) .actions:has(> :nth-child(4):last-child) > .exportMenu .exportPopup {
-    left: auto;
-    right: 0;
-    margin-left: 0;
-  }
-  :global([data-theme="instrument"]) .actions > .exportMenu:first-child .exportPopup {
-    left: 0;
-    right: auto;
-    margin-left: 0;
   }
 }
 @media (print) {

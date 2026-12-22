@@ -26,7 +26,7 @@
 }
 .toggle:active {
   transform: var(--button-press);
-  box-shadow: var(--button-shadow-active);
+  box-shadow: none;
 }
 .toggle svg {
   width: 14px;
@@ -41,7 +41,7 @@
 .wrap[data-open="true"] .chevron { transform: rotate(180deg); }
 .panel {
   width: 100%;
-  border: var(--stroke) solid var(--card-outline);
+  border: var(--stroke) solid var(--card-border);
   border-radius: var(--radius-lg);
   background: var(--surface-raised);
   box-shadow: var(--shadow-sm);

@@ -88,7 +88,7 @@ export function TripHeader({
       <span className={cx(styles.keyCap, capClass)} aria-hidden="true">
         {icon}
       </span>
-      <span className={styles.actionLabel}>{label}</span>
+      <span>{label}</span>
     </>
   );
   const runExport = (fn: () => void) => () => {

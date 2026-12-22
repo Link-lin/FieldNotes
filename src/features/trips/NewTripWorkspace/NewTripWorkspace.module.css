@@ -103,7 +103,7 @@
   gap: var(--space-3);
   padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-xl);
-  border: var(--stroke) solid var(--card-outline);
+  border: var(--stroke) solid var(--card-border);
   background: var(--surface-raised);
   box-shadow: var(--shadow);
   color: var(--ink);

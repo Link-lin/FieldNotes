@@ -263,7 +263,7 @@
   box-shadow: var(--button-shadow);
   color: var(--ink);
 }
-:global([data-theme="archipelago"]) .fillAi:active { box-shadow: var(--button-shadow-active); }
+:global([data-theme="archipelago"]) .fillAi:active { box-shadow: none; }
 :global([data-theme="paper"]) :is(.dayNote, .stayBtn) { background: var(--surface-raised); }
 :global([data-theme="archipelago"]) .stayBtn { border-color: var(--ink); }
 :global([data-theme="archipelago"]) .dayNote { border-left-color: var(--ink); }

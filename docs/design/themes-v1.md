@@ -8,7 +8,7 @@
 | Theme | Character | Default |
 | --- | --- | --- |
 | **Paper** | The original look: warm paper, brown ink, vermilion, serif headings, postmark stamp. Its values are the pre-theme tokens, unchanged. | No |
-| **Instrument** | A precise, light object: warm light grey, white panels, black type and one orange accent. Apple-style controls (grey segmented controls, white grouped lists with hairline dividers, frosted bars, round buttons) with a few hardware details: physical-looking keys and a dot-matrix display for what is next. | Yes, for new accounts and any account that never chose |
+| **Instrument** | A precise, quiet object: cool light grey, white cards on soft shadows, black type and one orange accent. Borderless soft controls, grey segmented controls. Its current values are in [live day v1](live-day-v1.md). | Yes, for new accounts and any account that never chose |
 | **Archipelago** | Playful and illustrated: a teal sea, sand-and-green islands, coral flags, cream cards with chunky ink outlines and hard drop shadows. Every day is an island; trips are flags on an ocean globe. | No |
 
 A theme changes colors, type, radii, shadows, illustration and motion. It never changes information, controls, labels, order, addresses or role behaviour (THEME-2).

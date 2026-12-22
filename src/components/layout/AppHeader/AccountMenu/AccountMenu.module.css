@@ -2,8 +2,8 @@
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  border: var(--stroke) solid var(--ink);
-  background: var(--surface-raised);
+  border: var(--stroke) solid var(--button-border);
+  background: var(--button-bg);
   font: 500 12px var(--font-data);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;

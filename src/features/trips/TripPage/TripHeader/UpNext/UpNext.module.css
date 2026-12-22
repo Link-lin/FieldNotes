@@ -1,11 +1,11 @@
-/* Up next card: Paper hairline, Instrument white Doto, Archipelago cream outlined. */
+/* Up next card: Paper hairline, Archipelago cream outlined. */
 .card {
   display: grid;
   gap: var(--space-2);
   justify-items: start;
   padding: var(--space-4) var(--space-5);
   background: var(--surface-raised);
-  border: var(--stroke) solid var(--card-outline);
+  border: var(--stroke) solid var(--card-border);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-sm);
   min-width: 0;
@@ -64,32 +64,6 @@
   justify-self: stretch;
   padding-top: var(--space-2);
   border-top: var(--hairline);
-}
-:global([data-theme="instrument"]) .card {
-  box-shadow: var(--shadow);
-  border-radius: var(--radius-xl);
-}
-:global([data-theme="instrument"]) :is(.timing, .route, .title[data-flight]) {
-  font-family: var(--font-panel);
-  font-weight: 700;
-  font-stretch: normal;
-  animation: var(--kf-dot-fade) var(--dur-dot) steps(3, end) both;
-}
-:global([data-theme="instrument"]) .timing {
-  letter-spacing: 0.02em;
-  color: var(--accent-ink);
-}
-:global([data-theme="instrument"]) .card[data-status="past"] .timing { color: var(--ink-2); }
-:global([data-theme="instrument"]) .route {
-  font-size: var(--text-base);
-  letter-spacing: 0.03em;
-  color: var(--ink);
-  text-transform: none;
-}
-:global([data-theme="instrument"]) .title { animation: var(--kf-dot-fade) var(--dur-dot) steps(3, end) both; }
-:global([data-theme="instrument"]) .title[data-flight] {
-  font-size: var(--text-lg);
-  letter-spacing: 0.02em;
 }
 :global([data-theme="archipelago"]) .card {
   box-shadow: var(--shadow);

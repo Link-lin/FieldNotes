@@ -22,7 +22,6 @@
     --kf-settle: settle;
     --kf-settle-out: settle-out;
     --kf-flag-wave: flag-wave;
-    --kf-dot-fade: dot-fade;
     --kf-wave-drift: wave-drift;
   }
   @keyframes rise {
@@ -89,10 +88,6 @@
     0% { transform: rotate(-10deg); }
     50% { transform: rotate(8deg); }
     100% { transform: rotate(0deg); }
-  }
-  @keyframes dot-fade {
-    from { opacity: 0.25; }
-    to { opacity: 1; }
   }
   @keyframes wave-drift {
     from { transform: translate3d(0, 0, 0); }

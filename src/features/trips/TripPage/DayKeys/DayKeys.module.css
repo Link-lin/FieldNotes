@@ -108,7 +108,7 @@
   line-height: 1.25;
   white-space: nowrap;
 }
-/* Instrument: raised white keys with orange selected LED. */
+/* Instrument: quiet day tabs; the open day is a white card. */
 :global([data-theme="instrument"]) .strip {
   border-bottom: 0;
   padding: 4px 2px 10px;
@@ -120,44 +120,16 @@
 :global([data-theme="instrument"]) .key {
   min-height: 80px;
   padding: 10px 12px 12px;
-  border: var(--stroke) solid var(--control-border);
+  border: var(--stroke) solid transparent;
   border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-key);
+  background: transparent;
   color: var(--ink);
-  transition: background-color 0.22s var(--ease-out), border-color 0.22s var(--ease-out), color 0.22s var(--ease-out), transform var(--button-press-dur) var(--ease-spring), box-shadow var(--button-press-dur) var(--ease-spring);
+  transition: background-color var(--dur-fast) var(--ease-out), transform var(--button-press-dur) var(--ease-spring);
 }
-:global([data-theme="instrument"]) .key:hover { border-color: var(--ink); }
-:global([data-theme="instrument"]) .key:active {
-  transform: var(--button-press);
-  box-shadow: var(--shadow-key-pressed);
-}
+:global([data-theme="instrument"]) .key:hover { background: var(--button-bg); }
 :global([data-theme="instrument"]) .key[aria-selected="true"] {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--on-ink);
-  box-shadow: var(--shadow-key-ink);
-}
-:global([data-theme="instrument"]) .key[aria-selected="true"]:active {
-  transform: var(--button-press);
-  box-shadow: var(--shadow-key-ink-pressed);
-}
-:global([data-theme="instrument"]) .led {
-  display: block;
-  position: absolute;
-  top: 9px;
-  right: 9px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--rule);
-  opacity: 0.7;
-  transition: opacity 160ms var(--ease-out), background-color 160ms var(--ease-out);
-}
-:global([data-theme="instrument"]) .key[aria-selected="true"] .led {
-  background: var(--accent);
-  opacity: 1;
-  animation: var(--kf-fade-in) 160ms var(--ease-out) both;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
 }
 :global([data-theme="instrument"]) .num {
   color: inherit;
@@ -169,16 +141,6 @@
 :global([data-theme="instrument"]) .date {
   font-size: var(--text-xs);
   color: var(--ink-2);
-}
-:global([data-theme="instrument"]) .key[aria-selected="true"] .date { color: var(--on-ink); }
-:global([data-theme="instrument"]) .key[aria-selected="true"] .counts {
-  color: color-mix(in srgb, var(--on-ink) 84%, transparent);
-}
-:global([data-theme="instrument"]) .key[aria-selected="true"] .today { color: var(--accent-soft); }
-:global([data-theme="instrument"]) .key[aria-selected="true"] .proposedBadge {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  border-color: var(--accent-soft);
 }
 /* Archipelago: illustrated islands along a dotted sea route. */
 :global([data-theme="archipelago"]) .strip {

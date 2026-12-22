@@ -18,9 +18,9 @@
   max-height: calc(100vh - 32px);
   overflow: auto;
   background: var(--surface-raised);
-  border: var(--stroke) solid var(--ink);
+  border: var(--stroke) solid var(--float-border);
   border-radius: var(--radius-2xl);
-  box-shadow: var(--shadow);
+  box-shadow: var(--float-shadow);
   padding: 22px;
   display: grid;
   gap: 14px;

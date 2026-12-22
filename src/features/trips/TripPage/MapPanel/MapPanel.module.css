@@ -14,12 +14,13 @@
 }
 .card {
   background: var(--surface-raised);
-  border: var(--stroke) solid var(--card-outline);
+  border: var(--stroke) solid var(--card-border);
   border-radius: var(--radius-2xl);
   padding: var(--space-3);
   display: grid;
   gap: var(--space-3);
   min-width: 0;
+  box-shadow: var(--card-shadow);
 }
 .card > * { animation: var(--kf-settle) 0.34s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 .card > :nth-child(2) { animation-delay: 40ms; }

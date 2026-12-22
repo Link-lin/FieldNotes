@@ -8,8 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Private multi-trip planner with itineraries, maps, and offline read-only access.",
     start_url: "/",
     display: "standalone",
-    background_color: "#ecece8",
-    theme_color: "#161614",
+    background_color: "#f3f4f5",
+    theme_color: "#14181d",
     icons: [
       { src: "/icon.png", sizes: "512x512", type: "image/png", purpose: "any" },
       { src: "/apple-icon.png", sizes: "180x180", type: "image/png", purpose: "any" },

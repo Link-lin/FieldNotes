@@ -198,7 +198,7 @@
 }
 .chip:active {
   transform: var(--button-press);
-  box-shadow: var(--button-shadow-active);
+  box-shadow: none;
 }
 .gmailChip { gap: var(--space-1); }
 .gmailChip svg, .scanGmailBtn svg {

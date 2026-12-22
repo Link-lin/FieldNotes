@@ -79,7 +79,7 @@ describe("VectorDayMap theme styles and privacy transform", () => {
       (style.layers.find((l) => l.id === id) as { paint?: Record<string, unknown> } | undefined)?.paint;
 
     expect(paintOf(paper, "background")?.["background-color"]).toBe("#F4EBD3");
-    expect(paintOf(instrument, "background")?.["background-color"]).toBe("#ECECE8");
+    expect(paintOf(instrument, "background")?.["background-color"]).toBe("#F3F4F5");
     expect(paintOf(archipelago, "background")?.["background-color"]).toBe("#F3DFA6");
 
     expect(paintOf(paper, "water")?.["fill-color"]).toBe("#DCECEE");
@@ -90,14 +90,14 @@ describe("VectorDayMap theme styles and privacy transform", () => {
 
     expect(paintOf(paper, "route-line")?.["line-color"]).toBe("#3A3026");
     expect(paintOf(instrument, "route-line")?.["line-color"]).toBe("#FF5A1F");
-    expect(paintOf(instrument, "route-casing")?.["line-color"]).toBe("#161614");
+    expect(paintOf(instrument, "route-casing")?.["line-color"]).toBe("#14181D");
     expect(paintOf(archipelago, "route-line")?.["line-color"]).toBe("#FF7A5C");
     expect(paintOf(archipelago, "route-casing")?.["line-color"]).toBe("#1F2340");
     expect(paintOf(paper, "route-line")?.["line-opacity"]).toContain(0.78);
     expect(paintOf(instrument, "route-casing")?.["line-opacity"]).toContain(0.78);
 
     expect(paintOf(paper, "flight-arc-line")?.["line-color"]).toBe("#23414B");
-    expect(paintOf(instrument, "flight-arc-line")?.["line-color"]).toBe("#4A4A45");
+    expect(paintOf(instrument, "flight-arc-line")?.["line-color"]).toBe("#474E57");
     expect(paintOf(archipelago, "flight-arc-line")?.["line-color"]).toBe("#1F2340");
     expect(paintOf(paper, "flight-arc-line")?.["line-dasharray"]).toEqual([5, 4]);
     expect(paintOf(instrument, "flight-arc-line")?.["line-opacity"]).toBe(0.72);
