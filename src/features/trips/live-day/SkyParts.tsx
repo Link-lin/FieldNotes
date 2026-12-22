@@ -97,12 +97,14 @@ export function SkyPlaceholder({
   small = false,
   weather,
   tonight = false,
+  listed = false,
   className,
   children,
 }: {
   small?: boolean;
   weather: boolean;
   tonight?: boolean;
+  listed?: boolean;
   className?: string;
   children?: React.ReactNode;
 }) {
@@ -117,6 +119,7 @@ export function SkyPlaceholder({
       {small ? <p className={styles.trip}>&nbsp;</p> : null}
       <p className={styles.title}>&nbsp;</p>
       <p className={styles.when}>&nbsp;</p>
+      {listed ? <p className={styles.listed}>&nbsp;</p> : null}
       {weather ? <WeatherLine weather={null} /> : null}
       {tonight ? <span className={styles.tonight}>&nbsp;</span> : null}
       {children}

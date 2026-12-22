@@ -10,8 +10,10 @@ import {
   hoursText,
   listedDates,
   listingFor,
+  placeMark,
   type OpeningHoursDTO,
 } from "@/shared/opening-hours";
+import { computeTripSanityChecks } from "@/shared/trip-insights";
 
 /** January 2027: the 8th is a Friday, the 11th a Monday. */
 const [FRI, SAT, SUN, MON, TUE] = ["2027-01-08", "2027-01-09", "2027-01-10", "2027-01-11", "2027-01-12"];
@@ -170,5 +172,44 @@ describe("the events whose hours matter", () => {
     const at = eventHours(listings(), meal(), { date: TUE, time: "22:00" });
     expect(hoursSentence(at!.name, at!.note)).toBe("Hanalei Dolphin is listed as closed from 21:00.");
     expect(eventHours(listings(), meal(), { date: TUE, time: "18:00" })).toBeNull();
+  });
+});
+
+describe("the check for a closed place", () => {
+  const trip = { startDate: FRI, endDate: TUE };
+  const checks = (item: PlanItemDTO, hours?: string, today = MON, nowMs = Date.parse("2027-01-11T18:00:00Z")) =>
+    computeTripSanityChecks(trip, [item], { listed: { hours: listings(item, hours), today, nowMs } }).filter(
+      (w) => w.kind === "closed",
+    );
+
+  it("names the place, what is listed, and is asked again once the event moves", () => {
+    const [check] = checks(meal());
+    expect(check).toMatchObject({
+      id: `closed:${MON}:14:00:dinner:${placeMark(hoursPlace(meal())!.key)}`,
+      title: "Hanalei Dolphin looks closed at 14:00",
+      detail: "OpenStreetMap lists 17:00 to 21:00 on Mon 11 Jan. That can be out of date, so check with the place.",
+      listed: { name: "Hanalei Dolphin", note: { kind: "opens", at: 17 * 60 } },
+      itemIds: ["dinner"],
+    });
+    expect(checks(meal({ localTime: "15:00" }))[0]!.id).not.toBe(check!.id);
+    const elsewhere = checks(meal({ location: "Tahiti Nui" }))[0]!.id;
+    expect(elsewhere).not.toBe(check!.id);
+    expect(elsewhere).toMatch(/^[\w:-]+$/);
+  });
+
+  it("says a day without hours, and a place that closes during the visit, in their own words", () => {
+    const untimed = meal({ localTime: null, sortInstant: null });
+    expect(checks(untimed, "Mo off")[0]).toMatchObject({
+      title: "Hanalei Dolphin looks closed on Mon 11 Jan",
+      detail: expect.stringContaining("OpenStreetMap lists it as closed on Mon 11 Jan."),
+    });
+    expect(checks(meal({ durationMinutes: 90 }), "09:00-15:00")[0]!.title).toBe(
+      "Hanalei Dolphin is listed to close at 15:00",
+    );
+  });
+
+  it("is not about what has started or passed", () => {
+    expect(checks(meal(), undefined, TUE)).toEqual([]);
+    expect(checks(meal(), undefined, MON, Date.parse("2027-01-12T01:00:00.000Z"))).toEqual([]);
   });
 });

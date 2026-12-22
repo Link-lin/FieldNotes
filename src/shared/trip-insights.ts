@@ -1,5 +1,14 @@
 import type { PlanItemDTO, TripSummaryDTO } from "./dto";
 import { haversineKm } from "./map-links";
+import {
+  dayHoursText,
+  eventHours,
+  hoursClaim,
+  listingFor,
+  placeMark,
+  type ListedProblem,
+  type OpeningHoursDTO,
+} from "./opening-hours";
 import { isInPlan } from "./outcome";
 import { addDays, dateRange, isDate, isTime, resolveLocal } from "./time";
 
@@ -17,7 +26,7 @@ export function comparePlanItems(a: PlanItemDTO, b: PlanItemDTO): number {
   return a.sortInstant !== b.sortInstant ? (a.sortInstant ? -1 : 1) : sortAscii(a.createdAt, b.createdAt);
 }
 
-function formatShortDay(date: string): string {
+export function formatShortDay(date: string): string {
   const [y, m, d] = date.split("-").map(Number) as [number, number, number];
   return `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MONTHS[m - 1]}`;
 }
@@ -60,7 +69,7 @@ export function computeLodgingByNight(items: readonly PlanItemDTO[]): Map<string
 export const continuingLodgingForDate = (byNight: ReadonlyMap<string, readonly LodgingNight[]>, date: string) =>
   (byNight.get(date) ?? []).filter((stay) => stay.nightIndex > 1);
 
-export type TripSanityWarningKind = "overlap" | "missing_lodging" | "tight_transfer";
+export type TripSanityWarningKind = "closed" | "overlap" | "missing_lodging" | "tight_transfer";
 export type TripSanityWarning = {
   id: string;
   kind: TripSanityWarningKind;
@@ -68,6 +77,8 @@ export type TripSanityWarning = {
   title: string;
   detail: string;
   itemIds: string[];
+  /** PLAN-13: what the event's own row and the sky card say of it too. */
+  listed?: ListedProblem;
 };
 
 export function resolveFlightArrivalMs(item: PlanItemDTO): number | null {
@@ -96,7 +107,12 @@ export function resolveItemEndMs(
 type TimedSlot = { item: PlanItemDTO; startMs: number; endMs: number | null };
 const compareSlots = (a: TimedSlot, b: TimedSlot) =>
   a.startMs - b.startMs || sortAscii(a.item.createdAt, b.item.createdAt) || sortAscii(a.item.id, b.item.id);
-const KIND_ORDER: Record<TripSanityWarningKind, number> = { overlap: 0, tight_transfer: 1, missing_lodging: 2 };
+const KIND_ORDER: Record<TripSanityWarningKind, number> = {
+  closed: 0,
+  overlap: 1,
+  tight_transfer: 2,
+  missing_lodging: 3,
+};
 
 const startMsOf = (item: PlanItemDTO): number | null => {
   const ms = item.sortInstant ? Date.parse(item.sortInstant) : NaN;
@@ -106,7 +122,11 @@ const startMsOf = (item: PlanItemDTO): number | null => {
 export function computeTripSanityChecks(
   trip: Pick<TripSummaryDTO, "startDate" | "endDate">,
   items: readonly PlanItemDTO[],
-  options?: { routedDriveMinutes?: ReadonlyMap<string, number> },
+  options?: {
+    routedDriveMinutes?: ReadonlyMap<string, number>;
+    /** PLAN-13: the listed hours, checked for the events still to come at `nowMs`. */
+    listed?: { hours: OpeningHoursDTO; today: string; nowMs: number };
+  },
 ): TripSanityWarning[] {
   const warnings: TripSanityWarning[] = [];
   const [overlapByDate, nonFlightByDate, flightStarts] = [
@@ -123,7 +143,8 @@ export function computeTripSanityChecks(
     title: string,
     detail: string,
     itemIds: string[] = [],
-  ) => warnings.push({ id, kind, date, title, detail, itemIds });
+    listed?: ListedProblem,
+  ) => warnings.push({ id, kind, date, title, detail, itemIds, listed });
 
   for (const item of items.filter(isInPlan)) {
     const s = item.timelineDate && isDate(item.timelineDate) ? startMsOf(item) : null;
@@ -136,6 +157,29 @@ export function computeTripSanityChecks(
       const end = item.durationMinutes && item.durationMinutes > 0 ? s + item.durationMinutes * 60_000 : null;
       push(nonFlightByDate, item.timelineDate!, item, s, end);
       if (item.type !== "lodging") push(overlapByDate, item.timelineDate!, item, s, end);
+    }
+  }
+
+  if (options?.listed) {
+    const { hours, today, nowMs } = options.listed;
+    for (const item of items) {
+      const { id, localDate: date, localTime: time } = item;
+      const started = time !== null && (startMsOf(item) ?? nowMs) < nowMs;
+      const said = date && date >= today && !started ? eventHours(hours, item) : null;
+      if (!said) continue;
+      const { name, note } = said;
+      const day = formatShortDay(date!);
+      const listing = listingFor(hours, item)!;
+      const listed = listing.days[date!]!;
+      warn(
+        `closed:${date}:${time ?? ""}:${id}:${placeMark(listing.place)}`,
+        "closed",
+        date!,
+        note.kind === "closes" ? hoursClaim(name, note) : `${name} looks closed ${time ? `at ${time}` : `on ${day}`}`,
+        `OpenStreetMap lists ${listed.length ? dayHoursText(listed) : "it as closed"} on ${day}. That can be out of date, so check with the place.`,
+        [id],
+        said,
+      );
     }
   }
 

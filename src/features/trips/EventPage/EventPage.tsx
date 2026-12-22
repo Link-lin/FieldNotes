@@ -144,6 +144,7 @@ export function EventPage({
         currentUserId={data.currentUserId}
         focusTitle={focusTitle}
         placeLookup={placeLookup}
+        openingHours={data.openingHours}
         prev={at > 0 ? (shown[at - 1] ?? null) : null}
         next={at >= 0 ? (shown[at + 1] ?? null) : null}
         onGo={(target) => {

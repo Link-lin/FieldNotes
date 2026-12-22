@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { ApplyProposalOverride } from "@/shared/ai-chat";
 import type { ItemOutcome, PlanItemDTO } from "@/shared/dto";
 import { isAiDraft } from "@/shared/drafts";
+import { hoursText, type HoursNote } from "@/shared/opening-hours";
 import { shiftLocalTime } from "@/shared/quick-add";
 import {
   CheckIcon,
@@ -63,6 +64,7 @@ export function EventRow({
   state = null,
   onOutcome,
   rain,
+  listed,
   pendingEdit = null,
   pendingDelete = null,
   proposalBusy = false,
@@ -95,6 +97,8 @@ export function EventRow({
   onOutcome?: (outcome: ItemOutcome | null) => void;
   /** Due to fall on this event. */
   rain?: RainKind;
+  /** Its place is not listed as open then. */
+  listed?: HoursNote;
   pendingEdit?: ProposedEdit | null;
   pendingDelete?: ProposedDelete | null;
   proposalBusy?: boolean;
@@ -287,8 +291,13 @@ export function EventRow({
             {place}
           </span>
         ) : null}
+        {listed ? (
+          <span className={styles.caution} data-listed data-print-hide>
+            {hoursText(listed)}
+          </span>
+        ) : null}
         {rain ? (
-          <span className={styles.rain} data-rain data-print-hide>
+          <span className={styles.caution} data-rain data-print-hide>
             {rainWord(rain)} likely
           </span>
         ) : null}

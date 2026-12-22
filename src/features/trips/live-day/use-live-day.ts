@@ -5,6 +5,7 @@ import { parseQuickCommand } from "@/shared/quick-commands";
 import type { LodgingNight } from "@/shared/trip-insights";
 import type { TripForecast } from "@/shared/weather";
 import type { useEventChanges } from "../event-changes";
+import type { OpeningHoursDTO } from "@/shared/opening-hours";
 import { weatherAnswer } from "../weather/words";
 import type { LiveContext } from "./sky";
 
@@ -26,6 +27,7 @@ export function useLiveDay({
   lodgingByNight,
   routed,
   forecast,
+  openingHours,
   changes,
   canEdit,
   onShowCard,
@@ -37,6 +39,7 @@ export function useLiveDay({
   lodgingByNight: ReadonlyMap<string, LodgingNight[]>;
   routed: ReadonlyMap<string, number>;
   forecast: TripForecast | null;
+  openingHours: OpeningHoursDTO;
   changes: ReturnType<typeof useEventChanges>;
   canEdit: boolean;
   /** Brings today's card into view. */
@@ -46,7 +49,7 @@ export function useLiveDay({
   const [late, setLate] = useState<{ minutes: number | null } | null>(null);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const context: LiveContext | null =
-    live && nowMs !== null ? { trip, items, live, today, nowMs, lodgingByNight, routed, forecast } : null;
+    live && nowMs !== null ? { trip, items, live, today, nowMs, lodgingByNight, routed, forecast, openingHours } : null;
   const onTrip = today >= trip.startDate && today <= trip.endDate;
 
   function mark(item: PlanItemDTO, outcome: "skipped" | "done") {

@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import type { PlanItemDTO, TripDayNoteDTO } from "@/shared/dto";
 import { planSwap, type SwapMove, type SwapStay } from "@/shared/live-day";
+import { eventHours, hoursSentence, type OpeningHoursDTO } from "@/shared/opening-hours";
 import { Button } from "@/components/ui/Button/Button";
 import { Field } from "@/components/ui/Field/Field";
 import { Modal, ModalActions } from "@/components/ui/Modal/Modal";
@@ -30,6 +31,7 @@ export function SwapDays({
   dayNotes,
   tripZone,
   nowMs,
+  listed,
   changes,
   onClose,
 }: {
@@ -42,6 +44,7 @@ export function SwapDays({
   dayNotes: Record<string, TripDayNoteDTO>;
   tripZone: string;
   nowMs: number;
+  listed: OpeningHoursDTO;
   changes: ReturnType<typeof useEventChanges>;
   onClose: () => void;
 }) {
@@ -65,13 +68,21 @@ export function SwapDays({
     onClose();
   }
 
-  const row = ({ item, twice, past }: SwapMove) => (
-    <li key={item.id} data-swap-move={item.id}>
-      {item.title} <span className="muted">{eventTimeText(item, tripZone)}</span>
-      {twice ? <span className={styles.warn}>That time happens twice there; the first is used.</span> : null}
-      {past ? <span className={styles.warn}>That time has already passed.</span> : null}
-    </li>
-  );
+  const row = ({ item, to, twice, past }: SwapMove) => {
+    const closed = eventHours(listed, item, { date: to, time: item.localTime });
+    return (
+      <li key={item.id} data-swap-move={item.id}>
+        {item.title} <span className="muted">{eventTimeText(item, tripZone)}</span>
+        {twice ? <span className={styles.warn}>That time happens twice there; the first is used.</span> : null}
+        {past ? <span className={styles.warn}>That time has already passed.</span> : null}
+        {closed ? (
+          <span className={styles.warn} data-swap-listed={item.id}>
+            {hoursSentence(closed.name, closed.note)}
+          </span>
+        ) : null}
+      </li>
+    );
+  };
 
   return (
     <Modal title="Swap days" onClose={onClose} triggerSelector={`[data-day-menu="${from}"]`}>

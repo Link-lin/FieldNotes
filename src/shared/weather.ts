@@ -1,6 +1,7 @@
 import type { LatLon, PlanItemDTO } from "./dto";
 import { buildLiveDay, liveEndMs, planSwap } from "./live-day";
 import { haversineKm } from "./map-links";
+import { eventHours, type OpeningHoursDTO } from "./opening-hours";
 import { isInPlan, isOpen } from "./outcome";
 import { addDays, daysBetween, resolveLocal, timeInZone } from "./time";
 import { comparePlanItems, lodgingNightsCount } from "./trip-insights";
@@ -380,6 +381,7 @@ export function swapForWeather(
   zone: string,
   today: string,
   nowMs: number,
+  listed: OpeningHoursDTO,
 ): DrierDay | null {
   const wet = (plan: readonly PlanItemDTO[], days: readonly string[]) =>
     plan.filter((i) => days.includes(i.timelineDate!) && rainOn(forecast, trip, plan, i, today, nowMs));
@@ -389,6 +391,8 @@ export function swapForWeather(
     const plan = planSwap(items, [date, other], zone, nowMs);
     // Moving something into the past, or on top of something else, is no way to keep it dry.
     if (plan.moves.some((m) => m.past) || plan.overlaps.length) return [];
+    // Nor is taking something to a time its place is listed as closed.
+    if (plan.moves.some((m) => eventHours(listed, m.item, { date: m.to, time: m.item.localTime }))) return [];
     const moves = new Map(plan.moves.map((m) => [m.item.id, m]));
     const after = items.map((item) => {
       const move = moves.get(item.id);

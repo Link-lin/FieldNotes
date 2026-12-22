@@ -10,6 +10,7 @@ import {
   type ReplanChange,
   type TravelMinutes,
 } from "@/shared/live-day";
+import { eventHours, hoursSentence } from "@/shared/opening-hours";
 import { addDays, timeInZone } from "@/shared/time";
 import { cx } from "@/lib/cx";
 import { plural } from "@/lib/format";
@@ -43,7 +44,7 @@ export function RunningLate({
   changes: ReturnType<typeof useEventChanges>;
   onClose: () => void;
 }) {
-  const { live, nowMs, today, trip, routed } = context;
+  const { live, nowMs, today, trip, routed, openingHours = {} } = context;
   const [delay, setDelay] = useState(start);
   const [skip, setSkip] = useState<PlanItemDTO | null>(null);
   const [tomorrow, setTomorrow] = useState<ReadonlySet<string>>(new Set());
@@ -65,6 +66,15 @@ export function RunningLate({
   const postponed = plan?.overflow.filter((i) => tomorrow.has(i.id)) ?? [];
   const moved = (plan?.moves.length ?? 0) + postponed.length;
   const nothing = plan && !skip && !plan.moves.length && !plan.clashes.length && !plan.overflow.length;
+  // PLAN-13: what would land on a time its place is not listed as open.
+  const newTimes = new Map(plan ? delayChanges(plan).map(({ id, localTime }) => [id, localTime]) : []);
+  const closed = [
+    ...(plan?.moves.map(({ item }) => ({ item, date: today, time: newTimes.get(item.id)! })) ?? []),
+    ...postponed.map((item) => ({ item, date: nextDay, time: item.localTime })),
+  ].flatMap(({ item, date, time }) => {
+    const said = eventHours(openingHours, item, { date, time });
+    return said ? [{ item, text: hoursSentence(said.name, said.note) }] : [];
+  });
 
   function choose(minutes: number) {
     setDelay(minutes);
@@ -131,6 +141,15 @@ export function RunningLate({
             {plan.moves.map((m) => (
               <li key={m.item.id} data-late-move={m.item.id}>
                 {m.item.title} {m.from} → {m.to}
+              </li>
+            ))}
+            {closed.map(({ item, text }) => (
+              <li key={item.id} className={styles.clash} data-late-listed={item.id}>
+                {text}
+                <button type="button" className={styles.button} data-late-skip-listed onClick={() => setSkip(item)}>
+                  Skip {item.title}
+                  {skip ? " instead" : ""}
+                </button>
               </li>
             ))}
             {plan.held.map((item) => (

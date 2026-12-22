@@ -2,6 +2,8 @@
 
 import type { LatLon, PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { googleSearchUrl } from "@/shared/map-links";
+import { dayHoursText, listingFor, type OpeningHoursDTO } from "@/shared/opening-hours";
+import { formatShortDay } from "@/shared/trip-insights";
 import { ButtonLink } from "@/components/ui/Button/Button";
 import { EditSection } from "@/components/ui/EditSection/EditSection";
 import { PinIcon } from "@/components/ui/Icon/icons";
@@ -18,6 +20,7 @@ type Props = {
   fallbackCenter?: LatLon | null;
   vectorTileUrl?: string;
   vectorGlyphsUrl?: string;
+  openingHours: OpeningHoursDTO;
   onSaved: (item: PlanItemDTO) => void;
 };
 
@@ -30,9 +33,12 @@ export function PlaceSection({
   fallbackCenter,
   vectorTileUrl,
   vectorGlyphsUrl,
+  openingHours,
   onSaved,
 }: Props) {
   const isFlight = item.type === "flight";
+  const listing = listingFor(openingHours, item);
+  const hours = listing && listing.days[item.localDate!];
   const save = async (next: PlaceDraft, start: PlaceDraft) => {
     const r = await saveEventFields(trip.id, item.id, placeFields(next), placeFields(start));
     if (!r.ok) return saveFailure(r);
@@ -76,6 +82,19 @@ export function PlaceSection({
                 <PinIcon />
                 {item.location}
               </p>
+            ) : null}
+            {hours ? (
+              <div data-listed-hours>
+                <p className={styles.hours}>
+                  {formatShortDay(item.localDate!)}: {dayHoursText(hours)}
+                </p>
+                <p className="note">
+                  <a href={listing.url} target="_blank" rel="noopener noreferrer">
+                    Listed on OpenStreetMap
+                  </a>
+                  , can be out of date
+                </p>
+              </div>
             ) : null}
             {item.coordinates?.source === "lookup" ? (
               <p className="note">

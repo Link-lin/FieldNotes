@@ -3,7 +3,9 @@
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { PlanItemDTO, TripIdeaDTO } from "@/shared/dto";
+import { hoursClaim, hoursText, type ListedProblem } from "@/shared/opening-hours";
 import { stayName } from "@/shared/stay";
+import { WarnIcon } from "@/components/ui/Icon/icons";
 import { cx } from "@/lib/cx";
 import { canShowCard, ShowCard } from "../ShowCard/ShowCard";
 import { directionsTo } from "./directions";
@@ -38,6 +40,8 @@ export function SkyCard({
   onPromoteIdea,
   onAskForOptions,
   weather,
+  listed,
+  nextListed,
   underway,
   tonight: stayTonight,
 }: {
@@ -55,6 +59,10 @@ export function SkyCard({
   onAskForOptions?: (question: string) => void;
   /** Absent where the trip has no weather; null until there is something to say. */
   weather?: CardWeather | null;
+  /** PLAN-13: what an event's listed hours have against its time, by event id. */
+  listed: ReadonlyMap<string, ListedProblem>;
+  /** Whether that was so of what is next, as far as the server knew. */
+  nextListed: boolean;
   /** Whether the trip is on, and has a stay tonight, as far as the server knew: they shape the card's place. */
   underway: boolean;
   tonight: boolean;
@@ -70,7 +78,7 @@ export function SkyCard({
   // Until the browser knows the minute, hold the card's place so the plan doesn't jump under it.
   if (!context)
     return expected ? (
-      <SkyPlaceholder weather={weather !== undefined} tonight={underway && stayTonight}>
+      <SkyPlaceholder weather={weather !== undefined} listed={nextListed} tonight={underway && stayTonight}>
         {underway ? (
           <div className={styles.actions}>
             {/* As many rows as the card's buttons take on a phone. */}
@@ -98,6 +106,8 @@ export function SkyCard({
   const going = heading ?? stay;
   const directions = state.kind === "before" || !going ? null : directionsTo(going);
   const slots = state.kind === "on" || state.kind === "next";
+  const upNext = state.kind === "next" ? state.slot : state.kind === "on" ? state.next?.slot : undefined;
+  const closed = upNext && listed.get(upNext.item.id);
 
   function finish(item: PlanItemDTO, outcome: "skipped" | "done", tappedAt: number) {
     if (tappedAt - acted.current < AGAIN_MS) return;
@@ -129,6 +139,15 @@ export function SkyCard({
       </h2>
       <p className={styles.when}>{said.when}</p>
       {said.then ? <p className={styles.then}>{said.then}</p> : null}
+      {closed ? (
+        <p className={styles.listed} data-sky-listed>
+          <WarnIcon />
+          {/* While something is on, the card's title is not the place this is about. */}
+          <span>
+            {state.kind === "on" ? hoursClaim(closed.name, closed.note) : hoursText(closed.note)}. Check before you go.
+          </span>
+        </p>
+      ) : null}
       {weather === undefined ? null : <WeatherLine weather={weather} />}
       {stay ? (
         <button type="button" className={styles.tonight} data-sky-stay onClick={() => onOpen(stay, "[data-sky-stay]")}>
