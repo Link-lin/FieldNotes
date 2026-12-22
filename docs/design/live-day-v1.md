@@ -264,8 +264,8 @@ One left edge, one right edge: the logo, headings and cards start at the same li
 **Dashboard**
 
 - While a trip is under way, it comes first, on the phone too: a small sky card with what is on now or next and **Open today**. Before a trip, the same card says "In 21 days". It has no replanning buttons.
-- On the phone the order is: that card, the list, the globe.
-- Trip card: photo (or a plain colour with the first letter), title, dates as "12–19 Jan", and one status line, the most useful of: "3 bookings overdue", "14 to book", "In 21 days", "Day 2 of 3", "37 days ago". A menu holds the rest (Show on globe, Trip details, and so on). The whole card opens the trip. Gone: the coloured edge, the row of text links, the role when it is "Owner", and the "Upcoming" and "Ongoing" labels, which the dates already say. "Shared by Sam" stays.
+- The card sits at the top of the list column, above "Your trips", so it never covers the globe. On the phone the order is: that card, the list, the globe.
+- Trip card: photo (or a small sky with the first letter in white: one of the five sky gradients, picked from the trip's id so it stays the same), title, dates as "12–19 Jan", and one status line, the most useful of: "3 bookings overdue", "14 to book", "In 21 days", "Day 2 of 3", "37 days ago". A menu holds the rest (Show on globe, Trip details, and so on). The whole card opens the trip. Gone: the coloured edge, the row of text links, the role when it is "Owner", and the "Upcoming" and "Ongoing" labels, which the dates already say. "Shared by Sam" stays.
 - All, Upcoming, Ongoing and Past look like the trip page's tabs: text with small counts.
 - Globe: pin labels are plain text on a soft white patch, without an outline. No hint text about dragging and zooming. No line between globe and list.
 
