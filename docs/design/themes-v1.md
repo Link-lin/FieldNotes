@@ -122,13 +122,14 @@ Motion should feel deliberate and smooth: transform and opacity only, no layout 
 | Token | Paper | Instrument | Archipelago |
 | --- | --- | --- | --- |
 | `--ease-out` | `cubic-bezier(.2,.7,.2,1)` | `cubic-bezier(.32,.72,0,1)` (Apple-like) | `cubic-bezier(.2,.8,.2,1)` |
-| `--ease-spring` (new) | `--ease-out` | `cubic-bezier(.32,.72,0,1)` | `cubic-bezier(.34,1.56,.64,1)` (a small overshoot) |
-| `--dur-fast` / `--dur-base` / `--dur-slow` (new) | 120 / 240 / 380 ms | 100 / 220 / 360 ms | 140 / 280 / 420 ms |
+| `--ease-spring` | `--ease-out` | `cubic-bezier(.32,.72,0,1)` | `cubic-bezier(.34,1.56,.64,1)` (a small overshoot) |
+| `--dur-fast` / `--dur-base` / `--dur-slow` | 120 / 240 / 380 ms | 180 / 320 / 480 ms | 140 / 280 / 420 ms |
 
 - **Theme switch.** First loads the new theme's display and body faces (waiting at most 400 ms, and starting early when the pointer or focus reaches a choice), so the new look never paints in a fallback font. Then it uses the View Transitions API: a 280 ms crossfade of the whole page, then the globe and day map redraw in the new colours. A transition skipped by a quicker switch, or refused in a hidden tab, is caught and ends silently. Without the API, or under reduced motion, the switch is instant. Nothing re-mounts: panels, focus, scroll and typed text stay.
-- **Instrument.** Keys and round buttons press down 1 px in 90 ms and release with `--ease-spring`; the selected day's light fades on (160 ms); segmented controls slide their white thumb (`--seg-duration`, `--ease-out`, transform only); panels slide in with the Apple-like curve. The dot-matrix display changes its text with a quick 3-step dot fade, once.
-- **Archipelago.** Buttons dip into their hard shadow on press; the selected island lifts 4 px and its flag waves once; cards settle with a small overshoot; segmented controls slide their ink thumb with `--ease-out` (no overshoot, so it never leaves the track); the sea's wave pattern drifts slowly and, like all looping motion, stops 10 seconds after the last interaction.
-- **Paper.** Keeps today's motion (Trip page v1, Motion); segmented controls switch instantly (`--seg-duration: 0s`).
+- **Every theme.** What moves is the same and is specified in [Live day v1](live-day-v1.md#motion): rows slide to their new times, the day strip's selection slides between days, and the sky card dissolves from one state to the next.
+- **Instrument.** Buttons press to 97% and segmented controls slide their white thumb (`--seg-duration`, `--ease-out`, transform only).
+- **Archipelago.** Buttons dip into their hard shadow on press; cards settle with a small overshoot; segmented controls slide their ink thumb with `--ease-out` (no overshoot, so it never leaves the track); the sea's wave pattern drifts slowly and, like all looping motion, stops 10 seconds after the last interaction.
+- **Paper.** Buttons press to 97%; segmented controls switch instantly (`--seg-duration: 0s`).
 
 ## The switch
 
