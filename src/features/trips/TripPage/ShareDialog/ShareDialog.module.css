@@ -6,7 +6,13 @@
   gap: var(--space-3);
 }
 .invite > .email { flex: 1 1 240px; }
-.invite > .roleField { flex: 0 1 200px; }
+.invite > .roleField { flex: 1 1 300px; }
+.roleRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.roleRow > select { flex: 1 1 130px; }
 /* How they will join: two radios on one line above the field. */
 .mode { flex: 1 1 100%; }
 .people {

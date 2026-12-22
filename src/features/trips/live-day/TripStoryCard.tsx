@@ -47,6 +47,8 @@ export function TripStoryCard({
       label: `Save idea "${item.title}"`,
       change: { kind: "addIdea", idea },
     });
+    // It is among the ideas now; if the server refuses it, the button works again.
+    setSaving((now) => new Set([...now].filter((id) => id !== item.id)));
     toast({ message: `Saved "${item.title}" to Ideas.`, quiet: true });
   }
 

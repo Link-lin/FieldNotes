@@ -7,7 +7,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  height: var(--trip-tabs-h);
+  min-height: var(--trip-tabs-h);
   border-bottom: var(--stroke) solid var(--rule);
   background: var(--surface);
 }

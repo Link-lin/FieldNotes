@@ -53,14 +53,15 @@
 .title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   overflow: hidden;
   max-width: 16em;
   margin: var(--space-3) 0 var(--space-2);
   overflow-wrap: anywhere;
   font-size: 34px;
-  line-height: 1.1;
+  /* Room for the tails of g and y, which the clamp would cut. */
+  line-height: 1.2;
 }
 .title button, .tonight, .inline {
   border: 0;
@@ -95,6 +96,7 @@
   gap: var(--space-2);
   margin-top: var(--space-4);
 }
+.row { display: contents; }
 .button {
   display: inline-flex;
   align-items: center;
@@ -246,9 +248,15 @@
     margin-inline: calc(-1 * var(--space-4));
   }
   .actions { align-self: stretch; }
-  .directions { flex-basis: 100%; }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    flex-basis: 100%;
+    gap: var(--space-2);
+  }
+  .row:empty { display: none; }
   .waiting { min-height: 400px; }
-  .actions > .button:not(.directions) {
+  .row > .button {
     flex: 1 1 auto;
     padding-inline: var(--space-2);
     white-space: nowrap;

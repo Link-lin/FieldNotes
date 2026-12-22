@@ -277,22 +277,25 @@ export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, o
           hintId="share-role-hint"
           className={styles.roleField}
         >
-          <select
-            id="share-role"
-            value={role}
-            onChange={(e) => setRole(e.target.value as Role)}
-            aria-describedby="share-role-hint"
-          >
-            {ROLES.map((r) => (
-              <option key={r} value={r}>
-                {ROLE_LABEL[r]}
-              </option>
-            ))}
-          </select>
+          {/* The button sits beside the choice it sends, and lines up with it. */}
+          <div className={styles.roleRow}>
+            <select
+              id="share-role"
+              value={role}
+              onChange={(e) => setRole(e.target.value as Role)}
+              aria-describedby="share-role-hint"
+            >
+              {ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {ROLE_LABEL[r]}
+                </option>
+              ))}
+            </select>
+            <Button variant="fill" type="submit" disabled={creating}>
+              {submitLabel}
+            </Button>
+          </div>
         </Field>
-        <Button variant="fill" type="submit" disabled={creating}>
-          {submitLabel}
-        </Button>
       </form>
       {mode === "link" ? (
         <p className="note">

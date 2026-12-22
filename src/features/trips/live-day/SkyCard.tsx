@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { PlanItemDTO, TripIdeaDTO } from "@/shared/dto";
 import { stayName } from "@/shared/stay";
 import { cx } from "@/lib/cx";
@@ -103,60 +104,74 @@ export function SkyCard({
       ) : null}
 
       {late && slots && canEdit ? (
-        <RunningLate context={context} start={late.minutes} changes={changes} onClose={() => setLate(null)} />
+        <RunningLate
+          context={context}
+          start={late.minutes}
+          changes={changes}
+          onClose={() => {
+            // The button it came from returns with the close: focus goes back to it at once.
+            flushSync(() => setLate(null));
+            document.querySelector<HTMLElement>("[data-sky-action='late']")?.focus();
+          }}
+        />
       ) : state.kind === "before" || (!directions && !canEdit) ? null : (
         <div className={styles.actions}>
-          {directions ? (
-            <a
-              className={cx(styles.button, styles.solid, styles.directions)}
-              href={directions}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-sky-action="directions"
-            >
-              <span>{heading ? "Directions" : `Directions to ${stayName(going!.title)}`}</span>
-            </a>
-          ) : null}
-          {directions && canShowCard(going!) ? (
-            <button type="button" className={styles.button} data-sky-action="show" onClick={() => setShowing(going!)}>
-              Show to a driver
-            </button>
-          ) : null}
-          {canEdit && slots ? (
-            <button
-              type="button"
-              className={styles.button}
-              data-sky-action="late"
-              onClick={() => setLate({ minutes: null })}
-            >
-              Running late
-            </button>
-          ) : null}
-          {canEdit && state.kind === "on" ? (
-            <button
-              type="button"
-              className={styles.button}
-              data-sky-action="done"
-              onClick={(e) => finish(state.slot.item, "done", e.timeStamp)}
-            >
-              Done
-            </button>
-          ) : null}
-          {canEdit && state.kind === "next" ? (
-            <button
-              type="button"
-              className={styles.button}
-              data-sky-action="skip"
-              onClick={(e) => finish(state.slot.item, "skipped", e.timeStamp)}
-            >
-              Skip
-            </button>
-          ) : null}
-          {canEdit ? (
-            <button type="button" className={styles.button} data-sky-action="else" onClick={() => setElseOpen(true)}>
-              Something else
-            </button>
-          ) : null}
+          {/* Getting there, then the day: a row each on a phone. */}
+          <div className={styles.row}>
+            {directions ? (
+              <a
+                className={cx(styles.button, styles.solid, styles.directions)}
+                href={directions}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-sky-action="directions"
+              >
+                <span>{heading ? "Directions" : `Directions to ${stayName(going!.title)}`}</span>
+              </a>
+            ) : null}
+            {directions && canShowCard(going!) ? (
+              <button type="button" className={styles.button} data-sky-action="show" onClick={() => setShowing(going!)}>
+                Show to a driver
+              </button>
+            ) : null}
+          </div>
+          <div className={styles.row}>
+            {canEdit && slots ? (
+              <button
+                type="button"
+                className={styles.button}
+                data-sky-action="late"
+                onClick={() => setLate({ minutes: null })}
+              >
+                Running late
+              </button>
+            ) : null}
+            {canEdit && state.kind === "on" ? (
+              <button
+                type="button"
+                className={styles.button}
+                data-sky-action="done"
+                onClick={(e) => finish(state.slot.item, "done", e.timeStamp)}
+              >
+                Done
+              </button>
+            ) : null}
+            {canEdit && state.kind === "next" ? (
+              <button
+                type="button"
+                className={styles.button}
+                data-sky-action="skip"
+                onClick={(e) => finish(state.slot.item, "skipped", e.timeStamp)}
+              >
+                Skip
+              </button>
+            ) : null}
+            {canEdit ? (
+              <button type="button" className={styles.button} data-sky-action="else" onClick={() => setElseOpen(true)}>
+                Something else
+              </button>
+            ) : null}
+          </div>
         </div>
       )}
       <SkyArc look={look} />
