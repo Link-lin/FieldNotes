@@ -1,3 +1,4 @@
+import { dayStartMs } from "@/shared/weather";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PlanItemRow, TripRow } from "@/server/core/db/schema";
@@ -439,6 +440,32 @@ describe("context builder and tool validation", () => {
     expect(populatedEditorPrompt).toContain("Do NOT propose `set_trip_details`");
     expect(populatedEditorPrompt).not.toContain("x".repeat(350));
     expect(populatedEditorPrompt).toContain(`${"x".repeat(299)}…`);
+
+    // TRIP-20: with no forecast it is told it has none; with one, when it was read.
+    const onTrip = {
+      trip,
+      role: "editor" as const,
+      items: [],
+      pendingProposals: [],
+      today: trip.start_date,
+      nowMs: Date.parse(`${trip.start_date}T03:00:00Z`),
+    };
+    expect(buildTripContext(onTrip)).toContain("you don't know the weather");
+    const from = dayStartMs(trip.start_date, trip.time_zone);
+    const all = (v: number) => Array(48).fill(v);
+    const withForecast = buildTripContext({
+      ...onTrip,
+      items: [{ ...itemDtoObj, type: "activity", coordinates: { latitude: 35, longitude: 135.77, source: "lookup" } }],
+      forecast: {
+        readAt: onTrip.nowMs,
+        from,
+        places: [{ latitude: 35, longitude: 135.77, temperature: all(18), code: all(63), chance: all(90), mm: all(2) }],
+      },
+    });
+    expect(withForecast).toContain('"forecast":{"readAt":"');
+    expect(withForecast).toContain('"highC":18,"lowC":18,"sky":"rain"');
+    expect(withForecast).toContain("Call it a forecast");
+    expect(withForecast).not.toContain("you don't know the weather");
 
     const draftPrompt = buildDraftContext({
       draftTrip: { destination: "Lisbon, Portugal" },
