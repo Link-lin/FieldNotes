@@ -37,12 +37,14 @@ The default theme (`instrument`) is reworked. Its id stays, so saved choices kee
 | `--rule` | `#e2e5e8` |
 | `--control-border` | `#838a93` |
 | `--ink`, `--ink-2`, `--ink-3` | `#14181d`, `#474e57`, `#646b75` |
-| `--accent` | `#ff5a1f`: only "now", the selected pin and the route |
+| `--accent` | `#ff5a1f`: only "now", the selected pin and the route. Other pins are ink, whatever their booking state |
+| Map | water `#dbe5ea`, land `#f7f8f8`, parks a soft grey green |
 | `--action-primary-*` | ink background, white text |
 | `--positive-ink`, `--caution-ink`, `--accent-ink` | `#187941`, `#8a5300`, `#b83a0e` |
 | `--shadow` | `0 1px 2px rgba(20,24,29,.04), 0 8px 24px -12px rgba(20,24,29,.10)` |
 | `--shadow-float` | `0 2px 6px rgba(20,24,29,.06), 0 24px 48px -16px rgba(20,24,29,.28)` |
 | Display type | Archivo, stretch 100%, weight 560, tracking −0.022em |
+| Body type | The system font at 400, 500 or 600 only. In-between weights turn into a smeared fake bold |
 | Radii | cards 22px, sky card and map 26px, controls fully rounded |
 
 Remove from this theme: the key-shaped inset shadows, Doto dot-matrix type, expanded Archivo, and outlines on buttons that are not form fields. Neutrals that were warm grey (`#ecece8`, `#dcdcd6`, `#161614` and similar), including the map, globe, cost and swatch tokens, move to the cool set above.
@@ -76,24 +78,32 @@ From top to bottom, at 1440px:
 1. **Title row.** A 34px title with a small round back button, one line of facts under it (dates, days, place; add the role only for people who are not the owner). On the right: **Share**, **More**, **Add**. *More* holds Trip details, Export, Show on globe, Recently deleted and anything else that was a button in the old header.
 2. **Tabs.** Itinerary, Bookings, Ideas, Prep as text with a 2px ink underline; counts are small superscripts. The cost ("$1,089 planned") sits at the right end and opens Costs. This bar sticks to the top.
 3. **Day strip** (Itinerary only). One compact cell per day: weekday, date and a **day shape** (below). "All" comes first. It sticks under the tabs. On phones it scrolls sideways and keeps the chosen day in view; it replaces the native picker.
-4. **Two columns.** Left: the sky card when it applies, then the days. Right: the map, 440px, 26px radius, sticky, filling the height of the window.
+4. **Two columns.** Left: the sky card when it applies, then the days. Right: the **side place**, 440px, sticky under the tabs, filling the height of the window.
 
-The title row and tabs are identical in all four views, so switching never makes the page jump.
+**The side place holds one thing at a time:** the map, an open event, or the AI Planner. Opening an event or the planner replaces the map there, and closing it brings the map back. The title, tabs, day strip and plan do not move, rewrap or get pushed down. It may widen to 500px for an event or the planner. Below 1061px it is a sheet over the page, and a **Map** button in the day strip opens the map.
+
+The map fills its card to the edges. Its controls float on it, small and white. One line at the bottom says "3 stops, 34 km, about 55 min driving", and opens the list of stops with Drive and Walk.
+
+The title row and tabs are identical in all four views, so switching never makes the page jump. On wide windows the back button hangs in the margin, so the title lines up with everything below it. On phones the trip page has no app header; the back button leads home.
 
 Targets at 1440 × 900: the first event is no lower than 320px on an ordinary day, and no lower than 740px when the live sky card shows. At 390 × 844, "what now" and its first button are visible without scrolling.
 
 **Removed:** the six header keys, the Stamp in the header, the Up next card, the Today focus card, the per-row "Open in Google Maps" pill (directions live in the event and the sky card), the floating add button, the second add button in each day, and the long privacy paragraph under the map (it becomes an info button).
 
-**Attention line.** Schedule checks and AI drafts merge into one line above the days, for example "2 things to check · 3 AI drafts to review". It opens in place to show what the two separate bands show now, with the same actions. With nothing to say, it is not there.
+**Attention.** Schedule checks and AI drafts become one short button at the end of the facts line: "2 to check, 6 AI drafts". The icon is amber, the text is quiet. It takes no height of its own. It opens in place below the tabs and shows what the two separate bands showed, with the same actions. With nothing to say, it is not there. An empty trip has nothing to check.
 
 **Adding.** One quiet row at the end of each day ("Add to Tuesday"), which is the quick-add field. **Add** in the title row opens the full panel.
 
-**Timeline row.** Time and duration on the left, title and place in the middle, booking state and price on the right, a hairline between rows. The event's menu appears on hover and focus, and always on touch. States:
+**Tonight's stay** is the last line of a day ("Tonight: Outrigger Reef Waikiki"), because that is when it happens.
+
+**An empty trip** shows one card, not one per day: what to do first, with **Plan it with AI**, **Add an event** and **Save an idea**.
+
+**Timeline row.** Time and duration on the left, title and place in the middle, booking state and price on the right, a hairline between rows. Flights are rows too ("LIH → HNL", "Hawaiian Airlines HA 294, arrives 15:50"); the full ticket is in the event. The stop number is a small ink circle in front of the place. Durations read "45 min", "3 h", "1 h 30 min". Prices read "$10", or "about $32" for an estimate. A booking reference is quiet text with a copy icon. Everything on the right shares one edge. The event's menu appears on hover and focus, and always on touch. States:
 
 - *Now:* the time is in `--accent-ink`.
 - *Past or done:* `--ink-3` text. Never lower the opacity; it breaks contrast.
 - *Skipped:* title struck through, "Skipped" where the place was, and an **Undo skip** action.
-- Sunrise and sunset are thin lines at the right place in the day, when the day has a mapped place.
+- Sunrise, sunset and free time are quiet lines in the order they happen, when the day has a mapped place. Free time reads "Free 08:00 to 18:00"; today it starts from now.
 
 **Day shape.** A 68 × 10 drawing of the day from 06:00 to 24:00 on a hairline: one rounded bar per timed event, as wide as it is long (at least 5px). Grey when past, orange when now, ink otherwise, hollow when skipped. It is decoration: the cell's accessible name carries the date and the number of events.
 
@@ -157,7 +167,7 @@ In a day's menu: "Swap with another day". Choose the day and see the result firs
 
 ## Ask bar (TRIP-17)
 
-A floating bar at the bottom centre, 580px wide (on phones: full width less the margins, above the safe area): a **+** that opens Add, the field "Ask anything, or say what changed", and a send button. Sending opens the AI Planner with that message already sent. With the field focused and empty, it offers three suggestions that fit the moment, for example "We're running an hour late", "Find dinner near our next stop", "It's raining, swap something".
+A floating, solid bar at the bottom, centred on the plan column and at most 580px wide, so it never covers the side place (on phones: full width less the margins, above the safe area): a **+** that opens Add, the field "Ask anything, or say what changed", and a send button. Sending opens the AI Planner with that message already sent. With the field focused and empty, it offers three suggestions that fit the moment, for example "We're running an hour late", "Find dinner near our next stop", "It's raining, swap something".
 
 - Hidden while the AI Planner, a panel or a dialog is open, in print, and for viewers.
 - Without AI set up, the field becomes a search over the trip (the command palette) and says "Search this trip". It never offers something that will fail.
