@@ -202,7 +202,7 @@ src/
     auth/               Auth.js setup, session handling, per-trip authorization boundary (access.ts)
     modules/<feature>/  Services, SQL repositories & DTO mappers (trips, items, covers, dashboard, account, places, invitations, checklist, ideas, reminders, gmail, ai, usage)
   data/                 Bundled place & airport datasets
-db/migrations/          Ordered PostgreSQL SQL migrations (0001 to 0023)
+db/migrations/          Ordered PostgreSQL SQL migrations (0001 to 0025)
 scripts/                Dev runner, embedded DB, demo seed, reminders CLI, data builder & usage report
 tests/unit, tests/db    Vitest unit and PostgreSQL integration suites
 ```
