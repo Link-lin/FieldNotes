@@ -59,6 +59,11 @@
     order: -1;
   }
 }
+/* As on the page it stands for, so nothing moves when the trip arrives. */
+@media (max-width: 600px) {
+  :global(body):has(.wrap) :global([data-app-header]) { display: none; }
+  .wrap { padding-top: max(var(--space-3), env(safe-area-inset-top)); }
+}
 @media (prefers-reduced-motion: reduce) {
   .titleBar,
   .metaBar,
