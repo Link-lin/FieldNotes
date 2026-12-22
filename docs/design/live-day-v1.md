@@ -175,6 +175,21 @@ A floating, solid bar at the bottom, centred on the plan column and at most 580p
 
 **What the AI knows (CHAT-13).** Its context gains the current local time, what is on now and next, open minutes until the next event, which events stay put because they are booked or flights, and what was done or skipped. It also gets short guidance for the road: answer first, one or two options, respect booked events, and stage the change instead of describing it. It is not told where the device is. The app still has no live opening hours or weather, and the AI must not imply otherwise.
 
+**Understood on the device.** A few simple sentences are answered at once, without the AI, online or not. `src/shared/quick-commands.ts` is a pure function from the text and the current day to one of the results below, with tests.
+
+| Someone types | What happens |
+| --- | --- |
+| "running 30 min late", "we're an hour behind", "30 minutes late" | Opens Running late with that delay worked out, to confirm. Without an amount, it opens on the three choices |
+| "skip the museum", "skip dinner" | One open event today matches: skips it, with Undo. Several match: asks which. None matches: treated as not understood |
+| "done", "done with the beach", "we finished lunch" | The same, marked done. "Done" alone means what is on now |
+| "what's next", "where are we going next" | Says the next event, when to leave, and offers Directions |
+| "where are we staying", "hotel" | Says tonight's stay, and offers Directions and the booking reference |
+
+- The whole sentence has to fit the pattern. "Skip the museum and find us lunch" or "should we skip the museum?" is not a command and goes to the AI.
+- Words are matched against the titles and places of today's open events, ignoring accents, case and "the". A booked event is never skipped from a sentence without asking first.
+- The answer shows in place above the bar, in the app's own words, not as an AI message.
+- Not understood: with AI and a connection, it goes to the AI Planner. Otherwise it is a search of the trip.
+
 ## Show card (TRIP-18)
 
 "Show to a driver", in the event menu and in the sky card's Directions menu. Full screen, very large type: place name, address, and the booking reference if there is one. Black on white in every theme, works offline, closes with Escape or a tap on Close. It keeps the screen awake where the browser allows.
@@ -213,6 +228,8 @@ A control that needs a connection stays visible, is disabled, and says "Needs a 
 - Ask the browser to keep the storage (`navigator.storage.persist()`).
 - *More* says "Saved on this device, 14:05" or "Saving for offline…".
 - Opening a page with a weak signal: if there is a saved copy and the network has not answered in 3 s, show the saved copy and keep loading in the background.
+- That limit is only for opening a page. A page that is already open and refreshes itself waits for as long as it takes, and never reloads because of the network: reloading would wipe what someone is typing.
+- A slow old answer never replaces a newer saved copy.
 - Opening something that was never saved shows a proper page in the app's look, listing the trips that are on this device.
 
 ### Changes wait their turn
@@ -224,6 +241,9 @@ Every change in the left column above goes through one queue (`src/lib/outbox.ts
 - Back online, changes are sent in order, by one tab only.
 - Sending twice is safe. Replan compares values, not versions: a change applies if the start and outcome the person saw are still there, and counts as saved if the event already has what was asked. A new event or expense carries an id made on the device, and the server returns the existing one if it already has it.
 - **Someone changed the same thing meanwhile:** nothing is overwritten. The attention line says "1 change needs you", and opens to "Mei moved Hanalei Dolphin to 19:30 while you were offline. You moved it to 20:00." with **Keep 19:30** and **Use 20:00**. The other changes still go through. Edits to different things never conflict.
+- **The server fails on one change:** changes to other things go on without it. It is tried again with growing pauses. After five failures the page says so, with **Try again**, **Copy** and **Dismiss**.
+- A time limit covers the whole answer, not only its first bytes, so a reply that never finishes cannot hold up the queue.
+- **The browser will not store anything** (private windows, a full disk, storage that broke while the page was open): changes are kept in memory and sent the same way, and the page says to keep it open while something is waiting. No change is ever reported as saved before it is stored or sent.
 - Signed out by the server: the queue waits, and goes out after the same person signs in. Access removed, or the trip deleted: say plainly that the changes could not be saved, and list them so they can be copied.
 
 ### What the person sees
@@ -285,3 +305,7 @@ Run on a production build, because the service worker is not used in development
 4. The server saves a change but its answer is lost: no duplicate, no false conflict.
 5. The network hangs instead of failing: the trip opens from the saved copy within 4 s, and a change is marked as waiting within 9 s.
 6. Sign out: no saved page, map tile or queued change is left on the device.
+7. Every answer takes 4.5 s while someone fills in a new event and another member changes the trip: the page does not reload and the text is still there.
+8. An answer starts and never finishes: the change is sent again and saved once, and the next one goes out within 15 s of the network returning.
+9. The server answers every replan with 500: an idea added afterwards is saved, and the page says which change is stuck.
+10. The browser refuses storage: a change made online is saved, and one made offline is saved when the network returns.
