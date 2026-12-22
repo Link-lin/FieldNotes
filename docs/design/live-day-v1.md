@@ -259,9 +259,41 @@ Everything saved is private to the signed-in person on that device. Signing out,
 
 ## Other pages
 
-- **Dashboard:** the status card on the globe is a small sky card (same rules, no replanning; the button is **Open today**). Trip cards lose the coloured edge and the row of text links: photo or colour, title, dates, one status line, and a menu. The whole card opens the trip.
-- **Bookings, Ideas, Prep:** a 24px heading in the content column instead of the wide left rail. Ideas and Prep start with a one-line quick add; the full form opens from it. An empty view says what it is for and gives one button.
-- **New trip, Settings, event panel, trip details, Share, AI Planner:** no new behaviour. They take the new controls, spacing and type.
+One left edge, one right edge: the logo, headings and cards start at the same line on every page, and the avatar ends where the content ends.
+
+**Dashboard**
+
+- While a trip is under way, it comes first, on the phone too: a small sky card with what is on now or next and **Open today**. Before a trip, the same card says "In 21 days". It has no replanning buttons.
+- On the phone the order is: that card, the list, the globe.
+- Trip card: photo (or a plain colour with the first letter), title, dates as "12–19 Jan", and one status line, the most useful of: "3 bookings overdue", "14 to book", "In 21 days", "Day 2 of 3", "37 days ago". A menu holds the rest (Show on globe, Trip details, and so on). The whole card opens the trip. Gone: the coloured edge, the row of text links, the role when it is "Owner", and the "Upcoming" and "Ongoing" labels, which the dates already say. "Shared by Sam" stays.
+- All, Upcoming, Ongoing and Past look like the trip page's tabs: text with small counts.
+- Globe: pin labels are plain text on a soft white patch, without an outline. No hint text about dragging and zooming. No line between globe and list.
+
+**New trip**
+
+- It asks for what people know first: **Where to?**, **When?**, then the name, which is filled in from the place ("Kyoto") until someone types their own.
+- The time zone comes from the place (`PlaceDTO.timeZones`) and is shown as one line with **Change**. If the place has several, ask which; if it is only typed text, start from the device's zone and say so. Budget and the rest are under **More options**.
+- The "Live trip preview" card goes: it repeats the form and pushes it off the screen.
+- The text never says "on the right"; on a phone the AI Planner is a tab.
+
+**Bookings, Ideas, Prep**
+
+- A 24px heading in the content column with its controls on the same line, instead of the wide left rail.
+- **Ideas** starts with a one-line quick add ("Add an idea, or paste a map link"); **More fields** opens the rest in place. An idea is a row like an event: title, place and price on the left; the star with its count, **Add to a day** and a menu (Edit, Delete) on the right. "Promote" is our word, not theirs: say "Add to a day" everywhere. The same link is never shown twice.
+- **Prep** starts with a one-line quick add too; the category is a small menu in that line.
+- **Bookings** rows line up like events: title and when it is due on the left, **Mark booked** and a menu on the right. Filters with nothing in them are not shown.
+- An empty view says what it is for and gives one button.
+
+**Settings**
+
+- Each theme shows a small picture of itself, drawn with its own tokens by setting `data-theme` on the preview, instead of a grey box with a coloured disc. The chosen one has an ink ring and a check.
+- Something that is not available on this server is one quiet line, not a card with a boxed message.
+
+**Fields, everywhere**
+
+White inside with a thin border, radius 12px. A grey fill with a dark outline looks disabled. Labels are 13px, and "(optional)" is the exception that gets marked. Dates use one control with both ends where the page asks for a range.
+
+**Event panel, trip details, Share, AI Planner, sign-in, invitations:** no new behaviour. They take the new controls, spacing and type.
 
 ## Motion
 
