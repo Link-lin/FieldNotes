@@ -507,6 +507,7 @@ export function EventPanel(props: Props) {
             item={item}
             canEdit={canEdit}
             headingId={titleId}
+            as={presentation === "page" ? "h1" : "h2"}
             startOpen={props.focusTitle}
             onSaved={onSaved}
           />

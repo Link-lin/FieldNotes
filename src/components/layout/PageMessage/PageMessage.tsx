@@ -11,12 +11,12 @@ export function PageMessage({
   action?: React.ReactNode;
 }) {
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <div className={styles.body}>
         <h1>{title}</h1>
         <p className="note">{children}</p>
         {action}
       </div>
-    </main>
+    </div>
   );
 }

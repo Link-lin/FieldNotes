@@ -688,7 +688,7 @@ export function NewTripWorkspace({
         />
       </div>
 
-      <main className={styles.planPane}>
+      <div className={styles.planPane}>
         <div className={styles.planScroll}>
           <div className={styles.planInner}>
             <header className={styles.head}>
@@ -896,7 +896,7 @@ export function NewTripWorkspace({
             {submitting ? "Creating…" : "Create trip"}
           </Button>
         </footer>
-      </main>
+      </div>
 
       <aside className={styles.chatPane} aria-label="AI Planner">
         <AiChatPanel

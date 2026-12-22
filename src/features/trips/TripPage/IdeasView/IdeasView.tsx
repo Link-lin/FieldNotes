@@ -20,7 +20,6 @@ import { CheckIcon, EditIcon, SparkleIcon, StarIcon, TrashIcon } from "@/compone
 import { KebabMenu } from "@/components/ui/Menu/Menu";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
-import { Tag } from "@/components/ui/Tag/Tag";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { newDeviceId } from "@/lib/device-id";
 import { outbox } from "@/lib/outbox-client";
@@ -31,6 +30,7 @@ import { focusById } from "@/lib/dom";
 import { fmtDay, plural, TYPE_LABEL } from "@/lib/format";
 import { useOnline } from "@/lib/connection";
 import { useBusyAction } from "@/lib/use-action";
+import { NeedsConnection } from "@/components/ui/NeedsConnection/NeedsConnection";
 import { NEEDS_CONNECTION } from "@/lib/api";
 import { useUnsent, WAITING } from "@/lib/unsent";
 import { EmptyView, RowList, ViewHead, viewStyles } from "../ViewParts/ViewParts";
@@ -457,6 +457,7 @@ export function IdeasView({
   const brainstorm =
     canEdit && aiConfigured && onBrainstormWithAi ? (
       <Button
+        className={styles.brainstorm}
         data-idea-write
         data-ideas-ai
         disabled={offline}
@@ -464,6 +465,7 @@ export function IdeasView({
         onClick={onBrainstormWithAi}
       >
         <SparkleIcon /> Brainstorm with AI
+        {offline ? <NeedsConnection /> : null}
       </Button>
     ) : null;
 
@@ -608,6 +610,7 @@ export function IdeasView({
                 ? `${formatMoney(idea.estimatedPrice.amount, idea.estimatedPrice.currency)} est.`
                 : null,
               idea.source === "ai" ? "AI" : null,
+              unsent.held.has(idea.id) ? WAITING : null,
             ].filter(Boolean);
             return (
               <li key={idea.id} className={cx(viewStyles.row, styles.idea)} data-idea-card={idea.id}>
@@ -655,11 +658,6 @@ export function IdeasView({
                     <div className={cx(viewStyles.main, styles.main)}>
                       <h3 className={viewStyles.title}>{idea.title}</h3>
                       <p className={viewStyles.sub}>{facts.join(" · ")}</p>
-                      {unsent.held.has(idea.id) ? (
-                        <p className="cluster-sm">
-                          <Tag tone="plain">{WAITING}</Tag>
-                        </p>
-                      ) : null}
                       {idea.notes ? <p className={styles.notes}>{idea.notes}</p> : null}
                     </div>
                     {canEdit ? (

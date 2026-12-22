@@ -7,7 +7,7 @@ import { useToast } from "@/components/ui/Toast/Toast";
 import { SmallSkyCard } from "@/features/trips/live-day/SmallSkyCard";
 import { lastWriteAt } from "@/lib/api";
 import { useLiveRevision } from "@/lib/use-live-revision";
-import { rememberReturn, innerScroller, takeReturn } from "@/lib/dashboard-return";
+import { markOpenedByKeys, rememberReturn, innerScroller, takeReturn } from "@/lib/dashboard-return";
 import { DraftResumeCard } from "./DraftResumeCard/DraftResumeCard";
 import { GlobeLoading } from "./GlobeLoading/GlobeLoading";
 import { Hero } from "./Hero/Hero";
@@ -27,10 +27,9 @@ const Globe = dynamic(() => import("./Globe/Globe").then((m) => m.Globe), {
 const OWN_CHANGE_MS = 2500;
 
 /**
- * The atlas (DASH-1, DASH-7): globe-first layout with the status card over the globe's top-left
- * (in flow above the globe below 1,061 px) and the trip list in a 420 px right side panel that
- * scrolls on its own. Narrow screens place the list first and the globe below it; accounts with
- * no trips show the introduction in place of the globe.
+ * The atlas (DASH-1, DASH-7): the globe on the left; on the right, in a column that scrolls on its own, the trip
+ * under way and the trip list. Below 1,061 px it is one column, with the globe after the list. Accounts with no
+ * trips see the introduction in place of the globe.
  */
 export function Dashboard({
   data,
@@ -102,7 +101,9 @@ export function Dashboard({
   const onOpen = (e: React.MouseEvent) => {
     const link = (e.target as Element).closest?.("[data-trip-link]");
     const id = link?.getAttribute("data-trip-link");
-    if (id) rememberReturn(id);
+    if (!id) return;
+    rememberReturn(id);
+    markOpenedByKeys(e.detail === 0);
   };
 
   function onFilter(f: Filter) {

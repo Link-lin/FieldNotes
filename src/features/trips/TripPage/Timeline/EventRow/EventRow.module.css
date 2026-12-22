@@ -99,7 +99,7 @@
 .draft { font-size: var(--text-xs); }
 .undo {
   border: 0;
-  padding: 0;
+  padding-inline: 0;
   background: none;
   color: var(--ink);
   font-size: var(--text-sm);
@@ -154,7 +154,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 0;
+  padding-inline: 0;
   border: 0;
   background: none;
   color: var(--ink-3);
@@ -162,12 +162,6 @@
   font-variant-numeric: tabular-nums;
   max-width: 100%;
   overflow-wrap: anywhere;
-}
-/* A full-size touch target around the quiet text. */
-.refBadge::after {
-  content: "";
-  position: absolute;
-  inset: -6px -8px;
 }
 .refBadge:hover { color: var(--ink); }
 .refBadge svg {
@@ -192,9 +186,6 @@
   color: var(--ink-3);
 }
 .event[data-proposed-delete="true"] .time { text-decoration: line-through; }
-@media (pointer: coarse) {
-  .refBadge::after { inset: -14px -8px; }
-}
 @media (max-width: 600px) {
   .event {
     grid-template-columns: var(--time-col) minmax(0, 1fr);

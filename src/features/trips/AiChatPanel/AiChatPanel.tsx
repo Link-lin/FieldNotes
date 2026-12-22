@@ -22,6 +22,7 @@ import {
   type TripChatStateDTO,
   type TripProposalDTO,
 } from "@/shared/ai-chat";
+import { HiddenFileInput } from "@/components/ui/HiddenFileInput/HiddenFileInput";
 import { Banner } from "@/components/ui/Banner/Banner";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
 import { CheckIcon, MailIcon, NoteIcon, ResetIcon, SparkleIcon } from "@/components/ui/Icon/icons";
@@ -1589,11 +1590,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
                 <NoteIcon />
                 <span>{attach.parsing ? "Reading PDF…" : "Attach booking"}</span>
               </button>
-              <input
+              <HiddenFileInput
                 ref={pdfInputRef}
-                type="file"
                 accept="application/pdf,.pdf"
-                className="visually-hidden"
                 data-booking-pdf-input
                 onChange={(e) => void handlePdfFileChange(e)}
               />

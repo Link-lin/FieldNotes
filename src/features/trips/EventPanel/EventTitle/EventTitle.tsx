@@ -15,10 +15,12 @@ type Props = {
   /** Opened with the row menu's Edit event: start with the title open. */
   startOpen?: boolean;
   onSaved: (item: PlanItemDTO) => void;
+  /** A panel is titled with h2; a page of its own with h1. */
+  as: "h1" | "h2";
 };
 
 /** The event's title, edited where it is shown (TRIP-10): Enter or leaving the field saves, Escape goes back. */
-export function EventTitle({ tripId, item, canEdit, headingId, startOpen = false, onSaved }: Props) {
+export function EventTitle({ tripId, item, canEdit, headingId, startOpen = false, onSaved, as }: Props) {
   // Opened from the row menu's Edit event: the title starts open (the panel focuses it).
   const field = useInlineField({
     initiallyOpen: startOpen && canEdit,
@@ -34,7 +36,7 @@ export function EventTitle({ tripId, item, canEdit, headingId, startOpen = false
     <InlineEdit
       label="Event title"
       valueText={item.title}
-      as="h2"
+      as={as}
       headingId={headingId}
       className={styles.title}
       canEdit={canEdit}

@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { useCopyFeedback } from "@/lib/clipboard";
+import { cx } from "@/lib/cx";
 import { useOnline } from "@/lib/connection";
 import { NeedsConnection } from "@/components/ui/NeedsConnection/NeedsConnection";
 import { fmtDay, rowPriceText } from "@/lib/format";
@@ -144,7 +145,7 @@ export function EventRow({
     item.bookingStatus === "booked" && item.confirmationRef ? (
       <button
         type="button"
-        className={styles.refBadge}
+        className={cx("line-target", styles.refBadge)}
         data-copy-ref={item.id}
         data-print-hide
         aria-label={`Copy confirmation reference ${item.confirmationRef}`}
@@ -299,7 +300,7 @@ export function EventRow({
           canEdit && onOutcome ? (
             <button
               type="button"
-              className={styles.undo}
+              className={cx("line-target", styles.undo)}
               data-undo-skip={item.id}
               data-print-hide
               onClick={() => onOutcome(null)}

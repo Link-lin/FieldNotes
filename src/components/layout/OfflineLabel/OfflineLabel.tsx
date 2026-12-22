@@ -12,10 +12,10 @@ import { outbox, useWaitingCount } from "@/lib/outbox-client";
 import styles from "./OfflineLabel.module.css";
 
 /**
- * TRIP-13: the small "Offline", and behind it what that means here. Nothing while connected. `quiet` is plain text, for
- * a place among other facts.
+ * TRIP-13: the small "Offline", as quiet as the text around it, and behind it what that means here. Nothing while
+ * connected.
  */
-export function OfflineLabel({ className, quiet }: { className?: string; quiet?: boolean }) {
+export function OfflineLabel({ className }: { className?: string }) {
   const online = useOnline();
   const [open, setOpen] = useState(false);
   const tripId = /^\/trips\/([^/]+)/.exec(usePathname() ?? "")?.[1] ?? "";
@@ -29,7 +29,7 @@ export function OfflineLabel({ className, quiet }: { className?: string; quiet?:
         onOpenChange={setOpen}
         popupClassName={styles.popup}
         trigger={({ ref, ...props }) => (
-          <button ref={ref} type="button" className={quiet ? styles.quiet : styles.label} data-offline-label {...props}>
+          <button ref={ref} type="button" className={styles.label} data-offline-label {...props}>
             <WifiOffIcon />
             Offline
           </button>

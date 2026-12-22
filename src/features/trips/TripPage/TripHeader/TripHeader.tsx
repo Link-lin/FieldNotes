@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { TripDetailDTO, TripSummaryDTO } from "@/shared/dto";
 import { Button } from "@/components/ui/Button/Button";
@@ -32,6 +32,7 @@ import { NeedsConnection } from "@/components/ui/NeedsConnection/NeedsConnection
 import { NEEDS_CONNECTION } from "@/lib/api";
 import { clockTime } from "@/lib/format";
 import { useSaveState } from "@/lib/offline/save";
+import { takeOpenedByKeys } from "@/lib/dashboard-return";
 import styles from "./TripHeader.module.css";
 
 /** TRIP-4: the title row, the same in all four views: back, title, facts, Share, More and Add. */
@@ -83,6 +84,9 @@ export function TripHeader({
   const router = useRouter();
   const offline = !useOnline();
   const saved = useSaveState(trip.id);
+  useEffect(() => {
+    if (takeOpenedByKeys()) document.getElementById("trip-title")?.focus({ preventScroll: true });
+  }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [viewingCover, setViewingCover] = useState(false);
   const more = useRef<HTMLButtonElement | null>(null);
@@ -137,7 +141,7 @@ export function TripHeader({
           <span className={styles.group} data-follows={attention ? "true" : undefined}>
             {cost ? <span className={styles.cost}>{cost}</span> : null}
             {attention ? <span data-print-hide>{attention}</span> : null}
-            <OfflineLabel quiet className={styles.offline} />
+            <OfflineLabel className={styles.offline} />
           </span>
         </p>
       </div>
@@ -178,6 +182,15 @@ export function TripHeader({
               {chatNews ? <span className={cx(styles.dot, aiRunning && "ai-running-dot")} /> : null}
             </Button>
           )}
+          footer={
+            saved.savedAt || saved.saving ? (
+              <p className={styles.saved} data-saved-state role="status">
+                {saved.saving && !saved.savedAt
+                  ? "Saving for offline…"
+                  : `Saved on this device, ${clockTime(saved.savedAt!)}`}
+              </p>
+            ) : null
+          }
         >
           {canManage ? (
             <>
@@ -265,13 +278,6 @@ export function TripHeader({
             <MenuItem icon={<TrashIcon />} data-recently-deleted onClick={run(onShowDeleted)}>
               Recently deleted ({deletedCount})
             </MenuItem>
-          ) : null}
-          {saved.savedAt || saved.saving ? (
-            <p className={styles.saved} data-saved-state role="status">
-              {saved.saving && !saved.savedAt
-                ? "Saving for offline…"
-                : `Saved on this device, ${clockTime(saved.savedAt!)}`}
-            </p>
           ) : null}
         </Menu>
         {canEdit ? (

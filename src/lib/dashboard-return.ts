@@ -24,6 +24,15 @@ export function rememberReturn(tripId: string) {
   } catch {}
 }
 
+// A trip opened from the keyboard takes the focus with it: the link that had it is gone with the dashboard.
+let openedByKeys = false;
+export const markOpenedByKeys = (byKeys: boolean) => (openedByKeys = byKeys);
+export function takeOpenedByKeys(): boolean {
+  const was = openedByKeys;
+  openedByKeys = false;
+  return was;
+}
+
 /** Reads and clears the saved position. */
 export function takeReturn(): Saved | null {
   try {

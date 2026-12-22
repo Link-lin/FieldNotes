@@ -52,7 +52,7 @@ export function SettingsPage({
   const appleConfigured = methods?.options.some((r) => r.name === "Apple") ?? false;
 
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <header className={styles.head}>
         <Link className={cx("mono", styles.back)} href="/">
           ← All trips
@@ -136,6 +136,6 @@ export function SettingsPage({
       {confirming ? (
         <DeleteAccountDialog onClose={() => setConfirming(false)} returnFocus={() => deleteButtonRef.current} />
       ) : null}
-    </main>
+    </div>
   );
 }

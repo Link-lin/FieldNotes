@@ -2,7 +2,7 @@
   font-size: clamp(calc(24px * var(--display-scale)), calc(4vw * var(--display-scale)), calc(30px * var(--display-scale)));
   line-height: 1.15;
 }
-.title :where(h2) {
+.title :where(h1, h2) {
   font-size: inherit;
   line-height: inherit;
 }

@@ -33,7 +33,7 @@
   font-size: 34px;
   line-height: 1.15;
 }
-.title:focus, .title :where(h1):focus { outline: none; }
+.title:focus:not(:focus-visible), .title :where(h1):focus:not(:focus-visible) { outline: none; }
 .title :where(h1) {
   font-size: inherit;
   line-height: inherit;
@@ -131,7 +131,6 @@
     grid-area: 1 / 1;
     margin: 0 0 0 calc(-1 * var(--space-2));
   }
-  .actions { gap: 0; }
   .share, .label, .kbd { display: none; }
   .icon { display: inline-flex; }
   .more, .add {

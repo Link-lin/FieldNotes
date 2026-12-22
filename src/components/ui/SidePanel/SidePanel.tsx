@@ -201,7 +201,7 @@ export function SidePanel({
   );
 
   if (isDock) return open ? surface : null;
-  if (!isPanel) return <main className={styles.page}>{surface}</main>;
+  if (!isPanel) return <div className={styles.page}>{surface}</div>;
   return createPortal(
     <div
       className={styles.backdrop}

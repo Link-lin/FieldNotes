@@ -3,8 +3,8 @@
   display: inline-block;
   position: relative;
 }
-/* Among a trip's facts it reads as one of them; the touch area reaches past the line. */
-.quiet {
+/* The touch area reaches past the line of text. */
+.label {
   position: relative;
   display: inline-flex;
   align-items: baseline;
@@ -16,25 +16,12 @@
   font: inherit;
   cursor: pointer;
 }
-.quiet::after {
+.label::after {
   content: "";
   position: absolute;
   inset: -13px -8px;
 }
-.label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-2);
-  border: var(--stroke) solid var(--caution-ink);
-  border-radius: var(--radius-sm);
-  background: var(--caution-soft);
-  color: var(--caution-ink);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-.label svg, .quiet svg {
+.label svg {
   width: 13px;
   height: 13px;
   flex: none;

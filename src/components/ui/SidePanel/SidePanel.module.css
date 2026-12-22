@@ -170,7 +170,9 @@
   border-top: var(--hairline);
 }
 @media (max-width: 600px) {
-  .page { padding: 0; }
+  /* Phones have no app header on a page like this: its back button leads home. */
+  :global(body):has(.page) :global([data-app-header]) { display: none; }
+  .page { padding: env(safe-area-inset-top) 0 0; }
   .panel, .panel[data-presentation="page"] {
     border: 0;
     border-radius: 0;

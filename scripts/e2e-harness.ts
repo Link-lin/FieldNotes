@@ -4,8 +4,9 @@
  * Boots an isolated embedded PostgreSQL (ephemeral port, never 5433), runs migrations and
  * `seedDemoTrips`, launches `next start` (ephemeral port, never 3000) + headless Chrome CDP
  * (`2x` DPR), verifies 0 console/page/5xx/React-#418 errors, 0px mobile horizontal overflow,
- * and >=44px coarse-pointer tap targets across Instrument, Paper, and Archipelago at 1440px
- * and 390px, then tears down only its exact spawned child PIDs and temporary directories.
+ * >=44px coarse-pointer tap targets and no axe-core violations (WCAG 2.2 AA, one main, one h1)
+ * across Instrument, Paper, and Archipelago at 1440px and 390px, then tears down only its exact
+ * spawned child PIDs and temporary directories.
  *
  * Exported helpers (`startE2eStack`, `CdpClient`, `findFreePort`) can also be imported by
  * focused milestone verification scripts without rewriting setup boilerplate.
@@ -13,7 +14,8 @@
 import EmbeddedPostgres from "embedded-postgres";
 import type { Kysely } from "kysely";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -32,6 +34,12 @@ const CHROME_CANDIDATES = [
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",
 ].filter((p): p is string => Boolean(p));
+
+const AXE_SOURCE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+const AXE_OPTIONS = {
+  runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] },
+  rules: { "landmark-one-main": { enabled: true }, "page-has-heading-one": { enabled: true } },
+};
 
 export function resolveChromeBin(): string {
   const found = CHROME_CANDIDATES.find((p) => existsSync(p));
@@ -222,6 +230,17 @@ export class CdpClient {
     await this.send("Input.insertText", { text });
   }
 
+  /** What axe-core finds once the page has loaded and stopped moving, one line per broken rule. */
+  async accessibilityViolations(): Promise<string[]> {
+    await this.waitFor(`!document.querySelector("[data-page-loading], [aria-busy=true]") && document.getAnimations()
+      .every((a) => a.playState !== "running" || a.effect.getTiming().iterations === Infinity)`);
+    await this.send("Runtime.evaluate", { expression: AXE_SOURCE });
+    return this.eval<string[]>(`
+      const { violations } = await axe.run(document, ${JSON.stringify(AXE_OPTIONS)});
+      return violations.map((v) => v.id + " on " + v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", "));
+    `);
+  }
+
   async eval<T = unknown>(body: string): Promise<T> {
     const res = (await this.send("Runtime.evaluate", {
       expression: `(async () => { ${body} })()`,
@@ -375,7 +394,8 @@ export async function startE2eStack(
     };
     const stopServer = async () => {
       const exited = new Promise((done) => nextProc!.once("exit", done));
-      nextProc!.kill("SIGTERM");
+      // A graceful stop waits for every busy connection, and a page in view asks again every few seconds.
+      nextProc!.kill("SIGKILL");
       await exited;
       cdp?.note("harness: server stopped");
     };
@@ -404,6 +424,8 @@ export async function startE2eStack(
 
     cdp = new CdpClient(origin);
     await cdp.connect(pageTarget.webSocketDebuggerUrl);
+    // Headless Chrome can report its only tab as hidden, and a hidden page draws no frames for React to start on.
+    await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     await cdp.send("Network.setCookie", {
       name: "authjs.session-token",
       value: sessionToken,
@@ -633,6 +655,18 @@ async function runSmoke(): Promise<void> {
   const build = process.argv.includes("--build");
   const stack = await startE2eStack({ build });
   try {
+    const db = createDb(stack.dbUrl);
+    const event = await db
+      .selectFrom("plan_items")
+      .select("id")
+      .where("trip_id", "=", stack.hawaiiTripId)
+      .where("deleted_at", "is", null)
+      .orderBy("local_date")
+      .orderBy("local_time")
+      .limit(1)
+      .executeTakeFirstOrThrow()
+      .finally(() => db.destroy());
+    const violations: string[] = [];
     const routes = [
       { name: "Dashboard", path: "/" },
       { name: "Settings", path: "/settings" },
@@ -641,6 +675,7 @@ async function runSmoke(): Promise<void> {
       { name: "HawaiiBookings", path: `/trips/${stack.hawaiiTripId}?view=bookings` },
       { name: "HawaiiIdeas", path: `/trips/${stack.hawaiiTripId}?view=ideas` },
       { name: "HawaiiPrep", path: `/trips/${stack.hawaiiTripId}?view=prep` },
+      { name: "HawaiiEvent", path: `/trips/${stack.hawaiiTripId}/items/${event.id}` },
     ];
 
     await stack.cdp.setViewport(1440, 900, false);
@@ -669,15 +704,21 @@ async function runSmoke(): Promise<void> {
           if (vp.mobile && check.avatarH < 44) {
             throw new Error(`${theme} ${r.name} @ 390px coarse header menu height=${check.avatarH}px < 44px`);
           }
+          for (const found of await stack.cdp.accessibilityViolations()) {
+            violations.push(`${theme} ${r.name} @ ${vp.width}px: ${found}`);
+          }
         }
       }
+      if (violations.length) throw new Error(`Accessibility violations:\n${violations.join("\n")}`);
       console.log(`PASS ${theme} (1440px & 390px across ${routes.length} routes)`);
     }
 
     if (stack.cdp.consoleErrors.length) throw new Error(`Console errors: ${stack.cdp.consoleErrors.join(" | ")}`);
     if (stack.cdp.pageErrors.length) throw new Error(`Page errors: ${stack.cdp.pageErrors.join(" | ")}`);
     if (stack.cdp.serverErrors.length) throw new Error(`5xx responses: ${stack.cdp.serverErrors.join(" | ")}`);
-    console.log("E2E smoke passed: 0 console/page/5xx errors, 0px mobile overflow across all 3 themes.");
+    console.log(
+      "E2E smoke passed: 0 console/page/5xx errors, 0 axe violations, 0px mobile overflow across all 3 themes.",
+    );
     // Last, because a browser with no server logs the requests that fail.
     await runLiveDay(stack);
     await runOffline(stack);
