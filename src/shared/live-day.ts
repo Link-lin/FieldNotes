@@ -1,6 +1,6 @@
 import type { ItemOutcome, PlanItemDTO, TripIdeaDTO } from "./dto";
 import { haversineKm } from "./map-links";
-import { isOpen } from "./outcome";
+import { isInPlan, isOpen } from "./outcome";
 import { shiftLocalTime } from "./quick-add";
 import { comparePlanItems, resolveItemEndMs } from "./trip-insights";
 
@@ -25,26 +25,41 @@ export type LiveDay = {
   openMinutes: number | null;
 };
 
+/** How long an event holds the live day. A stay is its check-in, however many nights it covers. */
+export const liveEndMs = (item: PlanItemDTO, startMs: number) => resolveItemEndMs(item, startMs, 60, 20_160).endMs;
+
 const minutesUp = (ms: number) => Math.max(1, Math.ceil(ms / MIN_MS));
 const ceilStep = (minutes: number) => Math.ceil(minutes / STEP_MIN) * STEP_MIN;
 
-/** PLAN-11: what a day looks like from this minute, leaving out what was done or skipped. */
+/**
+ * PLAN-11: what a day looks like from this minute, leaving out what was done or skipped. This is the one place that
+ * says what is on now, what is next and how much time is open: everything that shows or says it reads this.
+ */
 export function buildLiveDay(items: readonly PlanItemDTO[], today: string, nowMs: number): LiveDay {
   const day: LiveDay = { current: null, next: null, later: [], flexible: [], passed: [], openMinutes: null };
-  for (const item of items.filter((i) => i.timelineDate === today).sort(comparePlanItems)) {
-    const startMs = item.sortInstant ? Date.parse(item.sortInstant) : Number.NaN;
+  const slots = items.flatMap((item) => {
+    const { timelineDate, sortInstant } = item;
+    if (!timelineDate || timelineDate > today) return [];
+    const startMs = sortInstant ? Date.parse(sortInstant) : Number.NaN;
+    const endMs = Number.isFinite(startMs) ? liveEndMs(item, startMs) : null;
+    // From an earlier day, only what is still going on past midnight belongs to this one.
+    if (timelineDate < today && !(isOpen(item) && endMs !== null && endMs > nowMs)) return [];
+    return [{ item, startMs, endMs }];
+  });
+  for (const { item, startMs, endMs } of slots.sort((a, b) => comparePlanItems(a.item, b.item))) {
     if (!isOpen(item)) day.passed.push(item);
-    else if (!Number.isFinite(startMs)) day.flexible.push(item);
+    else if (endMs === null) day.flexible.push(item);
     else {
-      const slot = { item, startMs, endMs: resolveItemEndMs(item, startMs, 720, 20_160).endMs };
-      if (slot.endMs <= nowMs) day.passed.push(item);
+      const slot = { item, startMs, endMs };
+      if (endMs <= nowMs) day.passed.push(item);
       else if (startMs > nowMs) {
         if (day.next) day.later.push(slot);
         else day.next = slot;
       } else if (day.current) {
         // Two events overlap right now: the one that started last is what the traveler moved on to.
-        day.passed.push(day.current.item);
-        day.current = slot;
+        const [earlier, latest] = day.current.startMs <= startMs ? [day.current, slot] : [slot, day.current];
+        day.passed.push(earlier.item);
+        day.current = latest;
       } else day.current = slot;
     }
   }
@@ -80,6 +95,37 @@ export function estimateTravelMinutes(from: Placed, to: Placed): number | null {
   if (road <= 1.5) return ceilStep((road / 4.8) * 60);
   const kmh = road < 10 ? 28 : road < 40 ? 45 : 65;
   return ceilStep((road / kmh) * 60 + 5);
+}
+
+/** Where the traveler is coming from: what is on, else the last place they were today, else where they slept. */
+export function departurePoint(
+  day: LiveDay,
+  items: readonly PlanItemDTO[],
+  sleptAt: string | null,
+): PlanItemDTO | null {
+  if (day.current) return day.current.item;
+  const been = [...day.passed].reverse().find((i) => i.coordinates && isInPlan(i));
+  return been ?? items.find((i) => i.id === sleptAt) ?? null;
+}
+
+export type LeaveBy = { atMs: number; about: boolean; overdue: boolean };
+
+/**
+ * PLAN-11: when to set off for an event. `routed` is the map's driving time where it has one; without it the time is
+ * an estimate. Nothing when either end has no place, or they are the same place.
+ */
+export function leaveBy(
+  to: LiveSlot,
+  from: PlanItemDTO | null,
+  nowMs: number,
+  routed?: ReadonlyMap<string, number>,
+): LeaveBy | null {
+  if (!from || from.id === to.item.id) return null;
+  const known = routed?.get(`${from.id}->${to.item.id}`);
+  const minutes = known ?? estimateTravelMinutes(from, to.item);
+  if (!minutes) return null;
+  const atMs = to.startMs - minutes * MIN_MS;
+  return { atMs, about: known === undefined, overdue: atMs <= nowMs };
 }
 
 export type DelayMove = { item: PlanItemDTO; from: string; to: string };
@@ -213,6 +259,12 @@ const IDEA_MINUTES: Record<TripIdeaDTO["type"], number> = {
   other: 60,
 };
 export type FittingIdea = { idea: TripIdeaDTO; minutes: number };
+
+/** The open time that starts now or when the current event ends: up to the next event, else to midnight. */
+export function freeMinutes(day: LiveDay, nowHhmm: string): number {
+  const [h, m] = nowHhmm.split(":").map(Number) as [number, number];
+  return day.openMinutes ?? 1440 - (h * 60 + m);
+}
 
 /** Saved ideas that fit the open time, the ones people starred most first. */
 export function ideasThatFit(ideas: readonly TripIdeaDTO[], openMinutes: number | null, limit = 3): FittingIdea[] {

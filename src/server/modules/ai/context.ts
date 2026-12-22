@@ -13,8 +13,9 @@ import type {
   TripExpenseDTO,
   TripIdeaDTO,
 } from "@/shared/dto";
+import { buildLiveDay, isHeld, openSlots } from "@/shared/live-day";
 import { trimAmount } from "@/shared/money";
-import { daysBetween } from "@/shared/time";
+import { daysBetween, timeInZone } from "@/shared/time";
 
 const clip = (s: string | null | undefined) => {
   const t = s?.trim();
@@ -162,6 +163,33 @@ function formatUiContextLine(trip: TripRow, uiContext?: AiUiContext): string | n
   return `The traveler is currently looking at the ${viewName} view.`;
 }
 
+const ROAD_GUIDANCE = [
+  "On the road (`rightNow` in the snapshot):",
+  "- Answer first, then offer one or two options. Keep it short.",
+  "- Leave booked events and flights (`staysPut`) where they are unless asked, and stage a change rather than describing it.",
+  "- You don't know where the traveler is, what is open or the weather. Don't imply that you do.",
+].join("\n");
+
+/** CHAT-13: what the traveler is in the middle of, from the same rules the page shows. Null outside the trip. */
+function rightNow(trip: TripRow, items: PlanItemDTO[], today: string, nowMs: number) {
+  if (today < trip.start_date || today > trip.end_date) return null;
+  const day = buildLiveDay(items, today, nowMs);
+  const at = (ms: number) => timeInZone(trip.time_zone, ms);
+  const todays = items.filter((i) => i.timelineDate === today);
+  const titles = (outcome: PlanItemDTO["outcome"]) => todays.filter((i) => i.outcome === outcome).map((i) => i.title);
+  return {
+    localTime: at(nowMs),
+    on: day.current && { itemId: day.current.item.id, title: day.current.item.title, until: at(day.current.endMs) },
+    next: day.next && { itemId: day.next.item.id, title: day.next.item.title, at: at(day.next.startMs) },
+    openMinutesBeforeNext: day.openMinutes,
+    staysPut: openSlots(day)
+      .filter((s) => isHeld(s.item))
+      .map((s) => `${at(s.startMs)} ${s.item.title}`),
+    done: titles("done"),
+    skipped: titles("skipped"),
+  };
+}
+
 export type TripContextInput = {
   trip: TripRow;
   role: "owner" | "editor";
@@ -175,6 +203,7 @@ export type TripContextInput = {
   exchangeRates?: TripExchangeRateDTO[];
   pendingProposals: TripProposalDTO[];
   today: string;
+  nowMs: number;
   gmailStatus?: GmailConnectionState;
   hasBookingAttachment?: boolean;
   uiContext?: AiUiContext;
@@ -194,6 +223,7 @@ export function buildTripContext({
   exchangeRates,
   pendingProposals,
   today,
+  nowMs,
   gmailStatus = "disconnected",
   hasBookingAttachment = false,
   uiContext,
@@ -207,7 +237,9 @@ export function buildTripContext({
     if (title || note) serializedNotes[d] = { ...(title ? { title } : {}), ...(note ? { note } : {}) };
   }
 
+  const road = rightNow(trip, items, today, nowMs);
   const snapshot = {
+    ...(road ? { rightNow: road } : {}),
     trip: {
       title: trip.title,
       destination: trip.destination,
@@ -306,6 +338,7 @@ export function buildTripContext({
   return [
     SHARED_INVARIANTS,
     stateGuidance,
+    ...(road ? [ROAD_GUIDANCE] : []),
     ...(uiLine ? [uiLine] : []),
     toolGuidance,
     ...bookingSourceGuidance(gmailStatus, hasBookingAttachment, false),

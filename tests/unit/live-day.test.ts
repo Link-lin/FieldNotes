@@ -3,7 +3,10 @@ import type { PlanItemDTO, TripIdeaDTO } from "@/shared/dto";
 import {
   buildLiveDay,
   delayChanges,
+  departurePoint,
+  leaveBy,
   estimateTravelMinutes,
+  freeMinutes,
   ideasThatFit,
   minutesLeft,
   minutesUntil,
@@ -346,6 +349,14 @@ describe("ideasThatFit (PLAN-11)", () => {
   });
 });
 
+describe("freeMinutes", () => {
+  it("counts up to the next event, else to midnight", () => {
+    const empty = buildLiveDay([], "2026-12-15", Date.parse("2026-12-15T23:50:00.000Z"));
+    expect(freeMinutes(empty, "23:50")).toBe(10);
+    expect(freeMinutes({ ...empty, openMinutes: 45 }, "09:00")).toBe(45);
+  });
+});
+
 describe("nextStartTime (PLAN-11)", () => {
   it("takes the next quarter hour that leaves ten minutes, and nothing past midnight", () => {
     expect(nextStartTime("14:40")).toBe("15:00");
@@ -370,5 +381,67 @@ describe("estimateTravelMinutes (PLAN-11)", () => {
     expect(estimateTravelMinutes(from, place(21.989, -159.37))).toBe(20); // about 1 km
     expect(estimateTravelMinutes(from, place(22.03, -159.37))).toBe(25); // about 5.6 km
     expect(estimateTravelMinutes(from, place(22.21, -159.5))).toBe(60); // about 29 km
+  });
+});
+
+describe("the live day at its edges (TRIP-16)", () => {
+  const today = "2026-12-15";
+
+  it("keeps what runs past midnight until it ends, and nothing else from the day before", () => {
+    const yesterday = { timelineDate: "2026-12-14", durationMinutes: 120 };
+    const late = makeItem({ id: "bar", ...yesterday, sortInstant: "2026-12-14T23:00:00.000Z" });
+    const early = makeItem({ id: "lunch", ...yesterday, sortInstant: "2026-12-14T12:00:00.000Z" });
+    const day = buildLiveDay([late, early], today, Date.parse("2026-12-15T00:20:00.000Z"));
+    expect(day.current?.item.id).toBe("bar");
+    expect(day.passed).toEqual([]);
+    expect(buildLiveDay([late, early], today, clock("02:00")).current).toBeNull();
+  });
+
+  it("counts a stay as its check-in, however many nights it covers", () => {
+    const stay = at("Hotel", "15:00", { type: "lodging", durationMinutes: 2880 });
+    expect(buildLiveDay([stay], today, clock("15:30")).current?.item.id).toBe("Hotel");
+    expect(buildLiveDay([stay], today, clock("16:00")).current).toBeNull();
+  });
+
+  it("has the one that started last as current when two overlap", () => {
+    const tour = at("tour", "10:00", { durationMinutes: 180 });
+    const lunch = at("lunch", "11:00");
+    const day = buildLiveDay([lunch, tour], today, clock("11:30"));
+    expect(day.current?.item.id).toBe("lunch");
+    expect(day.passed.map((i) => i.id)).toEqual(["tour"]);
+  });
+
+  const north = { latitude: 22.2, longitude: -159.5, source: "map_link" as const };
+  const south = { latitude: 21.98, longitude: -159.37, source: "map_link" as const };
+
+  it("leaves by the start minus the way there, routed where the map has it", () => {
+    const from = at("beach", "09:00", { coordinates: north });
+    const to = slotsAt([at("dinner", "19:00", { coordinates: south })], "12:00")[0]!;
+    const estimated = leaveBy(to, from, clock("12:00"))!;
+    expect(estimated).toMatchObject({ about: true, overdue: false });
+    expect(estimated.atMs).toBe(to.startMs - estimateTravelMinutes(from, to.item)! * 60_000);
+    expect(leaveBy(to, from, clock("12:00"), new Map([["beach->dinner", 25]]))).toEqual({
+      atMs: clock("18:35"),
+      about: false,
+      overdue: false,
+    });
+    expect(leaveBy(to, from, clock("18:59"))).toMatchObject({ overdue: true });
+  });
+
+  it("says nothing about leaving without a place at both ends", () => {
+    const to = slotsAt([at("dinner", "19:00")], "12:00")[0]!;
+    expect(leaveBy(to, at("beach", "09:00", { coordinates: north }), clock("12:00"))).toBeNull();
+    expect(leaveBy(to, null, clock("12:00"))).toBeNull();
+  });
+
+  it("comes from what is on, then the last place visited, then last night's stay", () => {
+    const stay = at("stay", "15:00", { type: "lodging", coordinates: north, timelineDate: "2026-12-14" });
+    const walked = at("walk", "08:00", { coordinates: south });
+    const skipped = at("museum", "10:00", { coordinates: north, outcome: "skipped" });
+    const items = [stay, walked, skipped];
+    const from = (time: string) => departurePoint(buildLiveDay(items, today, clock(time)), items, "stay")?.id;
+    expect(from("07:00")).toBe("stay");
+    expect(from("08:30")).toBe("walk");
+    expect(from("12:00")).toBe("walk");
   });
 });

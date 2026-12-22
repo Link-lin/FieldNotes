@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PlanItemRow, TripRow } from "@/server/core/db/schema";
 import { buildDraftContext, buildTripContext } from "@/server/modules/ai/context";
+import type { PlanItemDTO } from "@/shared/dto";
 import {
   AiProviderError,
   buildProviderRequest,
@@ -415,7 +416,14 @@ describe("context builder and tool validation", () => {
   const itemsById = new Map([[itemRow.id, { dto: itemDtoObj, row: itemRow }]]);
 
   it("truncates long item notes in the trip snapshot and adapts role/empty-trip guidance", () => {
-    const emptyPrompt = buildTripContext({ trip, role: "owner", items: [], pendingProposals: [], today: "2026-09-26" });
+    const emptyPrompt = buildTripContext({
+      trip,
+      role: "owner",
+      items: [],
+      pendingProposals: [],
+      today: "2026-09-26",
+      nowMs: 0,
+    });
     expect(emptyPrompt).toContain("0 itinerary items");
     expect(emptyPrompt).toContain("trip `owner`");
 
@@ -425,6 +433,7 @@ describe("context builder and tool validation", () => {
       items: [itemDtoObj],
       pendingProposals: [],
       today: "2026-09-26",
+      nowMs: Date.parse("2026-09-26T12:00:00Z"),
     });
     expect(populatedEditorPrompt).toContain("trip `editor`");
     expect(populatedEditorPrompt).toContain("Do NOT propose `set_trip_details`");
@@ -656,6 +665,7 @@ describe("context builder and tool validation", () => {
         },
       ],
       today: "2026-09-26",
+      nowMs: Date.parse("2026-09-26T12:00:00Z"),
       uiContext: { activeView: "itinerary", activeDay: "2026-11-16" },
     });
     expect(richCtx).toContain("Day 2 (2026-11-16)");
@@ -675,5 +685,72 @@ describe("context builder and tool validation", () => {
       { field: "Title", before: "Dinner in Gion", after: "Late Dinner in Gion" },
       { field: "Time", before: "18:30", after: "19:30" },
     ]);
+  });
+});
+
+describe("what the AI knows on the road (CHAT-13)", () => {
+  const trip = {
+    title: "Kauai",
+    destination: "Kauai",
+    start_date: "2026-12-21",
+    end_date: "2026-12-23",
+    time_zone: "Pacific/Honolulu",
+    budget_amount: null,
+    budget_currency: null,
+  } as Parameters<typeof buildTripContext>[0]["trip"];
+  /** 22 December on Hawaiʻi's clock. */
+  const instant = (time: string) => new Date(`2026-12-22T${time}:00-10:00`).toISOString();
+  const event = (title: string, time: string, over: object = {}) =>
+    ({
+      id: title,
+      title,
+      type: "activity",
+      outcome: null,
+      bookingStatus: "not_required",
+      durationMinutes: 60,
+      localTime: time,
+      timelineDate: "2026-12-22",
+      sortInstant: instant(time),
+      flightDetails: null,
+      ...over,
+    }) as unknown as PlanItemDTO;
+
+  const contextAt = (today: string, nowMs: number, items: PlanItemDTO[]) =>
+    buildTripContext({ trip, role: "owner", items, pendingProposals: [], today, nowMs });
+  const snapshot = (text: string) => JSON.parse(text.split("Current live trip snapshot (JSON):\n")[1]!);
+
+  it("gives the local time, now and next, the open time, what stays put and what was done or skipped", () => {
+    const flight = event("HA 294", "13:00", {
+      type: "flight",
+      localTime: null,
+      flightDetails: {
+        departure: { airportCode: "LIH", localDateTime: "2026-12-22T13:00", timeZone: "Pacific/Honolulu" },
+        arrival: { airportCode: "HNL", localDateTime: "2026-12-22T13:40", timeZone: "Pacific/Honolulu" },
+      },
+    });
+    const items = [
+      event("Sunrise", "06:30", { outcome: "done" }),
+      event("Museum", "08:00", { outcome: "skipped" }),
+      event("Beach", "09:30", { durationMinutes: 90 }),
+      flight,
+      event("Dinner", "19:00", { bookingStatus: "booked" }),
+    ];
+    const text = contextAt("2026-12-22", Date.parse(instant("10:05")), items);
+    expect(snapshot(text).rightNow).toEqual({
+      localTime: "10:05",
+      on: { itemId: "Beach", title: "Beach", until: "11:00" },
+      next: { itemId: "HA 294", title: "HA 294", at: "13:00" },
+      openMinutesBeforeNext: 120,
+      staysPut: ["13:00 HA 294", "19:00 Dinner"],
+      done: ["Sunrise"],
+      skipped: ["Museum"],
+    });
+    expect(text).toContain("You don't know where the traveler is");
+  });
+
+  it("says nothing about now outside the trip", () => {
+    const text = contextAt("2026-12-20", Date.parse("2026-12-20T20:00:00Z"), []);
+    expect(snapshot(text).rightNow).toBeUndefined();
+    expect(text).not.toContain("On the road");
   });
 });

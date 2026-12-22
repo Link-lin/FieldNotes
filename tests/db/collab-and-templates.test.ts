@@ -245,6 +245,7 @@ describe("POST /api/trips/[tripId]/ideas/[ideaId]/star (IDEA-4)", () => {
       ideas: ownerDetail.ideas,
       pendingProposals: [],
       today: ownerDetail.trip.today,
+      nowMs: NOW.getTime(),
     });
     const snapshot = JSON.parse(ctx.split("Current live trip snapshot (JSON):\n")[1]!) as {
       ideas: Array<{ id: string; stars?: number }>;
