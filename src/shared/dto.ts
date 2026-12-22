@@ -4,6 +4,9 @@ import type { Disambiguation, DueState, TripStatus } from "./time";
 export type Role = "owner" | "editor" | "viewer";
 export type ItemType = "flight" | "lodging" | "transport" | "meal" | "activity" | "other";
 export type BookingStatus = "not_required" | "needs_booking" | "booked";
+/** PLAN-11: what happened to an event on the road; null while it is still part of the plan. */
+export const ITEM_OUTCOMES = ["done", "skipped"] as const;
+export type ItemOutcome = (typeof ITEM_OUTCOMES)[number];
 export type MoneyDTO = { amount: string; currency: string };
 export type LatLon = { latitude: number; longitude: number };
 
@@ -148,6 +151,7 @@ export type PlanItemDTO = Timestamps & {
   title: string;
   source: "ai" | "manual";
   reviewedAt: string | null;
+  outcome: ItemOutcome | null;
   location: string | null;
   notes: string | null;
   links: TripLinkDTO[];

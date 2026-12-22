@@ -10,6 +10,7 @@ const item = (id: string, over: Partial<PlanItemDTO> = {}): PlanItemDTO =>
     title: `Event ${id}`,
     source: "ai",
     reviewedAt: null,
+    outcome: null,
     location: "Kinkaku-ji, Kyoto",
     notes: null,
     links: [],

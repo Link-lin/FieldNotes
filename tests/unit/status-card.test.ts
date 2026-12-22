@@ -49,6 +49,7 @@ const item = (
   title: id,
   source: "manual",
   reviewedAt: null,
+  outcome: null,
   location: null,
   notes: null,
   links: [],

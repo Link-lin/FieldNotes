@@ -13,6 +13,7 @@ import type { UsageEvent } from "@/server/modules/usage/usage.rules";
 import { countUsage } from "@/server/modules/usage/usage.service";
 import type { PlanItemDTO } from "@/shared/dto";
 import { mergeItemFields } from "@/shared/fields";
+import { replanStep } from "@/shared/live-day";
 import { PAID_AMOUNT_PATTERN, trimAmount } from "@/shared/money";
 import * as schemas from "@/shared/schemas";
 import { dateInZone, resolveLocal } from "@/shared/time";
@@ -340,6 +341,60 @@ export const reviewItems = (db: Db, actor: Actor, tripId: string, body: schemas.
       await bumpTripVersion(tx, trip.id);
     }
     return body.items.map((i) => dto(rows.get(i.id)!, trip.time_zone, now));
+  });
+
+/**
+ * PLAN-11: moves, skips or finishes several events at once, for a day that isn't going to plan. All or nothing;
+ * a conflict names the events that someone else changed (see `replanStep`).
+ */
+export const replanItems = (db: Db, actor: Actor, tripId: string, body: schemas.ReplanInput, now = new Date()) =>
+  withEditorTx(db, actor, tripId, async (tx, trip) => {
+    const rows = await repo.loadItemsForUpdate(
+      tx,
+      trip.id,
+      body.changes.map((c) => c.id),
+    );
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const steps = body.changes.map((change, idx) => {
+      const row = byId.get(change.id)!;
+      if (row.type === "flight" && (change.localDate !== undefined || change.localTime !== undefined))
+        throw invalidOne(`changes[${idx}].id`, "flight_fixed", "A flight's times are changed in the flight itself.");
+      const item = dto(row, trip.time_zone, now);
+      return { change, row, item, ...replanStep(item, change) };
+    });
+    const stale = steps.filter((s) => s.conflict).map((s) => s.change.id);
+    if (stale.length) throw fieldConflict(stale);
+
+    const saved: PlanItemDTO[] = [];
+    const usage: UsageEvent[] = [];
+    for (const [idx, { change, row, item, moves, marks }] of steps.entries()) {
+      if (!moves && !marks) {
+        saved.push(item);
+        continue;
+      }
+      let written: PlanItemRow | undefined;
+      if (moves) {
+        const { localDate, localTime, timeDisambiguation = null } = change;
+        const raw = {
+          ...ai.itemInputOf(item),
+          ...(localDate !== undefined && { localDate }),
+          ...(localTime !== undefined && { localTime }),
+          timeDisambiguation,
+        };
+        const checked = rules.validateItemValues(raw, trip.time_zone, row);
+        if (!checked.ok) throw invalid(checked.errors.map((e) => ({ ...e, path: `changes[${idx}].${e.path}` })));
+        const values = change.outcome === undefined ? checked.values : { ...checked.values, outcome: change.outcome };
+        written = await repo.updateItemRow(tx, row.id, row.version, values);
+        if (written) usage.push(...(await recordAiEdit(tx, row, written, now)));
+      } else written = await repo.setOutcome(tx, row.id, row.version, change.outcome!);
+      if (!written) throw conflict();
+      saved.push(dto(written, trip.time_zone, now));
+    }
+    if (steps.some((s) => s.moves || s.marks)) await bumpTripVersion(tx, trip.id);
+    return { saved, usage };
+  }).then(async ({ saved, usage }) => {
+    await countUsage(db, usage);
+    return saved;
   });
 
 /** CHAT-5: read one item in full. Any role that can read the trip. */

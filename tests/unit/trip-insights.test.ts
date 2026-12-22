@@ -18,6 +18,7 @@ function makeItem(over: Partial<PlanItemDTO> = {}): PlanItemDTO {
     title: "Fushimi Inari",
     source: "manual",
     reviewedAt: null,
+    outcome: null,
     location: null,
     notes: null,
     links: [],

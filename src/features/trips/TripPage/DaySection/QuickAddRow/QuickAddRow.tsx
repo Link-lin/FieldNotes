@@ -70,6 +70,7 @@ export function QuickAddRow({
         title: parsed.title,
         source: "manual",
         reviewedAt: null,
+        outcome: null,
         location: parsed.location,
         notes: null,
         links: [],

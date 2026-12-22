@@ -10,6 +10,7 @@ const activity: PlanItemDTO = {
   title: "Fushimi Inari at sunrise",
   source: "manual",
   reviewedAt: null,
+  outcome: null,
   location: "Fushimi Inari Taisha, Kyoto",
   notes: "Go early",
   links: [],

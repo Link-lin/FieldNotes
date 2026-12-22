@@ -10,6 +10,7 @@ function makeActivity(over: Partial<PlanItemDTO> = {}): PlanItemDTO {
     title: "Fushimi Inari at sunrise",
     source: "ai",
     reviewedAt: null,
+    outcome: null,
     location: "Fushimi Inari Taisha, Kyoto",
     notes: "Go early",
     links: [{ label: "Official site", url: "https://inari.jp" }],

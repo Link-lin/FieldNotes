@@ -3,7 +3,8 @@
 import { useMemo } from "react";
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { googleSearchUrl } from "@/shared/map-links";
-import { pickTodayFocus } from "@/shared/quick-add";
+import { buildLiveDay, minutesLeft, minutesUntil } from "@/shared/live-day";
+import { isOpen } from "@/shared/outcome";
 import type { LodgingNight } from "@/shared/trip-insights";
 import { ButtonLink } from "@/components/ui/Button/Button";
 import { BedIcon, CopyIcon, MailIcon, PinIcon } from "@/components/ui/Icon/icons";
@@ -98,11 +99,14 @@ export function TodayFocusCard({
   const { nowMs, liveToday, liveDayIndex, liveTrip } = useLiveTripToday(trip);
   const { copyState, copy } = useCopyFeedback<"focus" | "stay">();
 
-  const focus = useMemo(
-    () => (nowMs === null ? null : pickTodayFocus(items, liveTrip, nowMs)),
+  const live = useMemo(
+    () => (nowMs === null ? null : buildLiveDay(items, liveTrip.today, nowMs)),
     [items, liveTrip, nowMs],
   );
-  const todayItemsFallback = useMemo(() => items.filter((item) => item.timelineDate === liveToday), [items, liveToday]);
+  const todayItemsFallback = useMemo(
+    () => items.filter((item) => item.timelineDate === liveToday && isOpen(item)),
+    [items, liveToday],
+  );
   const primaryStay = (lodgingByNight ? (lodgingByNight.get(liveToday) ?? []) : lodgingNights)[0] ?? null;
   const stayItem = useMemo(
     () => (primaryStay ? (items.find((i) => i.id === primaryStay.itemId) ?? null) : null),
@@ -116,22 +120,23 @@ export function TodayFocusCard({
     "soft",
     null,
   ];
-  if (focus) {
-    if (focus.kind === "now")
+  let wrapped = false;
+  if (live && nowMs !== null) {
+    if (live.current)
       [statusLabel, statusTone, focusItem] = [
-        `Now · ${formatMinutesBrief(focus.minutesLeft)} left`,
+        `Now · ${formatMinutesBrief(minutesLeft(live.current, nowMs))} left`,
         "booked",
-        focus.item,
+        live.current.item,
       ];
-    else if (focus.kind === "next")
+    else if (live.next)
       [statusLabel, statusTone, focusItem] = [
-        `Next up · in ${formatMinutesBrief(focus.minutesUntil)}`,
+        `Next up · in ${formatMinutesBrief(minutesUntil(live.next, nowMs))}`,
         "need",
-        focus.item,
+        live.next.item,
       ];
-    else if (focus.kind === "unscheduled")
-      [statusLabel, statusTone, focusItem] = [`${focus.items.length} flexible today`, "soft", focus.items[0] ?? null];
-    else if (focus.kind === "done") statusLabel = "All wrapped for today";
+    else if (live.flexible.length)
+      [statusLabel, statusTone, focusItem] = [`${live.flexible.length} flexible today`, "soft", live.flexible[0]!];
+    else if (live.passed.length) [statusLabel, wrapped] = ["All wrapped for today", true];
   } else if (todayItemsFallback.length > 0) {
     [focusItem, statusLabel] = [todayItemsFallback[0]!, "Today’s schedule"];
   }
@@ -180,7 +185,7 @@ export function TodayFocusCard({
         </div>
       ) : (
         <p className={styles.emptyNote}>
-          {focus?.kind === "done"
+          {wrapped
             ? "Today’s timed events are complete. Browse tonight’s stay or check tomorrow’s plan."
             : "Nothing scheduled for today yet. Add a stop below or pick from Ideas."}
         </p>

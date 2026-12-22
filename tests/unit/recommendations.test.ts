@@ -10,6 +10,7 @@ function makePlanItem(over: Partial<PlanItemDTO> = {}): PlanItemDTO {
     title: "Fushimi Inari Shrine",
     source: "manual",
     reviewedAt: null,
+    outcome: null,
     location: "68 Fukakusa Yabunouchicho, Kyoto",
     notes: "PRIVATE_NOTE_PASSPORT_12345",
     links: [
