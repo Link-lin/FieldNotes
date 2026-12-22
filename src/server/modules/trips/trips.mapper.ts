@@ -9,6 +9,7 @@ import {
   trimAmount,
 } from "@/shared/money";
 import { dateInZone, daysBetween, tripStatus } from "@/shared/time";
+import { isCityPoint } from "@/server/modules/places/catalog";
 
 export { budgetComparisonOf, convertedBudgetComparisonOf, paidTotalsOf, plannedTotalsOf };
 
@@ -47,6 +48,15 @@ function coverDto(trip: TripRow): TripCoverDTO | null {
   return { version, full: at("full"), small: at("small"), width: trip.cover_width, height: trip.cover_height };
 }
 
+export function atlasLocationOf(
+  trip: Pick<TripRow, "atlas_latitude" | "atlas_longitude" | "atlas_source">,
+): TripSummaryDTO["atlasLocation"] {
+  if (trip.atlas_latitude === null || trip.atlas_longitude === null || !trip.atlas_source) return null;
+  const [latitude, longitude] = [Number(trip.atlas_latitude), Number(trip.atlas_longitude)];
+  const city = isCityPoint(latitude, longitude) ? { city: true as const } : {};
+  return { latitude, longitude, source: trip.atlas_source, ...city };
+}
+
 /**
  * Trip row to the summary every screen uses. Day counts are computed in the trip's own time zone.
  * `access` is the viewer's role and whether they created the trip.
@@ -74,10 +84,7 @@ export function tripSummary(
     primaryOwner: access.primaryOwner,
     ownerName: access.primaryOwner ? null : (trip.owner_name ?? null),
     creatorGone: trip.owner_user_id === null,
-    atlasLocation:
-      trip.atlas_latitude !== null && trip.atlas_longitude !== null && trip.atlas_source
-        ? { latitude: Number(trip.atlas_latitude), longitude: Number(trip.atlas_longitude), source: trip.atlas_source }
-        : null,
+    atlasLocation: atlasLocationOf(trip),
     cover: coverDto(trip),
   };
 }

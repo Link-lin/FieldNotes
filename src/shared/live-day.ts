@@ -257,6 +257,8 @@ export type SwapStay = "flight" | "booked" | "stay" | "done" | "skipped" | "star
 export type SwapMove = {
   item: PlanItemDTO;
   to: string;
+  /** When it would start there; nothing for an event without a time. */
+  startMs: number | null;
   /** The clock reads this time twice on the new day, so it is taken as the first. */
   twice: boolean;
   /** The new start is already behind us. */
@@ -332,7 +334,7 @@ export function planSwap(
       if (start.ok) starts.set(item.id, start.epochMs);
     }
     const newStart = starts.get(item.id);
-    plan.moves.push({ item, to, twice, past: newStart !== undefined && newStart <= nowMs });
+    plan.moves.push({ item, to, startMs: newStart ?? null, twice, past: newStart !== undefined && newStart <= nowMs });
     plan.changes.push({ id: item.id, expected: seen(item), localDate: to, timeDisambiguation });
   }
 

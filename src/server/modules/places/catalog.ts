@@ -14,6 +14,12 @@ type Place = {
 };
 const places = placesData as unknown as Place[];
 
+const pointKey = (latitude: number, longitude: number) => `${latitude.toFixed(5)},${longitude.toFixed(5)}`;
+const cityPoints = new Set(places.filter((p) => p.kind === "city").map((p) => pointKey(p.lat, p.lon)));
+
+/** Whether a trip's point is one of the catalog's towns, whether it was matched or picked. */
+export const isCityPoint = (latitude: number, longitude: number) => cityPoints.has(pointKey(latitude, longitude));
+
 /** Atlas matching normalization: Unicode NFKC, trim, case folding, collapsed whitespace. */
 export function normalizePlace(value: string): string {
   return value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");

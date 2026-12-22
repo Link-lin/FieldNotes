@@ -140,7 +140,13 @@ export async function getDashboard(db: Kysely<DB>, actor: Actor, now = new Date(
       .map((r) => itemDto(r, featured.timeZone, today))
       .sort(compareItems);
     const { id, title, startDate, endDate, timeZone, destination, atlasLocation } = featured;
-    statusTrip = { tripId: id, title, trip: { startDate, endDate, timeZone, destination, atlasLocation }, items };
+    statusTrip = {
+      tripId: id,
+      title,
+      today,
+      trip: { startDate, endDate, timeZone, destination, atlasLocation },
+      items,
+    };
   }
   const ownedIds = rows.filter((r) => accessOf(actor, r).role === "owner").map((r) => r.id);
   const [recordedSpending, recent, draftInfo] = await Promise.all([
