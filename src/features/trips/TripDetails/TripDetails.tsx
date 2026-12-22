@@ -18,7 +18,6 @@ import { DatesSection } from "./DatesSection/DatesSection";
 import { DeleteTripDialog } from "./DeleteTripDialog/DeleteTripDialog";
 import { DestinationInput } from "@/components/ui/DestinationInput/DestinationInput";
 import { GlobePoint } from "./GlobePoint/GlobePoint";
-import { NewTrip } from "./NewTrip/NewTrip";
 import { TripTitleField } from "../TripTitleField/TripTitleField";
 import { ZoneSection } from "./ZoneSection/ZoneSection";
 import { saveTripFields, tripFailure } from "../trip-edit";
@@ -26,7 +25,7 @@ import styles from "./TripDetails.module.css";
 
 type Trip = TripDetailDTO["trip"];
 
-/** DASH-3, DASH-6, ATLAS-4, DASH-8: trip details side panel (or New trip form). */
+/** DASH-3, DASH-6, ATLAS-4, DASH-8: trip details side panel. */
 export function TripDetails({
   trip,
   itemDates = [],
@@ -39,11 +38,10 @@ export function TripDetails({
   triggerSelector,
   guardRef,
   onClose,
-  onCreated,
   onTripSaved,
   onExited,
 }: {
-  trip: Trip | null;
+  trip: Trip;
   itemDates?: string[];
   recentCurrencies: string[];
   fallbackCenter?: LatLon | null;
@@ -54,21 +52,16 @@ export function TripDetails({
   triggerSelector?: string | null;
   guardRef?: React.RefObject<(() => boolean) | null>;
   onClose: () => void;
-  onCreated?: (tripId: string) => void;
   onTripSaved?: (trip: TripSummaryDTO, extra?: { budget?: MoneyDTO | null; immediateRefresh?: boolean }) => void;
   onExited: () => void;
 }) {
   const ref = useRef<HTMLElement>(null);
-  const formId = useId();
   const titleId = useId();
   const edits = usePanelEdits();
   const leaving = useRef(false);
-  const newDirty = useRef(false);
-  const [busy, setBusy] = useState(false);
   const [discard, setDiscard] = useState<(() => void) | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [waiting, setWaiting] = useState(false);
-  const isDirty = () => (trip ? edits.dirty() : newDirty.current);
 
   useEffect(() => {
     if (discard) ref.current?.querySelector<HTMLElement>("[data-discard-keep]")?.focus();
@@ -77,7 +70,7 @@ export function TripDetails({
   useEffect(() => {
     if (!guardRef) return;
     guardRef.current = () => {
-      if (!edits.busy() && !isDirty()) return true;
+      if (!edits.busy() && !edits.dirty()) return true;
       void requestClose();
       return false;
     };
@@ -87,7 +80,7 @@ export function TripDetails({
   });
 
   async function requestClose() {
-    if (busy || leaving.current) return;
+    if (leaving.current) return;
     if (discard) return setDiscard(null);
     leaving.current = true;
     if (edits.busy()) {
@@ -96,7 +89,7 @@ export function TripDetails({
       setWaiting(false);
     }
     leaving.current = false;
-    if (isDirty()) setDiscard(() => onClose);
+    if (edits.dirty()) setDiscard(() => onClose);
     else onClose();
   }
 
@@ -128,7 +121,6 @@ export function TripDetails({
             onClick={() => {
               const go = discard;
               setDiscard(null);
-              newDirty.current = false;
               go();
             }}
           >
@@ -140,44 +132,6 @@ export function TripDetails({
       You have unsaved changes. Discard them?
     </PanelNotice>
   ) : null;
-
-  if (!trip) {
-    return (
-      <SidePanel
-        open={open}
-        onClose={() => void requestClose()}
-        onExited={onExited}
-        label="New trip"
-        closeLabel="Close without creating"
-        closeDisabled={busy}
-        triggerSelector={triggerSelector}
-        initialFocus={() => ref.current?.querySelector<HTMLElement>("#nt-title") ?? null}
-        panelRef={ref}
-        bar={<span className={styles.barTitle}>New trip</span>}
-        notices={notice}
-        footer={
-          <>
-            <Button variant="quiet" onClick={() => void requestClose()} disabled={busy}>
-              Cancel
-            </Button>
-            <Button variant="fill" type="submit" form={formId} disabled={busy}>
-              {busy ? "Creating…" : "Create trip"}
-            </Button>
-          </>
-        }
-      >
-        <NewTrip
-          formId={formId}
-          recentCurrencies={recentCurrencies}
-          onDirty={(dirty) => {
-            newDirty.current = dirty;
-          }}
-          onBusy={setBusy}
-          onCreated={onCreated}
-        />
-      </SidePanel>
-    );
-  }
 
   const focusSelector = focus === "budget" ? "#td-budget" : focus === "globe" ? "#td-place" : null;
   return (
