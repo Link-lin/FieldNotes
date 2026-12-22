@@ -34,9 +34,44 @@
   font: var(--display-weight-sm) var(--text-lg) var(--font-display);
   font-stretch: var(--display-stretch);
 }
-.lede {
-  margin: 0;
-  color: var(--ink-2);
+.seen {
+  display: grid;
+  gap: var(--space-1);
   font-size: var(--text-md);
+}
+.seen p,
+.seen ul {
+  margin: 0;
+}
+.seen summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.seen summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+  translate: 0 -2px;
+}
+.seen details[open] summary::after {
+  rotate: 225deg;
+  translate: 0 1px;
+}
+.seen details > p,
+.seen ul {
+  color: var(--ink-2);
+}
+.seen ul {
+  margin-top: var(--space-2);
+  padding-left: var(--space-5);
 }
 .closeWarning { margin: var(--space-4) var(--space-5) 0; }

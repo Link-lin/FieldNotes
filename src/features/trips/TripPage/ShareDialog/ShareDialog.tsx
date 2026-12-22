@@ -208,25 +208,24 @@ export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, o
         </Button>
       }
     >
-      <p className={styles.lede}>
-        {canEmail
-          ? "Invite people by email and choose what each can do. They sign in with Google."
-          : "Invite people and choose what each can do. They sign in with Google."}
-      </p>
-      <Banner tone="info">
-        <p>
-          Everyone you invite can see everything in this trip: all events, place names, map links and exact pinned
-          positions, planned prices, recorded paid amounts, booking status, confirmation references, links, checklist
-          items, and saved ideas. You can&apos;t share only part of a trip.
-        </p>
-        <ul>
-          {ROLES.map((r) => (
-            <li key={r}>
-              <b>{ROLE_LABEL[r]}:</b> {ROLE_HELP[r]}
-            </li>
-          ))}
-        </ul>
-      </Banner>
+      <div className={styles.seen}>
+        <p>Everyone you invite sees the whole trip, including prices, exact places and booking references.</p>
+        <details>
+          <summary>What they can see and do</summary>
+          <p>
+            They see all events, place names, map links and exact pinned positions, planned prices, recorded paid
+            amounts, booking status, confirmation references, links, checklist items, and saved ideas. You can&apos;t
+            share only part of a trip. They sign in with Google.
+          </p>
+          <ul>
+            {ROLES.map((r) => (
+              <li key={r}>
+                <b>{ROLE_LABEL[r]}:</b> {ROLE_HELP[r]}
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
 
       <form className={styles.invite} onSubmit={onSubmit} noValidate>
         <SegmentedControl

@@ -10,7 +10,7 @@ import {
   type TripMemberSummaryDTO,
 } from "@/shared/dto";
 import { formatMoney, PAID_AMOUNT_PATTERN } from "@/shared/money";
-import { isDate } from "@/shared/time";
+import { isDate, tripStatus } from "@/shared/time";
 import { Button } from "@/components/ui/Button/Button";
 import { Card } from "@/components/ui/Card/Card";
 import { Field, FieldGrid } from "@/components/ui/Field/Field";
@@ -267,7 +267,8 @@ export function ExpensesSection({
         category: "other",
         amount: "",
         currency: trip.budget?.currency ?? defaultCurrency,
-        expenseDate: trip.today || trip.startDate,
+        // Spent while travelling is spent today; anything else is dated at the start of the trip.
+        expenseDate: tripStatus(trip.startDate, trip.endDate, trip.today) === "ongoing" ? trip.today : trip.startDate,
         paidByUserId: defaultPayer,
         notes: "",
       },

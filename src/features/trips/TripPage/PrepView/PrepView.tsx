@@ -420,10 +420,13 @@ export function PrepView({
                                 <span className={cx(styles.labelText, item.packed && styles.labelDone)}>
                                   {item.label}
                                 </span>
-                                {item.source === "ai" ? <Tag tone="soft">AI</Tag> : null}
                                 {unsent.held.has(item.id) ? <Tag tone="plain">{WAITING}</Tag> : null}
                               </span>
-                              {item.note ? <span className={viewStyles.sub}>{item.note}</span> : null}
+                              {item.note || item.source === "ai" ? (
+                                <span className={viewStyles.sub}>
+                                  {[item.note, item.source === "ai" ? "AI" : null].filter(Boolean).join(" · ")}
+                                </span>
+                              ) : null}
                             </label>
                           </div>
                           {canEdit ? (
