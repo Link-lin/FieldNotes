@@ -1,9 +1,12 @@
 import { route } from "@/server/core/http/route";
 import { later } from "@/server/core/later";
-import { deleteItem, updateItem } from "@/server/modules/items/items.service";
+import { deleteItem, getItem, updateItem } from "@/server/modules/items/items.service";
 import { itemPatchSchema, versionSchema } from "@/shared/schemas";
 
 type P = { tripId: string; itemId: string };
+
+/** One event as it is now, for a change that was refused because it was edited meanwhile. */
+export const GET = route<P>({}, ({ db, actor, params }) => getItem(db, actor, params.tripId, params.itemId));
 
 /** TRIP-9: edit an event (a new place name is pinned afterwards when the lookup finds a clear match, MAP-2). */
 export const PATCH = route<P, typeof itemPatchSchema>({ body: itemPatchSchema }, ({ db, actor, params, body }) =>

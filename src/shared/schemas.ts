@@ -156,9 +156,25 @@ export const itemInputSchema = z
         p.issue(ctx, ["timeDisambiguation"], "Only for a repeated local time.");
     }
   });
-export type ItemInput = z.infer<typeof itemInputSchema>;
 export type TripInput = z.infer<typeof tripInputSchema>;
 export type TripPatch = z.infer<typeof tripPatchSchema>;
+
+/**
+ * TRIP-13: a create made on a device names itself with a UUID, so sending it twice makes one. Takes the id off and
+ * checks the rest with `schema`.
+ */
+export const withDeviceId = <S extends z.ZodType>(schema: S) =>
+  z.unknown().transform((raw, ctx): z.output<S> & { id?: string } => {
+    const { id, ...rest } = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as { id?: unknown };
+    const parsedId = z.string().uuid().toLowerCase().optional().safeParse(id);
+    const parsed = schema.safeParse(rest);
+    for (const issue of parsed.error?.issues ?? []) ctx.addIssue(issue as never);
+    for (const issue of parsedId.error?.issues ?? []) ctx.addIssue({ ...issue, path: ["id"] } as never);
+    if (!parsed.success || !parsedId.success) return z.NEVER;
+    return { ...(parsed.data as object), ...(parsedId.data && { id: parsedId.data }) } as never;
+  });
+export type ItemInput = z.infer<typeof itemInputSchema>;
+export type ItemCreate = ItemInput & { id?: string };
 
 export const itemPatchSchema = p.strictObj({
   item: itemInputSchema,

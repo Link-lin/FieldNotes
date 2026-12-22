@@ -307,7 +307,15 @@ export interface TripExpensesTable {
   deleted_at: Date | null;
 }
 
+export interface DeviceIdsTable {
+  id: string;
+  trip_id: string;
+  kind: "event" | "idea" | "expense";
+  created_at: Generated<Date>;
+}
+
 export interface DB {
+  device_ids: DeviceIdsTable;
   User: UserTable;
   Account: AccountTable;
   Session: SessionTable;

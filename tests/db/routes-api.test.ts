@@ -4,6 +4,7 @@ import { resetRateLimits } from "@/server/core/rate-limit";
 import { createItem, updateItemFields } from "@/server/modules/items/items.service";
 import { clearRouteCacheForTests } from "@/server/modules/places/routing.service";
 import { createTrip, getTripDetail } from "@/server/modules/trips/trips.service";
+import { QUEUED_BY } from "@/shared/offline";
 import { flight, grant, makeActor, NOW, reset, testDb, tripInput } from "./helpers";
 
 const session = vi.hoisted(() => ({ actor: null as Actor | null }));
@@ -19,6 +20,7 @@ vi.mock("@/server/auth/session", async () => {
 });
 
 const routesLegs = await import("@/app/api/routes/legs/route");
+const routesIdeas = await import("@/app/api/trips/[tripId]/ideas/route");
 
 const ORIGIN = "http://localhost:3000";
 const postLegs = (body: unknown, origin: string | null = ORIGIN) =>
@@ -128,6 +130,31 @@ describe("POST /api/routes/legs", () => {
     const limited = await routesLegs.POST(postLegs(VALID_BODY));
     expect(limited.status).toBe(429);
     expect(limited.headers.get("cache-control")).toBe("private, no-store");
+  });
+});
+
+describe("a waiting change that names its author (TRIP-13)", () => {
+  it("is only saved while that person is the one signed in", async () => {
+    const trip = await createTrip(testDb(), owner, tripInput, NOW);
+    await grant(trip.id, viewer, "accepted", "editor");
+    const send = () =>
+      routesIdeas.POST(
+        new Request(`${ORIGIN}/api/trips/${trip.id}/ideas`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: ORIGIN, [QUEUED_BY]: owner.userId },
+          body: JSON.stringify({ type: "meal", title: "Shave ice", links: [] }),
+        }),
+        { params: Promise.resolve({ tripId: trip.id }) },
+      );
+    const ideas = () => testDb().selectFrom("trip_ideas").select("title").execute();
+
+    session.actor = viewer;
+    expect((await send()).status).toBe(401);
+    expect(await ideas()).toEqual([]);
+
+    session.actor = owner;
+    expect((await send()).status).toBe(201);
+    expect(await ideas()).toEqual([{ title: "Shave ice" }]);
   });
 });
 

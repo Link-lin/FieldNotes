@@ -73,9 +73,12 @@ export async function liveCount(tx: Tx, tripId: string): Promise<number> {
 export const loadItemForUpdate = (tx: Tx, tripId: string, itemId: string, includeDeleted = false) =>
   fetchOneItem(tx, tripId, itemId, { lock: true, includeDeleted });
 
-export async function loadItemsForUpdate(tx: Tx, tripId: string, itemIds: string[]): Promise<PlanItemRow[]> {
-  if (!itemIds.length || !itemIds.every(isUuid)) throw notFound();
-  const rows = await tx
+/** An event of the trip, deleted or not. */
+export const findItem = (conn: Conn, tripId: string, itemId: string) =>
+  conn.selectFrom("plan_items").selectAll().where("id", "=", itemId).where("trip_id", "=", tripId).executeTakeFirst();
+
+export const findItemsForUpdate = (tx: Tx, tripId: string, itemIds: string[]): Promise<PlanItemRow[]> =>
+  tx
     .selectFrom("plan_items")
     .selectAll()
     .where("trip_id", "=", tripId)
@@ -83,6 +86,10 @@ export async function loadItemsForUpdate(tx: Tx, tripId: string, itemIds: string
     .where("deleted_at", "is", null)
     .forUpdate()
     .execute();
+
+export async function loadItemsForUpdate(tx: Tx, tripId: string, itemIds: string[]): Promise<PlanItemRow[]> {
+  if (!itemIds.length || !itemIds.every(isUuid)) throw notFound();
+  const rows = await findItemsForUpdate(tx, tripId, itemIds);
   if (rows.length !== new Set(itemIds).size) throw notFound();
   return rows;
 }
@@ -101,10 +108,16 @@ export const setOutcome = (tx: Tx, itemId: string, expectedVersion: number, outc
 export const liveItem = (db: Conn, tripId: string, itemId: string) => fetchOneItem(db, tripId, itemId);
 export const liveItems = (db: Conn, tripId: string): Promise<PlanItemRow[]> =>
   db.selectFrom("plan_items").selectAll().where("trip_id", "=", tripId).where("deleted_at", "is", null).execute();
-export const insertItem = (tx: Tx, tripId: string, source: "manual" | "ai", values: Values): Promise<PlanItemRow> =>
+export const insertItem = (
+  tx: Tx,
+  tripId: string,
+  source: "manual" | "ai",
+  values: Values,
+  id?: string,
+): Promise<PlanItemRow> =>
   tx
     .insertInto("plan_items")
-    .values({ ...values, trip_id: tripId, source })
+    .values({ ...values, ...(id && { id }), trip_id: tripId, source })
     .returningAll()
     .executeTakeFirstOrThrow();
 

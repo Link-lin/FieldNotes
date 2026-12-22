@@ -76,6 +76,15 @@ export const listLiveExpenses = (db: Conn, tripId: string): Promise<TripExpenseR
     .orderBy("created_at", "desc")
     .execute();
 
+/** An expense of the trip, deleted or not. */
+export const findExpense = (db: Conn, tripId: string, expenseId: string) =>
+  db
+    .selectFrom("trip_expenses")
+    .selectAll()
+    .where("id", "=", expenseId)
+    .where("trip_id", "=", tripId)
+    .executeTakeFirst();
+
 export async function loadExpenseForUpdate(tx: Tx, tripId: string, expenseId: string): Promise<TripExpenseRow> {
   if (!isUuid(expenseId)) throw notFound();
   const row = await tx

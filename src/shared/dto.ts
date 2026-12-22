@@ -216,6 +216,8 @@ export type ConvertedBudgetComparisonDTO = {
 
 export type TripDayNoteDTO = { title: string | null; note: string | null };
 export type TripDetailDTO = {
+  /** When the server began reading this, on its clock: what tells a saved change it is included (TRIP-13). */
+  readAt: number;
   trip: TripSummaryDTO & { version: number; budget: MoneyDTO | null; today: string };
   items: PlanItemDTO[];
   dayNotes: Record<string, TripDayNoteDTO>;

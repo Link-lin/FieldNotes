@@ -54,7 +54,7 @@ export async function requireTripRead(db: Conn, actor: Actor, tripId: string): P
 export async function requireTripEditor(db: Conn, actor: Actor, tripId: string, lock = false): Promise<TripAccess> {
   const access = await tripAccess(db, actor, tripId, lock);
   if (!access) throw notFound();
-  if (!canEdit(access.role)) throw forbidden();
+  if (!canEdit(access.role)) throw forbidden("You can no longer edit this trip.");
   return access;
 }
 

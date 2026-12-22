@@ -7,6 +7,7 @@ import type { DB, PlanItemRow, TripRow } from "@/server/core/db/schema";
 import { conflict, fieldConflict, HttpError, invalid } from "@/server/core/http/errors";
 import type { Later } from "@/server/core/later";
 import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
+import { alreadySaved, claimDeviceId } from "@/server/modules/trips/device-ids";
 import { validatePaidByUserId } from "@/server/modules/trips/expenses.service";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
 import type { UsageEvent } from "@/server/modules/usage/usage.rules";
@@ -65,23 +66,34 @@ const withLockedItem = <T>(
 const checkPaidBy = (tx: Tx, tripId: string, uid: string | null | undefined, cur: string | null, path: string) =>
   uid && uid !== cur ? validatePaidByUserId(tx, tripId, uid, path) : Promise.resolve(uid ?? null);
 
+/** The event an earlier send of the same create made, as it is now. */
+export async function sentBefore(tx: Tx, trip: TripRow, itemId: string, now: Date) {
+  const row = await repo.findItem(tx, trip.id, itemId);
+  if (!row) throw alreadySaved();
+  return dto(row, trip.time_zone, now);
+}
+
 export async function createItem(
   db: Db,
   actor: Actor,
   tripId: string,
-  input: schemas.ItemInput,
+  input: schemas.ItemCreate,
   now = new Date(),
   later?: Later,
 ) {
-  const created = await withEditorTx(db, actor, tripId, async (tx, trip) => {
+  const { id, ...values } = input;
+  const { item: created, repeat } = await withEditorTx(db, actor, tripId, async (tx, trip) => {
+    if (id && (await claimDeviceId(tx, trip.id, "event", id)))
+      return { item: await sentBefore(tx, trip, id, now), repeat: true };
     if ((await repo.liveCount(tx, trip.id)) >= ITEM_CAP) throw capError();
-    const res = rules.validateItemValues(input, trip.time_zone, null);
+    const res = rules.validateItemValues(values, trip.time_zone, null);
     if (!res.ok) throw invalid(res.errors);
-    await checkPaidBy(tx, trip.id, input.paidPrice?.paidByUserId, null, "paidPrice.paidByUserId");
-    const row = await repo.insertItem(tx, trip.id, "manual", res.values);
+    await checkPaidBy(tx, trip.id, values.paidPrice?.paidByUserId, null, "paidPrice.paidByUserId");
+    const row = await repo.insertItem(tx, trip.id, "manual", res.values, id);
     await bumpTripVersion(tx, trip.id);
-    return dto(row, trip.time_zone, now);
+    return { item: dto(row, trip.time_zone, now), repeat: false };
   });
+  if (repeat) return created;
   await countUsage(db, [{ name: "manual_item_created" }, ...bookingUsage(null, created)]);
   if (later && wantsAutoPin(created)) later(async () => void (await autoPin(db, tripId, [created.id])));
   return created;
@@ -349,12 +361,15 @@ export const reviewItems = (db: Db, actor: Actor, tripId: string, body: schemas.
  */
 export const replanItems = (db: Db, actor: Actor, tripId: string, body: schemas.ReplanInput, now = new Date()) =>
   withEditorTx(db, actor, tripId, async (tx, trip) => {
-    const rows = await repo.loadItemsForUpdate(
+    const rows = await repo.findItemsForUpdate(
       tx,
       trip.id,
       body.changes.map((c) => c.id),
     );
     const byId = new Map(rows.map((r) => [r.id, r]));
+    // Named rather than refused outright, so the rest of the change can be sent again without them.
+    const gone = body.changes.filter((c) => !byId.has(c.id)).map((c) => c.id);
+    if (gone.length) throw fieldConflict([], gone);
     const steps = body.changes.map((change, idx) => {
       const row = byId.get(change.id)!;
       if (row.type === "flight" && (change.localDate !== undefined || change.localTime !== undefined))
