@@ -9,6 +9,7 @@ import { useLiveRevision } from "@/lib/use-live-revision";
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { tripRevision } from "@/shared/revision";
 import { canEdit } from "@/shared/roles";
+import { needsBooking } from "@/shared/outcome";
 import { EventPanel } from "../EventPanel/EventPanel";
 import { REVIEW_CHANGED, sendReview } from "../TripPage/review-events";
 import { fallbackPinCenter, tripDays, tripStops } from "../trip-days";
@@ -48,9 +49,7 @@ export function EventPage({
   const { byDate, days } = tripDays(trip, items);
   const day = selectedDay && days.includes(selectedDay) ? selectedDay : "all";
   const shown = fromBookings
-    ? items
-        .filter((event) => event.bookingStatus === "needs_booking")
-        .sort((a, b) => (a.bookingDueDate ?? "9999").localeCompare(b.bookingDueDate ?? "9999"))
+    ? items.filter(needsBooking).sort((a, b) => (a.bookingDueDate ?? "9999").localeCompare(b.bookingDueDate ?? "9999"))
     : [
         ...(day === "all" ? days : [day]).flatMap((date) => {
           const list = byDate.get(date) ?? [];

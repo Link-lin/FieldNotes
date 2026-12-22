@@ -37,6 +37,7 @@ import { useOnline } from "@/lib/map-support";
 import { useGmailBannerToast } from "@/lib/use-action";
 import { useLiveRevision } from "@/lib/use-live-revision";
 import { isAiDraft } from "@/shared/drafts";
+import { isInPlan, needsBooking } from "@/shared/outcome";
 import { shiftLocalTime } from "@/shared/quick-add";
 import { formatCleanRecommendations } from "@/shared/recommendations";
 import { tripRevision } from "@/shared/revision";
@@ -544,7 +545,7 @@ export function TripPage({
     [all, allStops, day, items, lodgingByNight],
   );
   const numbers = useMemo(() => new Map(allStops.map((s) => [s.id, { n: s.n, need: s.need }])), [allStops]);
-  const toBook = useMemo(() => items.filter((i) => i.bookingStatus === "needs_booking"), [items]);
+  const toBook = useMemo(() => items.filter(needsBooking), [items]);
   const overdueCount = useMemo(() => toBook.filter((i) => i.bookingDueState === "overdue").length, [toBook]);
 
   const [menuFor, setMenuFor] = useState<string | null>(null);
@@ -1903,7 +1904,7 @@ export function TripPage({
                 trip={liveTrip}
                 days={days}
                 byDate={byDate}
-                eventCount={items.length}
+                eventCount={items.filter(isInPlan).length}
                 pinCount={allStops.length}
                 selected={activeDay}
                 onSelect={selectDay}

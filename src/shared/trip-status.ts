@@ -1,4 +1,5 @@
 import type { DashboardStatusDTO, DashboardStatusEventDTO, PlanItemDTO, TripSummaryDTO } from "./dto";
+import { isInPlan, isOpen } from "./outcome";
 import { addDays } from "./time";
 
 /** "20:00", or "20:00 Los Angeles time" for an event or departure in another zone than the trip's. */
@@ -13,7 +14,7 @@ export function itemStartTime(item: PlanItemDTO, tripZone: string): string | nul
 /** The dated flights as one route line, "SFO → HNL → OGG"; a gap between segments starts a new run. */
 export function flightRoute(items: PlanItemDTO[]): string | null {
   const runs: string[][] = [];
-  for (const i of items) {
+  for (const i of items.filter(isInPlan)) {
     const dep = i.flightDetails?.departure.airportCode;
     const arr = i.flightDetails?.arrival.airportCode;
     if (!i.timelineDate || !dep || !arr) continue;
@@ -61,16 +62,17 @@ export function selectUpNextItem(
   now: number | null,
 ): PlanItemDTO | null {
   if (trip.status === "past") return null;
+  const open = items.filter(isOpen);
   if (trip.status === "ongoing") {
     const tomorrow = addDays(trip.today, 1);
     return (
-      items.find((i) => i.timelineDate === trip.today && isAheadToday(i.sortInstant, now)) ??
-      items.find((i) => i.timelineDate === tomorrow) ??
+      open.find((i) => i.timelineDate === trip.today && isAheadToday(i.sortInstant, now)) ??
+      open.find((i) => i.timelineDate === tomorrow) ??
       null
     );
   }
   return (
-    items.find((i) => {
+    open.find((i) => {
       if (!i.timelineDate || i.timelineDate < trip.today) return false;
       if (i.timelineDate > trip.today) return true;
       return isAheadToday(i.sortInstant, now);
@@ -91,7 +93,7 @@ export function selectStatusTrip(trips: TripSummaryDTO[]): TripSummaryDTO | null
 export function buildStatusTrip(trip: TripSummaryDTO, items: PlanItemDTO[], today: string): DashboardStatusDTO | null {
   if (trip.status === "ongoing") {
     const todayEvents: DashboardStatusEventDTO[] = items
-      .filter((i) => i.timelineDate === today)
+      .filter((i) => i.timelineDate === today && isOpen(i))
       .map((i) => ({
         id: i.id,
         title: i.title,

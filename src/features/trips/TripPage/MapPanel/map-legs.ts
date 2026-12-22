@@ -1,5 +1,6 @@
 import type { PlanItemDTO } from "@/shared/dto";
 import { haversineKm } from "@/shared/map-links";
+import { isInPlan } from "@/shared/outcome";
 import {
   curvedGroundFallback,
   greatCircleArc,
@@ -212,7 +213,7 @@ export function buildWholeTripFlightArcs(
 ): VectorFlightArc[] {
   if (framedCoreStops.length === 0) return [];
   const arcs: VectorFlightArc[] = [];
-  for (const item of items) {
+  for (const item of items.filter(isInPlan)) {
     if (item.type !== "flight" || !item.flightDetails || !item.timelineDate || !item.coordinates) continue;
     const [dep, arr] = [item.flightDetails.departure.coordinates, item.flightDetails.arrival.coordinates];
     if (!dep || !arr) continue;

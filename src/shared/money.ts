@@ -1,5 +1,6 @@
 import { isCurrencyCode } from "./currencies";
 import type * as dto from "./dto";
+import { isInPlan } from "./outcome";
 
 export const AMOUNT_PATTERN = /^(0|[1-9]\d{0,13})(\.\d{1,4})?$/;
 export const PAID_AMOUNT_PATTERN = /^(0|[1-9]\d{0,11})(\.\d{1,2})?$/;
@@ -82,7 +83,7 @@ export function plannedTotalsOf(items: readonly dto.PlanItemDTO[]): dto.PlannedT
   >();
   for (const item of items) {
     const price = item.plannedPrice;
-    if (!price) continue;
+    if (!price || (!isInPlan(item) && !item.paidPrice)) continue;
     let b = byCur.get(price.currency);
     if (!b) byCur.set(price.currency, (b = { total: "0", priceCount: 0, unverifiedCount: 0, byType: new Map() }));
     b.total = addExactDecimals(b.total, price.amount);

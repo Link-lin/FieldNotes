@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "kysely";
 import type { Conn } from "@/server/core/db/client";
+import { inPlan } from "@/server/modules/items/items.repository";
 import type { BudgetComparisonDTO, PlannedTotalDTO, YearlySpendingDTO } from "@/shared/dto";
 import { trimAmount } from "@/shared/money";
 
@@ -13,6 +14,7 @@ export async function plannedTotals(db: Conn, tripId: string): Promise<PlannedTo
            count(*)::int as n, (count(*) filter (where price_source = 'ai'))::int as unv
     from plan_items
     where trip_id = ${tripId} and deleted_at is null and planned_amount is not null
+      and (${inPlan()} or paid_amount is not null)
     group by grouping sets ((planned_currency, type), (planned_currency))
     order by planned_currency, type nulls first`.execute(db);
   const out = new Map<string, PlannedTotalDTO>();
@@ -49,6 +51,7 @@ export async function budgetComparison(db: Conn, tripId: string): Promise<Budget
            coalesce(sum(i.planned_amount), 0) > t.budget_amount as over
     from trips t
     left join plan_items i on i.trip_id = t.id and i.deleted_at is null and i.planned_currency = t.budget_currency
+      and (${inPlan("i")} or i.paid_amount is not null)
     where t.id = ${tripId}
     group by t.id`.execute(db);
   const row = r.rows[0];

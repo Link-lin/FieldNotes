@@ -255,6 +255,7 @@ export function buildTripContext({
       type: item.type,
       title: item.title,
       bookingStatus: item.bookingStatus,
+      ...(item.outcome ? { outcome: item.outcome } : {}),
       source: item.source,
       ...serializeScheduleFields(item),
       ...(item.location ? { location: item.location } : {}),

@@ -1,5 +1,6 @@
 import type { PlanItemDTO, TripSummaryDTO } from "./dto";
 import { haversineKm } from "./map-links";
+import { isInPlan } from "./outcome";
 import { addDays, dateRange, isDate, isTime, resolveLocal } from "./time";
 
 export const MAX_LODGING_NIGHTS = 60;
@@ -40,7 +41,7 @@ export function durationText(type: string, durationMinutes: number | null): stri
 
 export function computeLodgingByNight(items: readonly PlanItemDTO[]): Map<string, LodgingNight[]> {
   const byNight = new Map<string, LodgingNight[]>();
-  for (const item of items) {
+  for (const item of items.filter(isInPlan)) {
     if (item.type !== "lodging" || !item.timelineDate || !isDate(item.timelineDate)) continue;
     const totalNights = lodgingNightsCount(item.durationMinutes);
     for (let i = 0; i < totalNights; i++) {
@@ -121,7 +122,7 @@ export function computeTripSanityChecks(
     itemIds: string[] = [],
   ) => warnings.push({ id, kind, date, title, detail, itemIds });
 
-  for (const item of items) {
+  for (const item of items.filter(isInPlan)) {
     const s = item.timelineDate && isDate(item.timelineDate) ? startMsOf(item) : null;
     if (s === null) continue;
     if (item.type === "flight") {
@@ -229,7 +230,7 @@ const toHhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${
 const hmMins = (t: string | null | undefined) => (t && isTime(t) ? toMins(t) : null);
 
 export function computeDayFreeWindows(dayItems: readonly PlanItemDTO[], minGapMinutes = 180): DayFreeWindow[] {
-  const slots = dayItems.flatMap((item) => {
+  const slots = dayItems.filter(isInPlan).flatMap((item) => {
     const startMs = startMsOf(item);
     if (startMs === null) return [];
     const fd = item.type === "flight" ? item.flightDetails : null;

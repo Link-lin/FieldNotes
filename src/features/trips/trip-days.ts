@@ -1,5 +1,6 @@
 import type { LatLon, PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { haversineKm } from "@/shared/map-links";
+import { isInPlan } from "@/shared/outcome";
 import { addDays, dateRange } from "@/shared/time";
 import { durationText, continuingLodgingForDate, type LodgingNight } from "@/shared/trip-insights";
 import { flightRoute, selectUpNextItem } from "@/shared/trip-status";
@@ -47,7 +48,7 @@ export function tripStops(trip: Trip, byDate: Map<string, PlanItemDTO[]>, days: 
   const out: Stop[] = [];
   for (const d of days)
     for (const i of byDate.get(d) ?? [])
-      if (i.coordinates)
+      if (i.coordinates && isInPlan(i))
         out.push({
           id: i.id,
           n: out.length + 1,

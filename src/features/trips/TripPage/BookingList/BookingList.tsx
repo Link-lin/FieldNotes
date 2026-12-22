@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { PlanItemDTO, TripDetailDTO, TripMemberSummaryDTO } from "@/shared/dto";
 import { flightReadyToBook } from "@/shared/booking";
+import { needsBooking } from "@/shared/outcome";
 import { Button } from "@/components/ui/Button/Button";
 import { Card } from "@/components/ui/Card/Card";
 import { TaskList } from "@/components/ui/TaskList/TaskList";
@@ -83,7 +84,7 @@ export function BookingList({
   }, [items]);
 
   const toBook = items
-    .filter((i) => i.bookingStatus === "needs_booking")
+    .filter(needsBooking)
     .sort((a, b) => (a.bookingDueDate ?? "9999").localeCompare(b.bookingDueDate ?? "9999"));
 
   const matchesFilter = (i: PlanItemDTO, f: BookingTypeFilter) =>

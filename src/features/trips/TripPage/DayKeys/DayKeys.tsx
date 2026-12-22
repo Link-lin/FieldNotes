@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
+import { isInPlan } from "@/shared/outcome";
 import { Button } from "@/components/ui/Button/Button";
 import { Field } from "@/components/ui/Field/Field";
 import { cx } from "@/lib/cx";
@@ -52,7 +53,8 @@ export function DayKeys({
         ? `${proposed} proposed`
         : "Nothing planned";
 
-  const list = byDate.get(selected) ?? [];
+  const plannedOn = (d: string) => (byDate.get(d) ?? []).filter(isInPlan);
+  const list = plannedOn(selected);
   const selectedProposed = selected === "all" ? totalProposedCount : (proposedByDate?.get(selected) ?? 0);
   const summaryBase =
     selected === "all"
@@ -190,7 +192,7 @@ export function DayKeys({
             proposedCount={totalProposedCount}
           />
           {days.map((d, i) => {
-            const dayList = byDate.get(d) ?? [];
+            const dayList = plannedOn(d);
             const pins = dayList.filter((item) => item.coordinates).length;
             const outside = isOutside(trip, d);
             const propCount = proposedByDate?.get(d) ?? 0;
