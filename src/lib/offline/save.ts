@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { OfflineManifest, OfflineTrip } from "@/shared/offline";
 import { buildThemeMapStyle } from "@/features/trips/TripPage/MapPanel/VectorDayMap/mapStyles";
-import { connection } from "../connection";
+import { connection, TIMEOUT } from "../connection";
 import { outbox } from "../outbox-client";
 import { CACHE } from "./caches";
 import { forgottenAt } from "./device";
@@ -103,7 +103,7 @@ async function savePage(at: Caches, path: string): Promise<number | null> {
 async function saveFiles(at: Caches, manifest: OfflineManifest) {
   await few(manifest.assets, 6, async (path) => {
     if (await at.files.match(path, { ignoreVary: true })) return;
-    const res = await connection.request(path, {}, null);
+    const res = await connection.request(path, { cache: "default" }, TIMEOUT.file);
     if (!res.ok) throw new Error(`${path}: ${res.status}`);
     await at.files.put(path, res);
   });
@@ -113,7 +113,7 @@ async function saveFiles(at: Caches, manifest: OfflineManifest) {
 const saveCovers = (at: Caches, urls: string[]) =>
   few(urls, 2, async (url) => {
     if (await at.pages.match(url, { ignoreVary: true })) return;
-    const res = await connection.request(url, { credentials: "same-origin" }, null);
+    const res = await connection.request(url, { cache: "default", credentials: "same-origin" }, TIMEOUT.file);
     if (res.ok) await at.pages.put(url, res);
   });
 

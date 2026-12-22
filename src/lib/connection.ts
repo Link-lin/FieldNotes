@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
  * answer also comes from how requests go: offline when the browser says so or a request gets no answer in time, online
  * again on the first answer of any kind. This module is the only reader of `navigator.onLine`.
  */
-export const TIMEOUT = { check: 5000, save: 8000 } as const;
+export const TIMEOUT = { check: 5000, save: 8000, file: 60_000 } as const;
 const PROBE = { first: 3000, max: 30_000 } as const;
 const NO_BODY = new Set([101, 103, 204, 205, 304]);
 
@@ -36,13 +36,16 @@ export function createConnection(env: ConnectionEnv) {
    * A request with a time limit, whose outcome also tells us whether we are connected. The limit covers the whole
    * answer: it is read before this resolves, so no caller can be left waiting on a reply that never finishes. A reply
    * that is meant to stream does not go through here.
+   *
+   * It stays out of the browser's HTTP cache, which lets one request at a time fill an entry: a later one would wait
+   * behind a request on a dead network. Only an address that names its content should ask for the cache.
    */
   async function request(input: string, init: RequestInit = {}, timeoutMs: number | null = TIMEOUT.save) {
     const abort = new AbortController();
     const limit = timeoutMs === null ? null : env.setTimeout(() => abort.abort(), timeoutMs);
     init.signal?.addEventListener("abort", () => abort.abort());
     try {
-      const res = await env.fetch(input, { ...init, signal: abort.signal });
+      const res = await env.fetch(input, { cache: "no-store", ...init, signal: abort.signal });
       set(true);
       // A redirect that was not to be followed has nothing to read, and can't be copied.
       if (res.status === 0) return res;
@@ -58,7 +61,7 @@ export function createConnection(env: ConnectionEnv) {
   }
 
   const check = () =>
-    request("/api/health", { cache: "no-store", credentials: "same-origin" }, TIMEOUT.check).then(
+    request("/api/health", { credentials: "same-origin" }, TIMEOUT.check).then(
       () => true,
       () => false,
     );

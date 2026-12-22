@@ -75,6 +75,15 @@ describe("connection (TRIP-13)", () => {
     expect(connection.isOnline()).toBe(false);
   });
 
+  it("stays out of the browser's HTTP cache unless the caller asks for it", async () => {
+    const { connection, env } = setup();
+    env.fetch.mockImplementation(async () => new Response("ok"));
+    await connection.request("/trips/1", { credentials: "same-origin" });
+    await connection.request("/_next/static/a.js", { cache: "default" });
+    await connection.check();
+    expect(env.fetch.mock.calls.map(([, init]) => init!.cache)).toEqual(["no-store", "default", "no-store"]);
+  });
+
   it("is not moved by a request its caller gave up on", async () => {
     const { connection, env } = setup();
     env.fetch.mockImplementation(hang);

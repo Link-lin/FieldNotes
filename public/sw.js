@@ -19,6 +19,8 @@ const KEEP = new Set([STATIC, PRIVATE, TILES]);
 const PATIENCE = 3000;
 /** With nothing saved, how long before the offline page. */
 const GIVE_UP = 20000;
+/** When a page's request is ended, though its saved copy was shown long before, so it keeps no connection for good. */
+const ABANDON = 60000;
 
 const REVALIDATED = new Set(["/icon.png", "/apple-icon.png", "/favicon.ico", "/manifest.webmanifest"]);
 const TRIP = /^\/trips\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -41,6 +43,12 @@ self.addEventListener("activate", (event) => {
 const forget = () => Promise.all([caches.delete(PRIVATE), caches.delete(TILES)]);
 const wait = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms));
 const isHtml = (response) => (response.headers.get("content-type") || "").includes("text/html");
+
+/**
+ * A page from the server, past the browser's HTTP cache: that lets one request at a time fill an entry, so a reload
+ * would wait behind a request still hanging on a dead network.
+ */
+const fromServer = (request) => fetch(request, { cache: "no-store", signal: AbortSignal.timeout(ABANDON) });
 
 const madeAt = (response) => Number(response?.headers.get("x-server-time")) || 0;
 
@@ -85,7 +93,7 @@ async function savedPage(path) {
 
 async function page(event, url) {
   const { pathname, search } = url;
-  const network = fetch(event.request).then(async (response) => {
+  const network = fromServer(event.request).then(async (response) => {
     // Only the plain address is kept: the page reads its own query.
     if (response.status === 200 && isHtml(response) && !search) await keep(PRIVATE, pathname, response.clone());
     if (response.status === 401) await forget();
@@ -107,7 +115,7 @@ async function page(event, url) {
 }
 
 async function eventPage(event, trip, item) {
-  const network = fetch(event.request).catch(() => null);
+  const network = fromServer(event.request).catch(() => null);
   const first = await Promise.race([network, wait(PATIENCE, undefined)]);
   if (first) return first;
   const cache = await caches.open(PRIVATE);
