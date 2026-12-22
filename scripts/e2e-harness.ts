@@ -16,7 +16,8 @@ import type { Kysely } from "kysely";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
-import { createServer as createNetServer } from "node:net";
+import { createServer as createHttpServer } from "node:http";
+import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -72,6 +73,36 @@ async function waitForHttp(url: string, timeoutMs = 20_000): Promise<void> {
     await sleep(150);
   }
   throw new Error(`Timed out waiting for ${url}`);
+}
+
+/**
+ * Stands in for Open-Meteo, so the smoke run never calls it: dry days everywhere, with rain from one to six in the
+ * afternoon, Hawaiian time, every day.
+ */
+async function startForecastServer(): Promise<{ url: string; close: () => void }> {
+  const server = createHttpServer((req, res) => {
+    const places = new URL(req.url!, "http://forecast").searchParams.get("latitude")!.split(",");
+    const start = (Math.floor(Date.now() / 86_400_000) - 1) * 86_400;
+    const time = Array.from({ length: 13 * 24 }, (_, h) => start + h * 3600);
+    // Rain and its chance are for the hour before each time.
+    const wet = time.map((t) => {
+      const hour = new Date((t - 11 * 3600) * 1000).getUTCHours();
+      return hour >= 13 && hour < 18;
+    });
+    const hourly = {
+      time,
+      temperature_2m: time.map(() => 24),
+      weather_code: wet.map((w) => (w ? 63 : 2)),
+      precipitation_probability: wet.map((w) => (w ? 90 : 5)),
+      precipitation: wet.map((w) => (w ? 2 : 0)),
+    };
+    const answers = places.map(() => ({ hourly }));
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(answers.length === 1 ? answers[0] : answers));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  return { url: `http://127.0.0.1:${port}`, close: () => void server.close() };
 }
 
 export class CdpClient {
@@ -307,6 +338,7 @@ export async function startE2eStack(
   let nextProc: ChildProcess | null = null;
   let chromeProc: ChildProcess | null = null;
   let cdp: CdpClient | null = null;
+  const forecasts = await startForecastServer();
 
   const stop = async () => {
     cdp?.close();
@@ -324,6 +356,7 @@ export async function startE2eStack(
         // already exited
       }
     }
+    forecasts.close();
     if (pg) await pg.stop().catch(() => {});
     rmSync(pgDir, { recursive: true, force: true });
     rmSync(chromeDir, { recursive: true, force: true });
@@ -385,6 +418,7 @@ export async function startE2eStack(
           TRIP_OWNER_EMAILS: ownerEmail,
           ROUTING_BASE_URL: "off",
           FX_RATES_URL: "off",
+          WEATHER_BASE_URL: forecasts.url,
           ...options.extraEnv,
         },
         stdio: ["ignore", "pipe", "pipe"],
@@ -460,13 +494,22 @@ const setOffline = (cdp: CdpClient, offline: boolean, latency = 0) =>
     uploadThroughput: -1,
   });
 
+/** Has the page read the clock as half past twelve at the destination on `date`; returns how to stop that. */
+async function atHalfPastTwelve(cdp: CdpClient, date: string): Promise<() => Promise<unknown>> {
+  const shift = Date.parse(`${date}T12:30:00-10:00`) - Date.now();
+  const { identifier } = (await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `(()=>{const R=Date,s=${shift};window.Date=class extends R{constructor(...a){a.length?super(...a):super(R.now()+s)}static now(){return R.now()+s}}})()`,
+  })) as { identifier: string };
+  return () => cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+}
+
 /**
- * PLAN-11: 40 minutes behind with no signal. Running late, a skip and an idea placed from the sky card survive a
- * reload and are saved when the server is back. The page believes it is half past twelve at the destination.
+ * TRIP-20: rain due on something outdoors this afternoon is said on the card and on the event, Something else puts the
+ * indoor idea first, and without a server the line is still there.
  */
-async function runLiveDay({ cdp, origin, dbUrl, startServer, stopServer }: E2eStack): Promise<void> {
+async function runWeather({ cdp, origin, dbUrl, startServer, stopServer }: E2eStack): Promise<void> {
   const db = createDb(dbUrl);
-  let clock: string | null = null;
+  let restoreClock: (() => Promise<unknown>) | null = null;
   try {
     const trip = await db
       .selectFrom("plan_items")
@@ -475,10 +518,87 @@ async function runLiveDay({ cdp, origin, dbUrl, startServer, stopServer }: E2eSt
       .where("trips.title", "like", "Kaua%")
       .where("plan_items.title", "like", "Dinner%")
       .executeTakeFirstOrThrow();
-    const shift = Date.parse(`${trip.today}T12:30:00-10:00`) - Date.now();
-    ({ identifier: clock } = (await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
-      source: `(()=>{const R=Date,s=${shift};window.Date=class extends R{constructor(...a){a.length?super(...a):super(R.now()+s)}static now(){return R.now()+s}}})()`,
-    })) as { identifier: string });
+    await cdp.goto(`${origin}/`);
+    const add = (kind: "items" | "ideas", body: object) =>
+      cdp.eval<{ id: string }>(
+        `const r = await fetch(${JSON.stringify(`/api/trips/${trip.id}/${kind}`)}, { method: "POST", headers: { "Content-Type": "application/json" }, body: ${JSON.stringify(JSON.stringify(body))} });
+        if (!r.ok) throw new Error(await r.text());
+        return r.json();`,
+      );
+    const lagoon = await add("items", {
+      type: "activity",
+      title: "Smoke lagoon",
+      mapUrl: "https://www.google.com/maps/@22.2204,-159.5812,15z",
+      localDate: trip.today,
+      localTime: "15:00",
+      bookingStatus: "not_required",
+      location: null,
+      notes: null,
+      bookingDueDate: null,
+      plannedPrice: null,
+      paidPrice: null,
+      confirmationRef: null,
+      timeZone: null,
+      timeDisambiguation: null,
+      durationMinutes: null,
+      links: [],
+    });
+    await add("ideas", { type: "activity", title: "Smoke museum" });
+    restoreClock = await atHalfPastTwelve(cdp, trip.today!);
+
+    const line = `document.querySelector("[data-sky-card] [data-weather]")?.textContent`;
+    const warned = `${line}?.includes("during Smoke lagoon")`;
+    await cdp.setViewport(390, 844, true);
+    await cdp.goto(`${origin}/trips/${trip.id}`);
+    await cdp.waitFor(warned);
+    await cdp.waitFor(`document.querySelector('li[data-hl="${lagoon.id}"] [data-rain]')`);
+    await cdp.click('[data-sky-action="else"]');
+    await cdp.waitFor(
+      `((li) => li?.textContent.includes("Smoke museum") && li.textContent.includes("Indoors"))(document.querySelector("[data-something-else] li"))`,
+    );
+    const violations = await cdp.accessibilityViolations();
+    if (violations.length) throw new Error(`Weather: ${violations.join(" | ")}`);
+
+    await cdp.goto(`${origin}/`);
+    await cdp.waitFor(
+      `navigator.serviceWorker.controller && localStorage.getItem("fn-weather:${trip.id}") && (await (await (await caches.open("${CACHE.private}")).match("/trips/${trip.id}", { ignoreVary: true }))?.text())?.includes("Smoke lagoon")`,
+      60_000,
+    );
+    await stopServer();
+    await setOffline(cdp, true);
+    await cdp.loading(() => cdp.click(`a[href="/trips/${trip.id}"]`));
+    await cdp.waitFor(warned);
+    await startServer();
+    await setOffline(cdp, false);
+
+    const errors = [...cdp.pageErrors, ...cdp.serverErrors];
+    if (errors.length) throw new Error(`Weather: ${errors.join(" | ")}`);
+    console.log("PASS weather (warned on the card and the event, indoor idea first, still there offline)");
+  } finally {
+    // What follows starts from the demo trip as it was.
+    await db.deleteFrom("plan_items").where("title", "=", "Smoke lagoon").execute();
+    await db.deleteFrom("trip_ideas").where("title", "=", "Smoke museum").execute();
+    await restoreClock?.();
+    await db.destroy();
+  }
+}
+
+/**
+ * PLAN-11: 40 minutes behind with no signal. Running late, a skip and an idea placed from the sky card survive a
+ * reload and are saved when the server is back. The page believes it is half past twelve at the destination.
+ */
+async function runLiveDay({ cdp, origin, dbUrl, startServer, stopServer }: E2eStack): Promise<void> {
+  const db = createDb(dbUrl);
+  let restoreClock: (() => Promise<unknown>) | null = null;
+  try {
+    const trip = await db
+      .selectFrom("plan_items")
+      .innerJoin("trips", "trips.id", "plan_items.trip_id")
+      .select(["trips.id", "plan_items.local_date as today"])
+      .where("trips.title", "like", "Kaua%")
+      .where("plan_items.title", "like", "Dinner%")
+      .executeTakeFirstOrThrow();
+    restoreClock = await atHalfPastTwelve(cdp, trip.today!);
 
     const planned = async () =>
       (
@@ -546,7 +666,7 @@ async function runLiveDay({ cdp, origin, dbUrl, startServer, stopServer }: E2eSt
     if (errors.length) throw new Error(`Live day: ${errors.join(" | ")}`);
     console.log("PASS live day offline (running late, skip, idea placed, reloaded, saved)");
   } finally {
-    if (clock) await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: clock });
+    await restoreClock?.();
     await db.destroy();
   }
 }
@@ -664,6 +784,11 @@ async function runSmoke(): Promise<void> {
       .orderBy("local_date")
       .orderBy("local_time")
       .limit(1)
+      .executeTakeFirstOrThrow();
+    const { id: liveTripId } = await db
+      .selectFrom("trips")
+      .select("id")
+      .where("title", "like", "Kaua%")
       .executeTakeFirstOrThrow()
       .finally(() => db.destroy());
     const violations: string[] = [];
@@ -676,6 +801,8 @@ async function runSmoke(): Promise<void> {
       { name: "HawaiiIdeas", path: `/trips/${stack.hawaiiTripId}?view=ideas` },
       { name: "HawaiiPrep", path: `/trips/${stack.hawaiiTripId}?view=prep` },
       { name: "HawaiiEvent", path: `/trips/${stack.hawaiiTripId}/items/${event.id}` },
+      // The trip under way, which is the one with weather.
+      { name: "LiveItinerary", path: `/trips/${liveTripId}` },
     ];
 
     await stack.cdp.setViewport(1440, 900, false);
@@ -720,6 +847,7 @@ async function runSmoke(): Promise<void> {
       "E2E smoke passed: 0 console/page/5xx errors, 0 axe violations, 0px mobile overflow across all 3 themes.",
     );
     // Last, because a browser with no server logs the requests that fail.
+    await runWeather(stack);
     await runLiveDay(stack);
     await runOffline(stack);
   } catch (err) {
