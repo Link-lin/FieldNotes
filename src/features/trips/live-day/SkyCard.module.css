@@ -12,11 +12,34 @@
   box-shadow: var(--sky-shadow);
 }
 .waiting { min-height: 340px; }
-.card[data-phase="night"] { background: var(--sky-night); }
-.card[data-phase="dawn"] { background: var(--sky-dawn); }
-.card[data-phase="day"] { background: var(--sky-day); }
-.card[data-phase="golden"] { background: var(--sky-golden); }
-.card[data-phase="dusk"] { background: var(--sky-dusk); }
+.card[data-phase="night"],
+.was[data-phase="night"] {
+  background: var(--sky-night);
+}
+.card[data-phase="dawn"],
+.was[data-phase="dawn"] {
+  background: var(--sky-dawn);
+}
+.card[data-phase="day"],
+.was[data-phase="day"] {
+  background: var(--sky-day);
+}
+.card[data-phase="golden"],
+.was[data-phase="golden"] {
+  background: var(--sky-golden);
+}
+.card[data-phase="dusk"],
+.was[data-phase="dusk"] {
+  background: var(--sky-dusk);
+}
+/* Behind what the card says and above its own background. Unseen once faded, or where nothing may move. */
+.was {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
+  animation: var(--kf-dissolve) var(--dur-slow) var(--ease-out);
+}
 .card :focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2px; }
 .top {
   display: flex;
@@ -35,6 +58,7 @@
   overflow: hidden;
   max-width: 16em;
   margin: var(--space-3) 0 var(--space-2);
+  overflow-wrap: anywhere;
   font-size: 34px;
   line-height: 1.1;
 }
@@ -125,6 +149,33 @@
   gap: var(--space-2);
 }
 .inline { text-decoration: underline; }
+/* The story is read in full. */
+.card[data-trip-story] {
+  padding-bottom: var(--space-6);
+}
+.card .story {
+  display: block;
+}
+.skipped {
+  align-self: stretch;
+  margin-top: var(--space-5);
+}
+.skipped h3 {
+  margin: 0;
+  color: var(--sky-ink-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.skipped li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.kept { color: var(--sky-ink-2); }
 .arc {
   position: relative;
   align-self: stretch;

@@ -61,6 +61,7 @@ import {
 } from "@/shared/trip-insights";
 import type { AiAutoPrompt, AiChatContext } from "../AiChatPanel/AiChatPanel";
 import { useEventChanges } from "../event-changes";
+import { TripStoryCard } from "../live-day/TripStoryCard";
 import { SwapDays } from "./SwapDays/SwapDays";
 import { AskBar } from "./AskBar/AskBar";
 import { EmptyTrip } from "./EmptyTrip/EmptyTrip";
@@ -1922,11 +1923,13 @@ export function TripPage({
                           onAddExpense={canEdit && !addingExpense ? addFirstExpense : undefined}
                         />
                       ) : null}
-                      {emptyTrip ? null : (
+                      {liveTrip.status === "past" ? (
+                        all ? (
+                          <TripStoryCard trip={liveTrip} items={items} ideas={ideas} canEdit={canEdit} />
+                        ) : null
+                      ) : emptyTrip ? null : (
                         <SkyCard
-                          expected={
-                            liveTrip.status !== "past" && (all || (day === liveToday && liveTrip.status === "ongoing"))
-                          }
+                          expected={all || (day === liveToday && liveTrip.status === "ongoing")}
                           day={day}
                           live={liveDay}
                           ideas={ideas}
