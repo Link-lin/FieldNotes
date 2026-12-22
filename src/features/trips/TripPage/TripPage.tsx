@@ -49,6 +49,7 @@ import { needsBooking } from "@/shared/outcome";
 import type { ItemInput } from "@/shared/schemas";
 import { formatCleanRecommendations } from "@/shared/recommendations";
 import { tripRevision } from "@/shared/revision";
+import { hoursPlace } from "@/shared/opening-hours";
 import { canEdit as mayEdit, canManage as mayManage } from "@/shared/roles";
 import { dateInZone } from "@/shared/time";
 import { rainOn, swapForWeather, type DrierDay, type RainKind } from "@/shared/weather";
@@ -332,18 +333,22 @@ export function TripPage({
 
   useLiveRevision(`/api/trips/${trip.id}/revision`, tripRevision(trip));
 
-  const attemptedAutoPinRef = useRef<Set<string>>(new Set());
+  const askedLookupRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!canEdit || !placeLookup || !online) return;
     const dest = trip.destination.trim();
-    const pendingKeys = data.items
+    const unpinned = data.items
       .filter((item) => item.type !== "flight" && Boolean(item.location?.trim()) && !item.mapUrl && !item.coordinates)
-      .map((item) => `${trip.id}:${item.id}:${item.location!.trim()}:${dest}`)
-      .filter((key) => !attemptedAutoPinRef.current.has(key))
-      .slice(0, 50);
-    if (pendingKeys.length === 0) return;
-    for (const key of pendingKeys) attemptedAutoPinRef.current.add(key);
-    void fetch(`/api/trips/${trip.id}/auto-pin`, { method: "POST", credentials: "same-origin" }).catch(() => {});
+      .map((item) => `${trip.id}:${item.id}:${item.location!.trim()}:${dest}`);
+    // Only the server knows which hours it has and how old they are: it is asked once for each place in the plan.
+    const placed = data.items.flatMap((item) => {
+      const place = hoursPlace(item);
+      return place ? [`${trip.id}:${item.id}:${place.key}`] : [];
+    });
+    const asking = [...unpinned, ...placed].filter((key) => !askedLookupRef.current.has(key));
+    if (asking.length === 0) return;
+    for (const key of asking) askedLookupRef.current.add(key);
+    void fetch(`/api/trips/${trip.id}/place-lookups`, { method: "POST", credentials: "same-origin" }).catch(() => {});
   }, [canEdit, placeLookup, online, trip.id, trip.destination, data.items]);
 
   const [chatOpen, setChatOpen] = useState(canEdit && initialChatOpen);

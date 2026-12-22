@@ -20,7 +20,7 @@ import { compareItems, itemDto } from "@/server/modules/items/items.mapper";
 import * as itemsRepo from "@/server/modules/items/items.repository";
 import { validateItemValues } from "@/server/modules/items/items.rules";
 import { getItem, ITEM_CAP, updateItemByAi } from "@/server/modules/items/items.service";
-import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
+import { lookUpPlaces, wantsLookup } from "@/server/modules/places/lookups.service";
 import { listDayNotes } from "@/server/modules/trips/day-notes.repository";
 import { listExchangeRates } from "@/server/modules/trips/exchange-rates.repository";
 import { listLiveExpenses } from "@/server/modules/trips/expenses.repository";
@@ -292,7 +292,7 @@ async function createItemByAi(db: Db, actor: Actor, tripId: string, input: ItemI
     return itemDto(row, trip.time_zone, dateInZone(trip.time_zone, now.getTime()));
   });
   await countUsage(db, [{ name: "ai_item_created" }]);
-  if (later && wantsAutoPin(created)) later(async () => void (await autoPin(db, tripId, [created.id])));
+  if (later && wantsLookup(created)) later(() => lookUpPlaces(db, tripId, [created.id]));
   return created;
 }
 

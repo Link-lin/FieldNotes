@@ -16,7 +16,9 @@ import { itemDto } from "@/server/modules/items/items.mapper";
 import * as itemsRepo from "@/server/modules/items/items.repository";
 import { canMarkBooked, placeChanged, validateItemValues } from "@/server/modules/items/items.rules";
 import { ITEM_CAP } from "@/server/modules/items/items.service";
-import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
+import { wantsAutoPin } from "@/server/modules/places/auto-pin.service";
+import { lookUpPlaces, wantsLookup } from "@/server/modules/places/lookups.service";
+import { hoursPlace } from "@/shared/opening-hours";
 import { matchDestination } from "@/server/modules/places/catalog";
 import { pruneStaleExchangeRatesForBudget } from "@/server/modules/trips/exchange-rates.repository";
 import { applyTimeZoneChange } from "@/server/modules/trips/time-zone.service";
@@ -313,7 +315,7 @@ export async function applyProposal(
   now = new Date(),
   later?: Later,
 ): Promise<ai.ApplyProposalResponse> {
-  const autoPinIds: string[] = [];
+  const lookupIds: string[] = [];
   let aiItemsCreated = 0;
 
   const response = await db.transaction().execute(async (tx) => {
@@ -374,7 +376,7 @@ export async function applyProposal(
       appliedItemIds.push(inserted.id);
       const dto = itemDto(inserted, trip.time_zone, dateInZone(trip.time_zone, now.getTime()));
       appliedItems.push(dto);
-      if (wantsAutoPin(dto)) autoPinIds.push(inserted.id);
+      if (wantsLookup(dto)) lookupIds.push(inserted.id);
     };
 
     for (const op of [...targets].sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind])) {
@@ -436,7 +438,8 @@ export async function applyProposal(
           continue;
         }
         const updatedDto = itemDto(updated, trip.time_zone, today);
-        if (placeChanged(checked.data, row) && wantsAutoPin(updatedDto)) autoPinIds.push(updated.id);
+        if ((placeChanged(checked.data, row) && wantsAutoPin(updatedDto)) || hoursPlace(updatedDto))
+          lookupIds.push(updated.id);
         appliedItemIds.push(updated.id);
         appliedItems.push(updatedDto);
         if (opOverride?.patch) op.patch = opOverride.patch;
@@ -563,7 +566,7 @@ export async function applyProposal(
   });
 
   if (aiItemsCreated > 0) await countUsage(db, [{ name: "ai_item_created", count: aiItemsCreated }]);
-  if (later && autoPinIds.length) later(async () => void (await autoPin(db, tripId, autoPinIds)));
+  if (later && lookupIds.length) later(() => lookUpPlaces(db, tripId, lookupIds));
   return response;
 }
 

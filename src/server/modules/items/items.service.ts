@@ -6,7 +6,9 @@ import type { Tx } from "@/server/core/db/client";
 import type { DB, PlanItemRow, TripRow } from "@/server/core/db/schema";
 import { conflict, fieldConflict, HttpError, invalid } from "@/server/core/http/errors";
 import type { Later } from "@/server/core/later";
-import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
+import { wantsAutoPin } from "@/server/modules/places/auto-pin.service";
+import { lookUpPlaces, wantsLookup } from "@/server/modules/places/lookups.service";
+import { hoursPlace } from "@/shared/opening-hours";
 import { alreadySaved, claimDeviceId } from "@/server/modules/trips/device-ids";
 import { validatePaidByUserId } from "@/server/modules/trips/expenses.service";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
@@ -95,7 +97,7 @@ export async function createItem(
   });
   if (repeat) return created;
   await countUsage(db, [{ name: "manual_item_created" }, ...bookingUsage(null, created)]);
-  if (later && wantsAutoPin(created)) later(async () => void (await autoPin(db, tripId, [created.id])));
+  if (later && wantsLookup(created)) later(() => lookUpPlaces(db, tripId, [created.id]));
   return created;
 }
 
@@ -149,8 +151,8 @@ async function saveItemUpdate(
     return { prior: cur, input, item: dto(row, trip.time_zone, now), usage, clearedPin: built.clearedPin ?? false };
   });
   if (!opts.aiMode) await countUsage(db, [...res.usage, ...bookingUsage(res.prior, res.item)]);
-  if (later && rules.placeChanged(res.input, res.prior) && wantsAutoPin(res.item))
-    later(async () => void (await autoPin(db, tripId, [res.item.id])));
+  if (later && ((rules.placeChanged(res.input, res.prior) && wantsAutoPin(res.item)) || hoursPlace(res.item)))
+    later(() => lookUpPlaces(db, tripId, [res.item.id]));
   return res;
 }
 
