@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { PlanItemDTO } from "@/shared/dto";
-import { scrollBehavior } from "@/lib/dom";
+import { isEditable, scrollBehavior } from "@/lib/dom";
 import type { createMapFocus } from "./MapPanel/map-focus";
 import type { useTripPanels } from "./useTripPanels";
 import type { TripView } from "./TripViewNav/TripViewNav";
@@ -37,15 +37,6 @@ export function useTripKeys({
 }) {
   const onGlobalKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   useEffect(() => {
-    const isEditable = (el: HTMLElement | null) =>
-      Boolean(
-        el &&
-        (el.tagName === "INPUT" ||
-          el.tagName === "TEXTAREA" ||
-          el.tagName === "SELECT" ||
-          el.isContentEditable ||
-          el.closest('[contenteditable="true"]')),
-      );
     const isMac =
       typeof navigator !== "undefined" && /Mac|iPod|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
 

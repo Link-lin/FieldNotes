@@ -226,6 +226,15 @@ export function applyOutbox(data: TripDetailDTO, lists: Lists, entries: readonly
   return { ...view, items: [...items.values()].sort(comparePlanItems), ideas, checklist, expenses };
 }
 
+/** Said when changes meet someone else's, wherever the person is. */
+export function conflictNotice(conflicts: readonly Entry[]): string {
+  const [first, ...others] = conflicts;
+  if (others.length) return `${conflicts.length} changes need your answer.`;
+  if (first?.change.kind !== "replan" || first.problem?.kind !== "conflict") return "A change needs your answer.";
+  const { title } = first.change.after[0]!;
+  return first.problem.theirs ? `Someone else changed ${title} too.` : `Someone else deleted ${title}.`;
+}
+
 export type ConflictText = { text: string; keep: string; use: string | null };
 
 /** What a change that met someone else's says, and its two answers (TRIP-13). */

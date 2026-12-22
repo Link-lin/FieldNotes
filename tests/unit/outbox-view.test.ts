@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Change, Entry } from "@/lib/outbox";
-import { applyOutbox, conflictText } from "@/lib/outbox-view";
+import { applyOutbox, conflictNotice, conflictText } from "@/lib/outbox-view";
 import type { PlanItemDTO, TripDetailDTO, TripIdeaDTO } from "@/shared/dto";
 
 const data = { readAt: 500, trip: { id: "t1", timeZone: "Pacific/Honolulu" } } as TripDetailDTO;
@@ -149,5 +149,14 @@ describe("what a page shows with changes waiting (TRIP-13)", () => {
       keep: "OK",
       use: null,
     });
+  });
+
+  it("says in one line that changes met someone else's", () => {
+    const theirs = { title: "Dolphins", localDate: "2026-12-22", localTime: "19:30", outcome: "done" as const };
+    const changed = entry(replan({ outcome: "skipped" }), { problem: { kind: "conflict", theirs } });
+    const deleted = entry(replan({ outcome: "done" }), { problem: { kind: "conflict", theirs: null } });
+    expect(conflictNotice([changed])).toBe("Someone else changed Dolphins too.");
+    expect(conflictNotice([deleted])).toBe("Someone else deleted Dolphins.");
+    expect(conflictNotice([changed, deleted])).toBe("2 changes need your answer.");
   });
 });

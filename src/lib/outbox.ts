@@ -464,29 +464,27 @@ export function createOutbox(env: {
     });
   }
 
-  /** The person's answer to a conflict: keep what is there now, or send theirs over it. */
+  /**
+   * The person's answer to a conflict: keep what is there now, or send theirs over it. Their change is turned back into
+   * one to send in a single step, so it is never missing from the store.
+   */
   async function resolve(entryId: string, use: "server" | "mine"): Promise<void> {
-    const entry = (await store.all()).find((e) => e.id === entryId);
-    if (!entry || entry.problem?.kind !== "conflict" || entry.change.kind !== "replan") return;
-    const { theirs } = entry.problem;
-    await remove(entry.id);
-    if (use === "server" || !theirs) return;
-    const mine = entry.change.changes[0]!;
-    const { tripId, tripTitle, label, change } = entry;
-    await add({
-      tripId,
-      tripTitle,
-      label,
-      change: {
-        ...change,
-        changes: [
-          {
-            ...mine,
-            expected: { localDate: theirs.localDate, localTime: theirs.localTime, outcome: theirs.outcome },
-          },
-        ],
-      },
+    await update(entryId, (entry) => {
+      if (entry?.problem?.kind !== "conflict" || entry.change.kind !== "replan") return undefined;
+      const { theirs } = entry.problem;
+      if (use === "server" || !theirs) return null;
+      const expected = { localDate: theirs.localDate, localTime: theirs.localTime, outcome: theirs.outcome };
+      return {
+        ...entry,
+        problem: undefined,
+        failures: undefined,
+        attempts: 0,
+        held: env.online() ? undefined : true,
+        change: { ...entry.change, changes: [{ ...entry.change.changes[0]!, expected }] },
+      };
     });
+    pause = 0;
+    void flush();
   }
 
   return {

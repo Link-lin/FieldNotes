@@ -31,8 +31,7 @@ function requestOf({ tripId, change }: Entry): [method: "POST" | "PATCH", path: 
   }
 }
 
-const get = (url: string) =>
-  connection.request(url, { cache: "no-store", credentials: "same-origin" }, TIMEOUT.check).catch(() => null);
+const get = (url: string) => connection.request(url, { credentials: "same-origin" }, TIMEOUT.check).catch(() => null);
 
 const server: Server = {
   async send(entry): Promise<Answer> {
@@ -137,6 +136,29 @@ export const useOutbox = (): readonly Entry[] =>
 export function onOutbox(listener: (event: OutboxEvent) => void) {
   events.add(listener);
   return () => void events.delete(listener);
+}
+
+/** A conflict the person asked to see. It waits until its trip's page takes it. */
+type Question = { id: string; tripId: string };
+let question: Question | null = null;
+let answerer: ((question: Question) => boolean) | null = null;
+
+function hand() {
+  if (question && answerer?.(question)) question = null;
+}
+
+export function askQuestion(entry: Entry) {
+  question = { id: entry.id, tripId: entry.tripId };
+  hand();
+}
+
+/** `show` takes a question of its own trip and returns true. */
+export function onQuestion(show: (question: Question) => boolean) {
+  answerer = show;
+  hand();
+  return () => {
+    if (answerer === show) answerer = null;
+  };
 }
 
 /** How many of this device's changes have not reached the server. */

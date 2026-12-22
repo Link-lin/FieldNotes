@@ -237,6 +237,29 @@ describe("outbox (TRIP-13)", () => {
     }
   });
 
+  it("never lets go of a change while its conflict is answered", async () => {
+    const store = memoryStore();
+    const kept: number[] = [];
+    const watched = {
+      ...store,
+      update: async (...args: Parameters<typeof store.update>) => {
+        const result = await store.update(...args);
+        kept.push((await store.all()).length);
+        return result;
+      },
+    };
+    const t = setup({ store: watched });
+    t.answers.push(conflict("a"), { status: 0 });
+    await t.add(replan([move("a", "20:00")]));
+    const [asked] = await t.all();
+    kept.length = 0;
+    await t.outbox.resolve(asked!.id, "mine");
+    await t.settle();
+    expect(Math.min(...kept)).toBe(1);
+    expect((await t.all())[0]).toMatchObject({ id: asked!.id, change: { changes: [{ localTime: "20:00" }] } });
+    expect((await t.all())[0]!.problem).toBeUndefined();
+  });
+
   it("asks about an event deleted meanwhile", async () => {
     const t = setup();
     t.server.event.mockResolvedValue(null);

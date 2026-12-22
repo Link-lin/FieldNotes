@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { Banner } from "@/components/ui/Banner/Banner";
 import { Button } from "@/components/ui/Button/Button";
@@ -11,7 +11,8 @@ import { plural } from "@/lib/format";
 import { forgetSavedTrips } from "@/lib/offline/device";
 import { saveAll } from "@/lib/offline/save";
 import { savedNavigation } from "@/lib/offline/saved-navigation";
-import { onOutbox, outbox, useOutbox, useUnstored } from "@/lib/outbox-client";
+import { askQuestion, onOutbox, outbox, useOutbox, useUnstored } from "@/lib/outbox-client";
+import { conflictNotice } from "@/lib/outbox-view";
 import { isStuck, type Entry } from "@/lib/outbox";
 import styles from "./DeviceSync.module.css";
 
@@ -44,6 +45,7 @@ export function DeviceSync({ userId }: { userId: string }) {
   );
   const unstored = useUnstored();
   const pathname = usePathname();
+  const router = useRouter();
 
   useEffect(() => savedNavigation.shown(pathname), [pathname]);
 
@@ -64,12 +66,29 @@ export function DeviceSync({ userId }: { userId: string }) {
     if (online) void saveAll();
   }, [online]);
 
+  // One toast says both what got through and what needs an answer, so that the first never hides the second.
   useEffect(
     () =>
-      onOutbox((event) => {
-        if (event.type === "flushed") toast({ message: `Back online. ${plural(event.saved, "change")} saved.` });
+      onOutbox(async (event) => {
+        if (event.type === "saved" || (event.type === "problem" && event.entry.problem?.kind !== "conflict")) return;
+        const saved = event.type === "flushed" ? `Back online. ${plural(event.saved, "change")} saved.` : "";
+        const asked = (await outbox.entries()).filter((e) => e.userId === userId && e.problem?.kind === "conflict");
+        const latest = asked.at(-1);
+        if (!latest) {
+          if (saved) toast({ message: saved });
+          return;
+        }
+        toast({
+          message: [saved, conflictNotice(asked)].filter(Boolean).join(" "),
+          actionLabel: "Answer",
+          onAction: () => {
+            askQuestion(latest);
+            const trip = `/trips/${latest.tripId}`;
+            if (window.location.pathname !== trip) router.push(trip);
+          },
+        });
       }),
-    [toast],
+    [toast, userId, router],
   );
 
   const keepOpen = unstored ? (

@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { prefersReducedMotion } from "@/lib/dom";
+import { isEditable, prefersReducedMotion } from "@/lib/dom";
 import {
   dismissToast,
   EMPTY_TOAST_STATE,
@@ -35,6 +35,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seq = useRef(0);
+  // Where focus was before a toast took it.
+  const from = useRef<HTMLElement | null>(null);
 
   const clearExit = useCallback(() => {
     if (exitTimer.current) {
@@ -44,14 +46,18 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     setExitingToast(null);
   }, []);
 
+  /** Where the focus came from, or the page's title when that has gone. */
+  const wayBack = () =>
+    from.current?.isConnected && from.current.getClientRects().length
+      ? from.current
+      : document.querySelector<HTMLElement>("h1[tabindex]");
+
   const close = useCallback((refocus: boolean, forceReturn = false) => {
     const had = Boolean(box.current?.contains(document.activeElement));
     setState((cur) => {
       const closing = cur.current;
       if (closing && (forceReturn || (refocus && had))) {
-        const next =
-          resolveFocusTarget(closing.afterFocus) ||
-          (closing.quiet ? null : document.querySelector<HTMLElement>("h1[tabindex]"));
+        const next = resolveFocusTarget(closing.afterFocus) || (closing.quiet ? null : wayBack());
         if (next) requestAnimationFrame(() => next.focus({ preventScroll: true }));
       }
       const nextState = dismissToast(cur);
@@ -102,7 +108,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!toast) return;
-    if (toast.actionLabel && !toast.quiet) action.current?.focus();
+    // An answer from the server can arrive while the person types: their field keeps the focus.
+    if (toast.actionLabel && !toast.quiet && !isEditable(document.activeElement)) {
+      const at = document.activeElement;
+      // A toast that replaces one holding the focus leaves the way back as it was.
+      if (at instanceof HTMLElement && at !== document.body && !box.current?.contains(at)) from.current = at;
+      action.current?.focus();
+    }
     arm(toast.actionLabel ? 6000 : 3600);
     return () => {
       if (timer.current) clearTimeout(timer.current);
@@ -139,6 +151,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             if (isClosing) return;
             const fn = displayed.onAction;
             const returnToSwitch = Boolean(displayed.quiet && displayed.afterFocus);
+            // Back first, so that an action which moves focus itself has the last word.
+            if (!displayed.quiet && box.current?.contains(document.activeElement))
+              wayBack()?.focus({ preventScroll: true });
             close(returnToSwitch, returnToSwitch);
             fn?.();
           }}

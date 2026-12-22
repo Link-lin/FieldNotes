@@ -1,18 +1,11 @@
 /* The words at the end of the facts line, and the panel they open below the tabs. */
 .toggle {
-  position: relative;
-  padding: 0;
+  padding-inline: 0;
   border: 0;
   background: none;
   color: var(--ink-3);
   font: inherit;
   white-space: nowrap;
-}
-/* A full-size touch target without making the facts line any taller. */
-.toggle::after {
-  content: "";
-  position: absolute;
-  inset: -6px -6px;
 }
 .toggle:hover, .toggle[aria-expanded="true"] { color: var(--ink); }
 .toggle svg {
@@ -23,7 +16,6 @@
   color: var(--caution-ink);
 }
 @media (pointer: coarse) {
-  .toggle::after { inset: -12px -6px; }
   .quiet { min-height: 44px; }
 }
 .panel {

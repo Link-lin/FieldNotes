@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { TripSanityWarning, TripSanityWarningKind } from "@/shared/trip-insights";
 import { Button } from "@/components/ui/Button/Button";
 import { SparkleIcon, WarnIcon } from "@/components/ui/Icon/icons";
@@ -8,7 +8,7 @@ import { NEEDS_CONNECTION } from "@/lib/api";
 import { useOnline } from "@/lib/connection";
 import { cx } from "@/lib/cx";
 import { fmtShort, plural } from "@/lib/format";
-import { outbox, useOutbox } from "@/lib/outbox-client";
+import { onQuestion, outbox, useOutbox } from "@/lib/outbox-client";
 import { conflictText } from "@/lib/outbox-view";
 import { useDismissedChecks } from "./dismissed-checks";
 import styles from "./AttentionLine.module.css";
@@ -50,12 +50,42 @@ export function useAttention({
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const { dismissed, dismiss, restoreAll } = useDismissedChecks(tripId);
+  const [asked, setAsked] = useState<{ id: string } | null>(null);
+
+  useEffect(
+    () =>
+      onQuestion((question) => {
+        if (question.tripId !== tripId) return false;
+        setOpen(true);
+        setAsked({ id: question.id });
+        return true;
+      }),
+    [tripId],
+  );
+  useEffect(() => {
+    if (!asked) return;
+    const box = document.querySelector<HTMLElement>(`[data-conflict="${asked.id}"]`);
+    box?.scrollIntoView({ block: "center" });
+    box?.querySelector("button")?.focus({ preventScroll: true });
+  }, [asked]);
 
   const online = useOnline();
   const conflicts = useOutbox().flatMap((entry) => {
     const said = entry.tripId === tripId ? conflictText(entry) : null;
     return said ? [{ id: entry.id, ...said }] : [];
   });
+  // An answered question goes, and the focused button with it: on to the next one, or back to the trip's title.
+  const answered = useRef(false);
+  useEffect(() => {
+    if (!answered.current) return;
+    answered.current = false;
+    const next = document.querySelector<HTMLElement>("[data-conflict] button") ?? document.getElementById("trip-title");
+    next?.focus({ preventScroll: true });
+  }, [conflicts.length]);
+  const answer = (id: string, use: "server" | "mine") => {
+    answered.current = true;
+    void outbox.resolve(id, use);
+  };
   const checks = warnings.filter((w) => !dismissed.has(w.id));
   const hiddenCount = warnings.length - checks.length;
   const drafts = canEdit ? draftCount : 0;
@@ -71,7 +101,7 @@ export function useAttention({
   const button = (
     <button
       type="button"
-      className={styles.toggle}
+      className={cx("line-target", styles.toggle)}
       data-sanity-toggle
       data-print-hide
       aria-expanded={open}
@@ -104,13 +134,13 @@ export function useAttention({
         <div key={c.id} className={styles.drafts} data-conflict={c.id}>
           <p>{c.text}</p>
           <div className={styles.rowActions}>
-            <Button onClick={() => void outbox.resolve(c.id, "server")}>{c.keep}</Button>
+            <Button onClick={() => answer(c.id, "server")}>{c.keep}</Button>
             {c.use ? (
               <Button
                 variant="quiet"
                 disabled={!online}
                 title={online ? undefined : NEEDS_CONNECTION}
-                onClick={() => void outbox.resolve(c.id, "mine")}
+                onClick={() => answer(c.id, "mine")}
               >
                 {c.use}
               </Button>
