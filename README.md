@@ -43,6 +43,7 @@ The seed script is strictly a development helper and refuses to run in productio
 - **Four-tab trip workspace.** Switch smoothly between **Itinerary**, **Bookings**, **Ideas**, and **Prep**:
   - *Itinerary:* Add events inline with natural shorthand (times, durations, prices), set per-day headlines and notes, track continuing hotel stays across nights, review automated schedule and drive-time sanity checks, nudge timings by ±30 minutes or move stops between days with Undo, export an `.ics` calendar file, or print clean monochrome sheets.
   - *The live day:* A trip under way opens on today, with the sky at your destination, what is on or next, and when to leave. **Running late** shows what moves and what stays before anything changes; **Skip**, **Done** and **Something else** (ideas that fit the open time) take one or two taps. **Swap with another day** trades two days after showing what moves and what stays, **Show to a driver** puts an address on the whole screen, and when the trip is over the card tells how it went. The Ask bar understands "running 30 min late" or "skip the museum" without AI. Press `⌘K` (`Ctrl+K`) to jump anywhere or `j`/`k` to step along the timeline.
+  - *Opening hours:* With place lookup set up, the plan is checked against the hours OpenStreetMap lists for each meal and activity, on the row, in the checks, before running late or swapping days, and in the event view. It says what is *listed*, and nothing when it does not know.
   - *Bookings:* Filter open booking tasks by flights, stays, or activities; bulk-clear past-due reminders or review AI drafts in one pass; and mark items booked inline with price, reference code, and optional paid spend.
   - *Ideas:* Collect unscheduled spots by pasting venue or map links, vote collaboratively with stars (**Top starred** sorting), spot suggested ideas in empty itinerary windows, and add ideas straight to a day.
   - *Prep:* Organize packing gear and pre-trip chores by category with live progress tracking.
@@ -82,7 +83,7 @@ All variables are documented in [.env.example](.env.example). Never commit `.env
 - `TRIP_OWNER_EMAILS`: Comma-separated Google emails allowed to create trips (required in production; matches Gmail dots, `+tags`, and `googlemail.com`).
 
 **Maps, routing & exchange rates (all optional):**
-- `GEOAPIFY_API_KEY`: Enables forward geocoding in **Find place on map**, automatic pinning for new events without coordinates, and Geoapify street routing. Only the place name and destination go upstream.
+- `GEOAPIFY_API_KEY`: Enables forward geocoding in **Find place on map**, automatic pinning for new events without coordinates, listed opening hours, and Geoapify street routing. What leaves the server: for a pin, the place name and the destination; for hours, the place name and the event's pin, then the id of the place found; for routes, coordinates.
 - `ROUTING_BASE_URL`: Custom OSRM base URL when `GEOAPIFY_API_KEY` is unset (defaults to public car/foot OSRM endpoints under 1 req/s pacing; set to `"off"` to disable routing). `POST /api/routes/legs` rounds coordinates to 4 decimals (`~11 m`), skips tiny/long hops, and caches responses in memory (`24h` success / `30s` failure) without sending trip or user metadata.
 - `WEATHER_BASE_URL`: Open-Meteo server for trip weather (defaults to `https://api.open-meteo.com`, which needs no key; set to `"off"` to show none). The server asks, sending only coordinates rounded to 2 decimals (`~1 km`), and keeps answers in memory for an hour.
 - `GOOGLE_MAPS_EMBED_API_KEY`: Enables the Google Map iframe inside event panels and **Road route** mode on day tabs. Restrict the key in Google Cloud Console to **Maps Embed API** and your site origin; the iframe only loads when requested.
@@ -203,7 +204,7 @@ src/
     auth/               Auth.js setup, session handling, per-trip authorization boundary (access.ts)
     modules/<feature>/  Services, SQL repositories & DTO mappers (trips, items, covers, dashboard, account, places, invitations, checklist, ideas, reminders, gmail, ai, usage)
   data/                 Bundled place & airport datasets
-db/migrations/          Ordered PostgreSQL SQL migrations (0001 to 0025)
+db/migrations/          Ordered PostgreSQL SQL migrations (0001 to 0026)
 scripts/                Dev runner, embedded DB, demo seed, reminders CLI, data builder & usage report
 tests/unit, tests/db    Vitest unit and PostgreSQL integration suites
 ```

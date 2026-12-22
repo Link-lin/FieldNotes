@@ -244,9 +244,9 @@ Arriving at a closed door is the other common way a day goes wrong, and it can b
 | Where | What |
 | --- | --- |
 | Event row | Only when the plan and the hours disagree, in amber under the place (wording below) |
-| Checks ("2 to check") | "Hanalei Dolphin looks closed at 14:00", and "OpenStreetMap lists 17:00 to 21:00 on Mon 11 Jan. That can be out of date, so check with the place." Opens the event. **Dismiss** silences the row and the sky card too: someone who knows better is not asked again, until the event moves to another day or time |
-| Sky card | For what is next: "Listed to open at 17:00. Check before you go." |
-| Running late, Swap days | Before anything changes: "Kauaʻi Museum is listed to close at 16:00." Running late then offers to skip it |
+| Checks ("2 to check") | "Hanalei Dolphin looks closed at 14:00", and "OpenStreetMap lists 17:00 to 21:00 on Mon 11 Jan. That can be out of date, so check with the place." Opens the event. **Dismiss** silences the row and the sky card too: someone who knows better is not asked again, until the event moves to another day, time or place |
+| Sky card | For what is next: "Listed to open at 17:00. Check before you go." While something else is still on, with the name: "Hanalei Dolphin is listed to open at 17:00. Check before you go." |
+| Running late, Swap days | Before anything changes: "Kauaʻi Museum is listed to close at 16:00." Running late then offers to skip it. A dismissed check does not silence these: they ask about another time |
 | A drier day (TRIP-20) | Never offered when it moves something to a time its place is listed as closed |
 | Event view | "Mon 11 Jan: 11:00 to 21:00", then "Listed on OpenStreetMap, can be out of date", which links to the place there. Also when nothing is wrong |
 
@@ -260,13 +260,13 @@ Arriving at a closed door is the other common way a day goes wrong, and it can b
 
 - **What is checked:** meals and activities that are still to come, in the plan, with a pin, a place name and a date. Without a time, only a day with no hours counts. The end counts only when someone set a length; the app's own guess does not.
 - **Unknown is silence:** no match, no hours, "by appointment", hours by sunrise or sunset, and anything the parser cannot read. "10:00+" has a known opening and an unknown closing.
-- **The right place:** within 300 m of the event's pin, with a name that matches by the same rule as automatic pins (MAP-2). A wrong place's hours are worse than none.
-- Hours past midnight belong to the day they start on. Public holidays count where the listing mentions them.
+- **The right place:** within 300 m of the event's pin, with the whole name, by the same rule as automatic pins (MAP-2). "Kimo's" may be "Kimo's Restaurant", unless "Kimo's Barber Shop" is there too. A street address is no name, so it has no hours. A wrong place's hours are worse than none.
+- Hours past midnight belong to the day they start on. Before six in the morning, the app says nothing when the day before is unknown: that night may not be over. Public holidays count where the listing mentions them.
 - The AI Planner gets the hours of the events that have them, is told they are listed in OpenStreetMap and can be out of date, and says so when it uses them (CHAT-13).
 
 ### Where it comes from
 
-Geoapify, which the app already uses for place lookup: one search for the name around the pin, then that place's details. The place name and its pin leave the server, nothing about the trip or the person. The hours are read on the server with the OpenStreetMap community's own parser (`opening_hours`), so none of it goes to the browser: the page gets plain opening and closing times for the days of the trip and works them out against any day, online or not.
+Geoapify, which the app already uses for place lookup: one search for the name around the pin, then that place's details. The place name and its pin leave the server, nothing about the trip or the person: not the event's title either, which can name someone. The hours are read on the server with the OpenStreetMap community's own parser (`opening_hours`), so none of it goes to the browser: the page gets plain opening and closing times for the days of the trip and works them out against any day, online or not. On a very long trip that is the next 60 days, and the day of each event after that.
 
 Answers are kept in the database for 30 days, by a fingerprint of the name and the place, with no link to a trip or a person. "Not found" and "no hours" are answers too. Lookups run in the background after an event is added or changed and when an editor opens a trip, at the same pace as automatic pins, and arrive by the usual live update. A lookup that fails is not kept and is tried again another time. Without a key nothing is looked up, and the app is as it was.
 
