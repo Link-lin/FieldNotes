@@ -6,13 +6,17 @@ For full product scope, see [PRD.md](PRD.md). For system architecture and API de
 
 ## Visual tour
 
-![A tour of Field Notes: the globe of trips, a day with its outline map, and bookings](docs/images/tour.gif)
+![A tour of Field Notes: the globe of trips, the day under way, running 30 minutes late, ideas that fit the open time, a planned day and its bookings](docs/images/tour.gif)
 
-These screenshots show seeded demo trips (fictional data) rendered in the **Paper** theme across desktop and phone.
+These screenshots show seeded demo trips (fictional data) rendered in the default **Instrument** theme across desktop and phone.
 
 **Every trip on one globe.** Your dashboard lists the trips you own or were invited to chronologically alongside an interactive globe of destinations. The trip list stays fast and usable even without the globe.
 
-![The dashboard: the trip list and a globe with the Hawaii trip selected](docs/images/dashboard.png)
+![The dashboard: a globe of trips, the trip under way with its sky, and the trip list](docs/images/dashboard.png)
+
+**The day you are having.** While you travel, the trip opens on today: what is next, when to leave, and one tap for running late, skipping something or doing something else. It works without internet and sends your changes when you are back online.
+
+![Today in Kauaʻi: dinner is next, in 2 h 39 min, with when to leave, the day's buttons and a map](docs/images/today.png)
 
 **A day at a time.** Each itinerary splits cleanly into days with its own map of stops, boarding-pass cards for flights, clear distinctions between planned estimates and confirmed quotes, and attribution badges on AI-drafted suggestions.
 
@@ -20,8 +24,8 @@ These screenshots show seeded demo trips (fictional data) rendered in the **Pape
 
 | | |
 |---|---|
-| ![The bookings view: what is due now and what is coming up](docs/images/bookings.png)<br>**Bookings.** Open reservations grouped by book-by urgency with inline confirmation capture. | ![The Share dialog, listing people with their roles](docs/images/share.png)<br>**Share by role.** Viewers read, editors update itineraries, and owners manage the trip and collaborators. |
-| ![The dashboard and a day's timeline on a phone](docs/images/phone.png)<br>**On a phone.** Every workspace adapts cleanly into a single-column layout. | |
+| ![The bookings view: what is due now and what is coming up](docs/images/bookings.png)<br>**Bookings.** Open reservations grouped by book-by urgency with inline confirmation capture. | ![The Share panel: invite by email or by link, and choose what the person can do](docs/images/share.png)<br>**Share by role.** Viewers read, editors update itineraries, and owners manage the trip and collaborators. |
+| ![Today on a phone, and the same card asking how late you are](docs/images/phone.png)<br>**On a phone.** Every workspace adapts cleanly into a single-column layout. | |
 
 Want to explore right away with populated data? Sign in locally and load the six seeded test trips (details under [Seeded test trips](#seeded-test-trips)):
 
@@ -38,7 +42,7 @@ The seed script is strictly a development helper and refuses to run in productio
 - **Atlas dashboard & template reuse.** See what is on now in the trip you are on, find upcoming and past trips, resume an unfinished AI trip draft from the dashboard, review yearly recorded spending across trips, or reuse non-flight stops and ideas from an existing trip into a fresh itinerary.
 - **Four-tab trip workspace.** Switch smoothly between **Itinerary**, **Bookings**, **Ideas**, and **Prep**:
   - *Itinerary:* Add events inline with natural shorthand (times, durations, prices), set per-day headlines and notes, track continuing hotel stays across nights, review automated schedule and drive-time sanity checks, nudge timings by ±30 minutes or move stops between days with Undo, export an `.ics` calendar file, or print clean monochrome sheets.
-  - *The live day:* A trip under way opens on today, with the sky at your destination, what is on or next, and when to leave. **Running late** shows what moves and what stays before anything changes; **Skip**, **Done** and **Something else** (ideas that fit the open time) take one or two taps. The Ask bar understands "running 30 min late" or "skip the museum" without AI. Press `⌘K` (`Ctrl+K`) to jump anywhere or `j`/`k` to step along the timeline.
+  - *The live day:* A trip under way opens on today, with the sky at your destination, what is on or next, and when to leave. **Running late** shows what moves and what stays before anything changes; **Skip**, **Done** and **Something else** (ideas that fit the open time) take one or two taps. **Swap with another day** trades two days after showing what moves and what stays, **Show to a driver** puts an address on the whole screen, and when the trip is over the card tells how it went. The Ask bar understands "running 30 min late" or "skip the museum" without AI. Press `⌘K` (`Ctrl+K`) to jump anywhere or `j`/`k` to step along the timeline.
   - *Bookings:* Filter open booking tasks by flights, stays, or activities; bulk-clear past-due reminders or review AI drafts in one pass; and mark items booked inline with price, reference code, and optional paid spend.
   - *Ideas:* Collect unscheduled spots by pasting venue or map links, vote collaboratively with stars (**Top starred** sorting), spot suggested ideas in empty itinerary windows, and add ideas straight to a day.
   - *Prep:* Organize packing gear and pre-trip chores by category with live progress tracking.
@@ -182,7 +186,7 @@ src/
     dashboard/Dashboard/        Hero, DraftResumeCard, TripList, RecordedSpending, Globe canvas
     invitations/InvitePage/     Invite link landing & acceptance flow
     settings/SettingsPage/      ThemePicker, GmailSection, RemindersSection, Sign-in methods, account deletion
-    trips/TripPage/             Header, navigation tabs, DayKeys, Timeline, MapPanel (with shared MapChrome), CostsSection, BookingList, IdeasView, PrepView, ShareDialog, CommandPalette, Proposal drawers
+    trips/TripPage/             Title row, tabs, DayStrip, Timeline, SidePlace, MapPanel (with shared MapChrome), CostsSection, BookingList, IdeasView, PrepView, SwapDays, ShareDialog, AskBar, CommandPalette, Proposal drawers
     trips/EventPanel/           Event editor, flights, place/pin picker, vector/Google mini-maps
     trips/NewTripWorkspace/     Split trip creation form, live preview, proposed itinerary & AI dock
     trips/AiChatPanel/          Shared SSE streaming chat panel & booking upload parser UI
