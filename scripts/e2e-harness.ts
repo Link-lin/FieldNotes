@@ -26,6 +26,9 @@ import { CACHE } from "@/lib/offline/caches";
 import { createDb } from "@/server/core/db/client";
 import { migrateToLatest } from "../db/migrate";
 import { HAWAII_TITLE, seedDemoTrips } from "./demo-trips";
+import { itemDto } from "@/server/modules/items/items.mapper";
+import { saveHours } from "@/server/modules/places/hours.service";
+import { hoursPlace } from "@/shared/opening-hours";
 
 const CHROME_CANDIDATES = [
   process.env.CHROME_BIN,
@@ -309,7 +312,7 @@ export type E2eStack = {
   cdp: CdpClient;
   switchTheme: (theme: "instrument" | "paper" | "archipelago") => Promise<void>;
   /** The app's server alone, to take it away and bring it back. */
-  startServer: () => Promise<void>;
+  startServer: (env?: Record<string, string>) => Promise<void>;
   stopServer: () => Promise<void>;
   stop: () => Promise<void>;
 };
@@ -403,7 +406,7 @@ export async function startE2eStack(
 
     // Node runs Next itself, so stopping this process stops the server.
     const next = join(workdir, "node_modules/next/dist/bin/next");
-    const startServer = async () => {
+    const startServer = async (env: Record<string, string> = {}) => {
       nextProc = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", String(appPort)], {
         cwd: workdir,
         env: {
@@ -420,6 +423,7 @@ export async function startE2eStack(
           FX_RATES_URL: "off",
           WEATHER_BASE_URL: forecasts.url,
           ...options.extraEnv,
+          ...env,
         },
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -501,6 +505,72 @@ async function atHalfPastTwelve(cdp: CdpClient, date: string): Promise<() => Pro
     source: `(()=>{const R=Date,s=${shift};window.Date=class extends R{constructor(...a){a.length?super(...a):super(R.now()+s)}static now(){return R.now()+s}}})()`,
   })) as { identifier: string };
   return () => cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+}
+
+/**
+ * PLAN-13: a dinner before its place is listed to open is said on the row, in the checks and on the card, dismissing
+ * the check silences all three, and without a server they are still there.
+ */
+async function runOpeningHours({ cdp, origin, dbUrl, startServer, stopServer }: E2eStack): Promise<void> {
+  const db = createDb(dbUrl);
+  let restoreClock: (() => Promise<unknown>) | null = null;
+  try {
+    const row = await db
+      .selectFrom("plan_items")
+      .innerJoin("trips", "trips.id", "plan_items.trip_id")
+      .selectAll("plan_items")
+      .where("trips.title", "like", "Kaua%")
+      .where("plan_items.title", "like", "Dinner%")
+      .executeTakeFirstOrThrow();
+    const dinner = itemDto(row, "Pacific/Honolulu", row.local_date!);
+    await saveHours(db, hoursPlace(dinner)!, {
+      hours: "Mo-Su 19:00-22:00",
+      osmUrl: "https://www.openstreetmap.org/node/1",
+      countryCode: "us",
+      state: "Hawaii",
+    });
+    await stopServer();
+    await startServer({
+      GEOAPIFY_API_KEY: "e2e-geoapify-key",
+      NODE_OPTIONS: `--import ${new URL("./e2e-geoapify-stub.mjs", import.meta.url).href}`,
+    });
+    restoreClock = await atHalfPastTwelve(cdp, row.local_date!);
+
+    const check = `[data-sanity-dismiss^="closed:${row.local_date}:18:00:${row.id}:"]`;
+    const said = `document.querySelector('li[data-hl="${row.id}"] [data-listed]')?.textContent === "Listed to open at 19:00" && document.querySelector("[data-sky-listed]")?.textContent.includes("Listed to open at 19:00. Check before you go.")`;
+    const silent = `!document.querySelector("[data-listed]") && !document.querySelector("[data-sky-listed]") && !document.querySelector(${JSON.stringify(check)})`;
+    await cdp.setViewport(390, 844, true);
+    await cdp.goto(`${origin}/trips/${row.trip_id}`);
+    await cdp.waitFor(said);
+    await cdp.click("[data-sanity-toggle]");
+    await cdp.waitFor(`document.querySelector(${JSON.stringify(check)})`);
+    const violations = await cdp.accessibilityViolations();
+    if (violations.length) throw new Error(`Opening hours: ${violations.join(" | ")}`);
+    await cdp.click(check);
+    await cdp.waitFor(silent);
+    await cdp.click("[data-sanity-restore]");
+    await cdp.waitFor(said);
+
+    await cdp.goto(`${origin}/`);
+    await cdp.waitFor(
+      `navigator.serviceWorker.controller && (await (await (await caches.open("${CACHE.private}")).match("/trips/${row.trip_id}", { ignoreVary: true }))?.text())?.includes("openstreetmap.org/node/1")`,
+      60_000,
+    );
+    await stopServer();
+    await setOffline(cdp, true);
+    await cdp.loading(() => cdp.click(`a[href="/trips/${row.trip_id}"]`));
+    await cdp.waitFor(said);
+    await setOffline(cdp, false);
+    await startServer();
+
+    const errors = [...cdp.pageErrors, ...cdp.serverErrors];
+    if (errors.length) throw new Error(`Opening hours: ${errors.join(" | ")}`);
+    console.log("PASS opening hours (row, check and card; dismissed together; still there offline)");
+  } finally {
+    await db.deleteFrom("place_hours").execute();
+    await restoreClock?.();
+    await db.destroy();
+  }
 }
 
 /**
@@ -848,6 +918,7 @@ async function runSmoke(): Promise<void> {
     );
     // Last, because a browser with no server logs the requests that fail.
     await runWeather(stack);
+    await runOpeningHours(stack);
     await runLiveDay(stack);
     await runOffline(stack);
   } catch (err) {
