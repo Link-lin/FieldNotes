@@ -83,13 +83,14 @@ export function offsetMinutes(zone: string, at = new Date()): number | null {
 }
 
 /** "GMT+9", "GMT+5:30", "GMT-7" or "GMT". */
-export function gmt(zone: string, at = new Date()): string {
-  const m = offsetMinutes(zone, at);
-  if (m === null) return "";
-  if (m === 0) return "GMT";
-  const a = Math.abs(m);
-  return `GMT${m < 0 ? "-" : "+"}${Math.floor(a / 60)}${a % 60 ? `:${String(a % 60).padStart(2, "0")}` : ""}`;
+function gmtOf(offset: number | null): string {
+  if (offset === null) return "";
+  if (offset === 0) return "GMT";
+  const a = Math.abs(offset);
+  return `GMT${offset < 0 ? "-" : "+"}${Math.floor(a / 60)}${a % 60 ? `:${String(a % 60).padStart(2, "0")}` : ""}`;
 }
+
+export const gmt = (zone: string, at = new Date()) => gmtOf(offsetMinutes(zone, at));
 
 /** Place names for a zone: the short list's names, or the zone's own city ("Argentina/Ushuaia" → "Ushuaia, Argentina"). */
 export function zonePlaces(zone: string): string {
@@ -99,16 +100,18 @@ export function zonePlaces(zone: string): string {
   return parts.length > 2 ? `${parts[parts.length - 1]}, ${parts[1]}` : parts[parts.length - 1]!;
 }
 
-/** "GMT-7 · Los Angeles, Vancouver". */
-export function zoneLabel(zone: string, at = new Date()): string {
-  const off = gmt(zone, at);
+/** "GMT-7 · Los Angeles, Vancouver", from an offset already worked out. */
+export function offsetLabel(zone: string, offset: number | null): string {
+  const off = gmtOf(offset);
   return off ? `${off} · ${zonePlaces(zone)}` : zonePlaces(zone);
 }
+
+export const zoneLabel = (zone: string, at = new Date()) => offsetLabel(zone, offsetMinutes(zone, at));
 
 /** The short list, ordered by current offset (west to east). */
 export function commonZones(at = new Date()): Array<{ id: string; label: string }> {
   return COMMON_ZONES.map(([z]) => ({ z, off: offsetMinutes(z, at) }))
     .filter((x): x is { z: string; off: number } => x.off !== null)
     .sort((a, b) => a.off - b.off)
-    .map(({ z }) => ({ id: z, label: zoneLabel(z, at) }));
+    .map(({ z, off }) => ({ id: z, label: offsetLabel(z, off) }));
 }

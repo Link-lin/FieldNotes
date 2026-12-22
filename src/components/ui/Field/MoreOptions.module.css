@@ -1,0 +1,10 @@
+.more {
+  justify-self: start;
+  min-height: var(--tap);
+  padding-inline: 0;
+}
+/* The gaps of the form around them. */
+.fields {
+  display: grid;
+  gap: inherit;
+}

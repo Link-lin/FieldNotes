@@ -2,16 +2,17 @@
 
 import { useState } from "react";
 import type { FieldError, PlaceDTO } from "@/shared/dto";
-import { Button } from "@/components/ui/Button/Button";
 import { DateRangeField, type DateRange } from "@/components/ui/DateRangeField/DateRangeField";
 import { DestinationInput } from "@/components/ui/DestinationInput/DestinationInput";
 import { Field } from "@/components/ui/Field/Field";
+import { MoreOptions } from "@/components/ui/Field/MoreOptions";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { TimeZoneSelect } from "@/components/ui/TimeZoneSelect/TimeZoneSelect";
+import { ZoneLine } from "@/components/ui/TimeZoneSelect/ZoneLine";
 import { zoneLabel, zonePlaces } from "@/components/ui/TimeZoneSelect/zones";
 import { browserZone, useClientValue } from "@/lib/client-value";
+import { focusById } from "@/lib/dom";
 import { fieldAria, fieldError } from "@/lib/form-errors";
-import styles from "./NewTripFields.module.css";
 
 const isClient = () => true;
 
@@ -102,17 +103,17 @@ export function NewTripFields(props: Props) {
           errorId="ntw-timeZone-err"
         />
       ) : (
-        <p className={styles.zone} data-zone-line>
-          <span>
-            Time zone: {hydrated ? zoneLabel(timeZone) : zonePlaces(timeZone)}
-            {zoneFrom}
-          </span>
-          <Button variant="link" className={styles.link} onClick={() => setChangingZone(true)}>
-            Change
-          </Button>
-        </p>
+        <ZoneLine
+          onChange={() => {
+            setChangingZone(true);
+            focusById("ntw-timeZone");
+          }}
+        >
+          Time zone: {hydrated ? zoneLabel(timeZone) : zonePlaces(timeZone)}
+          {zoneFrom}
+        </ZoneLine>
       )}
-      {moreOpen || budgetAmount || err("budget") ? (
+      <MoreOptions open={moreOpen || !!budgetAmount || !!err("budget")} onOpen={() => setMoreOpen(true)}>
         <Field
           label={
             <>
@@ -137,11 +138,7 @@ export function NewTripFields(props: Props) {
             describedBy={err("budget") ? "ntw-budget-err" : undefined}
           />
         </Field>
-      ) : (
-        <Button variant="link" className={styles.more} onClick={() => setMoreOpen(true)} data-more-options>
-          More options
-        </Button>
-      )}
+      </MoreOptions>
     </>
   );
 }

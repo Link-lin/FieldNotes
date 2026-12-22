@@ -119,7 +119,7 @@ export function PlaceFields({
           id={fieldId("location")}
           value={v.location}
           maxLength={500}
-          placeholder="Fushimi Inari Taisha, Kyoto"
+          placeholder="A place or an address"
           onChange={(e) => {
             request.current++;
             setFinding(false);
