@@ -186,6 +186,9 @@
     --route-arrow-dot: inline;
 
     /* Stacking */
+    /* A card held up to a driver is black on white in every theme. */
+    --showcard-paper: #ffffff;
+    --showcard-ink: #000000;
     --z-header: 5;
     --z-sticky: 6; /* the trip page's tabs and day strip */
     --z-fab: 25;

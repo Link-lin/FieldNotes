@@ -9,7 +9,7 @@ import { computeLodgingByNight } from "@/shared/trip-insights";
 import { cx } from "@/lib/cx";
 import { useMinute } from "../use-live-trip-today";
 import { skyLook, skyState, skyWords } from "./sky";
-import { SkyArc, SkyTop } from "./SkyParts";
+import { SkyArc, SkyFade, SkyTop } from "./SkyParts";
 import styles from "./SkyCard.module.css";
 
 /** DASH-7 / TRIP-16: the trip under way, or the next one, on the dashboard. Replanning is on the trip's own card. */
@@ -36,6 +36,7 @@ export function SmallSkyCard({ status, className }: { status: DashboardStatusDTO
       data-status-card={state.kind}
       aria-label={before ? "Next trip" : "Travelling now"}
     >
+      <SkyFade phase={look.phase} />
       <SkyTop context={context} look={look} />
       <p className={styles.trip}>{title}</p>
       <h2 className={styles.title}>{said.title}</h2>

@@ -4,10 +4,11 @@ import { useRef, useState } from "react";
 import type { PlanItemDTO, TripIdeaDTO } from "@/shared/dto";
 import { stayName } from "@/shared/stay";
 import { cx } from "@/lib/cx";
+import { canShowCard, ShowCard } from "../ShowCard/ShowCard";
 import { directionsTo } from "./directions";
 import { RunningLate } from "./RunningLate";
 import { skyLook, skyState, skyWords } from "./sky";
-import { SkyArc, SkyTop } from "./SkyParts";
+import { SkyArc, SkyFade, SkyTop } from "./SkyParts";
 import { SomethingElse } from "./SomethingElse";
 import type { LiveDayState } from "./use-live-day";
 import type { useEventChanges } from "../event-changes";
@@ -47,6 +48,7 @@ export function SkyCard({
   // Kept from shrinking when what it shows moves on, so the page doesn't jump under a finger.
   const [held, setHeld] = useState<number>();
   const [elseOpen, setElseOpen] = useState(false);
+  const [showing, setShowing] = useState<PlanItemDTO | null>(null);
 
   // Until the browser knows the minute, hold the card's place so the plan doesn't jump under it.
   if (!context)
@@ -81,6 +83,7 @@ export function SkyCard({
       aria-label="Today"
       data-print-hide
     >
+      <SkyFade phase={look.phase} />
       <SkyTop context={context} look={look} />
       <h2 className={styles.title}>
         {heading ? (
@@ -113,6 +116,11 @@ export function SkyCard({
             >
               <span>{heading ? "Directions" : `Directions to ${stayName(going!.title)}`}</span>
             </a>
+          ) : null}
+          {directions && canShowCard(going!) ? (
+            <button type="button" className={styles.button} data-sky-action="show" onClick={() => setShowing(going!)}>
+              Show to a driver
+            </button>
           ) : null}
           {canEdit && slots ? (
             <button
@@ -152,6 +160,9 @@ export function SkyCard({
         </div>
       )}
       <SkyArc look={look} />
+      {showing ? (
+        <ShowCard item={showing} triggerSelector="[data-sky-action='show']" onClose={() => setShowing(null)} />
+      ) : null}
       {elseOpen ? (
         <SomethingElse
           context={context}

@@ -1,3 +1,5 @@
+import { useState } from "react";
+import type { SkyPhase } from "@/shared/sun";
 import { cx } from "@/lib/cx";
 import { timeInZone } from "@/shared/time";
 import type { LiveContext, SkyLook } from "./sky";
@@ -25,6 +27,19 @@ export function SkyArc({ look }: { look: SkyLook }) {
       />
     </div>
   );
+}
+
+/** The sky as it was, fading out over the new one when the phase of the day changes. */
+export function SkyFade({ phase }: { phase: SkyPhase }) {
+  const [shown, setShown] = useState(phase);
+  const [was, setWas] = useState<SkyPhase | null>(null);
+  if (shown !== phase) {
+    setWas(shown);
+    setShown(phase);
+  }
+  return was ? (
+    <span key={was} className={styles.was} data-phase={was} aria-hidden="true" onAnimationEnd={() => setWas(null)} />
+  ) : null;
 }
 
 /** The time at the destination, and the next sunrise or sunset there. */

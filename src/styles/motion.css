@@ -23,6 +23,7 @@
     --kf-settle: settle;
     --kf-settle-out: settle-out;
     --kf-wave-drift: wave-drift;
+    --kf-dissolve: dissolve;
   }
   @keyframes rise {
     from {
@@ -95,6 +96,7 @@
     animation-duration: 280ms;
     animation-timing-function: var(--ease-out);
   }
+  @keyframes dissolve { from { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation: none !important;

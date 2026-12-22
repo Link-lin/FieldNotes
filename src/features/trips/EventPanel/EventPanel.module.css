@@ -94,8 +94,10 @@
 @media (max-width: 600px) {
   .reviewInBar { display: none; }
   .reviewInHead { display: flex; }
-  .step {
-    width: 100%;
-    justify-content: space-between;
+  /* One bar: the arrows alone, named for screen readers. */
+  .step button {
+    min-width: var(--tap);
+    padding: 0;
   }
+  .stepText { display: none; }
 }

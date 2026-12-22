@@ -5,7 +5,16 @@ import type { ApplyProposalOverride } from "@/shared/ai-chat";
 import type { ItemOutcome, PlanItemDTO } from "@/shared/dto";
 import { isAiDraft } from "@/shared/drafts";
 import { shiftLocalTime } from "@/shared/quick-add";
-import { CheckIcon, ClockIcon, CopyIcon, DotsIcon, EditIcon, SparkleIcon, TrashIcon } from "@/components/ui/Icon/icons";
+import {
+  CheckIcon,
+  ClockIcon,
+  CopyIcon,
+  DotsIcon,
+  EditIcon,
+  ShowIcon,
+  SparkleIcon,
+  TrashIcon,
+} from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { useCopyFeedback } from "@/lib/clipboard";
 import { useOnline } from "@/lib/connection";
@@ -13,6 +22,7 @@ import { NeedsConnection } from "@/components/ui/NeedsConnection/NeedsConnection
 import { fmtDay, rowPriceText } from "@/lib/format";
 import { useUnsent, WAITING } from "@/lib/unsent";
 import { DayItems, OutcomeItems } from "@/features/trips/EventMenu/EventMenu";
+import { canShowCard, ShowCard } from "@/features/trips/ShowCard/ShowCard";
 import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
 import { durationText } from "@/shared/trip-insights";
 import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
@@ -97,6 +107,7 @@ export function EventRow({
   onDismissProposalOp?: (proposalId: string, opId: string) => void;
 }) {
   const [pickingDay, setPickingDay] = useState(false);
+  const [showing, setShowing] = useState(false);
   const [prevMenuOpen, setPrevMenuOpen] = useState(menuOpen);
   if (menuOpen !== prevMenuOpen) {
     setPrevMenuOpen(menuOpen);
@@ -219,6 +230,18 @@ export function EventRow({
                       </MenuItem>
                     ))
                   : null}
+                {canShowCard(item) ? (
+                  <MenuItem
+                    icon={<ShowIcon />}
+                    data-show-to-driver
+                    onClick={() => {
+                      onMenu(false);
+                      setShowing(true);
+                    }}
+                  >
+                    Show to a driver
+                  </MenuItem>
+                ) : null}
                 <MenuItem icon={<EditIcon />} disabled={local || !online} onClick={onEdit}>
                   Edit event{online ? null : <NeedsConnection />}
                 </MenuItem>
@@ -243,6 +266,9 @@ export function EventRow({
             )}
           </Menu>
         </div>
+      ) : null}
+      {showing ? (
+        <ShowCard item={item} triggerSelector={`[data-menu="${item.id}"]`} onClose={() => setShowing(false)} />
       ) : null}
       <div className={styles.when}>
         {clock ? <span className={styles.time}>{clock}</span> : null}
