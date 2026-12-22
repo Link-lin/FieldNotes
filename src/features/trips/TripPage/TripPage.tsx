@@ -83,7 +83,11 @@ import { RecentlyDeleted } from "./RecentlyDeleted/RecentlyDeleted";
 import { ShareDialog } from "./ShareDialog/ShareDialog";
 import { daySun } from "./Timeline/day-sun";
 import { Timeline } from "./Timeline/Timeline";
-import { TodayFocusCard } from "./TodayFocusCard/TodayFocusCard";
+import { CommandAnswer } from "../live-day/CommandAnswer";
+import { SkyCard } from "../live-day/SkyCard";
+import { useLiveDay } from "../live-day/use-live-day";
+import { useTripKeys } from "./use-trip-keys";
+import { useRowFlip } from "../live-day/use-row-flip";
 import { TripChatDock } from "./TripChatDock/TripChatDock";
 import { TripHeader } from "./TripHeader/TripHeader";
 import { TripHighlights } from "./TripHighlights/TripHighlights";
@@ -1541,58 +1545,21 @@ export function TripPage({
   const activeEventId = panels.panel?.kind === "event" && panels.panel.open ? panels.panel.id : null;
   const eventModalOpen = eventPanelOpen && !(panels.panel?.kind === "event" && eventDocked);
 
-  const onGlobalKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
-  useEffect(() => {
-    const isEditable = (el: HTMLElement | null) =>
-      Boolean(
-        el &&
-        (el.tagName === "INPUT" ||
-          el.tagName === "TEXTAREA" ||
-          el.tagName === "SELECT" ||
-          el.isContentEditable ||
-          el.closest('[contenteditable="true"]')),
-      );
-    const isMac =
-      typeof navigator !== "undefined" && /Mac|iPod|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
-
-    onGlobalKeyRef.current = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
-        if (!e.metaKey && e.ctrlKey && isMac && isEditable(target)) return;
-        if (
-          !paletteOpen &&
-          document.querySelector('[data-modal]:not([data-command-palette]):not([data-state="closing"])')
-        )
-          return;
-        e.preventDefault();
-        setPaletteQuery("");
-        return setPaletteOpen((open) => !open);
-      }
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "j" && e.key !== "k")) return;
-      if (view !== "itinerary" || paletteOpen || eventModalOpen || shown.length === 0) return;
-      if (isEditable(target) || target?.closest('[role="dialog"], [role="menu"]')) return;
-
-      const currentId = activeEventId ?? kbdEventId;
-      const idx = currentId ? shown.findIndex((item) => item.id === currentId) : -1;
-      const delta = e.key === "j" ? 1 : -1;
-      const targetItem =
-        shown[idx === -1 ? (delta > 0 ? 0 : shown.length - 1) : (idx + delta + shown.length) % shown.length];
-      if (!targetItem) return;
-
-      e.preventDefault();
-      setKbdEventId(targetItem.id);
-      mapFocus.set(targetItem.coordinates ? { kind: "event", id: targetItem.id } : null);
-      const row = root.current?.querySelector<HTMLElement>(`[data-timeline] [data-hl="${CSS.escape(targetItem.id)}"]`);
-      row?.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
-      if (eventDocked && panels.panel?.kind === "event" && panels.panel.open) panels.go(targetItem);
-      else row?.querySelector<HTMLElement>("[data-details]")?.focus({ preventScroll: true });
-    };
+  useTripKeys({
+    view,
+    paletteOpen,
+    setPaletteOpen,
+    setPaletteQuery,
+    eventModalOpen,
+    eventDocked,
+    shown,
+    activeEventId,
+    kbdEventId,
+    setKbdEventId,
+    mapFocus,
+    root,
+    panels,
   });
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => onGlobalKeyRef.current(e);
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   const commitTripChange = (saved?: PlanItemDTO, created = false, refresh = true) => {
     if (saved) {
@@ -1622,6 +1589,23 @@ export function TripPage({
     const found = itemById.get(itemId);
     if (found) panels.openEvent(found, { trigger });
   };
+
+  const liveDay = useLiveDay({
+    trip,
+    items,
+    today: liveToday,
+    nowMs,
+    lodgingByNight,
+    routed: routedDriveMinutes,
+    changes,
+    canEdit,
+    onShowCard: () => {
+      selectView("itinerary");
+      if (day !== "all") selectDay(liveToday, false);
+      waitForEl("[data-sky-card]", (el) => el.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" }));
+    },
+  });
+  useRowFlip(mainRef, items);
 
   const openChat = (opener: string) => {
     setChatOpener(opener);
@@ -1672,6 +1656,7 @@ export function TripPage({
       numbers={numbered ? numbers : null}
       today={liveToday}
       nowMs={nowMs}
+      currentId={liveDay.live?.current?.item.id}
       sun={extra?.sun}
       onOutcome={canEdit ? (i, outcome) => void changes.setOutcome(i, outcome) : undefined}
       canEdit={canEdit}
@@ -1834,6 +1819,7 @@ export function TripPage({
                 days={days}
                 byDate={byDate}
                 nowMs={nowMs}
+                currentId={liveDay.live?.current?.item.id}
                 selected={day}
                 onSelect={selectDay}
                 proposedByDate={canEdit ? proposalView.pendingCountByDate : undefined}
@@ -1923,16 +1909,23 @@ export function TripPage({
                           onSaveIdea={canEdit ? saveFirstIdea : undefined}
                         />
                       ) : null}
-                      {liveTrip.status === "ongoing" && day === liveToday ? (
-                        <TodayFocusCard
-                          trip={trip}
-                          items={items}
-                          lodgingNights={lodgingByNight.get(liveToday) ?? []}
-                          lodgingByNight={lodgingByNight}
-                          onOpenEvent={(i) => panels.openEvent(i, { trigger: "[data-today-focus]" })}
-                          onOpenLodging={openLodging("[data-today-stay]")}
+                      {emptyTrip ? null : (
+                        <SkyCard
+                          expected={
+                            liveTrip.status !== "past" && (all || (day === liveToday && liveTrip.status === "ongoing"))
+                          }
+                          day={day}
+                          live={liveDay}
+                          ideas={ideas}
+                          canEdit={canEdit}
+                          changes={changes}
+                          onOpen={(i, trigger) => panels.openEvent(i, { trigger })}
+                          onPromoteIdea={promoteIdeaAt}
+                          onAskForOptions={
+                            chatConfigured && online ? (question) => launchAi(null, question) : undefined
+                          }
                         />
-                      ) : null}
+                      )}
                       {(emptyTrip ? [] : all ? days : [day]).map((d) => {
                         const list = byDate.get(d) ?? [];
                         const timed = list.filter((i) => i.sortInstant);
@@ -2200,6 +2193,9 @@ export function TripPage({
               launchAi(null, message);
             }}
             onSearch={openPalette}
+            onCommand={liveDay.command}
+            answer={liveDay.answer ? <CommandAnswer live={liveDay} /> : null}
+            onDismissAnswer={() => liveDay.setAnswer(null)}
             onAdd={() => panels.openAdd(all ? "" : day, "[data-ask-add]")}
           />
         ) : null}

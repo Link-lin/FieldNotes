@@ -1,0 +1,27 @@
+import { cx } from "@/lib/cx";
+import type { SkyLook } from "./sky";
+import styles from "./SkyCard.module.css";
+
+/** A point on the arc drawn below, in percent of its box. */
+const onArc = (t: number) => ({ left: `${8 + 84 * t}%`, top: `${84 - 228 * t * (1 - t)}%` });
+
+/** The day's path across the sky: a dot for each timed event, and the sun or moon where the hour is. */
+export function SkyArc({ look }: { look: SkyLook }) {
+  const night = look.now < 0 || look.now > 1;
+  return (
+    <div className={styles.arc} aria-hidden="true">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+        <path className={styles.hillBack} d="M0 100V72C25 56 48 54 100 68V100Z" />
+        <path className={styles.hillFront} d="M0 100V85C30 70 65 74 100 83V100Z" />
+        <path className={styles.path} d="M8 84Q50 -30 92 84" />
+      </svg>
+      {look.dots.map((dot) => (
+        <span key={dot.id} className={cx(styles.dot, dot.at < look.now && styles.gone)} style={onArc(dot.at)} />
+      ))}
+      <span
+        className={night ? styles.moon : styles.sun}
+        style={night ? { left: look.now < 0 ? "5%" : "95%", top: "56%" } : onArc(look.now)}
+      />
+    </div>
+  );
+}

@@ -16,9 +16,20 @@ export function useLiveTripToday(trip: TripDetailDTO["trip"]) {
   const clientNow = useClientValue<number | null>(thisMinute, null);
   const [tickNow, setTickNow] = useState<number | null>(null);
 
+  // On each new minute, and at once on coming back to the tab: timers stall while a phone is locked.
   useEffect(() => {
-    const id = setInterval(() => setTickNow(thisMinute()), 60_000);
-    return () => clearInterval(id);
+    let timer: number;
+    const tick = () => {
+      window.clearTimeout(timer);
+      setTickNow(thisMinute());
+      timer = window.setTimeout(tick, 60_000 - (Date.now() % 60_000));
+    };
+    timer = window.setTimeout(tick, 60_000 - (Date.now() % 60_000));
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, []);
 
   const nowMs = tickNow ?? clientNow;

@@ -225,6 +225,7 @@ export function EventRow({
                 {onAskAi ? (
                   <MenuItem icon={<SparkleIcon />} disabled={local || !online} onClick={onAskAi}>
                     Ask AI
+                    {online ? null : <NeedsConnection />}
                   </MenuItem>
                 ) : null}
                 {draft ? (

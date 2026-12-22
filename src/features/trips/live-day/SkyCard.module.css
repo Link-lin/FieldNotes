@@ -1,0 +1,183 @@
+/* TRIP-16: the sky at the destination. The same in every theme; text sits in the darker upper part. */
+.card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow: hidden;
+  padding: var(--space-6) var(--space-7) 0;
+  border-radius: var(--radius-2xl);
+  color: var(--sky-ink);
+  box-shadow: var(--sky-shadow);
+}
+.waiting { min-height: 340px; }
+.card[data-phase="night"] { background: var(--sky-night); }
+.card[data-phase="dawn"] { background: var(--sky-dawn); }
+.card[data-phase="day"] { background: var(--sky-day); }
+.card[data-phase="golden"] { background: var(--sky-golden); }
+.card[data-phase="dusk"] { background: var(--sky-dusk); }
+.card :focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2px; }
+.top {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  align-self: stretch;
+  color: var(--sky-ink-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  max-width: 16em;
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: 34px;
+  line-height: 1.1;
+}
+.title button, .tonight, .inline {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.when, .then {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.when {
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+.then, .tonight {
+  margin-top: var(--space-1);
+  color: var(--sky-ink-2);
+  font-size: var(--text-sm);
+}
+.tonight {
+  min-height: 28px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--sky-glass);
+  color: var(--sky-ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.button:active { transform: scale(0.97); }
+.solid {
+  background: var(--sky-solid);
+  color: var(--sky-solid-ink);
+}
+.late {
+  align-self: stretch;
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-xl);
+  background: var(--sky-panel);
+}
+.late .actions { margin-top: var(--space-2); }
+.lateAsk {
+  margin: 0;
+  font-weight: 500;
+}
+.result {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.clash {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.inline { text-decoration: underline; }
+.arc {
+  position: relative;
+  align-self: stretch;
+  height: 88px;
+  margin: var(--space-2) calc(-1 * var(--space-7)) 0;
+}
+.arc svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.hillBack { fill: var(--sky-land-1); }
+.hillFront { fill: var(--sky-land-2); }
+.path {
+  fill: none;
+  stroke: var(--sky-line);
+  stroke-width: 1.4;
+  stroke-dasharray: 1 5;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.dot, .sun, .moon {
+  position: absolute;
+  border-radius: 50%;
+  translate: -50% -50%;
+}
+.dot {
+  width: 9px;
+  height: 9px;
+  background: var(--sky-ink);
+}
+.gone { opacity: 0.55; }
+.sun {
+  width: 18px;
+  height: 18px;
+  background: var(--sky-sun);
+  box-shadow: 0 0 0 10px var(--sky-glow);
+}
+.moon {
+  width: 13px;
+  height: 13px;
+  box-shadow: inset -4px -2px 0 0 var(--sky-sun);
+}
+@media (pointer: coarse) {
+  .button, .tonight { min-height: 44px; }
+}
+@media (max-width: 600px) {
+  .card { padding: var(--space-4) var(--space-4) 0; }
+  .title { font-size: 28px; }
+  .arc {
+    height: 72px;
+    margin-inline: calc(-1 * var(--space-4));
+  }
+  .actions { align-self: stretch; }
+  .directions { flex-basis: 100%; }
+  .waiting { min-height: 400px; }
+  .actions > .button:not(.directions) {
+    flex: 1 1 auto;
+    padding-inline: var(--space-2);
+    white-space: nowrap;
+  }
+}

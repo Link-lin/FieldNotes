@@ -16,6 +16,7 @@ export function DayStrip({
   days,
   byDate,
   nowMs,
+  currentId,
   selected,
   onSelect,
   proposedByDate,
@@ -26,6 +27,7 @@ export function DayStrip({
   days: string[];
   byDate: Map<string, PlanItemDTO[]>;
   nowMs: number | null;
+  currentId?: string;
   selected: string;
   onSelect: (day: string, focus: boolean) => void;
   proposedByDate?: ReadonlyMap<string, number>;
@@ -148,7 +150,7 @@ export function DayStrip({
               <span className={styles.number}>{Number(d.slice(8))}</span>
               <svg className={styles.shape} viewBox={`0 0 ${SHAPE_WIDTH} 10`} aria-hidden="true">
                 <path d={`M0 9.5h${SHAPE_WIDTH}`} />
-                {dayShape(byDate.get(d) ?? [], nowMs).map((bar) => (
+                {dayShape(byDate.get(d) ?? [], nowMs, currentId).map((bar) => (
                   <rect key={bar.id} x={bar.x} y="2" width={bar.width} height="6" rx="2" data-state={bar.state} />
                 ))}
               </svg>

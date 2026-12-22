@@ -69,6 +69,7 @@ export function Timeline({
   activeEventId = null,
   today,
   nowMs,
+  currentId,
   sun = [],
   onOutcome,
   proposedAdditions = [],
@@ -106,6 +107,7 @@ export function Timeline({
   activeEventId?: string | null;
   today: string;
   nowMs: number | null;
+  currentId?: string;
   sun?: SunMark[];
   onOutcome?: (item: PlanItemDTO, outcome: ItemOutcome | null) => void;
   proposedAdditions?: ProposedAddition[];
@@ -283,7 +285,7 @@ export function Timeline({
               onMoveToDay={onMoveToDay ? (date) => onMoveToDay(entry.item, date) : undefined}
               onAskAi={onAskAi ? () => onAskAi(entry.item) : undefined}
               selected={activeEventId === entry.item.id}
-              state={rowState(entry.item, today, nowMs)}
+              state={rowState(entry.item, today, nowMs, currentId)}
               onOutcome={onOutcome ? (outcome) => onOutcome(entry.item, outcome) : undefined}
               pendingEdit={editsByItemId?.get(entry.item.id) ?? null}
               pendingDelete={deletesByItemId?.get(entry.item.id) ?? null}

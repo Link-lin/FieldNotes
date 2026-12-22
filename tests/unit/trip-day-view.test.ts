@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlanItemDTO } from "@/shared/dto";
+import { buildLiveDay } from "@/shared/live-day";
 import { dayShape, SHAPE_WIDTH } from "@/features/trips/TripPage/DayStrip/day-shape";
 import { rowState } from "@/features/trips/TripPage/Timeline/EventRow/row-state";
 import { daySun } from "@/features/trips/TripPage/Timeline/day-sun";
@@ -43,12 +44,16 @@ describe("dayShape", () => {
       at("19:00", { outcome: "done" }),
       at("20:00", { outcome: "skipped" }),
     ];
-    expect(dayShape(items, ms("11:30")).map((b) => b.state)).toEqual(["past", "now", "ahead", "past", "skipped"]);
+    const on = buildLiveDay(items, "2026-12-22", ms("11:30")).current?.item.id;
+    expect(dayShape(items, ms("11:30"), on).map((b) => b.state)).toEqual(["past", "now", "ahead", "past", "skipped"]);
   });
 });
 
 describe("rowState", () => {
-  const state = (item: PlanItemDTO, nowMs: number | null, today = "2026-12-22") => rowState(item, today, nowMs);
+  const state = (item: PlanItemDTO, nowMs: number | null, today = "2026-12-22") => {
+    const on = nowMs === null ? undefined : buildLiveDay([item], today, nowMs).current?.item.id;
+    return rowState(item, today, nowMs, on);
+  };
 
   it("says what an event is doing at this minute", () => {
     expect(state(at("11:00"), ms("10:00"))).toBeNull();

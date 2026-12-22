@@ -56,9 +56,9 @@ Each phase is one `linear-gradient(178deg, …)` token, named `--sky-night`, `--
 | Phase | Stops |
 | --- | --- |
 | night | `#0a1220 0%, #14233b 55%, #2a4362 100%` |
-| dawn | `#26385e 0%, #6b5c80 48%, #c58573 80%, #f0bd92 100%` |
-| day | `#16476f 0%, #2d6c9b 46%, #6ba3c4 78%, #cfe0e4 100%` |
-| golden | `#2f4a6b 0%, #8a6070 44%, #d98258 76%, #f6c27f 100%` |
+| dawn | `#26385e 0%, #6b5c80 48%, #a86d66 80%, #f0bd92 100%` |
+| day | `#16476f 0%, #2a648f 46%, #4a7fa3 78%, #cfe0e4 100%` |
+| golden | `#2f4a6b 0%, #7c5465 44%, #a4593f 76%, #f6c27f 100%` |
 | dusk | `#111d38 0%, #3a3a63 50%, #8a5570 82%, #cf8068 100%` |
 
 Also `--sky-ink` (white), `--sky-ink-2` (`rgba(255,255,255,.86)`), `--sky-glass` (`rgba(9,34,56,.34)`), `--sky-land-1`, `--sky-land-2`. Text sits in the darker upper part of the sky. The lowest text or button must still reach 4.5:1 against the gradient behind it, in all five phases, at 390 and 1440px. Measure it; if the lower part is too light, darken that stop rather than moving the text.

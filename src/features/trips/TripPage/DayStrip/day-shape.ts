@@ -1,5 +1,6 @@
 import type { PlanItemDTO } from "@/shared/dto";
 import { resolveItemEndMs } from "@/shared/trip-insights";
+import { liveEndMs } from "@/shared/live-day";
 
 /** The line under a day in the strip runs from 06:00 to 24:00. */
 const FROM_MIN = 6 * 60;
@@ -13,7 +14,12 @@ const startClock = (item: PlanItemDTO) =>
   item.flightDetails ? item.flightDetails.departure.localDateTime?.slice(11, 16) : item.localTime;
 
 /** TRIP-2: one bar for each timed event of a day, where it is on the clock and as wide as it is long. */
-export function dayShape(items: readonly PlanItemDTO[], nowMs: number | null): ShapeBar[] {
+export function dayShape(
+  items: readonly PlanItemDTO[],
+  nowMs: number | null,
+  /** What `buildLiveDay` says is on now. */
+  currentId?: string,
+): ShapeBar[] {
   const perMinute = SHAPE_WIDTH / (TO_MIN - FROM_MIN);
   return items.flatMap((item) => {
     const clock = startClock(item);
@@ -26,10 +32,10 @@ export function dayShape(items: readonly PlanItemDTO[], nowMs: number | null): S
     const state: ShapeBar["state"] =
       item.outcome === "skipped"
         ? "skipped"
-        : item.outcome === "done" || (nowMs !== null && endMs <= nowMs)
-          ? "past"
-          : nowMs !== null && startMs <= nowMs
-            ? "now"
+        : item.id === currentId
+          ? "now"
+          : item.outcome === "done" || (nowMs !== null && liveEndMs(item, startMs) <= nowMs)
+            ? "past"
             : "ahead";
     return [{ id: item.id, x, width, state }];
   });

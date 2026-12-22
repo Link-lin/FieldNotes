@@ -348,19 +348,118 @@ export async function startE2eStack(
   }
 }
 
+const setOffline = (cdp: CdpClient, offline: boolean, latency = 0) =>
+  cdp.send("Network.emulateNetworkConditions", {
+    offline,
+    latency,
+    downloadThroughput: -1,
+    uploadThroughput: -1,
+  });
+
+/**
+ * PLAN-11: 40 minutes behind with no signal. Running late, a skip and an idea placed from the sky card survive a
+ * reload and are saved when the server is back. The page believes it is half past twelve at the destination.
+ */
+async function runLiveDay({ cdp, origin, dbUrl, startServer, stopServer }: E2eStack): Promise<void> {
+  const db = createDb(dbUrl);
+  let clock: string | null = null;
+  try {
+    const trip = await db
+      .selectFrom("plan_items")
+      .innerJoin("trips", "trips.id", "plan_items.trip_id")
+      .select(["trips.id", "plan_items.local_date as today"])
+      .where("trips.title", "like", "Kaua%")
+      .where("plan_items.title", "like", "Dinner%")
+      .executeTakeFirstOrThrow();
+    const shift = Date.parse(`${trip.today}T12:30:00-10:00`) - Date.now();
+    ({ identifier: clock } = (await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(()=>{const R=Date,s=${shift};window.Date=class extends R{constructor(...a){a.length?super(...a):super(R.now()+s)}static now(){return R.now()+s}}})()`,
+    })) as { identifier: string });
+
+    const planned = async () =>
+      (
+        await db
+          .selectFrom("plan_items")
+          .select(["title", "local_time", "outcome"])
+          .where("trip_id", "=", trip.id)
+          .where("local_date", "=", trip.today)
+          .where("deleted_at", "is", null)
+          .execute()
+      ).map((r) => `${r.title} ${r.local_time?.slice(0, 5)} ${r.outcome ?? "open"}`);
+    const tap = async (selector: string) => {
+      await cdp.waitFor(`document.querySelector('${selector}:not(:disabled)')`);
+      await cdp.eval(`document.querySelector('${selector}').click()`);
+    };
+    const card = (text: string) =>
+      cdp.waitFor(`document.querySelector("[data-sky-card]")?.textContent.includes("${text}")`);
+
+    await cdp.setViewport(390, 844, true);
+    await cdp.goto(`${origin}/trips/${trip.id}`);
+    for (const line of ["13:00 Smoke beach", "14:00 Smoke garden"]) {
+      await cdp.waitFor(`document.querySelector('[data-quick-add-input="${trip.today}"]')`);
+      await cdp.eval(`document.querySelector('[data-quick-add-input="${trip.today}"]').focus()`);
+      await cdp.send("Input.insertText", { text: line });
+      await tap(`[data-quick-add-submit="${trip.today}"]`);
+      await cdp.waitFor(
+        `document.querySelector("[data-timeline]").textContent.includes("${line.slice(6)}") && !document.querySelector("[data-timeline]").textContent.includes("Waiting to send")`,
+      );
+    }
+    await cdp.goto(`${origin}/`);
+    await cdp.waitFor(
+      `navigator.serviceWorker.controller && (await (await (await caches.open("${CACHE.private}")).match("/trips/${trip.id}", { ignoreVary: true }))?.text())?.includes("Smoke garden")`,
+      60_000,
+    );
+
+    await stopServer();
+    await setOffline(cdp, true);
+    await cdp.eval(`document.querySelector('a[href="/trips/${trip.id}"]').click()`);
+    await card("Smoke beach");
+    await tap('[data-sky-action="late"]');
+    await tap('[data-late="30"]');
+    await tap("[data-late-apply]");
+    await cdp.waitFor(`!document.querySelector("[data-running-late]")`);
+    await tap('[data-sky-action="skip"]');
+    await card("Smoke garden");
+    await tap('[data-sky-action="else"]');
+    await tap("[data-something-else] [data-do-now]");
+    // Asked only when the idea would run into what is next.
+    await sleep(300);
+    await cdp.eval(`document.querySelector("[data-clash-keep]")?.click()`);
+    await cdp.waitFor(`!document.querySelector("[data-something-else]")`);
+    const shown = `[...document.querySelectorAll("[data-timeline] li[data-hl]")].map((li) => li.textContent).join("|")`;
+    const before = await cdp.eval<string>(`return ${shown}`);
+    await cdp.send("Page.reload");
+    await sleep(500);
+    await cdp.waitFor(`${shown} === ${JSON.stringify(before)}`);
+    if (!before.includes("Waiting to send")) throw new Error(`Live day: nothing shows as waiting (${before}).`);
+    if ((await planned()).includes("Smoke beach 13:30 skipped")) {
+      throw new Error("Live day: a change reached a stopped server.");
+    }
+
+    await startServer();
+    await setOffline(cdp, false);
+    await cdp.waitFor(`!${shown}.includes("Waiting to send")`, 45_000);
+    const rows = await planned();
+    for (const row of ["Smoke beach 13:30 skipped", "Smoke garden 14:30 open", " 12:45 open"]) {
+      if (!rows.some((r) => r.endsWith(row))) throw new Error(`Live day: no "${row.trim()}" in ${rows.join(", ")}.`);
+    }
+
+    const errors = [...cdp.pageErrors, ...cdp.serverErrors];
+    if (errors.length) throw new Error(`Live day: ${errors.join(" | ")}`);
+    console.log("PASS live day offline (running late, skip, idea placed, reloaded, saved)");
+  } finally {
+    if (clock) await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: clock });
+    await db.destroy();
+  }
+}
+
 /**
  * TRIP-13: a trip saved from the dashboard opens with no server, keeps a change across a reload, and the change is
  * saved exactly once when the server is back.
  */
 async function runOffline({ cdp, origin, dbUrl, startServer, stopServer }: E2eStack): Promise<void> {
   const db = createDb(dbUrl);
-  const offline = (on: boolean) =>
-    cdp.send("Network.emulateNetworkConditions", {
-      offline: on,
-      latency: 0,
-      downloadThroughput: -1,
-      uploadThroughput: -1,
-    });
+  const offline = (on: boolean) => setOffline(cdp, on);
   try {
     const event = await db
       .selectFrom("plan_items")
@@ -439,12 +538,7 @@ async function runOffline({ cdp, origin, dbUrl, startServer, stopServer }: E2eSt
     await cdp.waitFor(`document.querySelector("#ev-title")`);
     await cdp.eval(`window.__samePage = true; document.querySelector("#ev-title").focus()`);
     await cdp.send("Input.insertText", { text: "Typed on a slow line" });
-    await cdp.send("Network.emulateNetworkConditions", {
-      offline: false,
-      latency: 4500,
-      downloadThroughput: -1,
-      uploadThroughput: -1,
-    });
+    await setOffline(cdp, false, 4500);
     await db.updateTable("plan_items").set({ title: "Dinner moved by Mei" }).where("id", "=", event.id).execute();
     await db
       .updateTable("trips")
@@ -514,6 +608,7 @@ async function runSmoke(): Promise<void> {
     if (stack.cdp.serverErrors.length) throw new Error(`5xx responses: ${stack.cdp.serverErrors.join(" | ")}`);
     console.log("E2E smoke passed: 0 console/page/5xx errors, 0px mobile overflow across all 3 themes.");
     // Last, because a browser with no server logs the requests that fail.
+    await runLiveDay(stack);
     await runOffline(stack);
   } finally {
     await stack.stop();

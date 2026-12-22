@@ -1,0 +1,221 @@
+"use client";
+
+import { useRef, useState } from "react";
+import type { PlanItemDTO, TripIdeaDTO } from "@/shared/dto";
+import { freeMinutes, ideasThatFit } from "@/shared/live-day";
+import { stayName } from "@/shared/stay";
+import { timeInZone } from "@/shared/time";
+import { cx } from "@/lib/cx";
+import { fmtShort } from "@/lib/format";
+import { directionsTo } from "./directions";
+import { RunningLate } from "./RunningLate";
+import { lasting, leaveText, skyLook, skyState, type LiveContext, type SkyState } from "./sky";
+import { SkyArc } from "./SkyArc";
+import { SomethingElse } from "./SomethingElse";
+import type { LiveDayState } from "./use-live-day";
+import type { useEventChanges } from "../event-changes";
+import styles from "./SkyCard.module.css";
+
+/** A second tap arrives after the card has moved on, and would act on the next event. */
+const AGAIN_MS = 700;
+
+function words(state: SkyState, context: LiveContext, ideas: readonly TripIdeaDTO[]) {
+  const zone = context.trip.timeZone;
+  const at = (ms: number) => timeInZone(zone, ms);
+  if (state.kind === "before") {
+    const { first, daysToStart } = state;
+    const time = first?.sortInstant ? ` at ${at(Date.parse(first.sortInstant))}` : "";
+    return {
+      item: first,
+      title: daysToStart === 1 ? "Tomorrow" : `In ${daysToStart} days`,
+      when: first ? `First: ${first.title}, ${fmtShort(first.timelineDate!)}${time}` : "Nothing is timed yet.",
+      then: null,
+    };
+  }
+  if (state.kind === "on") {
+    const { slot, next } = state;
+    return {
+      item: slot.item,
+      title: slot.item.title,
+      when: `Until ${at(slot.endMs)}, ${lasting(state.minutesLeft)} left`,
+      then: next
+        ? `Next: ${next.slot.item.title} at ${at(next.slot.startMs)}.${next.leave ? ` ${leaveText(next.leave, zone)}` : ""}`
+        : null,
+    };
+  }
+  if (state.kind === "next")
+    return {
+      item: state.slot.item,
+      title: state.slot.item.title,
+      when: `In ${lasting(state.minutesUntil)}.${state.leave ? ` ${leaveText(state.leave, zone)}` : ""}`,
+      then: null,
+    };
+  const fitting = ideasThatFit(ideas, freeMinutes(context.live, at(context.nowMs))).map((f) => f.idea.title);
+  return {
+    item: null,
+    title: "The rest of today is open",
+    when: state.untimed.length
+      ? `Any time today: ${state.untimed.map((i) => i.title).join(", ")}`
+      : "Nothing else is timed today.",
+    then: fitting.length ? `From your ideas: ${fitting.join(", ")}` : null,
+  };
+}
+
+/** TRIP-16: the sky at the destination right now, what is on or next, and what to do when the day changes. */
+export function SkyCard({
+  expected,
+  day,
+  live,
+  ideas,
+  canEdit,
+  changes,
+  onOpen,
+  onPromoteIdea,
+  onAskForOptions,
+}: {
+  /** Whether the card will show, as far as the server knew. */
+  expected: boolean;
+  /** The day shown, or "all". */
+  day: string;
+  live: LiveDayState;
+  ideas: readonly TripIdeaDTO[];
+  canEdit: boolean;
+  changes: ReturnType<typeof useEventChanges>;
+  onOpen: (item: PlanItemDTO, trigger: string) => void;
+  onPromoteIdea: (idea: TripIdeaDTO, date: string, time: string) => Promise<string | null>;
+  /** Absent without the AI or a connection. */
+  onAskForOptions?: (question: string) => void;
+}) {
+  const { context, late, setLate } = live;
+  const card = useRef<HTMLElement>(null);
+  const acted = useRef(Number.NEGATIVE_INFINITY);
+  // Kept from shrinking when what it shows moves on, so the page doesn't jump under a finger.
+  const [held, setHeld] = useState<number>();
+  const [elseOpen, setElseOpen] = useState(false);
+
+  // Until the browser knows the minute, hold the card's place so the plan doesn't jump under it.
+  if (!context)
+    return expected ? <div className={cx(styles.card, styles.waiting)} data-phase="dusk" data-print-hide /> : null;
+  const { trip, today, nowMs, items, lodgingByNight } = context;
+  const state = skyState(context);
+  if (!state || (day !== "all" && !(state.kind !== "before" && day === today))) return null;
+
+  const look = skyLook(context);
+  const said = words(state, context, ideas);
+  const tonight = state.kind === "before" ? undefined : lodgingByNight.get(today)?.[0];
+  const stay = tonight ? items.find((i) => i.id === tonight.itemId) : undefined;
+  const heading = state.kind === "before" ? null : said.item;
+  const going = heading ?? stay;
+  const directions = state.kind === "before" || !going ? null : directionsTo(going);
+  const slots = state.kind === "on" || state.kind === "next";
+
+  function finish(item: PlanItemDTO, outcome: "skipped" | "done", tappedAt: number) {
+    if (tappedAt - acted.current < AGAIN_MS) return;
+    acted.current = tappedAt;
+    setHeld(card.current?.offsetHeight);
+    void changes.setOutcome(item, outcome);
+  }
+
+  return (
+    <section
+      ref={card}
+      className={styles.card}
+      style={{ minHeight: held }}
+      data-phase={look.phase}
+      data-sky-card={state.kind}
+      aria-label="Today"
+      data-print-hide
+    >
+      <div className={styles.top}>
+        <span>
+          {timeInZone(trip.timeZone, nowMs)} in {trip.destination.split(",")[0]}
+        </span>
+        {look.sun ? (
+          <span>
+            {look.sun.label} {look.sun.time}
+          </span>
+        ) : null}
+      </div>
+      <h2 className={styles.title}>
+        {heading ? (
+          <button type="button" data-sky-event={heading.id} onClick={() => onOpen(heading, "[data-sky-event]")}>
+            {said.title}
+          </button>
+        ) : (
+          said.title
+        )}
+      </h2>
+      <p className={styles.when}>{said.when}</p>
+      {said.then ? <p className={styles.then}>{said.then}</p> : null}
+      {stay ? (
+        <button type="button" className={styles.tonight} data-sky-stay onClick={() => onOpen(stay, "[data-sky-stay]")}>
+          Tonight: {stayName(stay.title)}
+        </button>
+      ) : null}
+
+      {late && slots && canEdit ? (
+        <RunningLate context={context} start={late.minutes} changes={changes} onClose={() => setLate(null)} />
+      ) : state.kind === "before" || (!directions && !canEdit) ? null : (
+        <div className={styles.actions}>
+          {directions ? (
+            <a
+              className={cx(styles.button, styles.solid, styles.directions)}
+              href={directions}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-sky-action="directions"
+            >
+              Directions
+            </a>
+          ) : null}
+          {canEdit && slots ? (
+            <button
+              type="button"
+              className={styles.button}
+              data-sky-action="late"
+              onClick={() => setLate({ minutes: null })}
+            >
+              Running late
+            </button>
+          ) : null}
+          {canEdit && state.kind === "on" ? (
+            <button
+              type="button"
+              className={styles.button}
+              data-sky-action="done"
+              onClick={(e) => finish(state.slot.item, "done", e.timeStamp)}
+            >
+              Done
+            </button>
+          ) : null}
+          {canEdit && state.kind === "next" ? (
+            <button
+              type="button"
+              className={styles.button}
+              data-sky-action="skip"
+              onClick={(e) => finish(state.slot.item, "skipped", e.timeStamp)}
+            >
+              Skip
+            </button>
+          ) : null}
+          {canEdit ? (
+            <button type="button" className={styles.button} data-sky-action="else" onClick={() => setElseOpen(true)}>
+              Something else
+            </button>
+          ) : null}
+        </div>
+      )}
+      <SkyArc look={look} />
+      {elseOpen ? (
+        <SomethingElse
+          context={context}
+          ideas={ideas}
+          changes={changes}
+          onPromoteIdea={onPromoteIdea}
+          onAskForOptions={onAskForOptions}
+          onClose={() => setElseOpen(false)}
+        />
+      ) : null}
+    </section>
+  );
+}

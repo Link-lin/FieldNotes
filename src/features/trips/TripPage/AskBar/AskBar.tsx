@@ -22,6 +22,9 @@ export function AskBar({
   onSend,
   onSearch,
   onAdd,
+  onCommand,
+  answer,
+  onDismissAnswer,
 }: {
   status: TripStatus;
   aiConfigured: boolean;
@@ -29,6 +32,10 @@ export function AskBar({
   onSend: (message: string) => void;
   onSearch: (query: string) => void;
   onAdd: () => void;
+  /** Answers a sentence the app understands by itself; false sends it on. */
+  onCommand: (text: string) => boolean;
+  answer: React.ReactNode;
+  onDismissAnswer: () => void;
 }) {
   const [text, setText] = useState("");
   const [focused, setFocused] = useState(false);
@@ -40,6 +47,7 @@ export function AskBar({
   function send(message: string) {
     setText("");
     setFocused(false);
+    if (message && onCommand(message)) return;
     if (ai) onSend(message);
     else onSearch(message);
   }
@@ -57,10 +65,12 @@ export function AskBar({
         if (e.key === "Escape") {
           e.stopPropagation();
           setFocused(false);
+          onDismissAnswer();
         }
       }}
     >
-      {ai && focused && !text ? (
+      {answer}
+      {ai && focused && !text && !answer ? (
         <ul className={styles.suggestions} aria-label="Suggestions">
           {SUGGESTIONS[status].map((suggestion) => (
             <li key={suggestion}>
@@ -92,6 +102,7 @@ export function AskBar({
           placeholder={label}
           data-ask-input
           onChange={(e) => {
+            onDismissAnswer();
             setText(e.target.value);
             setFocused(true);
           }}
