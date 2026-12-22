@@ -28,7 +28,7 @@ export function RemindersSection({ initialPreferences }: Props) {
     reminderLeadDays: ReminderLeadDays;
   } | null>(null);
 
-  const canEnable = prefs.mailConfigured && prefs.emailAvailable;
+  const canEnable = prefs.emailAvailable;
   const toggleId = `${idPrefix}-enabled`;
   const leadId = `${idPrefix}-lead`;
 
@@ -48,6 +48,16 @@ export function RemindersSection({ initialPreferences }: Props) {
     setPrefs(res.data);
     setLastAttempt(null);
     setStatusMsg("Saved");
+  }
+
+  if (!prefs.mailConfigured) {
+    return (
+      <Section as="h2" title="Booking reminders" titleId="settings-reminders">
+        <p className="note" data-reminders-unavailable>
+          Reminder emails aren&apos;t available on this server.
+        </p>
+      </Section>
+    );
   }
 
   return (
@@ -84,14 +94,10 @@ export function RemindersSection({ initialPreferences }: Props) {
           overdue.
         </p>
 
-        {!prefs.mailConfigured ? (
-          <Banner tone="info" role="note" data-reminders-unavailable>
-            Outgoing email isn&apos;t configured on this server, so booking-due email reminders are unavailable.
-          </Banner>
-        ) : !prefs.emailAvailable ? (
-          <Banner tone="info" role="note" data-reminders-unavailable>
+        {!prefs.emailAvailable ? (
+          <p className="note" data-reminders-unavailable>
             Connect a sign-in method with an email address (such as Google) before turning on booking reminders.
-          </Banner>
+          </p>
         ) : null}
 
         <div className={styles.controls} data-disabled={!canEnable ? "true" : undefined}>

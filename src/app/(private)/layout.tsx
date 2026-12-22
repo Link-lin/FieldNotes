@@ -3,7 +3,7 @@ import { currentSession, currentTheme, pageActor } from "@/server/auth/session";
 import { tripRoleCountsForPage } from "@/server/modules/dashboard/dashboard.service";
 import { AppHeader } from "@/components/layout/AppHeader/AppHeader";
 import { AppShell } from "@/components/layout/AppShell/AppShell";
-import { OfflineBanner } from "@/components/layout/OfflineBanner/OfflineBanner";
+import { DeviceSync } from "@/components/layout/DeviceSync/DeviceSync";
 import { ThemeProvider } from "@/components/layout/ThemeProvider/ThemeProvider";
 import { ToastProvider } from "@/components/ui/Toast/Toast";
 
@@ -26,7 +26,7 @@ export default async function PrivateLayout({ children }: { children: React.Reac
         <AppShell
           header={
             <>
-              <OfflineBanner />
+              <DeviceSync userId={actor.userId} />
               <AppHeader
                 name={user?.name ?? actor.email ?? "You"}
                 email={user?.email ?? actor.email ?? ""}

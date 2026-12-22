@@ -10,7 +10,6 @@
   text-overflow: ellipsis;
   border-radius: 0 var(--radius-md) var(--radius-md) 0;
   border-left: 0;
-  background-color: var(--surface-inset);
 }
 .money input:focus-visible, .money select:focus-visible {
   position: relative;

@@ -5,7 +5,7 @@ import type { PlaceDTO } from "@/shared/dto";
 import { Button } from "@/components/ui/Button/Button";
 import { Field } from "@/components/ui/Field/Field";
 import { browserZone, useClientValue } from "@/lib/client-value";
-import { COMMON_ZONES, commonZones, offsetMinutes, zoneLabel, zonePlaces } from "./zones";
+import { COMMON_ZONES, commonZones, offsetLabel, offsetMinutes, zoneLabel, zonePlaces } from "./zones";
 import styles from "./TimeZoneSelect.module.css";
 
 // Every IANA zone the browser knows. Node and browsers ship different lists, so this is read only
@@ -54,7 +54,8 @@ function groupedZones(all: string[]): Array<{ label: string; zones: Array<{ id: 
   const groups = new Map<string, Array<{ id: string; label: string; off: number }>>();
   for (const z of all) {
     const region = REGIONS.find(([k]) => z.startsWith(`${k}/`))?.[1] ?? "Other";
-    groups.set(region, [...(groups.get(region) ?? []), { id: z, label: zoneLabel(z), off: offsetMinutes(z) ?? 0 }]);
+    const off = offsetMinutes(z);
+    groups.set(region, [...(groups.get(region) ?? []), { id: z, label: offsetLabel(z, off), off: off ?? 0 }]);
   }
   return [...REGIONS.map(([, l]) => l), "Other"]
     .filter((l) => groups.has(l))
@@ -104,9 +105,10 @@ export function TimeZoneSelect({
   const hydrated = useClientValue(isClient, false);
   const deviceZone = useClientValue<string | null>(browserZone, null);
   const allIds = useClientValue(allZoneIds, NO_ZONES);
-  const regions = useMemo(() => groupedZones(allIds), [allIds]);
   const shortList = useClientValue(clientShortList, STATIC_SHORT_LIST);
   const [showAll, setShowAll] = useState(false);
+  // Some 400 offsets to work out: only when the whole list is asked for.
+  const regions = useMemo(() => (showAll ? groupedZones(allIds) : []), [showAll, allIds]);
   const labelFor = (z: string) => (hydrated ? zoneLabel(z) : zonePlaces(z));
 
   const suggested = place?.timeZones ?? [];

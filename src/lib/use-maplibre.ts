@@ -9,6 +9,7 @@ import {
   type MapSourceDataEvent,
 } from "maplibre-gl";
 import { readActiveTheme } from "@/lib/map-support";
+import { throughSavedTiles } from "@/lib/offline/map-protocol";
 import {
   buildThemeMapStyle,
   vectorMapTransformRequest,
@@ -81,7 +82,7 @@ export function mountMapLibreMap(opts: MountMapOpts): { map: MapLibreMap; cleanu
   const map = new MapLibreMap({
     container: opts.container,
     style: buildThemeMapStyle(readActiveTheme(), styleOpts),
-    transformRequest: vectorMapTransformRequest,
+    transformRequest: throughSavedTiles(vectorMapTransformRequest),
     attributionControl: false,
     dragRotate: false,
     pitchWithRotate: false,

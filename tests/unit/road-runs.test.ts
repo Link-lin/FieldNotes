@@ -10,7 +10,6 @@ const stop = (n: number, day = "2026-10-18", flight = false): Stop => ({
   lon: -157 + n / 100,
   flight,
   airport: flight ? "HNL" : null,
-  need: false,
   day,
   dayLabel: day,
 });

@@ -14,20 +14,26 @@ import { formatMoney, PAID_AMOUNT_PATTERN, trimAmount } from "@/shared/money";
 import { parsePastedIdeaLink } from "@/shared/quick-add";
 import { dateRange } from "@/shared/time";
 import { Banner } from "@/components/ui/Banner/Banner";
-import { Button, ButtonLink } from "@/components/ui/Button/Button";
-import { Card } from "@/components/ui/Card/Card";
+import { Button } from "@/components/ui/Button/Button";
 import { Field } from "@/components/ui/Field/Field";
-import { CheckIcon, EditIcon, PinIcon, PlusIcon, SparkleIcon, StarIcon, TrashIcon } from "@/components/ui/Icon/icons";
+import { CheckIcon, EditIcon, SparkleIcon, StarIcon, TrashIcon } from "@/components/ui/Icon/icons";
+import { KebabMenu } from "@/components/ui/Menu/Menu";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
-import { Tag } from "@/components/ui/Tag/Tag";
 import { useToast } from "@/components/ui/Toast/Toast";
+import { newDeviceId } from "@/lib/device-id";
+import { outbox } from "@/lib/outbox-client";
+import { promotedItem } from "@/lib/outbox-view";
 import { api, markOwnWrite } from "@/lib/api";
+import { cx } from "@/lib/cx";
 import { focusById } from "@/lib/dom";
 import { fmtDay, plural, TYPE_LABEL } from "@/lib/format";
-import { useOnline } from "@/lib/map-support";
+import { useOnline } from "@/lib/connection";
 import { useBusyAction } from "@/lib/use-action";
-import { reconcileAddedItem } from "../trip-page-state";
+import { NeedsConnection } from "@/components/ui/NeedsConnection/NeedsConnection";
+import { NEEDS_CONNECTION } from "@/lib/api";
+import { useUnsent, WAITING } from "@/lib/unsent";
+import { EmptyView, RowList, ViewHead, viewStyles } from "../ViewParts/ViewParts";
 import styles from "./IdeasView.module.css";
 
 type Props = {
@@ -63,7 +69,7 @@ const emptyDraft = (currency: string): IdeaDraft => ({
 const mergeIdeaLink = (links: Array<{ label: string; url: string }>, parsed: { label: string; url: string }) =>
   links.some((l) => l.url === parsed.url) ? links : [...links, { label: parsed.label, url: parsed.url }].slice(0, 20);
 
-function IdeaCoreFields({
+function IdeaDetailFields({
   draft,
   setDraft,
   fid,
@@ -71,11 +77,6 @@ function IdeaCoreFields({
   recentCurrencies,
   currencyLabel,
   writeAttr,
-  autoFocusTitle,
-  titlePlaceholder,
-  notesPlaceholder,
-  onTitlePaste,
-  onTitleChange,
   middleSlot,
 }: {
   draft: IdeaDraft;
@@ -85,31 +86,12 @@ function IdeaCoreFields({
   recentCurrencies: string[];
   currencyLabel: string;
   writeAttr?: boolean;
-  autoFocusTitle?: boolean;
-  titlePlaceholder?: string;
-  notesPlaceholder?: string;
-  onTitlePaste?: (e: React.ClipboardEvent<HTMLInputElement>) => void;
-  onTitleChange?: (val: string) => void;
   middleSlot?: React.ReactNode;
 }) {
   const dw = writeAttr ? { "data-idea-write": true } : {};
   return (
     <>
       <div className={styles.rowTwo}>
-        <Field label="Title" htmlFor={fid(`${prefix}title`)}>
-          <input
-            id={fid(`${prefix}title`)}
-            value={draft.title}
-            onPaste={onTitlePaste}
-            onChange={(e) =>
-              onTitleChange ? onTitleChange(e.target.value) : setDraft((d) => ({ ...d, title: e.target.value }))
-            }
-            placeholder={titlePlaceholder}
-            maxLength={200}
-            autoFocus={autoFocusTitle}
-            {...dw}
-          />
-        </Field>
         <Field label="Type" htmlFor={fid(`${prefix}type`)}>
           <select
             id={fid(`${prefix}type`)}
@@ -124,41 +106,38 @@ function IdeaCoreFields({
             ))}
           </select>
         </Field>
-      </div>
-      <div className={styles.rowTwo}>
         <Field label="Place" htmlFor={fid(`${prefix}location`)}>
           <input
             id={fid(`${prefix}location`)}
             value={draft.location}
             onChange={(e) => setDraft((d) => ({ ...d, location: e.target.value }))}
-            placeholder={prefix ? undefined : "Neighborhood or address (optional)"}
+            placeholder={prefix ? undefined : "Neighborhood or address"}
             maxLength={500}
             {...dw}
           />
         </Field>
-        <Field label="Estimated price" htmlFor={fid(`${prefix}amount`)}>
-          <MoneyInput
-            amountId={fid(`${prefix}amount`)}
-            currencyId={fid(`${prefix}currency`)}
-            amount={draft.amount}
-            currency={draft.currency}
-            onAmount={(val) => setDraft((d) => ({ ...d, amount: val }))}
-            onCurrency={(val) => setDraft((d) => ({ ...d, currency: val }))}
-            recent={recentCurrencies}
-            currencyLabel={currencyLabel}
-            placeholder="Optional"
-          />
-        </Field>
       </div>
+      <Field label="Estimated price" htmlFor={fid(`${prefix}amount`)}>
+        <MoneyInput
+          amountId={fid(`${prefix}amount`)}
+          currencyId={fid(`${prefix}currency`)}
+          amount={draft.amount}
+          currency={draft.currency}
+          onAmount={(val) => setDraft((d) => ({ ...d, amount: val }))}
+          onCurrency={(val) => setDraft((d) => ({ ...d, currency: val }))}
+          recent={recentCurrencies}
+          currencyLabel={currencyLabel}
+          placeholder="Optional"
+        />
+      </Field>
       {middleSlot}
       <Field label="Notes" htmlFor={fid(`${prefix}notes`)}>
         <textarea
           id={fid(`${prefix}notes`)}
-          className={styles.notesInput}
           rows={2}
           value={draft.notes}
           onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))}
-          placeholder={notesPlaceholder}
+          placeholder={prefix ? undefined : "Why it's worth considering, opening hours, tips…"}
           maxLength={5000}
           {...dw}
         />
@@ -184,7 +163,11 @@ export function IdeasView({
   const idPrefix = useId();
   const fid = (name: string) => `${idPrefix}-${name}`;
   const offline = !useOnline();
+  const unsent = useUnsent();
   const tripDates = useMemo(() => dateRange(trip.startDate, trip.endDate), [trip.startDate, trip.endDate]);
+
+  // A day added while the trip is under way is most likely meant for today.
+  const firstDay = (tripDates.includes(trip.today) ? trip.today : tripDates[0]) ?? "";
 
   const [sortMode, setSortMode] = useState<"starred" | "added">("starred");
   const [starringIds, setStarringIds] = useState<Record<string, boolean>>({});
@@ -200,13 +183,14 @@ export function IdeasView({
   const [addDraft, setAddDraft] = useState<IdeaDraft>(() => emptyDraft(defaultCurrency));
   const [links, setLinks] = useState<Array<{ label: string; url: string }>>([]);
   const [linkDraft, setLinkDraft] = useState("");
+  const [more, setMore] = useState(false);
   const addAct = useBusyAction();
   const promoteAct = useBusyAction();
   const editAct = useBusyAction();
 
   const [promotingId, setPromotingId] = useState<string | null>(null);
   const [promoteDraft, setPromoteDraft] = useState<PromoteDraft>({
-    localDate: tripDates[0] ?? "",
+    localDate: firstDay,
     localTime: "",
     durationMinutes: "",
     bookingStatus: "not_required",
@@ -233,6 +217,12 @@ export function IdeasView({
     setLinkDraft("");
   }
 
+  /** Puts focus on a field that may be folded away under "More fields". */
+  function showField(name: string) {
+    setMore(true);
+    focusById(fid(name));
+  }
+
   function validateAmount(
     raw: string,
     act: ReturnType<typeof useBusyAction>,
@@ -242,7 +232,7 @@ export function IdeasView({
     if (!trimmed) return null;
     if (!PAID_AMOUNT_PATTERN.test(trimmed)) {
       act.setError("Use zero or more, with up to 2 decimals.");
-      if (focusTarget) focusById(fid(focusTarget));
+      if (focusTarget) showField(focusTarget);
       return false;
     }
     return trimmed;
@@ -266,7 +256,7 @@ export function IdeasView({
     absorb(effectiveTitle, false);
     if (linkDraft.trim() && !absorb(linkDraft.trim(), true)) {
       addAct.setError("Use a valid http:// or https:// link.");
-      return focusById(fid("link"));
+      return showField("link");
     }
     if (!effectiveTitle) {
       addAct.setError("Give the idea a title.");
@@ -278,58 +268,40 @@ export function IdeasView({
     const prevDraft = addDraft;
     const prevLinks = links;
     const prevLinkDraft = linkDraft;
-    const tempId = `opt-idea-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const nowIso = new Date().toISOString();
-    const estimatedPrice = trimmedAmount ? { amount: trimmedAmount, currency: addDraft.currency } : null;
-    const notes = addDraft.notes.trim() || null;
-    const optimisticIdea: TripIdeaDTO = {
-      id: tempId,
+    const idea = {
+      id: newDeviceId(),
       type: addDraft.type,
       title: effectiveTitle,
       location: effectiveLocation || null,
-      notes,
+      notes: addDraft.notes.trim() || null,
       links: effectiveLinks,
-      estimatedPrice,
-      source: "manual",
-      starCount: 0,
-      starredByMe: false,
-      createdAt: nowIso,
-      updatedAt: nowIso,
+      estimatedPrice: trimmedAmount ? { amount: trimmedAmount, currency: addDraft.currency } : null,
     };
 
-    onIdeasChange((prev) => [...prev, optimisticIdea]);
     setAddDraft((d) => ({ ...emptyDraft(d.currency), type: d.type }));
     setLinks([]);
     setLinkDraft("");
     focusById(fid("title"));
-    markOwnWrite();
 
-    const res = await api<TripIdeaDTO>("POST", `/api/trips/${trip.id}/ideas`, {
-      type: prevDraft.type,
-      title: effectiveTitle,
-      location: effectiveLocation || null,
-      notes,
-      links: effectiveLinks,
-      estimatedPrice,
-    });
-    if (!res.ok) {
-      onIdeasChange((prev) => prev.filter((i) => i.id !== tempId));
+    const r = await outbox.add(
+      { tripId: trip.id, tripTitle: trip.title, label: `Save idea "${idea.title}"`, change: { kind: "addIdea", idea } },
+      { wait: true },
+    );
+    if (r.state === "rejected") {
       setAddDraft(prevDraft);
       setLinks(prevLinks);
       setLinkDraft(prevLinkDraft);
-      addAct.setError(res.message);
-      toast({ message: res.message });
+      addAct.setError(r.message);
       return;
     }
-    onIdeasChange((prev) => reconcileAddedItem(prev, tempId, res.data));
-    markOwnWrite();
-    onScheduleRefresh();
-    toast({ message: `Saved "${res.data.title}" to Ideas.`, quiet: true });
+    const message =
+      r.state === "saved" ? `Saved "${idea.title}" to Ideas.` : `"${idea.title}" is waiting to be sent to Ideas.`;
+    toast({ message, quiet: true });
   }
 
   async function submitPromote(e: React.FormEvent, idea: TripIdeaDTO) {
     e.preventDefault();
-    if (!canEdit || idea.id.startsWith("opt-idea-")) return;
+    if (!canEdit) return;
     promoteAct.setError(null);
     const durRaw = promoteDraft.durationMinutes.trim();
     let durationMinutes: number | null = null;
@@ -342,41 +314,32 @@ export function IdeasView({
     if (promoteDraft.localTime && !promoteDraft.localDate)
       return promoteAct.setError("Choose a trip day to set a time, or clear the time.");
 
-    const snapshotIdx = ideas.findIndex((i) => i.id === idea.id);
     const draftSnapshot = promoteDraft;
     setPromotingId(null);
-    onIdeasChange((prev) => prev.filter((i) => i.id !== idea.id));
-    markOwnWrite();
-
-    const res = await api<{ item: PlanItemDTO; deletedIdeaId: string }>(
-      "POST",
-      `/api/trips/${trip.id}/ideas/${idea.id}/promote`,
-      {
-        localDate: draftSnapshot.localDate || null,
-        localTime: draftSnapshot.localDate && draftSnapshot.localTime ? draftSnapshot.localTime : null,
-        durationMinutes,
-        bookingStatus: draftSnapshot.bookingStatus,
-      },
+    const body = {
+      id: newDeviceId(),
+      localDate: draftSnapshot.localDate || null,
+      localTime: draftSnapshot.localDate && draftSnapshot.localTime ? draftSnapshot.localTime : null,
+      durationMinutes,
+      bookingStatus: draftSnapshot.bookingStatus,
+    };
+    const change = { kind: "promote" as const, ideaId: idea.id, body, idea };
+    const r = await outbox.add(
+      { tripId: trip.id, tripTitle: trip.title, label: `Add "${idea.title}" to the plan`, change },
+      { wait: true },
     );
-    if (!res.ok) {
-      onIdeasChange((prev) => {
-        if (prev.some((i) => i.id === idea.id)) return prev;
-        const next = [...prev];
-        next.splice(Math.min(Math.max(0, snapshotIdx), next.length), 0, idea);
-        return next;
-      });
+    if (r.state === "rejected") {
       setPromoteDraft(draftSnapshot);
       setPromotingId(idea.id);
-      promoteAct.setError(res.message);
-      toast({ message: res.message });
+      promoteAct.setError(r.message);
       return;
     }
-    onPromoted(res.data.item);
+    onPromoted(r.state === "saved" ? (r.data as { item: PlanItemDTO }).item : promotedItem(change, trip.timeZone));
   }
 
   async function submitEdit(e: React.FormEvent, idea: TripIdeaDTO) {
     e.preventDefault();
-    if (!canEdit || idea.id.startsWith("opt-idea-")) return;
+    if (!canEdit || unsent.ids.has(idea.id)) return;
     editAct.setError(null);
     const trimmedTitle = editDraft.title.trim();
     if (!trimmedTitle) return editAct.setError("Give the idea a title.");
@@ -434,7 +397,7 @@ export function IdeasView({
   };
 
   async function handleDelete(idea: TripIdeaDTO) {
-    if (!canEdit || idea.id.startsWith("opt-idea-")) return;
+    if (!canEdit || unsent.ids.has(idea.id)) return;
     const snapshotIdx = ideas.findIndex((i) => i.id === idea.id);
     if (promotingId === idea.id) setPromotingId(null);
     if (editingId === idea.id) setEditingId(null);
@@ -457,7 +420,7 @@ export function IdeasView({
   }
 
   async function handleToggleStar(idea: TripIdeaDTO) {
-    if (!canEdit || offline || idea.id.startsWith("opt-idea-") || starringIds[idea.id]) return;
+    if (!canEdit || offline || unsent.ids.has(idea.id) || starringIds[idea.id]) return;
     const prevStarred = idea.starredByMe;
     const prevCount = idea.starCount;
     const nextStarred = !prevStarred;
@@ -491,58 +454,104 @@ export function IdeasView({
     onScheduleRefresh();
   }
 
-  return (
-    <section className={styles.overview} id="ideas" aria-labelledby="ideas-title" data-ideas-view>
-      <div className={styles.intro}>
-        <p className="mono">For this trip</p>
-        <h2 id="ideas-title" tabIndex={-1}>
-          Ideas
-        </h2>
-        <p>
-          {ideas.length > 0
-            ? `${plural(ideas.length, "saved idea")} off the schedule. Promote any candidate to a day when you are ready.`
-            : "Save restaurants, sights, and backup spots here before committing them to a day."}
-        </p>
-        {ideas.length > 1 ? (
-          <div className={styles.sortWrap}>
-            <SegmentedControl
-              mode="group"
-              size="sm"
-              aria-label="Sort ideas"
-              data-ideas-sort
-              value={sortMode}
-              onChange={setSortMode}
-              options={[
-                { value: "starred", label: "Top starred" },
-                { value: "added", label: "Order added" },
-              ]}
-            />
-          </div>
-        ) : null}
-        {canEdit && aiConfigured && onBrainstormWithAi ? (
-          <div className={styles.introActions}>
-            <Button variant="outline" data-idea-write data-ideas-ai onClick={onBrainstormWithAi}>
-              <SparkleIcon /> Brainstorm with AI
-            </Button>
-          </div>
-        ) : null}
-        {!canEdit ? <p className="note">Read only. {trip.ownerName ?? "The owner"} and editors manage ideas.</p> : null}
-      </div>
+  const brainstorm =
+    canEdit && aiConfigured && onBrainstormWithAi ? (
+      <Button
+        className={styles.brainstorm}
+        data-idea-write
+        data-ideas-ai
+        disabled={offline}
+        title={offline ? NEEDS_CONNECTION : undefined}
+        onClick={onBrainstormWithAi}
+      >
+        <SparkleIcon /> Brainstorm with AI
+        {offline ? <NeedsConnection /> : null}
+      </Button>
+    ) : null;
 
-      <div className={styles.content}>
-        {canEdit ? (
-          <Card className={styles.addCard}>
-            <form className={styles.addForm} onSubmit={(e) => void handleAdd(e)} noValidate data-idea-add-form>
-              <div className={styles.addHead}>
-                <h3 className={styles.addHeading}>Add an idea</h3>
-                <span className="muted">Not on the itinerary or budget until promoted</span>
-              </div>
-              {addAct.error ? (
-                <Banner tone="danger" role="alert">
-                  {addAct.error}
-                </Banner>
-              ) : null}
-              <IdeaCoreFields
+  const sort =
+    ideas.length > 2 ? (
+      <SegmentedControl
+        mode="group"
+        size="sm"
+        aria-label="Sort ideas"
+        data-ideas-sort
+        value={sortMode}
+        onChange={setSortMode}
+        options={[
+          { value: "starred", label: "Top starred" },
+          { value: "added", label: "Order added" },
+        ]}
+      />
+    ) : null;
+
+  const addButton = (
+    <Button type="submit" variant="fill" disabled={addAct.busy} data-idea-write data-idea-add-submit>
+      {addAct.busy ? "Saving…" : "Add"}
+    </Button>
+  );
+
+  return (
+    <section className={viewStyles.view} id="ideas" aria-labelledby="ideas-title" data-ideas-view>
+      <ViewHead id="ideas-title" title="Ideas">
+        {ideas.length > 0 ? brainstorm : null}
+      </ViewHead>
+      {!canEdit ? <p className="note">Read only. {trip.ownerName ?? "The owner"} and editors manage ideas.</p> : null}
+
+      {canEdit ? (
+        <form className={viewStyles.form} onSubmit={(e) => void handleAdd(e)} noValidate data-idea-add-form>
+          {addAct.error ? (
+            <Banner tone="danger" role="alert">
+              {addAct.error}
+            </Banner>
+          ) : null}
+          <div className={viewStyles.quick}>
+            <Field label="Title" hideLabel htmlFor={fid("title")} className={viewStyles.quickMain}>
+              <input
+                id={fid("title")}
+                value={addDraft.title}
+                onPaste={(e) => {
+                  const pasted = e.clipboardData.getData("text");
+                  if (pasted && applyPastedUrl(pasted, !addDraft.title.trim())) e.preventDefault();
+                }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (/^https?:\/\/\S+$/i.test(val.trim()) && applyPastedUrl(val, true)) return;
+                  setAddDraft((d) => ({ ...d, title: val }));
+                }}
+                placeholder="Add an idea, or paste a map link"
+                maxLength={200}
+                data-idea-write
+              />
+            </Field>
+            {more ? null : addButton}
+          </div>
+          {links.length > 0 ? (
+            <div className={styles.linkChips} aria-label="Attached links">
+              {links.map((l) => (
+                <span key={l.url} className={styles.linkChip} data-idea-link-chip>
+                  <span>{l.label}</span>
+                  <button
+                    type="button"
+                    className={styles.linkChipRemove}
+                    aria-label={`Remove ${l.label} link`}
+                    onClick={() => setLinks((prev) => prev.filter((item) => item.url !== l.url))}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <div className={viewStyles.line}>
+            <Button variant="link" className={viewStyles.more} aria-expanded={more} onClick={() => setMore(!more)}>
+              {more ? "Fewer fields" : "More fields"}
+            </Button>
+            {sort}
+          </div>
+          {more ? (
+            <>
+              <IdeaDetailFields
                 draft={addDraft}
                 setDraft={setAddDraft}
                 fid={fid}
@@ -550,197 +559,135 @@ export function IdeasView({
                 recentCurrencies={recentCurrencies}
                 currencyLabel="Idea estimate currency"
                 writeAttr
-                titlePlaceholder="Matsumoto Shave Ice, or paste a map link…"
-                notesPlaceholder="Why it's worth considering, opening hours, tips…"
-                onTitlePaste={(e) => {
-                  const pasted = e.clipboardData.getData("text");
-                  if (pasted && applyPastedUrl(pasted, !addDraft.title.trim())) e.preventDefault();
-                }}
-                onTitleChange={(val) => {
-                  if (/^https?:\/\/\S+$/i.test(val.trim()) && applyPastedUrl(val, true)) return;
-                  setAddDraft((d) => ({ ...d, title: val }));
-                }}
                 middleSlot={
-                  <>
-                    <Field label="Link (optional)" htmlFor={fid("link")}>
-                      <div className={styles.linkInputRow}>
-                        <input
-                          id={fid("link")}
-                          type="url"
-                          value={linkDraft}
-                          onPaste={(e) => {
-                            const pasted = e.clipboardData.getData("text");
-                            if (pasted && applyPastedUrl(pasted, false)) {
-                              e.preventDefault();
-                              setLinkDraft("");
-                            }
-                          }}
-                          onChange={(e) => setLinkDraft(e.target.value)}
-                          placeholder="https://maps.google.com/… or website"
-                          maxLength={2048}
-                          data-idea-write
-                        />
-                        {linkDraft.trim() ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className={styles.compactBtn}
-                            onClick={handleLinkDraftAdd}
-                          >
-                            Attach link
-                          </Button>
-                        ) : null}
-                      </div>
-                    </Field>
-                    {links.length > 0 ? (
-                      <div className={styles.linkChips} aria-label="Attached links">
-                        {links.map((l) => (
-                          <span key={l.url} className={styles.linkChip} data-idea-link-chip>
-                            <span>{l.label}</span>
-                            <button
-                              type="button"
-                              className={styles.linkChipRemove}
-                              aria-label={`Remove ${l.label} link`}
-                              onClick={() => setLinks((prev) => prev.filter((item) => item.url !== l.url))}
-                            >
-                              ×
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-                  </>
+                  <Field label="Link (optional)" htmlFor={fid("link")}>
+                    <div className={styles.linkInputRow}>
+                      <input
+                        id={fid("link")}
+                        type="url"
+                        value={linkDraft}
+                        onPaste={(e) => {
+                          const pasted = e.clipboardData.getData("text");
+                          if (pasted && applyPastedUrl(pasted, false)) {
+                            e.preventDefault();
+                            setLinkDraft("");
+                          }
+                        }}
+                        onChange={(e) => setLinkDraft(e.target.value)}
+                        placeholder="https://maps.google.com/… or website"
+                        maxLength={2048}
+                        data-idea-write
+                      />
+                      {linkDraft.trim() ? <Button onClick={handleLinkDraftAdd}>Attach link</Button> : null}
+                    </div>
+                  </Field>
                 }
               />
-              <div className={styles.addFooter}>
-                <Button type="submit" variant="fill" disabled={addAct.busy} data-idea-write data-idea-add-submit>
-                  <PlusIcon />
-                  {addAct.busy ? "Saving…" : "Save idea"}
-                </Button>
-              </div>
-            </form>
-          </Card>
-        ) : null}
+              <div className={viewStyles.actions}>{addButton}</div>
+            </>
+          ) : null}
+        </form>
+      ) : null}
 
-        {orderedIdeas.length === 0 ? (
-          <Card className={styles.emptyCard}>
-            <p className="note">
-              No saved ideas yet.
-              {canEdit
-                ? aiConfigured
-                  ? " Add a spot above, or ask the AI Planner to brainstorm candidates for this trip."
-                  : " Add a restaurant, viewpoint, or rainy-day backup above."
-                : ""}
-            </p>
-          </Card>
-        ) : (
-          <ul className={styles.list}>
-            {orderedIdeas.map((idea) => {
-              const isPromoting = promotingId === idea.id;
-              const isEditing = editingId === idea.id;
-              const isTemp = idea.id.startsWith("opt-idea-");
-              return (
-                <li key={idea.id} className={styles.listItem} data-idea-card={idea.id}>
-                  <Card className={styles.ideaCard}>
-                    {isEditing ? (
-                      <form
-                        className={styles.editForm}
-                        onSubmit={(e) => void submitEdit(e, idea)}
-                        onKeyDown={onEscClose("edit")}
-                        noValidate
-                      >
-                        {editAct.error ? (
-                          <Banner tone="danger" role="alert">
-                            {editAct.error}
-                          </Banner>
-                        ) : null}
-                        <IdeaCoreFields
-                          draft={editDraft}
-                          setDraft={setEditDraft}
-                          fid={fid}
-                          prefix={`edit-${idea.id}-`}
-                          recentCurrencies={recentCurrencies}
-                          currencyLabel="Edit idea estimate currency"
-                          autoFocusTitle
-                        />
-                        <div className={styles.inlineActions}>
-                          <Button
-                            type="button"
-                            variant="quiet"
-                            disabled={editAct.busy}
-                            onClick={() => closeInline("edit")}
-                          >
-                            Cancel
-                          </Button>
-                          <Button type="submit" variant="fill" disabled={editAct.busy}>
-                            <CheckIcon />
-                            {editAct.busy ? "Saving…" : "Save"}
-                          </Button>
-                        </div>
-                      </form>
-                    ) : (
+      {!canEdit && sort ? <div className={viewStyles.line}>{sort}</div> : null}
+
+      {orderedIdeas.length === 0 ? (
+        <EmptyView action={brainstorm}>
+          Places you might go: restaurants, sights and rainy-day backups. None of them is on a day until you add it.
+        </EmptyView>
+      ) : (
+        <RowList>
+          {orderedIdeas.map((idea) => {
+            const isPromoting = promotingId === idea.id;
+            const isEditing = editingId === idea.id;
+            // Editing, starring and deleting need the server to have it; adding it to the plan waits its turn.
+            const isTemp = unsent.ids.has(idea.id);
+            const locked = isTemp || offline;
+            const facts = [
+              TYPE_LABEL[idea.type],
+              idea.location,
+              idea.estimatedPrice
+                ? `${formatMoney(idea.estimatedPrice.amount, idea.estimatedPrice.currency)} est.`
+                : null,
+              idea.source === "ai" ? "AI" : null,
+              unsent.held.has(idea.id) ? WAITING : null,
+            ].filter(Boolean);
+            return (
+              <li key={idea.id} className={cx(viewStyles.row, styles.idea)} data-idea-card={idea.id}>
+                {isEditing ? (
+                  <form
+                    className={cx(styles.full, viewStyles.form)}
+                    onSubmit={(e) => void submitEdit(e, idea)}
+                    onKeyDown={onEscClose("edit")}
+                    noValidate
+                  >
+                    {editAct.error ? (
+                      <Banner tone="danger" role="alert">
+                        {editAct.error}
+                      </Banner>
+                    ) : null}
+                    <Field label="Title" htmlFor={fid(`edit-${idea.id}-title`)}>
+                      <input
+                        id={fid(`edit-${idea.id}-title`)}
+                        value={editDraft.title}
+                        onChange={(e) => setEditDraft((d) => ({ ...d, title: e.target.value }))}
+                        maxLength={200}
+                        autoFocus
+                      />
+                    </Field>
+                    <IdeaDetailFields
+                      draft={editDraft}
+                      setDraft={setEditDraft}
+                      fid={fid}
+                      prefix={`edit-${idea.id}-`}
+                      recentCurrencies={recentCurrencies}
+                      currencyLabel="Edit idea estimate currency"
+                    />
+                    <div className={viewStyles.actions}>
+                      <Button variant="quiet" disabled={editAct.busy} onClick={() => closeInline("edit")}>
+                        Cancel
+                      </Button>
+                      <Button type="submit" variant="fill" disabled={editAct.busy}>
+                        <CheckIcon />
+                        {editAct.busy ? "Saving…" : "Save"}
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <div className={cx(viewStyles.main, styles.main)}>
+                      <h3 className={viewStyles.title}>{idea.title}</h3>
+                      <p className={viewStyles.sub}>{facts.join(" · ")}</p>
+                      {idea.notes ? <p className={styles.notes}>{idea.notes}</p> : null}
+                    </div>
+                    {canEdit ? (
                       <>
-                        <div className="cluster-between">
-                          <div className={styles.tags}>
-                            <Tag tone="soft">{TYPE_LABEL[idea.type]}</Tag>
-                            {idea.source === "ai" ? <Tag tone="soft">AI</Tag> : null}
-                            {idea.estimatedPrice ? (
-                              <Tag tone="price">
-                                {formatMoney(idea.estimatedPrice.amount, idea.estimatedPrice.currency)} · est.
-                              </Tag>
-                            ) : null}
-                            {!canEdit && idea.starCount > 0 ? (
-                              <span className={styles.starPill} data-idea-star-pill={idea.id}>
-                                <StarIcon filled />
-                                <span className={styles.starCount}>{idea.starCount}</span>
-                                <span className="visually-hidden"> {plural(idea.starCount, "star")}</span>
-                              </span>
-                            ) : null}
-                          </div>
-                          {canEdit ? (
-                            <div className={styles.cardActions}>
-                              <button
-                                type="button"
-                                className={styles.starBtn}
-                                aria-pressed={idea.starredByMe}
-                                aria-label={`${idea.starredByMe ? "Remove star from" : "Star"} ${idea.title} (${plural(idea.starCount, "star")})`}
-                                aria-busy={Boolean(starringIds[idea.id]) || undefined}
-                                disabled={offline || isTemp}
-                                onClick={() => void handleToggleStar(idea)}
-                                data-idea-write
-                                data-idea-star-btn={idea.id}
-                              >
-                                <StarIcon filled={idea.starredByMe} />
-                                {idea.starCount > 0 ? <span className={styles.starCount}>{idea.starCount}</span> : null}
-                              </button>
-                              <Button
-                                variant={isPromoting ? "quiet" : "outline"}
-                                className={styles.compactBtn}
-                                disabled={isTemp || promoteAct.busy}
-                                onClick={() => {
-                                  if (isPromoting) return setPromotingId(null);
-                                  setEditingId(null);
-                                  editAct.setError(null);
-                                  promoteAct.setError(null);
-                                  setPromotingId(idea.id);
-                                  setPromoteDraft({
-                                    localDate: tripDates[0] ?? "",
-                                    localTime: "",
-                                    durationMinutes: "",
-                                    bookingStatus: "not_required",
-                                  });
-                                }}
-                                data-idea-write
-                                data-idea-promote-btn={idea.id}
-                              >
-                                {!isPromoting ? <PlusIcon /> : null}
-                                {isPromoting ? "Close" : "Promote to itinerary"}
-                              </Button>
-                              <Button
-                                variant="quiet"
-                                className={styles.compactBtn}
-                                disabled={isTemp}
-                                onClick={() => {
+                        <button
+                          type="button"
+                          className={cx(styles.starBtn, styles.star)}
+                          aria-pressed={idea.starredByMe}
+                          aria-label={`${idea.starredByMe ? "Remove star from" : "Star"} ${idea.title} (${plural(idea.starCount, "star")})`}
+                          aria-busy={Boolean(starringIds[idea.id]) || undefined}
+                          disabled={locked}
+                          onClick={() => void handleToggleStar(idea)}
+                          data-idea-write
+                          data-idea-star-btn={idea.id}
+                        >
+                          <StarIcon filled={idea.starredByMe} />
+                          {idea.starCount > 0 ? <span className={styles.starCount}>{idea.starCount}</span> : null}
+                        </button>
+                        <div className={styles.menu}>
+                          <KebabMenu
+                            label={`More for ${idea.title}`}
+                            data-idea-write
+                            data-idea-menu={idea.id}
+                            actions={[
+                              {
+                                label: "Edit",
+                                icon: <EditIcon />,
+                                disabled: locked,
+                                title: offline ? NEEDS_CONNECTION : undefined,
+                                onClick: () => {
                                   setPromotingId(null);
                                   promoteAct.setError(null);
                                   editAct.setError(null);
@@ -753,153 +700,164 @@ export function IdeasView({
                                     currency: idea.estimatedPrice?.currency ?? defaultCurrency,
                                     notes: idea.notes ?? "",
                                   });
-                                }}
-                                aria-label={`Edit idea ${idea.title}`}
-                                data-idea-write
-                                data-idea-edit-btn={idea.id}
-                              >
-                                <EditIcon />
-                                Edit
-                              </Button>
-                              <Button
-                                variant="quiet"
-                                className={styles.compactBtn}
-                                disabled={isTemp}
-                                onClick={() => void handleDelete(idea)}
-                                aria-label={`Delete idea ${idea.title}`}
-                                data-idea-write
-                                data-idea-delete-btn={idea.id}
-                              >
-                                <TrashIcon />
-                                Delete
-                              </Button>
-                            </div>
-                          ) : null}
+                                },
+                              },
+                              {
+                                label: "Delete",
+                                icon: <TrashIcon />,
+                                danger: true,
+                                disabled: locked,
+                                title: offline ? NEEDS_CONNECTION : undefined,
+                                onClick: () => void handleDelete(idea),
+                              },
+                            ]}
+                          />
                         </div>
-
-                        <h3 className={styles.ideaTitle}>{idea.title}</h3>
-                        {idea.location ? (
-                          <p className={styles.place}>
-                            <PinIcon />
-                            <span>{idea.location}</span>
-                          </p>
-                        ) : null}
-                        {idea.notes ? <p className={styles.notes}>{idea.notes}</p> : null}
-                        {idea.links.length > 0 ? (
-                          <div className={styles.links}>
-                            {idea.links.map((l, idx) => (
-                              <ButtonLink key={idx} variant="quiet" external href={l.url}>
-                                {l.label} · {providerLabel(l.url)} ↗
-                              </ButtonLink>
-                            ))}
-                          </div>
-                        ) : null}
-
-                        {isPromoting ? (
-                          <form
-                            className={styles.promoteBox}
-                            role="region"
-                            aria-label={`Promote ${idea.title} to itinerary`}
-                            data-idea-promote-form={idea.id}
-                            onSubmit={(e) => void submitPromote(e, idea)}
-                            onKeyDown={onEscClose("promote")}
-                            noValidate
-                          >
-                            <p className={styles.promoteHeading}>Schedule on itinerary</p>
-                            {promoteAct.error ? (
-                              <Banner tone="danger" role="alert">
-                                {promoteAct.error}
-                              </Banner>
-                            ) : null}
-                            <div className={styles.promoteGrid}>
-                              <Field label="Day" htmlFor={fid(`promote-day-${idea.id}`)}>
-                                <select
-                                  id={fid(`promote-day-${idea.id}`)}
-                                  value={promoteDraft.localDate}
-                                  onChange={(e) => {
-                                    const nextDate = e.target.value;
-                                    setPromoteDraft((d) => ({
-                                      ...d,
-                                      localDate: nextDate,
-                                      localTime: nextDate ? d.localTime : "",
-                                    }));
-                                  }}
-                                >
-                                  {tripDates.map((d, idx) => (
-                                    <option key={d} value={d}>
-                                      Day {idx + 1} · {fmtDay(d)}
-                                    </option>
-                                  ))}
-                                  <option value="">Undated</option>
-                                </select>
-                              </Field>
-                              <Field label="Time (optional)" htmlFor={fid(`promote-time-${idea.id}`)}>
-                                <input
-                                  id={fid(`promote-time-${idea.id}`)}
-                                  type="time"
-                                  disabled={!promoteDraft.localDate}
-                                  value={promoteDraft.localTime}
-                                  onChange={(e) => setPromoteDraft((d) => ({ ...d, localTime: e.target.value }))}
-                                />
-                              </Field>
-                              <Field label="Duration (min)" htmlFor={fid(`promote-dur-${idea.id}`)}>
-                                <input
-                                  id={fid(`promote-dur-${idea.id}`)}
-                                  type="number"
-                                  min={1}
-                                  max={20160}
-                                  step={5}
-                                  placeholder="Optional"
-                                  value={promoteDraft.durationMinutes}
-                                  onChange={(e) => setPromoteDraft((d) => ({ ...d, durationMinutes: e.target.value }))}
-                                />
-                              </Field>
-                              <Field label="Booking" htmlFor={fid(`promote-book-${idea.id}`)}>
-                                <select
-                                  id={fid(`promote-book-${idea.id}`)}
-                                  value={promoteDraft.bookingStatus}
-                                  onChange={(e) =>
-                                    setPromoteDraft((d) => ({
-                                      ...d,
-                                      bookingStatus: e.target.value as "not_required" | "needs_booking",
-                                    }))
-                                  }
-                                >
-                                  <option value="not_required">Not required</option>
-                                  <option value="needs_booking">Needs booking</option>
-                                </select>
-                              </Field>
-                            </div>
-                            <div className={styles.inlineActions}>
-                              <Button
-                                type="button"
-                                variant="quiet"
-                                disabled={promoteAct.busy}
-                                onClick={() => closeInline("promote")}
-                              >
-                                Cancel
-                              </Button>
-                              <Button
-                                type="submit"
-                                variant="fill"
-                                disabled={promoteAct.busy}
-                                data-idea-promote-confirm={idea.id}
-                              >
-                                <CheckIcon />
-                                {promoteAct.busy ? "Adding…" : "Add to itinerary"}
-                              </Button>
-                            </div>
-                          </form>
-                        ) : null}
+                        <Button
+                          variant={isPromoting ? "quiet" : "outline"}
+                          className={styles.add}
+                          disabled={promoteAct.busy}
+                          onClick={() => {
+                            if (isPromoting) return setPromotingId(null);
+                            setEditingId(null);
+                            editAct.setError(null);
+                            promoteAct.setError(null);
+                            setPromotingId(idea.id);
+                            setPromoteDraft({
+                              localDate: firstDay,
+                              localTime: "",
+                              durationMinutes: "",
+                              bookingStatus: "not_required",
+                            });
+                          }}
+                          data-idea-write
+                          data-idea-promote-btn={idea.id}
+                        >
+                          {isPromoting ? "Close" : "Add to a day"}
+                        </Button>
                       </>
-                    )}
-                  </Card>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+                    ) : idea.starCount > 0 ? (
+                      <span className={cx(styles.starPill, styles.star)} data-idea-star-pill={idea.id}>
+                        <StarIcon filled />
+                        <span className={styles.starCount}>{idea.starCount}</span>
+                        <span className="visually-hidden"> {plural(idea.starCount, "star")}</span>
+                      </span>
+                    ) : null}
+                    {idea.links.length > 0 ? (
+                      <p className={styles.links}>
+                        {idea.links.map((l, idx) => {
+                          const provider = providerLabel(l.url);
+                          return (
+                            <a key={idx} href={l.url} target="_blank" rel="noopener noreferrer">
+                              {!provider || provider === l.label ? l.label : `${l.label} · ${provider}`} ↗
+                            </a>
+                          );
+                        })}
+                      </p>
+                    ) : null}
+                    {isPromoting ? (
+                      <form
+                        className={cx(styles.full, styles.promoteBox)}
+                        role="region"
+                        aria-label={`Add ${idea.title} to a day`}
+                        data-idea-promote-form={idea.id}
+                        onSubmit={(e) => void submitPromote(e, idea)}
+                        onKeyDown={onEscClose("promote")}
+                        noValidate
+                      >
+                        <p className={styles.promoteHeading}>Add to a day</p>
+                        {promoteAct.error ? (
+                          <Banner tone="danger" role="alert">
+                            {promoteAct.error}
+                          </Banner>
+                        ) : null}
+                        <div className={styles.promoteGrid}>
+                          <Field label="Day" htmlFor={fid(`promote-day-${idea.id}`)}>
+                            <select
+                              id={fid(`promote-day-${idea.id}`)}
+                              value={promoteDraft.localDate}
+                              onChange={(e) => {
+                                const nextDate = e.target.value;
+                                setPromoteDraft((d) => ({
+                                  ...d,
+                                  localDate: nextDate,
+                                  localTime: nextDate ? d.localTime : "",
+                                }));
+                              }}
+                            >
+                              {tripDates.map((d, idx) => (
+                                <option key={d} value={d}>
+                                  Day {idx + 1} · {fmtDay(d)}
+                                </option>
+                              ))}
+                              <option value="">Undated</option>
+                            </select>
+                          </Field>
+                          <Field label="Time (optional)" htmlFor={fid(`promote-time-${idea.id}`)}>
+                            <input
+                              id={fid(`promote-time-${idea.id}`)}
+                              type="time"
+                              disabled={!promoteDraft.localDate}
+                              value={promoteDraft.localTime}
+                              onChange={(e) => setPromoteDraft((d) => ({ ...d, localTime: e.target.value }))}
+                            />
+                          </Field>
+                          <Field label="Duration (min)" htmlFor={fid(`promote-dur-${idea.id}`)}>
+                            <input
+                              id={fid(`promote-dur-${idea.id}`)}
+                              type="number"
+                              min={1}
+                              max={20160}
+                              step={5}
+                              placeholder="Optional"
+                              value={promoteDraft.durationMinutes}
+                              onChange={(e) => setPromoteDraft((d) => ({ ...d, durationMinutes: e.target.value }))}
+                            />
+                          </Field>
+                          <Field label="Booking" htmlFor={fid(`promote-book-${idea.id}`)}>
+                            <select
+                              id={fid(`promote-book-${idea.id}`)}
+                              value={promoteDraft.bookingStatus}
+                              onChange={(e) =>
+                                setPromoteDraft((d) => ({
+                                  ...d,
+                                  bookingStatus: e.target.value as "not_required" | "needs_booking",
+                                }))
+                              }
+                            >
+                              <option value="not_required">Not required</option>
+                              <option value="needs_booking">Needs booking</option>
+                            </select>
+                          </Field>
+                        </div>
+                        <div className={viewStyles.actions}>
+                          <Button
+                            type="button"
+                            variant="quiet"
+                            disabled={promoteAct.busy}
+                            onClick={() => closeInline("promote")}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="submit"
+                            variant="fill"
+                            disabled={promoteAct.busy}
+                            data-idea-promote-confirm={idea.id}
+                          >
+                            <CheckIcon />
+                            {promoteAct.busy ? "Adding…" : "Add"}
+                          </Button>
+                        </div>
+                      </form>
+                    ) : null}
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </RowList>
+      )}
     </section>
   );
 }

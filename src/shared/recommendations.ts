@@ -1,5 +1,6 @@
 import type { IdeaType, PlanItemDTO, TripIdeaDTO, TripSummaryDTO } from "./dto";
 import { parseMapUrl, providerLabel } from "./map-links";
+import { isInPlan } from "./outcome";
 
 const [MAX_PUBLIC_LINKS, MAX_LINK_LABEL_CHARS] = [20, 80];
 export type PublicLink = { label: string; url: string };
@@ -67,7 +68,7 @@ export function formatCleanRecommendations(
   const grouped = new Map<IdeaType, string[][]>(CATEGORY_SECTIONS.map((c) => [c.type, []]));
   const allSeen = new Set<string>();
 
-  for (const item of items) {
+  for (const item of items.filter(isInPlan)) {
     if (item.type === "flight") continue;
     const norm = normalizePlaceTitle(item.title);
     if (!norm || seenByCat.get(item.type)!.has(norm)) continue;

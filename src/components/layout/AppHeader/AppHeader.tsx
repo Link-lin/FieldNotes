@@ -1,6 +1,5 @@
-import Link from "next/link";
-import { LinkPending } from "@/components/ui/LinkPending/LinkPending";
 import { Logo } from "@/components/ui/Logo/Logo";
+import { OfflineLabel } from "../OfflineLabel/OfflineLabel";
 import { AccountMenu } from "./AccountMenu/AccountMenu";
 import styles from "./AppHeader.module.css";
 
@@ -13,19 +12,13 @@ type Props = {
   signOut: () => Promise<void>;
 };
 
-/** Top bar: logo, atlas link and the account menu. Theme and account settings live on /settings. */
+/** Top bar: the logo (home) and the account menu. Theme and account settings live on /settings. */
 export function AppHeader({ name, email, ownedCount, sharedCount, signOut }: Props) {
   return (
-    <header className={styles.header} data-print-hide>
+    <header className={styles.header} data-app-header data-print-hide>
       <Logo href="/" />
-      <div className={styles.right}>
-        <nav className={`mono ${styles.nav}`} aria-label="Main">
-          <Link href="/" className={styles.atlas}>
-            <LinkPending>Atlas</LinkPending>
-          </Link>
-        </nav>
-        <AccountMenu name={name} email={email} ownedCount={ownedCount} sharedCount={sharedCount} signOut={signOut} />
-      </div>
+      <OfflineLabel className={styles.offline} />
+      <AccountMenu name={name} email={email} ownedCount={ownedCount} sharedCount={sharedCount} signOut={signOut} />
     </header>
   );
 }

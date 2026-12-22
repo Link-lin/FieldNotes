@@ -5,6 +5,7 @@ import {
   buildWholeTripFlightArcs,
   formatMapDistanceNote,
   isSafeInterDayOverlandRoute,
+  mapSummary,
   routeLegCacheKey,
 } from "@/features/trips/TripPage/MapPanel/map-legs";
 import type { PlanItemDTO } from "@/shared/dto";
@@ -19,7 +20,6 @@ function stop(n: number, name: string, day: string, lat: number, lon: number, fl
     dayLabel: day,
     lat,
     lon,
-    need: false,
     flight,
     airport: flight ? "KOA" : null,
   };
@@ -269,5 +269,34 @@ describe("Whole trip regional flight arcs", () => {
     expect(arcs[0]!.segments[1]![0]![0]).toBe(-180);
     const [a, b] = arcs[0]!.arrowSegment;
     expect(Math.abs(b[0] - a[0])).toBeLessThan(180);
+  });
+});
+
+describe("the map's summary line", () => {
+  const stops = [
+    stop(1, "Kalalau Lookout", "2026-12-22", 22.15, -159.65),
+    stop(2, "Hanalei", "2026-12-22", 22.2, -159.5),
+  ];
+  const plan = {
+    groundCount: 1,
+    routedCount: 1,
+    totalKm: 34,
+    totalDurationMin: 55,
+    allHaveDuration: true,
+    dayCount: 3,
+  };
+  const say = (change: Partial<typeof plan>, all = false) =>
+    mapSummary({ ...plan, ...change }, stops, { all, travelMode: "drive", formatKm: (km) => `${km} km` });
+
+  it("gives the day's stops, distance and driving time", () => {
+    expect(say({})).toBe("2 stops, 34 km, about 55 min driving");
+  });
+
+  it("gives no time until every leg has been routed", () => {
+    expect(say({ routedCount: 0 })).toBe("2 stops, 34 km");
+  });
+
+  it("counts days for the whole trip", () => {
+    expect(say({}, true)).toBe("2 stops across 3 days");
   });
 });

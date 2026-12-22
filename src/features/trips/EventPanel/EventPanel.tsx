@@ -1,20 +1,27 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { ItemType, LatLon, PlanItemDTO, TripDetailDTO, TripMemberSummaryDTO } from "@/shared/dto";
+import type { ItemOutcome, ItemType, LatLon, PlanItemDTO, TripDetailDTO, TripMemberSummaryDTO } from "@/shared/dto";
 import { isAiDraft } from "@/shared/drafts";
 import { providerLabel } from "@/shared/map-links";
+import { dateRange } from "@/shared/time";
+import { AskAiButton } from "@/components/ui/AskAiButton/AskAiButton";
 import { Banner } from "@/components/ui/Banner/Banner";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
-import { CheckIcon, CopyIcon, DotsIcon, SparkleIcon, TrashIcon } from "@/components/ui/Icon/icons";
+import { CheckIcon, CopyIcon, DotsIcon, TrashIcon, ShowIcon, BackIcon, ForwardIcon } from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { FormError } from "@/components/ui/Field/Field";
 import { Modal, ModalActions } from "@/components/ui/Modal/Modal";
 import { PanelNotice, SidePanel } from "@/components/ui/SidePanel/SidePanel";
 import { Tag } from "@/components/ui/Tag/Tag";
+import { useOnline } from "@/lib/connection";
 import { focusSoon } from "@/lib/dom";
 import { fmtDay, TYPE_LABEL } from "@/lib/format";
 import { PanelEdits, usePanelEdits } from "@/lib/use-inline-field";
+import { useUnsent } from "@/lib/unsent";
+import { NeedsConnection } from "@/components/ui/NeedsConnection/NeedsConnection";
+import { DayItems, OutcomeItems } from "../EventMenu/EventMenu";
+import { canShowCard, ShowCard } from "../ShowCard/ShowCard";
 import { StopNumber } from "../StopNumber/StopNumber";
 import { dayTag, eventTimeText } from "../trip-days";
 import { EventMap } from "./EventMap/EventMap";
@@ -39,7 +46,7 @@ type Props = {
   open: boolean;
   gone?: boolean;
   canEdit: boolean;
-  num: { n: number; need: boolean } | null;
+  num: number | null;
   mapsKey: string | null;
   fallbackCenter?: LatLon | null;
   vectorTileUrl?: string;
@@ -54,6 +61,8 @@ type Props = {
   onNotesSaved: (item: PlanItemDTO) => void;
   onDuplicate?: (item: PlanItemDTO) => void;
   onDelete?: (item: PlanItemDTO) => void;
+  onOutcome?: (item: PlanItemDTO, outcome: ItemOutcome | null) => void;
+  onMoveToDay?: (item: PlanItemDTO, date: string | null) => void;
   onAskAi?: (item: PlanItemDTO) => void;
   placeLookup?: boolean;
   onReview?: (item: PlanItemDTO, reviewed: boolean) => Promise<PlanItemDTO | null>;
@@ -87,6 +96,11 @@ export function EventPanel(props: Props) {
   const [reviewedHere, setReviewedHere] = useState<string | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pickingDay, setPickingDay] = useState(false);
+  const [showing, setShowing] = useState(false);
+  if (!menuOpen && pickingDay) setPickingDay(false);
+  const online = useOnline();
+  const unsent = useUnsent();
   const [typeAcross, setTypeAcross] = useState<ItemType | null>(null);
   const [typeError, setTypeError] = useState<string | null>(null);
   const [typeBusy, setTypeBusy] = useState(false);
@@ -337,6 +351,8 @@ export function EventPanel(props: Props) {
 
   const day = item.timelineDate;
   const draft = isAiDraft(item);
+  // Editing, copying and deleting need the server to have the event.
+  const locked = !online || unsent.ids.has(item.id);
   const reviewControl =
     !canEdit || !props.onReview ? null : draft ? (
       <Button data-review onClick={() => void review(true)} disabled={reviewBusy || waiting}>
@@ -374,13 +390,12 @@ export function EventPanel(props: Props) {
           props.focusTitle && canEdit ? () => ref.current?.querySelector<HTMLElement>("#ev-title") ?? null : undefined
         }
         panelRef={ref}
-        barWraps
         bar={
           <div className={styles.step}>
             {(
               [
-                ["prev", props.prev, "‹ Previous", "Previous event"],
-                ["next", props.next, "Next ›", "Next event"],
+                ["prev", props.prev, "Previous", "Previous event"],
+                ["next", props.next, "Next", "Next event"],
               ] as const
             ).map(([step, target, text, labelPrefix]) => (
               <Button
@@ -391,7 +406,9 @@ export function EventPanel(props: Props) {
                 onClick={() => target && go(target)}
                 aria-label={target ? `${labelPrefix}: ${target.title}` : `No ${labelPrefix.toLowerCase()}`}
               >
-                {text}
+                {step === "prev" ? <BackIcon /> : null}
+                <span className={styles.stepText}>{text}</span>
+                {step === "next" ? <ForwardIcon /> : null}
               </Button>
             ))}
           </div>
@@ -399,18 +416,15 @@ export function EventPanel(props: Props) {
         actions={
           <>
             {canEdit && props.onAskAi ? (
-              <Button
-                variant="quiet"
+              <AskAiButton
                 data-event-ask-ai
                 disabled={waiting}
                 aria-label={`Ask AI about ${item.title}`}
                 onClick={() => props.onAskAi!(item)}
-              >
-                <SparkleIcon /> Ask AI
-              </Button>
+              />
             ) : null}
             {reviewControl ? <span className={styles.reviewInBar}>{reviewControl}</span> : null}
-            {canEdit && (props.onDuplicate || props.onDelete) ? (
+            {canShowCard(item) || (canEdit && (props.onDuplicate || props.onDelete || props.onOutcome)) ? (
               <Menu
                 open={menuOpen}
                 onOpenChange={setMenuOpen}
@@ -428,25 +442,64 @@ export function EventPanel(props: Props) {
                   </button>
                 )}
               >
-                {props.onDuplicate ? (
-                  <MenuItem icon={<CopyIcon />} onClick={menuAction(props.onDuplicate)}>
-                    Duplicate
-                  </MenuItem>
-                ) : null}
-                {props.onDelete ? (
-                  <MenuItem icon={<TrashIcon />} danger onClick={menuAction(props.onDelete)}>
-                    Delete event
-                  </MenuItem>
-                ) : null}
+                {pickingDay ? (
+                  <DayItems
+                    item={item}
+                    tripDates={dateRange(trip.startDate, trip.endDate)}
+                    onBack={() => setPickingDay(false)}
+                    onMove={(date) => {
+                      setPickingDay(false);
+                      menuAction((fresh) => props.onMoveToDay!(fresh, date))();
+                    }}
+                  />
+                ) : (
+                  <>
+                    {canShowCard(item) ? (
+                      <MenuItem
+                        icon={<ShowIcon />}
+                        data-show-to-driver
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setShowing(true);
+                        }}
+                      >
+                        Show to a driver
+                      </MenuItem>
+                    ) : null}
+                    {canEdit && props.onOutcome ? (
+                      <OutcomeItems
+                        item={item}
+                        canMove={Boolean(props.onMoveToDay) && !item.flightDetails}
+                        onOutcome={(outcome) => menuAction((fresh) => props.onOutcome!(fresh, outcome))()}
+                        onPickDay={() => setPickingDay(true)}
+                      />
+                    ) : null}
+                    {canEdit && props.onDuplicate ? (
+                      <MenuItem icon={<CopyIcon />} disabled={locked} onClick={menuAction(props.onDuplicate)}>
+                        Duplicate
+                        {online ? null : <NeedsConnection />}
+                      </MenuItem>
+                    ) : null}
+                    {canEdit && props.onDelete ? (
+                      <MenuItem icon={<TrashIcon />} danger disabled={locked} onClick={menuAction(props.onDelete)}>
+                        Delete event
+                        {online ? null : <NeedsConnection />}
+                      </MenuItem>
+                    ) : null}
+                  </>
+                )}
               </Menu>
             ) : null}
           </>
         }
         notices={notices}
       >
+        {showing ? (
+          <ShowCard item={item} triggerSelector="[data-event-menu]" onClose={() => setShowing(false)} />
+        ) : null}
         <header key={`head-${item.id}`} className={styles.head}>
           <p className={styles.when}>
-            {props.num ? <StopNumber n={props.num.n} need={props.num.need} /> : null}
+            {props.num ? <StopNumber n={props.num} /> : null}
             <span>{when}</span>
           </p>
           <EventTitle
@@ -454,6 +507,7 @@ export function EventPanel(props: Props) {
             item={item}
             canEdit={canEdit}
             headingId={titleId}
+            as={presentation === "page" ? "h1" : "h2"}
             startOpen={props.focusTitle}
             onSaved={onSaved}
           />

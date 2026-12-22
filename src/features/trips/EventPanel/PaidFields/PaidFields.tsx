@@ -39,7 +39,7 @@ export function PaidFields({
       <Field
         label={
           <>
-            Paid amount <span className="muted">optional</span>
+            Paid amount <span className="muted">(optional)</span>
           </>
         }
         htmlFor={fieldId("paidPrice.amount")}

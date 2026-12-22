@@ -6,12 +6,8 @@
   border-radius: 50%;
   background: var(--ink);
   color: var(--on-ink);
-  font: 700 var(--text-xs) var(--font-data);
+  font: 600 var(--text-xs) var(--font-data);
   font-variant-numeric: tabular-nums;
   flex: none;
   transition: box-shadow 0.2s;
-}
-.need {
-  background: var(--accent-fill);
-  color: var(--on-accent);
 }

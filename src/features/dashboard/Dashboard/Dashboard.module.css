@@ -1,10 +1,10 @@
-/* DASH-7: globe-first dashboard — main globe view on the left, 420 px trip list panel on the right. */
+/* DASH-7: globe-first dashboard: the globe on the left; on the right the trip under way, then the list. */
 .dash {
 }
 .split {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 420px;
+  grid-template-columns: minmax(0, 1fr) calc(400px + var(--gutter));
 }
 .stageWrap {
   position: sticky;
@@ -20,19 +20,13 @@
   --globe-bottom: 20px;
 }
 .hero { height: 100%; }
-.status {
-  position: absolute;
-  z-index: 2;
-  left: var(--gutter);
-  top: var(--space-4);
-}
+.status { flex: none; }
 .panel {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
-  padding: var(--space-3) var(--space-5) var(--space-5);
-  border-left: var(--hairline);
+  padding: var(--space-3) var(--gutter) var(--space-5) var(--space-5);
 }
 .foot {
   margin: 1em 0 0;
@@ -47,19 +41,12 @@
     gap: var(--space-4);
   }
   .panel { display: contents; }
-  /* Below 1,061 px the status card sits in page flow just above the globe, full width, never covering markers. */
-  .stageWrap {
-    position: relative;
-    top: auto;
-    height: auto;
-    min-height: 0;
+  /* Below 1,061 px everything is one column: the trip under way, the list, then the globe (DASH-7). */
+  .stageWrap { display: contents; }
+  .hero {
     grid-column: 1;
-    order: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
+    height: auto;
   }
-  .hero { height: auto; }
   .draftCard {
     grid-column: 1;
     order: -1;
@@ -78,19 +65,17 @@
   }
   .globe {
     position: relative;
+    grid-column: 1;
     height: clamp(360px, 88vw, 480px);
     margin-inline: calc(-1 * var(--gutter));
     width: auto;
   }
   .status {
-    position: static;
-    order: -1;
-    max-width: none;
-    width: 100%;
+    grid-column: 1;
+    order: -2;
   }
-  /* With trips, narrow screens keep the trip list first and the globe below it (DASH-7). */
   .dash[data-has-trips] .trips { order: 0; }
-  .dash[data-has-trips] .stageWrap { order: 1; }
+  .dash[data-has-trips] .globe { order: 1; }
   .dash[data-has-trips] .spending { order: 2; }
   .dash[data-has-trips] .foot { order: 3; }
 }

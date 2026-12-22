@@ -20,7 +20,7 @@
 .title {
   margin: 0;
   font-size: var(--text-base);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ink);
 }
 .sub, .missing {
@@ -55,6 +55,6 @@
 }
 .exact {
   font-size: var(--text-md);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--positive-ink);
 }

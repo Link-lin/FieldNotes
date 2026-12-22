@@ -10,6 +10,7 @@ function makeItem(id: string, paidPrice: PlanItemDTO["paidPrice"]): PlanItemDTO 
     title: `Item ${id}`,
     source: "manual",
     reviewedAt: null,
+    outcome: null,
     location: null,
     notes: null,
     links: [],

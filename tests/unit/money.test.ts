@@ -57,6 +57,7 @@ function itemWithPrice(type: PlanItemDTO["type"], plannedPrice: PlanItemDTO["pla
     title: "Test",
     source: "manual",
     reviewedAt: null,
+    outcome: null,
     location: null,
     notes: null,
     links: [],

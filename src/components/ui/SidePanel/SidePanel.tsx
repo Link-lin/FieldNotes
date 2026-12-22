@@ -15,7 +15,7 @@ type Props = {
   /** The panel's accessible name, or the id of the heading that names it. */
   label?: string;
   labelledBy?: string;
-  /** The left of the sticky bar: Previous and Next, a back button, or the panel's title. */
+  /** The panel's title or its Previous and Next. A page shows it on the right, after the back button. */
   bar?: React.ReactNode;
   /** Actions on the right of the bar, before the close button. */
   actions?: React.ReactNode;
@@ -26,8 +26,8 @@ type Props = {
   children: React.ReactNode;
   /** "dock": inline non-modal desktop side pane beside content; "page": standalone phone event page. */
   presentation?: "panel" | "dock" | "page";
-  /** The event view is wide for its map; forms and lists are narrower. */
-  size?: "wide" | "medium";
+  /** The event view is wide for its map; forms and lists are narrower. A "sheet" rises from the bottom of a phone. */
+  size?: "wide" | "medium" | "sheet";
   closeLabel: string;
   /** Visible text on the close button of a page ("← Trip"); a panel shows ×. */
   closeText?: string;
@@ -40,8 +40,6 @@ type Props = {
   contentKey?: string;
   panelRef?: React.RefObject<HTMLElement | null>;
   className?: string;
-  /** At phone widths the bar's left part takes a second row of its own (Previous and Next). */
-  barWraps?: boolean;
 };
 
 // Longest exit animation; unmount after it even when animations are off (reduced motion).
@@ -75,7 +73,6 @@ export function SidePanel({
   contentKey,
   panelRef,
   className,
-  barWraps = false,
 }: Props) {
   const own = useRef<HTMLElement>(null);
   const ref = panelRef ?? own;
@@ -150,6 +147,20 @@ export function SidePanel({
     return () => clearTimeout(t);
   }, [open, isPanel]);
 
+  const isPage = presentation === "page";
+  const closeButton = (
+    <button
+      type="button"
+      className={styles.close}
+      data-panel-close
+      aria-label={closeLabel}
+      disabled={closeDisabled}
+      onClick={close}
+    >
+      {isPage && closeText ? closeText : "×"}
+    </button>
+  );
+
   function handleDockKeyDown(e: React.KeyboardEvent) {
     if (e.key === "Escape" && !e.defaultPrevented) {
       e.stopPropagation();
@@ -164,7 +175,6 @@ export function SidePanel({
       data-presentation={presentation}
       data-event-dock={isDock ? "true" : undefined}
       data-size={size}
-      data-bar-wraps={barWraps || undefined}
       role={isPanel ? "dialog" : undefined}
       aria-modal={isPanel ? true : undefined}
       aria-label={label}
@@ -173,20 +183,13 @@ export function SidePanel({
       onKeyDown={isPanel ? onKeyDown : isDock ? handleDockKeyDown : undefined}
       inert={isPanel && !open}
     >
+      {/* A page is left by going back, so its button leads the bar; a panel is closed from the far corner. */}
       <div className={styles.bar}>
-        <div className={styles.barStart}>{bar}</div>
+        {isPage ? closeButton : <div className={styles.barStart}>{bar}</div>}
         <div className={styles.barActions}>
+          {isPage ? bar : null}
           {actions}
-          <button
-            type="button"
-            className={styles.close}
-            data-panel-close
-            aria-label={closeLabel}
-            disabled={closeDisabled}
-            onClick={close}
-          >
-            {presentation === "page" && closeText ? closeText : "×"}
-          </button>
+          {isPage ? null : closeButton}
         </div>
       </div>
       {notices}
@@ -198,7 +201,7 @@ export function SidePanel({
   );
 
   if (isDock) return open ? surface : null;
-  if (!isPanel) return <main className={styles.page}>{surface}</main>;
+  if (!isPanel) return <div className={styles.page}>{surface}</div>;
   return createPortal(
     <div
       className={styles.backdrop}

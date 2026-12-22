@@ -13,7 +13,7 @@ import {
   computeTripSanityChecks,
   continuingLodgingForDate,
 } from "@/shared/trip-insights";
-import { upNext } from "@/features/trips/trip-days";
+import { buildLiveDay } from "@/shared/live-day";
 import {
   HAWAII_TITLE,
   KAUAI_TITLE,
@@ -259,17 +259,13 @@ describe("test trips seed", () => {
     // Happening now: day 2 of 3, and Up next skips today's sunrise (10:00 in Hawaii) for tonight's dinner.
     expect(byTitle[KAUAI_TITLE]).toMatchObject({ role: "owner", status: "ongoing", dayIndex: 2, dayCount: 3 });
     expect(dash.statusTrip).toMatchObject({
-      kind: "ongoing",
       tripId: ids[KAUAI_TITLE],
-      dayIndex: 2,
-      dayCount: 3,
-      today: "2026-09-28",
+      trip: { timeZone: "Pacific/Honolulu" },
     });
     const kauai = await getTripDetail(testDb(), owner, ids[KAUAI_TITLE]!, NOW);
-    expect(upNext(kauai.trip, kauai.items, NOW.getTime())).toMatchObject({
-      item: { title: "Dinner at Hanalei Dolphin" },
-      label: "Today",
-    });
+    expect(buildLiveDay(kauai.items, kauai.trip.today, NOW.getTime()).next?.item.title).toBe(
+      "Dinner at Hanalei Dolphin",
+    );
     expect(kauai.ideas.length).toBeGreaterThanOrEqual(2);
     expect(computeLodgingByNight(kauai.items).get(kauai.trip.today)?.[0]).toMatchObject({
       title: "1 Hotel Hanalei Bay",

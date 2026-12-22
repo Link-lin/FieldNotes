@@ -262,6 +262,7 @@ async function loadTripSnapshot(db: Db, actor: Actor, tripId: string, now: Date)
     trip,
     role: editRole(role),
     today,
+    nowMs: now.getTime(),
     items,
     dayNotes: dayNotesDto(dayNoteRows),
     checklist: checklistRows.map(checklistItemDto),

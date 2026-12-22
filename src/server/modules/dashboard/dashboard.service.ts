@@ -27,7 +27,7 @@ import type {
 } from "@/shared/dto";
 import { canEdit } from "@/shared/roles";
 import { dateInZone, dueState } from "@/shared/time";
-import { buildStatusTrip, selectStatusTrip } from "@/shared/trip-status";
+import { selectStatusTrip } from "@/shared/trip-status";
 
 const byDue = (a: BookingTaskDTO, b: BookingTaskDTO) =>
   (a.dueDate ?? "9999") < (b.dueDate ?? "9999") ? -1 : (a.dueDate ?? "9999") > (b.dueDate ?? "9999") ? 1 : 0;
@@ -139,7 +139,8 @@ export async function getDashboard(db: Kysely<DB>, actor: Actor, now = new Date(
     const items = (await liveItems(db, featured.id))
       .map((r) => itemDto(r, featured.timeZone, today))
       .sort(compareItems);
-    statusTrip = buildStatusTrip(featured, items, today);
+    const { id, title, startDate, endDate, timeZone, destination, atlasLocation } = featured;
+    statusTrip = { tripId: id, title, trip: { startDate, endDate, timeZone, destination, atlasLocation }, items };
   }
   const ownedIds = rows.filter((r) => accessOf(actor, r).role === "owner").map((r) => r.id);
   const [recordedSpending, recent, draftInfo] = await Promise.all([

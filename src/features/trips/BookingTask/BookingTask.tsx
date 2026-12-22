@@ -6,11 +6,15 @@ import type { BookingTaskDTO, PlanItemDTO, TripMemberSummaryDTO } from "@/shared
 import { AMOUNT_PATTERN, formatMoney, PAID_AMOUNT_PATTERN, trimAmount } from "@/shared/money";
 import { Button } from "@/components/ui/Button/Button";
 import { defaultCurrency } from "@/components/ui/CurrencyOptions/CurrencyOptions";
+import { CheckField, Field, FieldGrid } from "@/components/ui/Field/Field";
+import { CalendarIcon, EditIcon } from "@/components/ui/Icon/icons";
+import { KebabMenu } from "@/components/ui/Menu/Menu";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { defaultPaidByUser, PaidByOptions } from "@/components/ui/PaidByOptions/PaidByOptions";
-import { Task } from "@/components/ui/TaskList/TaskList";
 import { useToast } from "@/components/ui/Toast/Toast";
+import { viewStyles } from "@/features/trips/TripPage/ViewParts/ViewParts";
 import { api } from "@/lib/api";
+import { cx } from "@/lib/cx";
 import { focusById, focusSoon } from "@/lib/dom";
 import { dueText, fmtShort } from "@/lib/format";
 import styles from "./BookingTask.module.css";
@@ -195,59 +199,33 @@ export function BookingTask({
     });
   }
 
+  const startDate = () => {
+    setDraft(current.dueDate ?? "");
+    setError(null);
+    setMode("date");
+    focusById(`${id}-due`);
+  };
+
   if (current.booked) return null;
   return (
-    <Task overdue={current.state === "overdue"} data-task={task.itemId}>
-      <p className={styles.head}>
-        <button type="button" className={styles.title} data-task-open={task.itemId} onClick={onOpen}>
-          {task.itemTitle}
-        </button>
-      </p>
-      {mode === "date" ? (
-        <form
-          className={styles.editor}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (draft) void saveDate(draft);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              closeMode(`[data-due-edit="${task.itemId}"]`);
-            }
-          }}
-        >
-          <label htmlFor={`${id}-due`}>Book by</label>
-          <input
-            id={`${id}-due`}
-            type="date"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? `${id}-error` : undefined}
-          />
-          <Button type="submit" variant="fill" className={styles.save} disabled={!draft}>
-            {busy ? "Saving…" : "Save"}
-          </Button>
-          {current.dueDate ? (
-            <Button variant="quiet" onClick={() => void saveDate(null)}>
-              Remove date
-            </Button>
-          ) : null}
-          <Button variant="quiet" onClick={() => closeMode(`[data-due-edit="${task.itemId}"]`)}>
-            Cancel
-          </Button>
-        </form>
-      ) : (
-        <p className={styles.due}>{dueText(current.dueDate, current.state)}</p>
-      )}
-
+    <li className={viewStyles.row} data-task={task.itemId}>
+      <div className={viewStyles.main}>
+        <p className={viewStyles.title}>
+          <button type="button" className={styles.open} data-task-open={task.itemId} onClick={onOpen}>
+            {task.itemTitle}
+          </button>
+        </p>
+        <p className={viewStyles.sub} data-overdue={current.state === "overdue" || undefined}>
+          {dueText(current.dueDate, current.state)}
+        </p>
+        {canEdit && !task.canMarkBooked ? (
+          <p className={viewStyles.sub}>Add both airports and times to mark it booked.</p>
+        ) : null}
+      </div>
       {canEdit && mode === "idle" ? (
-        <div className={styles.actions}>
+        <div className={viewStyles.side}>
           {task.canMarkBooked ? (
             <Button
-              variant="quiet"
               data-book={task.itemId}
               onClick={() => {
                 setConfirmRef(task.confirmationRef ?? "");
@@ -263,28 +241,66 @@ export function BookingTask({
             >
               {busy ? "Saving…" : "Mark booked"}
             </Button>
-          ) : (
-            <span className={styles.hint}>Add both airports and times to mark it booked.</span>
-          )}
-          <Button
-            variant="link"
+          ) : null}
+          <KebabMenu
+            label={`More for ${task.itemTitle}`}
             data-due-edit={task.itemId}
-            onClick={() => {
-              setDraft(current.dueDate ?? "");
-              setError(null);
-              setMode("date");
-              focusById(`${id}-due`);
-            }}
-            aria-label={`${current.dueDate ? "Change" : "Set"} the book-by date for ${task.itemTitle}`}
-          >
-            {current.dueDate ? "Change date" : "Set book-by date"}
-          </Button>
+            actions={[
+              {
+                label: current.dueDate ? "Change book-by date" : "Set book-by date",
+                icon: <CalendarIcon />,
+                onClick: startDate,
+              },
+              { label: "Open event", icon: <EditIcon />, onClick: onOpen },
+            ]}
+          />
         </div>
+      ) : null}
+
+      {mode === "date" ? (
+        <form
+          className={cx(viewStyles.full, viewStyles.form)}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (draft) void saveDate(draft);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              closeMode(`[data-due-edit="${task.itemId}"]`);
+            }
+          }}
+        >
+          <Field label="Book by" htmlFor={`${id}-due`}>
+            <input
+              id={`${id}-due`}
+              type="date"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? `${id}-error` : undefined}
+            />
+          </Field>
+          <div className={viewStyles.actions}>
+            {current.dueDate ? (
+              <Button variant="quiet" onClick={() => void saveDate(null)}>
+                Remove date
+              </Button>
+            ) : null}
+            <Button variant="quiet" onClick={() => closeMode(`[data-due-edit="${task.itemId}"]`)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="fill" disabled={!draft}>
+              {busy ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        </form>
       ) : null}
 
       {canEdit && mode === "confirm" ? (
         <form
-          className={styles.quickConfirm}
+          className={cx(viewStyles.full, viewStyles.form)}
           data-book-quick-confirm={task.itemId}
           noValidate
           onSubmit={(e) => {
@@ -299,20 +315,17 @@ export function BookingTask({
             }
           }}
         >
-          <div className={styles.confirmGrid}>
-            <div className={styles.confirmField}>
-              <label htmlFor={`${id}-ref`}>Confirmation #</label>
+          <FieldGrid>
+            <Field label="Confirmation # (optional)" htmlFor={`${id}-ref`}>
               <input
                 id={`${id}-ref`}
                 className={styles.codeInput}
                 value={confirmRef}
                 onChange={(e) => setConfirmRef(e.target.value)}
                 maxLength={80}
-                placeholder="Optional booking code"
               />
-            </div>
-            <div className={styles.confirmField}>
-              <label htmlFor={`${id}-price`}>Confirmed price</label>
+            </Field>
+            <Field label="Confirmed price" htmlFor={`${id}-price`}>
               <MoneyInput
                 amountId={`${id}-price`}
                 currencyId={`${id}-curr`}
@@ -324,66 +337,49 @@ export function BookingTask({
                 currencyLabel="Confirmed price currency"
                 placeholder="0"
               />
-            </div>
-          </div>
+            </Field>
+          </FieldGrid>
           {!task.hasPaidPrice && confirmAmount.trim().length > 0 ? (
-            <div className={styles.paidOptions}>
-              <label className={styles.paidRow}>
-                <input
-                  type="checkbox"
-                  checked={confirmPaid}
-                  disabled={busy}
-                  onChange={(e) => setConfirmPaid(e.target.checked)}
-                  data-book-record-paid={task.itemId}
-                />
-                <span>
-                  {PAID_AMOUNT_PATTERN.test(trimAmount(confirmAmount.trim()))
-                    ? `Also record ${formatMoney(trimAmount(confirmAmount.trim()), confirmCurrency)} as paid`
-                    : "Also record as paid"}
-                </span>
-              </label>
-              {confirmPaid && (task.members?.length ?? 0) > 1 ? (
-                <div className={styles.paidByField}>
-                  <label htmlFor={`${id}-paid-by`}>Paid by</label>
-                  <select
-                    id={`${id}-paid-by`}
-                    value={confirmPaidBy}
-                    disabled={busy}
-                    onChange={(e) => setConfirmPaidBy(e.target.value)}
-                    data-book-paid-by={task.itemId}
-                  >
-                    <PaidByOptions members={task.members!} />
-                  </select>
-                </div>
-              ) : null}
-            </div>
+            <CheckField
+              checked={confirmPaid}
+              disabled={busy}
+              onChange={(e) => setConfirmPaid(e.target.checked)}
+              data-book-record-paid={task.itemId}
+              label={
+                PAID_AMOUNT_PATTERN.test(trimAmount(confirmAmount.trim()))
+                  ? `Also record ${formatMoney(trimAmount(confirmAmount.trim()), confirmCurrency)} as paid`
+                  : "Also record as paid"
+              }
+            />
           ) : null}
-          <div className={styles.confirmActions}>
-            <Button
-              type="submit"
-              variant="fill"
-              className={styles.save}
-              disabled={busy}
-              data-book-confirm={task.itemId}
-            >
-              {busy ? "Saving…" : "Confirm booked"}
-            </Button>
-            <Button
-              type="button"
-              variant="quiet"
-              disabled={busy}
-              onClick={() => closeMode(`[data-book="${task.itemId}"]`)}
-            >
+          {!task.hasPaidPrice && confirmPaid && confirmAmount.trim() && (task.members?.length ?? 0) > 1 ? (
+            <Field label="Paid by" htmlFor={`${id}-paid-by`}>
+              <select
+                id={`${id}-paid-by`}
+                value={confirmPaidBy}
+                disabled={busy}
+                onChange={(e) => setConfirmPaidBy(e.target.value)}
+                data-book-paid-by={task.itemId}
+              >
+                <PaidByOptions members={task.members!} />
+              </select>
+            </Field>
+          ) : null}
+          <div className={viewStyles.actions}>
+            <Button variant="quiet" disabled={busy} onClick={() => closeMode(`[data-book="${task.itemId}"]`)}>
               Cancel
+            </Button>
+            <Button type="submit" variant="fill" disabled={busy} data-book-confirm={task.itemId}>
+              {busy ? "Saving…" : "Confirm booked"}
             </Button>
           </div>
         </form>
       ) : null}
       {error ? (
-        <p className={styles.error} id={`${id}-error`} role="alert">
+        <p className={cx(viewStyles.full, styles.error)} id={`${id}-error`} role="alert">
           {error}
         </p>
       ) : null}
-    </Task>
+    </li>
   );
 }

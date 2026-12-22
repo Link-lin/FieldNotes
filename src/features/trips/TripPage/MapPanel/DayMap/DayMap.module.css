@@ -4,7 +4,7 @@
   height: auto;
   display: block;
   border-radius: var(--radius-md);
-  background: var(--globe-ocean-a);
+  background: var(--map-water);
   cursor: grab;
   touch-action: pan-y;
   user-select: none;
@@ -18,7 +18,7 @@
   vector-effect: non-scaling-stroke;
 }
 /* Instrument default: technical silver-white land with crisp dot-matrix pattern & hairline coast. */
-.landGround { fill: var(--surface-inset); }
+.landGround { fill: var(--map-land); }
 .landDots {
   display: block;
   pointer-events: none;
@@ -36,7 +36,7 @@
 }
 /* D3's clipped land path includes the exterior ring: paint that complement as water. */
 .land {
-  fill: var(--globe-ocean-a);
+  fill: var(--map-water);
   fill-rule: evenodd;
   stroke: var(--globe-line);
   stroke-width: 1.1;
@@ -162,20 +162,17 @@
   stroke: var(--surface-raised);
   stroke-width: 3;
 }
-.need { fill: var(--accent-fill); }
-.pin:focus-visible .dot, .pin[data-lit] .dot {
-  stroke: var(--accent);
-  stroke-width: 4;
-}
+/* Only the chosen pin takes the accent. */
+.pin:is(:hover, :focus-visible, [data-lit]) .dot { fill: var(--accent-fill); }
+.pin:is(:hover, :focus-visible, [data-lit]) .pinNum { fill: var(--on-accent); }
 .pinNum {
   fill: var(--on-ink);
-  font: 700 12px var(--font-data);
+  font: 600 12px var(--font-data);
   font-variant-numeric: tabular-nums;
   text-anchor: middle;
   dominant-baseline: central;
   pointer-events: none;
 }
-.need + .pinNum { fill: var(--on-accent); }
 .pinLabel {
   font: 600 12px var(--font-body);
   fill: var(--ink);

@@ -14,10 +14,8 @@
   body::before { display: none !important; }
   [data-print-hide],
   [data-chat-dock],
-  [data-fab],
   [data-proposal-bar],
   [data-trip-proposal-banner],
-  [data-offline-banner],
   [data-set-budget],
   [role="dialog"] {
     display: none !important;
@@ -30,13 +28,7 @@
     animation: none !important;
     transition: none !important;
   }
-  /* Ensure timeline & day sections stay strictly inside A4/Letter page margins (zero overflow). */
-  [data-timeline] {
-    margin-left: 12px !important;
-    padding-left: 20px !important;
-    border-left: 1px solid #bbb !important;
-    max-width: calc(100% - 12px) !important;
-  }
+  /* Day sections stay inside the page margins. */
   [data-day-section] {
     max-width: 100%;
     background: #fff !important;
@@ -73,6 +65,9 @@
   [data-flight-card] * {
     color: #111 !important;
     border-color: #bbb !important;
+  }
+  [data-day-section] > div {
+    border: 0 !important;
   }
   [data-stay-strip] button {
     background: #f7f7f7 !important;

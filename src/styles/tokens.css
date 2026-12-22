@@ -3,20 +3,22 @@
   :root,
   [data-theme="instrument"] {
     /* Color (Instrument is the default theme and the :root fallback for bare error shells.) */
-    --surface: #ecece8;
+    --surface: #f3f4f5;
     --surface-pattern: none;
-    --surface-inset: #f4f4f1;
+    --surface-inset: #ebedef;
     --surface-raised: #ffffff;
-    --rule: #dcdcd6;
+    --rule: #e2e5e8;
     --card-outline: var(--rule);
-    --control-border: #84847e;
-    --ink: #161614;
+    --card-border: transparent; /* the edge of a card itself; boxes inside one use --card-outline */
+    --card-shadow: var(--shadow);
+    --control-border: #838a93;
+    --ink: #14181d;
     --on-ink: #ffffff;
-    --ink-2: #4a4a45;
-    --ink-3: #63635e;
+    --ink-2: #474e57;
+    --ink-3: #646b75;
     --accent: #ff5a1f;
     --accent-fill: #ff5a1f;
-    --on-accent: #161614;
+    --on-accent: #14181d;
     --accent-ink: #b83a0e;
     --accent-soft: #ffe3d6;
     --accent-wash: rgba(255, 90, 31, 0.08);
@@ -28,21 +30,23 @@
     --caution-soft: #fff1d6;
     --status-ink: var(--ink);
     --status-line: var(--ink);
-    --status-soft: #e6e6e1;
+    --status-soft: #e5e8eb;
     --positive: #1f9d55;
     --positive-ink: #187941;
     --positive-soft: #ddf2e5;
-    --ticket: #f4f4f1;
-    --ticket-ink: #161614;
-    --ticket-muted: #4a4a45;
-    --ticket-edge: #c4c4bd;
+    --ticket: #ebedef;
+    --ticket-ink: #14181d;
+    --ticket-muted: #474e57;
+    --ticket-edge: #c0c5cc;
+    --map-water: #dbe5ea;
+    --map-land: #f7f8f8;
     --globe-ocean-a: #ffffff;
-    --globe-ocean-b: #e4e4df;
-    --globe-land: #d9d9d3;
+    --globe-ocean-b: #e3e6e9;
+    --globe-land: #d6dade;
     --globe-land-style: dots;
     --globe-land-accent: transparent;
-    --globe-line: #b5b5ae;
-    --globe-grid: rgba(22, 22, 20, 0.08);
+    --globe-line: #b1b7be;
+    --globe-grid: rgba(20, 24, 29, 0.08);
     --globe-marker-style: pin;
     --globe-marker-upcoming: var(--accent);
     --globe-marker-ongoing: var(--accent);
@@ -51,55 +55,34 @@
     --globe-marker-outline: var(--ink);
     --frost-surface: var(--surface-raised);
     --frost-filter: none;
-    --float-border: var(--card-outline);
+    --float-border: transparent;
     --float-shadow: var(--shadow-float);
     --status-shadow: var(--shadow-float);
-    --header-bg: rgba(255, 255, 255, 0.72);
-    --header-shadow: 0 0.5px 0 rgba(0, 0, 0, 0.12);
-    --header-gap: var(--space-4);
-    --header-h: 96px;
+    --header-h: 56px;
     --wave-layer: none;
     --wave-drift: none;
     --day-panel-bg: var(--surface-raised);
-    --day-panel-outline: var(--rule);
+    --day-panel-outline: transparent;
     --day-panel-border: var(--stroke) solid var(--day-panel-outline);
-    --day-panel-sep-border: var(--day-panel-border);
-    --day-panel-pad: var(--space-5);
-    --day-panel-pad-sm: var(--space-4);
-    --day-panel-shadow: var(--shadow);
-    --day-panel-gap: var(--space-3);
-    --day-panel-head-pad: var(--space-3);
-    --day-panel-head-border: var(--hairline);
-    --day-panel-sub-mt: var(--space-2);
-    --day-panel-sub-mb: var(--space-1);
-    --timeline-line: var(--hairline);
-    --timeline-ml: 12px;
-    --timeline-pl: 22px;
-    --timeline-gap: 0px;
-    --timeline-row-py: 12px;
-    --timeline-row-py-first: 6px;
-    --timeline-row-divider: var(--hairline);
-    --timeline-dot-bg: var(--day-panel-bg);
-    --timeline-hit-inset: 2px -8px 2px -8px;
-    --scrim: rgba(22, 22, 20, 0.3);
+    --scrim: rgba(20, 24, 29, 0.3);
     /* Planned-cost breakdown, one neutral hue per event type */
-    --cost-flight: #161614;
+    --cost-flight: #14181d;
     --cost-lodging: #6e7681;
-    --cost-activity: #9a9a92;
-    --cost-meal: #c9c9c0;
-    --cost-transport: #4a4a45;
-    --cost-other: #b5b5ae;
+    --cost-activity: #969da6;
+    --cost-meal: #c6ccd2;
+    --cost-transport: #474e57;
+    --cost-other: #b1b7be;
 
     /* Type */
     --font-display: "Archivo Variable", "Archivo", "Archivo Fallback", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-body: -apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-data: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     --font-code: ui-monospace, "SF Mono", Menlo, monospace;
-    --font-panel: "Doto", "Doto Fallback", ui-monospace, SFMono-Regular, Menlo, monospace;
-    --display-weight: 800;
-    --display-weight-sm: 700;
-    --display-stretch: 125%;
-    --display-scale: 0.78;
+    --display-weight: 560;
+    --display-weight-sm: 560;
+    --display-stretch: 100%;
+    --display-scale: 0.8;
+    --display-tracking: -0.022em;
     --heading-wrap: balance;
     --body-numeric: tabular-nums;
     --label-font: var(--font-body);
@@ -113,6 +96,11 @@
     --track-sub: 0;
     --track-section: 0;
     --track-hero: 0;
+    --tag-border-width: 0px;
+    --tag-pad: 0px;
+    --tag-fill: 0%;
+    --tag-need-ink: var(--caution-ink);
+    --tag-ongoing-ink: var(--accent-ink);
     --label-size: var(--text-xs);
     --label-min: var(--text-xs);
     --text-2xs: 10.5px;
@@ -139,9 +127,9 @@
     --radius-xs: 8px;
     --radius-sm: 10px;
     --radius-md: 12px;
-    --radius-lg: 14px;
-    --radius-xl: 18px;
-    --radius-2xl: 22px;
+    --radius-lg: 16px;
+    --radius-xl: 22px;
+    --radius-2xl: 26px;
     --radius-pill: 999px;
     --stroke: 1px;
     --hairline: 0.5px solid var(--rule);
@@ -157,16 +145,16 @@
     --check-radio-checked-bg: transparent;
 
     /* SegmentedControl */
-    --seg-track: rgba(118, 118, 128, 0.14);
+    --seg-track: var(--surface-inset);
     --seg-border: 0px solid transparent;
     --seg-pad: 3px;
     --seg-gap: 2px;
-    --seg-radius: var(--radius-sm);
+    --seg-radius: var(--radius-pill);
     --seg-item-h: var(--control-h);
-    --seg-selected-weight: 700;
+    --seg-selected-weight: 600;
     --seg-thumb: var(--surface-raised);
     --seg-on-thumb: var(--ink);
-    --seg-thumb-radius: var(--radius-xs);
+    --seg-thumb-radius: var(--radius-pill);
     --seg-thumb-shadow: var(--shadow-sm);
     --seg-danger-on-thumb: var(--danger-ink);
     --seg-duration: var(--dur-base);
@@ -174,45 +162,66 @@
     --seg-focus-offset: 2px;
 
     /* Elevation */
-    --shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
-    --shadow-float: 0 10px 30px rgba(0, 0, 0, 0.12);
-    --shadow-panel: -10px 0 40px rgba(0, 0, 0, 0.12);
-    --shadow-key: inset 0 -3px 0 #d4d4ce, 0 1px 2px rgba(0, 0, 0, 0.06);
-    --shadow-key-pressed: inset 0 -1px 0 #d4d4ce;
-    --shadow-key-ink: inset 0 -3px 0 rgba(0, 0, 0, 0.28);
-    --shadow-key-ink-pressed: inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+    --shadow: 0 1px 2px rgba(20, 24, 29, 0.04), 0 8px 24px -12px rgba(20, 24, 29, 0.1);
+    --shadow-sm: 0 1px 2px rgba(20, 24, 29, 0.06), 0 4px 12px -6px rgba(20, 24, 29, 0.1);
+    --shadow-float: 0 2px 6px rgba(20, 24, 29, 0.06), 0 24px 48px -16px rgba(20, 24, 29, 0.28);
+    --shadow-panel: -10px 0 40px rgba(20, 24, 29, 0.12);
 
     /* Shared button press and primary-action tokens */
-    --button-bg: var(--surface-raised);
-    --button-shadow: var(--shadow-key);
-    --button-shadow-active: var(--shadow-key-pressed);
-    --button-shadow-fill: var(--shadow-key-ink);
-    --button-shadow-fill-active: var(--shadow-key-ink-pressed);
-    --button-press: translateY(1px);
-    --button-press-dur: 90ms;
-    --action-primary-bg: var(--accent-fill);
-    --action-primary-color: var(--on-accent);
-    --action-primary-border: var(--accent-fill);
-    --action-primary-weight: 700;
+    --button-bg: color-mix(in srgb, var(--ink) 6%, transparent);
+    --button-hover-bg: color-mix(in srgb, var(--ink) 10%, transparent);
+    --button-border: transparent;
+    --button-quiet-border: transparent;
+    --button-quiet-hover-border: transparent;
+    --button-danger-border: transparent;
+    --button-shadow: none;
+    --button-shadow-fill: none;
+    --button-press: scale(0.97);
+    --button-press-dur: 180ms;
+    --action-primary-bg: var(--ink);
+    --action-primary-color: var(--on-ink);
+    --action-primary-border: var(--ink);
+    --action-primary-weight: 500;
     --route-arrow-text: none;
     --route-arrow-dot: inline;
 
     /* Stacking */
+    /* A card held up to a driver is black on white in every theme. */
+    --showcard-paper: #ffffff;
+    --showcard-ink: #000000;
     --z-header: 5;
+    --z-sticky: 6; /* the trip page's tabs and day strip */
     --z-fab: 25;
     --z-modal: 40;
     --z-menu: 50;
     --z-toast: 70;
     --z-skip: 100;
 
+    /* The sky card (live-day-v1.md): the same in every theme. */
+    --sky-night: linear-gradient(178deg, #0a1220 0%, #14233b 55%, #2a4362 100%);
+    --sky-dawn: linear-gradient(178deg, #26385e 0%, #6b5c80 48%, #a86d66 80%, #f0bd92 100%);
+    --sky-day: linear-gradient(178deg, #16476f 0%, #2a648f 46%, #4a7fa3 78%, #cfe0e4 100%);
+    --sky-golden: linear-gradient(178deg, #2f4a6b 0%, #7c5465 44%, #a4593f 76%, #f6c27f 100%);
+    --sky-dusk: linear-gradient(178deg, #111d38 0%, #3a3a63 50%, #8a5570 82%, #cf8068 100%);
+    --sky-ink: #ffffff;
+    --sky-ink-2: rgba(255, 255, 255, 0.86);
+    --sky-glass: rgba(9, 34, 56, 0.34);
+    --sky-panel: rgba(9, 34, 56, 0.56);
+    --sky-solid: #ffffff;
+    --sky-solid-ink: #14181d;
+    --sky-land-1: rgba(13, 51, 80, 0.3);
+    --sky-land-2: rgba(13, 51, 80, 0.34);
+    --sky-line: rgba(255, 255, 255, 0.5);
+    --sky-sun: #fff3dc;
+    --sky-glow: rgba(255, 217, 160, 0.28);
+    --sky-shadow: 0 30px 60px -34px rgba(16, 58, 94, 0.75);
+
     /* Motion */
     --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
     --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
-    --dur-fast: 100ms;
-    --dur-base: 220ms;
-    --dur-slow: 360ms;
-    --dur-dot: 180ms;
+    --dur-fast: 180ms;
+    --dur-base: 320ms;
+    --dur-slow: 480ms;
     --card-rise-dur: var(--dur-slow);
     --card-rise-ease: var(--ease-spring);
     --pop-ease: var(--ease-spring);
@@ -222,19 +231,7 @@
     --control-h: 42px;
     --tap: 34px;
 
-    /* Theme switch swatches (each always previews its own theme palette). */
-    --swatch-paper: linear-gradient(135deg, #faf5e8 50%, #3a3026 50%);
-    --swatch-instrument: radial-gradient(circle at 72% 72%, #ff5a1f 0 3.2px, transparent 3.6px),
-      linear-gradient(135deg, #ecece8 50%, #161614 50%);
-    --swatch-archipelago: linear-gradient(135deg, #8ed0d6 50%, #ff7a5c 50%);
     color-scheme: light;
-  }
-
-  @media (max-width: 600px) {
-    :root:not([data-theme]),
-    [data-theme="instrument"] {
-      --display-stretch: 112%;
-    }
   }
 
   [data-theme="paper"] {
@@ -245,6 +242,8 @@
     --surface-raised: #fffdf6;
     --rule: #e4d9bf;
     --card-outline: var(--rule);
+    --card-border: var(--card-outline);
+    --card-shadow: none;
     --control-border: #8e8066; /* control borders, 3.5:1 on surface */
     --ink: #3a3026;
     --on-ink: #faf5e8;
@@ -272,6 +271,8 @@
     --ticket-ink: #23414b;
     --ticket-muted: #34525c;
     --ticket-edge: transparent;
+    --map-water: var(--globe-ocean-a);
+    --map-land: var(--globe-land);
     --globe-ocean-a: #eaf3f4;
     --globe-ocean-b: #cbe0e6;
     --globe-land: #f4ebd3;
@@ -290,32 +291,11 @@
     --float-border: var(--ink);
     --float-shadow: var(--shadow);
     --status-shadow: var(--shadow-sm);
-    --header-bg: transparent;
-    --header-shadow: none;
-    --header-gap: 0px;
     --wave-layer: none;
     --wave-drift: none;
     --day-panel-bg: transparent;
     --day-panel-outline: transparent;
     --day-panel-border: 0;
-    --day-panel-sep-border: var(--hairline);
-    --day-panel-pad: 0px;
-    --day-panel-pad-sm: 0px;
-    --day-panel-shadow: none;
-    --day-panel-gap: 14px;
-    --day-panel-head-pad: 0px;
-    --day-panel-head-border: 0;
-    --day-panel-sub-mt: 14px;
-    --day-panel-sub-mb: 6px;
-    --timeline-line: 1px solid var(--ink-3);
-    --timeline-ml: 5px;
-    --timeline-pl: 18px;
-    --timeline-gap: 14px;
-    --timeline-row-py: 0px;
-    --timeline-row-py-first: 0px;
-    --timeline-row-divider: 0;
-    --timeline-dot-bg: var(--surface);
-    --timeline-hit-inset: -10px -14px -10px -10px;
     --scrim: rgba(58, 48, 38, 0.38);
     --cost-flight: var(--ink);
     --cost-lodging: #5e8fa0;
@@ -329,11 +309,11 @@
     --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-data: "IBM Plex Mono", "IBM Plex Mono Fallback", ui-monospace, SFMono-Regular, Menlo, monospace;
     --font-code: "IBM Plex Mono", "IBM Plex Mono Fallback", ui-monospace, SFMono-Regular, Menlo, monospace;
-    --font-panel: var(--font-data);
     --display-weight: 700;
     --display-weight-sm: 600;
     --display-stretch: 100%;
     --display-scale: 1;
+    --display-tracking: -0.01em;
     --heading-wrap: wrap;
     --body-numeric: normal;
     --label-font: var(--font-data);
@@ -347,6 +327,11 @@
     --track-sub: 0.12em;
     --track-section: 0.18em;
     --track-hero: 0.2em;
+    --tag-border-width: var(--stroke);
+    --tag-pad: 2px 10px;
+    --tag-fill: 100%;
+    --tag-need-ink: var(--status-ink);
+    --tag-ongoing-ink: var(--on-ink);
     --label-size: 11px;
     --label-min: 0px;
 
@@ -392,17 +377,16 @@
     --shadow-sm: 0 2px 6px rgba(60, 44, 20, 0.06);
     --shadow-float: 0 10px 28px rgba(58, 48, 38, 0.32);
     --shadow-panel: -24px 0 60px rgba(60, 44, 20, 0.16);
-    --shadow-key: none;
-    --shadow-key-pressed: none;
-    --shadow-key-ink: none;
-    --shadow-key-ink-pressed: none;
 
     /* Shared button press and primary-action tokens */
     --button-bg: transparent;
+    --button-hover-bg: var(--surface-raised);
+    --button-border: var(--ink);
+    --button-quiet-border: var(--control-border);
+    --button-quiet-hover-border: var(--ink);
+    --button-danger-border: var(--danger-ink);
     --button-shadow: none;
-    --button-shadow-active: none;
     --button-shadow-fill: none;
-    --button-shadow-fill-active: none;
     --button-press: scale(0.97);
     --button-press-dur: 150ms;
     --action-primary-bg: var(--ink);
@@ -436,6 +420,8 @@
     --surface-raised: #fffdf8;
     --rule: #c9dcd8;
     --card-outline: var(--ink);
+    --card-border: var(--card-outline);
+    --card-shadow: none;
     --control-border: #1f2340;
     --ink: #1f2340;
     --on-ink: #fffdf8;
@@ -463,6 +449,8 @@
     --ticket-ink: #1f2340;
     --ticket-muted: #2e3550;
     --ticket-edge: var(--ink);
+    --map-water: var(--globe-ocean-a);
+    --map-land: var(--globe-land);
     --globe-ocean-a: #6cc4d3;
     --globe-ocean-b: #2e8fa6;
     --globe-land: #f3dfa6;
@@ -481,32 +469,11 @@
     --float-border: var(--ink);
     --float-shadow: var(--shadow);
     --status-shadow: var(--shadow);
-    --header-bg: transparent;
-    --header-shadow: none;
-    --header-gap: 0px;
     --wave-layer: block;
     --wave-drift: var(--kf-wave-drift) 14s linear infinite;
     --day-panel-bg: var(--surface-raised);
     --day-panel-outline: var(--ink);
     --day-panel-border: var(--stroke) solid var(--day-panel-outline);
-    --day-panel-sep-border: var(--day-panel-border);
-    --day-panel-pad: var(--space-5);
-    --day-panel-pad-sm: var(--space-4);
-    --day-panel-shadow: var(--shadow);
-    --day-panel-gap: var(--space-3);
-    --day-panel-head-pad: var(--space-3);
-    --day-panel-head-border: var(--hairline);
-    --day-panel-sub-mt: var(--space-2);
-    --day-panel-sub-mb: var(--space-1);
-    --timeline-line: var(--hairline);
-    --timeline-ml: 12px;
-    --timeline-pl: 22px;
-    --timeline-gap: 0px;
-    --timeline-row-py: 12px;
-    --timeline-row-py-first: 6px;
-    --timeline-row-divider: var(--hairline);
-    --timeline-dot-bg: var(--day-panel-bg);
-    --timeline-hit-inset: 2px -8px 2px -8px;
     --scrim: rgba(31, 35, 64, 0.35);
     --cost-flight: #7db8f0;
     --cost-lodging: #c7b2f0;
@@ -520,11 +487,11 @@
     --font-body: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Bricolage Grotesque Fallback", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-data: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Bricolage Grotesque Fallback", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-code: ui-monospace, "SF Mono", Menlo, monospace;
-    --font-panel: var(--font-display);
     --display-weight: 800;
     --display-weight-sm: 700;
     --display-stretch: 92%;
     --display-scale: 0.82;
+    --display-tracking: -0.01em;
     --heading-wrap: balance;
     --body-numeric: tabular-nums;
     --label-font: var(--font-body);
@@ -538,6 +505,11 @@
     --track-sub: 0;
     --track-section: 0;
     --track-hero: 0;
+    --tag-border-width: var(--stroke);
+    --tag-pad: 2px 10px;
+    --tag-fill: 100%;
+    --tag-need-ink: var(--status-ink);
+    --tag-ongoing-ink: var(--on-ink);
     --label-size: var(--text-xs);
     --label-min: var(--text-xs);
 
@@ -585,17 +557,16 @@
     --shadow-sm: 0 3px 0 #1f2340;
     --shadow-float: 0 6px 0 #1f2340, 0 14px 30px rgba(31, 78, 94, 0.22);
     --shadow-panel: -6px 0 0 #1f2340;
-    --shadow-key: none;
-    --shadow-key-pressed: none;
-    --shadow-key-ink: none;
-    --shadow-key-ink-pressed: none;
 
     /* Shared button press and primary-action tokens */
     --button-bg: var(--surface-raised);
+    --button-hover-bg: var(--surface-raised);
+    --button-border: var(--ink);
+    --button-quiet-border: var(--control-border);
+    --button-quiet-hover-border: var(--ink);
+    --button-danger-border: var(--danger-ink);
     --button-shadow: var(--shadow-sm);
-    --button-shadow-active: none;
     --button-shadow-fill: var(--shadow-sm);
-    --button-shadow-fill-active: none;
     --button-press: translateY(2px);
     --button-press-dur: var(--dur-fast);
     --action-primary-bg: var(--accent-fill);
@@ -615,6 +586,22 @@
     --card-rise-ease: var(--ease-spring);
     --pop-ease: var(--ease-spring);
     --panel-timing-size: clamp(30px, 3vw, 38px);
+  }
+
+  /* The sky card and everything on it looks the same in every theme. */
+  :root {
+    /* A starred idea: amber in every theme. */
+    --star: #b86e00;
+    --sky-night: linear-gradient(178deg, #0a1220 0%, #14233b 55%, #2a4362 100%);
+    --sky-dawn: linear-gradient(178deg, #26385e 0%, #6b5c80 48%, #a86d66 80%, #f0bd92 100%);
+    --sky-day: linear-gradient(178deg, #16476f 0%, #2a648f 46%, #4a7fa3 78%, #cfe0e4 100%);
+    --sky-golden: linear-gradient(178deg, #2f4a6b 0%, #7c5465 44%, #a4593f 76%, #f6c27f 100%);
+    --sky-dusk: linear-gradient(178deg, #111d38 0%, #3a3a63 50%, #8a5570 82%, #cf8068 100%);
+    --sky-ink: #ffffff;
+    --sky-ink-2: rgba(255, 255, 255, 0.86);
+    --sky-glass: rgba(9, 34, 56, 0.34);
+    --sky-land-1: rgba(13, 51, 80, 0.3);
+    --sky-land-2: rgba(13, 51, 80, 0.34);
   }
 
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {

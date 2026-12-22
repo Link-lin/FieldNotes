@@ -14,6 +14,8 @@ export const fmtDay = (d: string) => {
   const p = parts(d);
   return `${WEEKDAYS[p.wd]} ${p.day} ${MONTHS[p.m - 1]}`;
 };
+const LONG_WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+export const fmtWeekday = (d: string) => LONG_WEEKDAYS[parts(d).wd]!;
 export const fmtShort = (d: string) => {
   const p = parts(d);
   return `${p.day} ${MONTHS[p.m - 1]}`;
@@ -28,11 +30,14 @@ export function instantDate(iso: string): string {
   const d = new Date(iso);
   return `${d.getDate()} ${MONTHS[d.getMonth()] ?? ""} ${d.getFullYear()}`;
 }
-export const dotted = (d: string) => d.replace(/-/g, ".");
 
-export function dateRangeLabel(t: { startDate: string; endDate: string }): string {
-  const end = t.startDate.slice(0, 4) === t.endDate.slice(0, 4) ? dotted(t.endDate).slice(5) : dotted(t.endDate);
-  return `${dotted(t.startDate)} — ${end}`;
+/** "21–23 Dec", "28 Nov – 3 Dec"; the year is left out only when it is the year of `today`. */
+export function dayRangeLabel(t: { startDate: string; endDate: string }, today?: string): string {
+  const [from, to] = [parts(t.startDate), parts(t.endDate)];
+  const end = `${to.day} ${MONTHS[to.m - 1]}${today && to.y === parts(today).y ? "" : ` ${to.y}`}`;
+  if (t.startDate === t.endDate) return end;
+  if (from.y !== to.y) return `${fmtFullDate(t.startDate)} – ${fmtFullDate(t.endDate)}`;
+  return from.m === to.m ? `${from.day}–${end}` : `${fmtShort(t.startDate)} – ${end}`;
 }
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -47,6 +52,12 @@ export function initials(name: string): string {
     .map((word) => word.match(/[\p{L}\p{N}]/u)?.[0] ?? "")
     .join("");
   return Array.from(letters).slice(0, 2).join("").toUpperCase() || "?";
+}
+
+/** A price on a timeline row: "$10", or "about $32" when it is an estimate. */
+export function rowPriceText(p: { amount: string; currency: string; label: string; source: "ai" | "owner" }): string {
+  const money = formatMoney(p.amount, p.currency);
+  return p.source === "ai" || p.label === "estimate" ? `about ${money}` : money;
 }
 
 /** Relative wording in the trip's own time zone (the server computes the day counts). */
@@ -90,4 +101,13 @@ export function dueText(due: string | null, state: string): string {
 /** "¥48,000 · unverified estimate", "$620 · quote". */
 export function priceText(p: { amount: string; currency: string; label: string; source: "ai" | "owner" }): string {
   return `${formatMoney(p.amount, p.currency)} · ${p.source === "ai" ? "unverified estimate" : p.label}`;
+}
+
+/** "14:05" for a moment on this device's clock, with the day when it wasn't today. */
+export function clockTime(ms: number, now = Date.now()): string {
+  const at = new Date(ms);
+  const time = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  return at.toDateString() === new Date(now).toDateString()
+    ? time
+    : `${time}, ${at.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
 }

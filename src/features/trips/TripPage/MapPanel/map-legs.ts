@@ -1,5 +1,7 @@
 import type { PlanItemDTO } from "@/shared/dto";
+import { plural } from "@/lib/format";
 import { haversineKm } from "@/shared/map-links";
+import { isInPlan } from "@/shared/outcome";
 import {
   curvedGroundFallback,
   greatCircleArc,
@@ -10,6 +12,7 @@ import {
   type RouteLegResult,
   type TravelMode,
 } from "@/shared/route-geometry";
+import { durationText } from "@/shared/trip-insights";
 import type { Stop } from "../../trip-days";
 import type { PathStripLeg } from "./PathStrip/PathStrip";
 import type { Leg } from "./StopList/StopList";
@@ -170,6 +173,24 @@ export function buildMapLegPlan(
   };
 }
 
+/** The map's one line: "3 stops, 34 km, about 55 min driving", or "17 stops across 8 days" for the whole trip. */
+export function mapSummary(
+  legPlan: Pick<
+    MapLegPlan,
+    "groundCount" | "routedCount" | "totalKm" | "totalDurationMin" | "allHaveDuration" | "dayCount"
+  >,
+  stops: readonly Stop[],
+  { all, travelMode, formatKm }: { all: boolean; travelMode: TravelMode; formatKm: (v: number) => string },
+): string {
+  const count = plural(stops.filter((s) => !s.stayAnchor).length, "stop");
+  if (all) return `${count} across ${plural(legPlan.dayCount, "day")}`;
+  const timed =
+    legPlan.groundCount > 0 && legPlan.routedCount === legPlan.groundCount && legPlan.allHaveDuration
+      ? `about ${durationText("activity", legPlan.totalDurationMin)} ${travelMode === "walk" ? "walking" : "driving"}`
+      : null;
+  return [count, legPlan.totalKm > 0 ? formatKm(legPlan.totalKm) : null, timed].filter(Boolean).join(", ");
+}
+
 /** Formats the distance summary note below the map. */
 export function formatMapDistanceNote(
   legPlan: Pick<
@@ -212,7 +233,7 @@ export function buildWholeTripFlightArcs(
 ): VectorFlightArc[] {
   if (framedCoreStops.length === 0) return [];
   const arcs: VectorFlightArc[] = [];
-  for (const item of items) {
+  for (const item of items.filter(isInPlan)) {
     if (item.type !== "flight" || !item.flightDetails || !item.timelineDate || !item.coordinates) continue;
     const [dep, arr] = [item.flightDetails.departure.coordinates, item.flightDetails.arrival.coordinates];
     if (!dep || !arr) continue;

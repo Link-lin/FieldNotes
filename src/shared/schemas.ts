@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { aiProposedItemSchema, chatMessageInputSchema, MAX_INITIAL_ITEMS, MAX_INITIAL_MESSAGES } from "./ai-chat";
-import { CHECKLIST_CATEGORIES, EXPENSE_CATEGORIES, IDEA_TYPES, type FieldError } from "./dto";
+import { CHECKLIST_CATEGORIES, EXPENSE_CATEGORIES, IDEA_TYPES, ITEM_OUTCOMES, type FieldError } from "./dto";
 import { ITEM_FIELDS, TRIP_FIELDS } from "./fields";
 import { MAX_URL_LENGTH } from "./map-links";
 import { isPositiveRate } from "./money";
@@ -156,9 +156,25 @@ export const itemInputSchema = z
         p.issue(ctx, ["timeDisambiguation"], "Only for a repeated local time.");
     }
   });
-export type ItemInput = z.infer<typeof itemInputSchema>;
 export type TripInput = z.infer<typeof tripInputSchema>;
 export type TripPatch = z.infer<typeof tripPatchSchema>;
+
+/**
+ * TRIP-13: a create made on a device names itself with a UUID, so sending it twice makes one. Takes the id off and
+ * checks the rest with `schema`.
+ */
+export const withDeviceId = <S extends z.ZodType>(schema: S) =>
+  z.unknown().transform((raw, ctx): z.output<S> & { id?: string } => {
+    const { id, ...rest } = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as { id?: unknown };
+    const parsedId = z.string().uuid().toLowerCase().optional().safeParse(id);
+    const parsed = schema.safeParse(rest);
+    for (const issue of parsed.error?.issues ?? []) ctx.addIssue(issue as never);
+    for (const issue of parsedId.error?.issues ?? []) ctx.addIssue({ ...issue, path: ["id"] } as never);
+    if (!parsed.success || !parsedId.success) return z.NEVER;
+    return { ...(parsed.data as object), ...(parsedId.data && { id: parsedId.data }) } as never;
+  });
+export type ItemInput = z.infer<typeof itemInputSchema>;
+export type ItemCreate = ItemInput & { id?: string };
 
 export const itemPatchSchema = p.strictObj({
   item: itemInputSchema,
@@ -191,6 +207,35 @@ export const itemReviewSchema = p.strictObj({
   reviewed: z.boolean(),
 });
 export type ItemReview = z.infer<typeof itemReviewSchema>;
+
+const START_KEYS = ["localDate", "localTime"] as const;
+const startFields = { localDate: p.dateStr.nullable().optional(), localTime: p.timeStr.nullable().optional() };
+const outcomeValue = z.enum(ITEM_OUTCOMES).nullable();
+/** PLAN-11: move, skip or finish several events of a day in one step; every change lands or none does. */
+export const replanSchema = p.strictObj({
+  changes: z
+    .array(
+      p
+        .strictObj({
+          id: z.string().uuid().toLowerCase(),
+          expected: p.strictObj({ ...startFields, outcome: outcomeValue }),
+          ...startFields,
+          timeDisambiguation: choice.optional(),
+          outcome: outcomeValue.optional(),
+        })
+        .refine((c) => c.outcome !== undefined || START_KEYS.some((k) => c[k] !== undefined), {
+          message: "Nothing to change.",
+        })
+        .refine((c) => START_KEYS.every((k) => c[k] === undefined || c.expected[k] !== undefined), {
+          message: "Say what the event's start was before this change.",
+          path: ["expected"],
+        }),
+    )
+    .min(1)
+    .max(100)
+    .refine((list) => new Set(list.map((c) => c.id)).size === list.length, { message: "List each event once." }),
+});
+export type ReplanInput = z.infer<typeof replanSchema>;
 
 const bookingConfRef = p.patchOptionalNoNulText(80).optional();
 export const itemBookingSchema = p

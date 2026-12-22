@@ -1,7 +1,6 @@
-import type { IdeaType, PlanItemDTO, TripDetailDTO } from "./dto";
+import type { IdeaType } from "./dto";
 import * as ml from "./map-links";
 import { isTime } from "./time";
-import { comparePlanItems, resolveItemEndMs } from "./trip-insights";
 
 export type NonFlightItemType = IdeaType;
 const NON_FLIGHT_TYPES = new Set<string>(["lodging", "transport", "meal", "activity", "other"]);
@@ -23,12 +22,6 @@ export type ParsedIdeaLink = {
   isMapUrl: boolean;
   coordinates: [number, number] | null;
 };
-export type TodayFocus =
-  | { kind: "now"; item: PlanItemDTO; minutesLeft: number }
-  | { kind: "next"; item: PlanItemDTO; minutesUntil: number }
-  | { kind: "unscheduled"; items: PlanItemDTO[] }
-  | { kind: "done" | "empty" };
-
 const sanitize = (raw: string): string | null =>
   raw
     .replace(/[\u0000-\u001F\u007F]/g, "")
@@ -139,33 +132,4 @@ export function shiftLocalTime(localTime: string, deltaMinutes: number): string 
   return total >= 0 && total < 1440
     ? `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`
     : null;
-}
-
-export function pickTodayFocus(
-  items: readonly PlanItemDTO[],
-  trip: Pick<TripDetailDTO["trip"], "today" | "timeZone">,
-  nowMs: number,
-): TodayFocus {
-  const todayItems = items
-    .filter((item) => item.timelineDate === trip.today)
-    .slice()
-    .sort(comparePlanItems);
-  if (!todayItems.length) return { kind: "empty" };
-  const [timed, untimed]: [Array<{ item: PlanItemDTO; startMs: number; endMs: number }>, PlanItemDTO[]] = [[], []];
-  for (const item of todayItems) {
-    const startMs = item.sortInstant ? Date.parse(item.sortInstant) : Number.NaN;
-    if (!Number.isFinite(startMs)) untimed.push(item);
-    else timed.push({ item, startMs, endMs: resolveItemEndMs(item, startMs, 720, 20_160).endMs });
-  }
-  const active = timed.find((s) => s.startMs <= nowMs && nowMs < s.endMs);
-  if (active)
-    return { kind: "now", item: active.item, minutesLeft: Math.max(1, Math.ceil((active.endMs - nowMs) / 60_000)) };
-  const upcoming = timed.find((s) => s.startMs > nowMs);
-  if (upcoming)
-    return {
-      kind: "next",
-      item: upcoming.item,
-      minutesUntil: Math.max(1, Math.ceil((upcoming.startMs - nowMs) / 60_000)),
-    };
-  return untimed.length ? { kind: "unscheduled", items: untimed } : { kind: "done" };
 }

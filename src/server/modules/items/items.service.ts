@@ -7,12 +7,14 @@ import type { DB, PlanItemRow, TripRow } from "@/server/core/db/schema";
 import { conflict, fieldConflict, HttpError, invalid } from "@/server/core/http/errors";
 import type { Later } from "@/server/core/later";
 import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
+import { alreadySaved, claimDeviceId } from "@/server/modules/trips/device-ids";
 import { validatePaidByUserId } from "@/server/modules/trips/expenses.service";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
 import type { UsageEvent } from "@/server/modules/usage/usage.rules";
 import { countUsage } from "@/server/modules/usage/usage.service";
 import type { PlanItemDTO } from "@/shared/dto";
 import { mergeItemFields } from "@/shared/fields";
+import { replanStep } from "@/shared/live-day";
 import { PAID_AMOUNT_PATTERN, trimAmount } from "@/shared/money";
 import * as schemas from "@/shared/schemas";
 import { dateInZone, resolveLocal } from "@/shared/time";
@@ -64,23 +66,34 @@ const withLockedItem = <T>(
 const checkPaidBy = (tx: Tx, tripId: string, uid: string | null | undefined, cur: string | null, path: string) =>
   uid && uid !== cur ? validatePaidByUserId(tx, tripId, uid, path) : Promise.resolve(uid ?? null);
 
+/** The event an earlier send of the same create made, as it is now. */
+export async function sentBefore(tx: Tx, trip: TripRow, itemId: string, now: Date) {
+  const row = await repo.findItem(tx, trip.id, itemId);
+  if (!row) throw alreadySaved();
+  return dto(row, trip.time_zone, now);
+}
+
 export async function createItem(
   db: Db,
   actor: Actor,
   tripId: string,
-  input: schemas.ItemInput,
+  input: schemas.ItemCreate,
   now = new Date(),
   later?: Later,
 ) {
-  const created = await withEditorTx(db, actor, tripId, async (tx, trip) => {
+  const { id, ...values } = input;
+  const { item: created, repeat } = await withEditorTx(db, actor, tripId, async (tx, trip) => {
+    if (id && (await claimDeviceId(tx, trip.id, "event", id)))
+      return { item: await sentBefore(tx, trip, id, now), repeat: true };
     if ((await repo.liveCount(tx, trip.id)) >= ITEM_CAP) throw capError();
-    const res = rules.validateItemValues(input, trip.time_zone, null);
+    const res = rules.validateItemValues(values, trip.time_zone, null);
     if (!res.ok) throw invalid(res.errors);
-    await checkPaidBy(tx, trip.id, input.paidPrice?.paidByUserId, null, "paidPrice.paidByUserId");
-    const row = await repo.insertItem(tx, trip.id, "manual", res.values);
+    await checkPaidBy(tx, trip.id, values.paidPrice?.paidByUserId, null, "paidPrice.paidByUserId");
+    const row = await repo.insertItem(tx, trip.id, "manual", res.values, id);
     await bumpTripVersion(tx, trip.id);
-    return dto(row, trip.time_zone, now);
+    return { item: dto(row, trip.time_zone, now), repeat: false };
   });
+  if (repeat) return created;
   await countUsage(db, [{ name: "manual_item_created" }, ...bookingUsage(null, created)]);
   if (later && wantsAutoPin(created)) later(async () => void (await autoPin(db, tripId, [created.id])));
   return created;
@@ -340,6 +353,63 @@ export const reviewItems = (db: Db, actor: Actor, tripId: string, body: schemas.
       await bumpTripVersion(tx, trip.id);
     }
     return body.items.map((i) => dto(rows.get(i.id)!, trip.time_zone, now));
+  });
+
+/**
+ * PLAN-11: moves, skips or finishes several events at once, for a day that isn't going to plan. All or nothing;
+ * a conflict names the events that someone else changed (see `replanStep`).
+ */
+export const replanItems = (db: Db, actor: Actor, tripId: string, body: schemas.ReplanInput, now = new Date()) =>
+  withEditorTx(db, actor, tripId, async (tx, trip) => {
+    const rows = await repo.findItemsForUpdate(
+      tx,
+      trip.id,
+      body.changes.map((c) => c.id),
+    );
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    // Named rather than refused outright, so the rest of the change can be sent again without them.
+    const gone = body.changes.filter((c) => !byId.has(c.id)).map((c) => c.id);
+    if (gone.length) throw fieldConflict([], gone);
+    const steps = body.changes.map((change, idx) => {
+      const row = byId.get(change.id)!;
+      if (row.type === "flight" && (change.localDate !== undefined || change.localTime !== undefined))
+        throw invalidOne(`changes[${idx}].id`, "flight_fixed", "A flight's times are changed in the flight itself.");
+      const item = dto(row, trip.time_zone, now);
+      return { change, row, item, ...replanStep(item, change) };
+    });
+    const stale = steps.filter((s) => s.conflict).map((s) => s.change.id);
+    if (stale.length) throw fieldConflict(stale);
+
+    const saved: PlanItemDTO[] = [];
+    const usage: UsageEvent[] = [];
+    for (const [idx, { change, row, item, moves, marks }] of steps.entries()) {
+      if (!moves && !marks) {
+        saved.push(item);
+        continue;
+      }
+      let written: PlanItemRow | undefined;
+      if (moves) {
+        const { localDate, localTime, timeDisambiguation = null } = change;
+        const raw = {
+          ...ai.itemInputOf(item),
+          ...(localDate !== undefined && { localDate }),
+          ...(localTime !== undefined && { localTime }),
+          timeDisambiguation,
+        };
+        const checked = rules.validateItemValues(raw, trip.time_zone, row);
+        if (!checked.ok) throw invalid(checked.errors.map((e) => ({ ...e, path: `changes[${idx}].${e.path}` })));
+        const values = change.outcome === undefined ? checked.values : { ...checked.values, outcome: change.outcome };
+        written = await repo.updateItemRow(tx, row.id, row.version, values);
+        if (written) usage.push(...(await recordAiEdit(tx, row, written, now)));
+      } else written = await repo.setOutcome(tx, row.id, row.version, change.outcome!);
+      if (!written) throw conflict();
+      saved.push(dto(written, trip.time_zone, now));
+    }
+    if (steps.some((s) => s.moves || s.marks)) await bumpTripVersion(tx, trip.id);
+    return { saved, usage };
+  }).then(async ({ saved, usage }) => {
+    await countUsage(db, usage);
+    return saved;
   });
 
 /** CHAT-5: read one item in full. Any role that can read the trip. */

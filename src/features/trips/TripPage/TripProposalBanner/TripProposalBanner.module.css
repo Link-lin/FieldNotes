@@ -46,7 +46,7 @@
 }
 .heading {
   font-size: var(--text-md);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ink);
 }
 .diffs {
@@ -83,7 +83,7 @@
 }
 .arrow {
   color: var(--accent-ink);
-  font-weight: 700;
+  font-weight: 600;
 }
 .after {
   color: var(--ink);

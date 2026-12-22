@@ -2,9 +2,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: var(--stroke) solid var(--ink);
+  border: var(--tag-border-width) solid var(--ink);
   border-radius: var(--radius-pill);
-  padding: 2px 10px;
+  padding: var(--tag-pad);
   font-family: var(--label-font);
   font-size: max(var(--text-2xs), var(--label-min));
   line-height: 1.5;
@@ -23,11 +23,12 @@
 .upcoming, .need {
   border-color: var(--status-line);
   color: var(--status-ink);
-  background: var(--status-soft);
+  background: color-mix(in srgb, var(--status-soft) var(--tag-fill), transparent);
 }
+.need { color: var(--tag-need-ink); }
 .ongoing {
-  background: var(--ink);
-  color: var(--on-ink);
+  background: color-mix(in srgb, var(--ink) var(--tag-fill), transparent);
+  color: var(--tag-ongoing-ink);
 }
 .past, .soft {
   border-color: var(--card-outline);
@@ -36,12 +37,12 @@
 .booked {
   border-color: transparent;
   color: var(--positive-ink);
-  background: var(--positive-soft);
+  background: color-mix(in srgb, var(--positive-soft) var(--tag-fill), transparent);
 }
 .price {
   border-color: var(--card-outline);
   color: var(--ink);
-  background: var(--surface-raised);
+  background: color-mix(in srgb, var(--surface-raised) var(--tag-fill), transparent);
   text-transform: none;
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;

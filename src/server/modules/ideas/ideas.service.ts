@@ -8,8 +8,9 @@ import type { Later } from "@/server/core/later";
 import { itemDto } from "@/server/modules/items/items.mapper";
 import * as itemsRepo from "@/server/modules/items/items.repository";
 import { scheduleErrors, toValues } from "@/server/modules/items/items.rules";
-import { ITEM_CAP } from "@/server/modules/items/items.service";
+import { ITEM_CAP, sentBefore } from "@/server/modules/items/items.service";
 import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
+import { alreadySaved, claimDeviceId } from "@/server/modules/trips/device-ids";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
 import type { UsageEvent } from "@/server/modules/usage/usage.rules";
 import { countUsage } from "@/server/modules/usage/usage.service";
@@ -53,15 +54,21 @@ export const createIdea = (
   db: Db,
   actor: Actor,
   tripId: string,
-  input: schemas.IdeaCreateInput,
+  input: schemas.IdeaCreateInput & { id?: string },
 ): Promise<TripIdeaDTO> =>
   db.transaction().execute(async (tx) => {
     const { trip } = await requireTripEditor(tx, actor, tripId, true);
+    if (input.id && (await claimDeviceId(tx, trip.id, "idea", input.id))) {
+      const sent = await repo.loadOptionalIdeaForUpdate(tx, trip.id, input.id);
+      if (!sent) throw alreadySaved();
+      return ideaDto({ ...sent, ...(await repo.getIdeaStarStats(tx, trip.id, sent.id, actor.userId)) });
+    }
     if ((await repo.countIdeas(tx, trip.id)) >= MAX_TRIP_IDEAS)
       throw invalid([
         { path: "", code: "ideas_cap", message: `A trip can have at most ${MAX_TRIP_IDEAS} saved ideas.` },
       ]);
     const row = await repo.insertIdea(tx, trip.id, {
+      ...(input.id && { id: input.id }),
       type: input.type,
       title: input.title,
       location: input.location,
@@ -134,13 +141,17 @@ export async function promoteIdea(
   actor: Actor,
   tripId: string,
   ideaId: string,
-  input: schemas.IdeaPromoteInput = {},
+  input: schemas.IdeaPromoteInput & { id?: string } = {},
   now = new Date(),
   later?: Later,
 ) {
   const res = await db.transaction().execute(async (tx) => {
     const { trip } = await requireTripEditor(tx, actor, tripId, true);
-    const idea = await repo.loadIdeaForUpdate(tx, trip.id, ideaId);
+    // Sent before: the idea is gone, but the event it became is there under the device's id.
+    if (input.id && (await claimDeviceId(tx, trip.id, "event", input.id)))
+      return { item: await sentBefore(tx, trip, input.id, now), deletedIdeaId: ideaId, ideaSource: null };
+    const idea = await repo.loadOptionalIdeaForUpdate(tx, trip.id, ideaId);
+    if (!idea) throw new HttpError(404, "not_found", "That idea is no longer in your list.");
     await itemsRepo.purgeExpired(tx, trip.id);
     if ((await itemsRepo.liveCount(tx, trip.id)) >= ITEM_CAP)
       throw new HttpError(409, "item_cap", `A trip can have at most ${ITEM_CAP} events.`);
@@ -151,7 +162,7 @@ export async function promoteIdea(
     const values = toValues(parsed.data, null);
     if ("path" in values) throw invalid([values]);
     if (parsed.data.plannedPrice) values.price_source = idea.source === "ai" ? "ai" : "owner";
-    const row = await itemsRepo.insertItem(tx, trip.id, idea.source, values);
+    const row = await itemsRepo.insertItem(tx, trip.id, idea.source, values, input.id);
     await repo.deleteIdeaRow(tx, trip.id, idea.id);
     await bumpTripVersion(tx, trip.id);
     return {
@@ -161,6 +172,7 @@ export async function promoteIdea(
     };
   });
 
+  if (res.ideaSource === null) return { item: res.item, deletedIdeaId: res.deletedIdeaId };
   const usage: UsageEvent[] = [{ name: res.ideaSource === "ai" ? "ai_item_created" : "manual_item_created" }];
   if (res.item.bookingStatus === "booked") usage.push({ name: "item_booked" });
   await countUsage(db, usage);

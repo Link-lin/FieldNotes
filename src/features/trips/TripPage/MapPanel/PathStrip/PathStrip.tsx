@@ -84,7 +84,7 @@ export function PathStrip({ legs, highlightedLegIndex, onHighlightLeg, onOpen }:
                     <BedIcon />
                   </span>
                 ) : (
-                  <StopNumber n={s.n} need={s.need} />
+                  <StopNumber n={s.n} />
                 )}
                 <span className={styles.name}>{s.name}</span>
                 {s.stayAnchor ? <span className={styles.stayTag}>Stay</span> : null}

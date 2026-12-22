@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import { useRouter } from "next/navigation";
 import type { TripCoverDTO, TripDetailDTO, TripSummaryDTO } from "@/shared/dto";
+import { HiddenFileInput } from "@/components/ui/HiddenFileInput/HiddenFileInput";
 import { Button } from "@/components/ui/Button/Button";
 import { SectionFrame } from "@/components/ui/EditSection/EditSection";
 import { SaveStatus } from "@/components/ui/SaveStatus/SaveStatus";
@@ -135,13 +136,9 @@ export function CoverSection({
               </Button>
             ) : null}
           </div>
-          <input
+          <HiddenFileInput
             ref={input}
-            className="visually-hidden"
-            type="file"
             accept="image/*"
-            tabIndex={-1}
-            aria-hidden
             onChange={(e) => {
               const file = e.target.files?.[0];
               e.target.value = "";

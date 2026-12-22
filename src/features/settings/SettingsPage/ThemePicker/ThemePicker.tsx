@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { CheckIcon } from "@/components/ui/Icon/icons";
 import { preloadThemeFonts } from "@/components/layout/ThemeProvider/theme-fonts";
 import { useTheme } from "@/components/layout/ThemeProvider/ThemeProvider";
 import { THEMES, type Theme } from "@/shared/theme";
@@ -69,15 +70,24 @@ export function ThemePicker() {
             role="radio"
             aria-checked={selected}
             tabIndex={selected ? 0 : -1}
-            data-selected={selected ? "true" : "false"}
             className={styles.option}
             onClick={() => setTheme(value)}
             onPointerEnter={() => preloadThemeFonts(value)}
             onFocus={() => preloadThemeFonts(value)}
             onKeyDown={(e) => onKeyDown(e, index)}
           >
-            <span className={styles.swatch} data-swatch={value} aria-hidden="true" />
-            <span className={styles.radio} aria-hidden="true" />
+            <span className={styles.preview} data-theme={value} aria-hidden="true">
+              <span className={styles.previewCard}>
+                <span className={styles.previewTitle}>Kyoto</span>
+                <span className={styles.previewLine} />
+                <span className={styles.previewAccent} />
+              </span>
+            </span>
+            {selected ? (
+              <span className={styles.check} aria-hidden="true">
+                <CheckIcon />
+              </span>
+            ) : null}
             <span className={styles.copy}>
               <span className={styles.name}>{label}</span>
               <span className={styles.desc}>{description}</span>

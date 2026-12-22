@@ -7,15 +7,15 @@
 
 | Theme | Character | Default |
 | --- | --- | --- |
-| **Paper** | The original look: warm paper, brown ink, vermilion, serif headings, postmark stamp. Its values are the pre-theme tokens, unchanged. | No |
-| **Instrument** | A precise, light object: warm light grey, white panels, black type and one orange accent. Apple-style controls (grey segmented controls, white grouped lists with hairline dividers, frosted bars, round buttons) with a few hardware details: physical-looking keys and a dot-matrix display for what is next. | Yes, for new accounts and any account that never chose |
+| **Paper** | The original look: warm paper, brown ink, vermilion, serif headings. Its values are the pre-theme tokens, unchanged. | No |
+| **Instrument** | A precise, quiet object: cool light grey, white cards on soft shadows, black type and one orange accent. Borderless soft controls, grey segmented controls. Its current values are in [live day v1](live-day-v1.md). | Yes, for new accounts and any account that never chose |
 | **Archipelago** | Playful and illustrated: a teal sea, sand-and-green islands, coral flags, cream cards with chunky ink outlines and hard drop shadows. Every day is an island; trips are flags on an ocean globe. | No |
 
 A theme changes colors, type, radii, shadows, illustration and motion. It never changes information, controls, labels, order, addresses or role behaviour (THEME-2).
 
 ## How a theme is built
 
-`<html data-theme="paper|instrument|archipelago">`, set on the server (see the technical design), selects one block of tokens in `src/styles/tokens.css`, with `:root` carrying Instrument's tokens as the fallback (for bare error shells rendered without `data-theme`). Components use only role tokens, never a theme's raw values and never `[data-theme]` selectors for color. A component whose art differs by theme (the globe controls, the status card, the day keys, the day panel, the day map `DayMap.module.css`, the trip header actions and cover frame, and the up-next display) may use `:global([data-theme="…"])` in its module for that art only, and canvas code reads the role tokens with `getComputedStyle` and redraws when the theme changes.
+`<html data-theme="paper|instrument|archipelago">`, set on the server (see the technical design), selects one block of tokens in `src/styles/tokens.css`, with `:root` carrying Instrument's tokens as the fallback (for bare error shells rendered without `data-theme`). Components use only role tokens, never a theme's raw values and never `[data-theme]` selectors for color. A component whose art differs by theme (the globe controls and the day map `DayMap.module.css`) may use `:global([data-theme="…"])` in its module for that art only, and canvas code reads the role tokens with `getComputedStyle` and redraws when the theme changes.
 
 ### Role tokens
 
@@ -73,7 +73,6 @@ Cost colours (`--cost-flight` … `--cost-other`) stay neutral in each theme and
 | `--font-body` (`--sans`) | System sans | System UI (San Francisco on Apple), Inter elsewhere | Bricolage Grotesque, 400–700 |
 | `--font-data` (`--mono`) | IBM Plex Mono | System monospace (SF Mono, Menlo) | Bricolage Grotesque with tabular figures |
 | `--font-code` (new) | IBM Plex Mono | System monospace (`ui-monospace`, SF Mono, Menlo) | System monospace (`ui-monospace`, SF Mono, Menlo) |
-| `--font-panel` (new) | `--font-data` | Doto (dot matrix), only for the up-next display numbers and flight codes | `--font-display` |
 
 All fonts are self-hosted through `@fontsource` packages, as today; no request goes to a font service. Because the server knows the active theme (`<html data-theme>`), the root layout emits `<link rel="preload" as="font" type="font/woff2" crossorigin>` only for that theme's display and body/label faces (`Source Serif 4` 700 and `IBM Plex Mono` 400/500 in Paper, `Archivo Variable` in Instrument, `Bricolage Grotesque Variable` in Archipelago), so cold loads start downloading immediately without fetching inactive themes' files. Each web font also pairs with metric-matched fallback `@font-face` declarations (`size-adjust`, `ascent-override`, `descent-override`, `line-gap-override`, scoped to `@fontsource`'s `latin`/`latin-ext` `unicode-range` so arrows and CJK fall straight through to system faces) to prevent line rewraps if a font arrives late. The type scale (`--text-*`) and spacing (`--space-*`) are shared by all themes, so sizes and rhythm stay uniform; Instrument scales display headings down (`--display-scale`) to balance its expanded width. Instrument and Archipelago use sentence case; Paper keeps its small uppercase mono labels. Data (times, prices, dates, counts) uses tabular figures in Instrument and Archipelago (`--body-numeric: tabular-nums` on `body`, plus `.mono`); Paper's `--body-numeric` is `normal`, so its figures stay as they were.
 
@@ -100,9 +99,8 @@ Labels are never smaller than `--text-xs` in Instrument and Archipelago, where t
 | `--shadow-sm` | `0 2px 6px rgba(60,44,20,.06)` | `0 1px 2px rgba(0,0,0,.06)` | `0 3px 0 #1F2340` |
 | `--shadow-float` | `0 10px 28px rgba(58,48,38,.32)` | `0 10px 30px rgba(0,0,0,.12)` | `0 6px 0 #1F2340, 0 14px 30px rgba(31,78,94,.22)` |
 | Segmented control (`--seg-track`, `--seg-border`, `--seg-pad`, `--seg-gap`, `--seg-radius`, `--seg-item-h`, `--seg-selected-weight`, `--seg-thumb`, `--seg-on-thumb`, `--seg-thumb-radius`, `--seg-thumb-shadow`, `--seg-danger-on-thumb`, `--seg-duration`, `--seg-focus-color`, `--seg-focus-offset`) | `transparent` / `0px solid transparent` / `0px` / `--space-2` / `--radius-pill` / `44px` / `600` / `--ink` / `--on-ink` / `--radius-pill` / `none` / `--danger-soft` / `0s` / `--ink` / `2px` | `rgba(118,118,128,.14)` / `0px solid transparent` / `3px` / `2px` / `--radius-sm` / `--control-h` / `700` / `--surface-raised` / `--ink` / `--radius-xs` / `--shadow-sm` / `--danger-ink` / `--dur-base` / `--ink` / `2px` | `--surface-raised` / `--stroke solid --card-outline` / `3px` / `2px` / `--radius-pill` / `--control-h` / `700` / `--ink` / `--on-ink` / `--radius-pill` / `none` / `--danger-soft` / `--dur-base` / `--seg-on-thumb` / `-4px` |
-| Key press (Instrument) | — | `inset 0 -3px 0 #D4D4CE` at rest; pressed moves 1px down and drops to `-1px` | — |
 
-Instrument's frosted material, `rgba(255,255,255,.72)` with `backdrop-filter: blur(24px) saturate(1.6)` (falling back to `--surface-raised` where unsupported), is used only where something actually moves behind it: the cards floating over the globe (status card, globe callout) and the side panel's sticky bar and footer. Menus are opaque `--surface-raised`, because they carry dense small text over busy content. The app header is not sticky, so it keeps the `--header-bg` tint without a blur; a blurred ancestor would also stop the blur of any menu opened inside it.
+Instrument's frosted material, `rgba(255,255,255,.72)` with `backdrop-filter: blur(24px) saturate(1.6)` (falling back to `--surface-raised` where unsupported), is used only where something actually moves behind it: the globe's callout and the side panel's sticky bar and footer. Menus are opaque `--surface-raised`, because they carry dense small text over busy content. The app header is not sticky, so it keeps the `--header-bg` tint without a blur; a blurred ancestor would also stop the blur of any menu opened inside it.
 
 ## Theme art
 
@@ -110,16 +108,12 @@ The layout is the same in every theme ([Trip page v1](trip-page-v1.md), [Atlas v
 
 | Part | Paper | Instrument | Archipelago |
 | --- | --- | --- | --- |
-| Day keys | Today's tab look: text on the page, the chosen tab underlined in ink | White physical keys (`--shadow-key`), day number in the display face; the chosen key is ink with an orange light that fades on | Small sand-and-green islands on a dotted sea route; the chosen island is raised with a coral flag, its label an ink pill; an empty day is a sandbar |
-| Up next card | A paper card with a hairline rule, timing in the display serif | White card, timing and flight codes in Doto (`--font-panel`) in `--accent-ink` and ink | Cream card with an ink outline and a hard shadow, timing in the display face |
-| Status card on the globe | Paper card | Frosted card (the frosted material), black **Open today** pill | Cream outlined card, coral **Open today** button |
 | Globe | Today's globe | White sphere, land as a dot pattern in ink, orange markers outlined in ink, faint grid | Ocean sphere with sand-and-green land outlined in ink; markers carry small flags (coral ongoing, yellow upcoming) on an ink-outlined base so they read on sea and sand; past trips are rings |
 | Day map (`DayMap.module.css`) | Celadon water, parchment land with warm double-line coast, vintage graticule, ink dashed route | Crisp white water, dot-matrix land pattern with hairline coast, orange vector route line | Teal sea with subtle wave pattern, golden-sand coastline and lush green island interior with 2px navy shore, coral/ink dotted trail |
-| Header actions | Today's buttons | Round keys with a visible label under each; **Add to itinerary** is the orange key | Chunky pill buttons with an ink outline and a hard shadow; **Add to itinerary** coral |
 | Day panel (each day's heading and timeline) | None: the timeline sits on the page as today | White grouped panel, hairline row dividers | Cream panel with an ink outline, dotted row dividers |
 | Trip title size | `--display-scale` 1 | 0.78 | 0.82 |
 
-New tokens for this art: `--shadow-key` (Instrument `inset 0 -3px 0 #D4D4CE, 0 1px 2px rgba(0,0,0,.06)`, pressed `--shadow-key-pressed: inset 0 -1px 0 #D4D4CE`, dark-key `--shadow-key-ink` / `--shadow-key-ink-pressed`; others `none`), shared button-press and primary-action tokens (`--button-bg`, `--button-shadow`, `--button-shadow-active`, `--button-shadow-fill`, `--button-shadow-fill-active`, `--button-press`, `--button-press-dur`, `--action-primary-*`), frosted surface and header tokens (`--frost-surface`, `--frost-filter`, `--float-border`, `--float-shadow`, `--status-shadow`, `--header-bg`, `--header-shadow`, `--header-gap`), Up next display size, route-arrow and motion tokens (`--panel-timing-size`, `--route-arrow-text`, `--route-arrow-dot`, `--dur-dot`, `--card-rise-dur`, `--card-rise-ease`, `--pop-ease`), day-panel and timeline tokens (`--day-panel-bg`, `--day-panel-outline`, `--day-panel-border`, `--day-panel-sep-border`, `--day-panel-pad`, `--day-panel-pad-sm`, `--day-panel-shadow`, `--day-panel-gap`, `--day-panel-head-pad`, `--day-panel-head-border`, `--day-panel-sub-mt`, `--day-panel-sub-mb`, `--timeline-*`), globe art tokens (`--globe-land-style`, `--globe-land-accent`, `--globe-marker-style`, `--globe-marker-upcoming`, `--globe-marker-ongoing`, `--globe-marker-past`, `--globe-marker-past-fill`, `--globe-marker-outline`), and shared keyframes `--kf-flag-wave`, `--kf-dot-fade`, and `--kf-wave-drift`. Co-located globe markers prioritize `ongoing > upcoming > past` (so an ongoing trip sharing a point with an upcoming trip renders as a diamond). Labels and wording are the same in every theme (THEME-2): the Up next card says "Leaves in 14 days" everywhere.
+The tokens for this art are in `src/styles/tokens.css`. Globe markers at the same place show in the order ongoing, upcoming, past, so an ongoing trip that shares a point with an upcoming one is drawn as ongoing. Labels and wording are the same in every theme (THEME-2).
 
 ## Motion
 
@@ -128,13 +122,14 @@ Motion should feel deliberate and smooth: transform and opacity only, no layout 
 | Token | Paper | Instrument | Archipelago |
 | --- | --- | --- | --- |
 | `--ease-out` | `cubic-bezier(.2,.7,.2,1)` | `cubic-bezier(.32,.72,0,1)` (Apple-like) | `cubic-bezier(.2,.8,.2,1)` |
-| `--ease-spring` (new) | `--ease-out` | `cubic-bezier(.32,.72,0,1)` | `cubic-bezier(.34,1.56,.64,1)` (a small overshoot) |
-| `--dur-fast` / `--dur-base` / `--dur-slow` (new) | 120 / 240 / 380 ms | 100 / 220 / 360 ms | 140 / 280 / 420 ms |
+| `--ease-spring` | `--ease-out` | `cubic-bezier(.32,.72,0,1)` | `cubic-bezier(.34,1.56,.64,1)` (a small overshoot) |
+| `--dur-fast` / `--dur-base` / `--dur-slow` | 120 / 240 / 380 ms | 180 / 320 / 480 ms | 140 / 280 / 420 ms |
 
 - **Theme switch.** First loads the new theme's display and body faces (waiting at most 400 ms, and starting early when the pointer or focus reaches a choice), so the new look never paints in a fallback font. Then it uses the View Transitions API: a 280 ms crossfade of the whole page, then the globe and day map redraw in the new colours. A transition skipped by a quicker switch, or refused in a hidden tab, is caught and ends silently. Without the API, or under reduced motion, the switch is instant. Nothing re-mounts: panels, focus, scroll and typed text stay.
-- **Instrument.** Keys and round buttons press down 1 px in 90 ms and release with `--ease-spring`; the selected day's light fades on (160 ms); segmented controls slide their white thumb (`--seg-duration`, `--ease-out`, transform only); panels slide in with the Apple-like curve. The dot-matrix display changes its text with a quick 3-step dot fade, once.
-- **Archipelago.** Buttons dip into their hard shadow on press; the selected island lifts 4 px and its flag waves once; cards settle with a small overshoot; segmented controls slide their ink thumb with `--ease-out` (no overshoot, so it never leaves the track); the sea's wave pattern drifts slowly and, like all looping motion, stops 10 seconds after the last interaction.
-- **Paper.** Keeps today's motion (Trip page v1, Motion); segmented controls switch instantly (`--seg-duration: 0s`).
+- **Every theme.** What moves is the same and is specified in [Live day v1](live-day-v1.md#motion): rows slide to their new times, the day strip's selection slides between days, and the sky card dissolves from one state to the next.
+- **Instrument.** Buttons press to 97% and segmented controls slide their white thumb (`--seg-duration`, `--ease-out`, transform only).
+- **Archipelago.** Buttons dip into their hard shadow on press; cards settle with a small overshoot; segmented controls slide their ink thumb with `--ease-out` (no overshoot, so it never leaves the track); the sea's wave pattern drifts slowly and, like all looping motion, stops 10 seconds after the last interaction.
+- **Paper.** Buttons press to 97%; segmented controls switch instantly (`--seg-duration: 0s`).
 
 ## The switch
 

@@ -18,7 +18,7 @@ export function PriceFields({ value: v, onChange, error, recentCurrencies, descr
       <Field
         label={
           <>
-            Planned price <span className="muted">optional</span>
+            Planned price <span className="muted">(optional)</span>
           </>
         }
         htmlFor={fieldId("plannedPrice.amount")}

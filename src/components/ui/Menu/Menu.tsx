@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { DotsIcon } from "@/components/ui/Icon/icons";
 import { cx } from "@/lib/cx";
 import styles from "./Menu.module.css";
 
@@ -21,15 +22,21 @@ type Props = {
   /** Extra classes for the popup, e.g. to change its offset. */
   popupClassName?: string;
   children: React.ReactNode;
+  /** Shown under the items and outside the menu itself, which may hold nothing but items. */
+  footer?: React.ReactNode;
 };
 
-const MENU_ITEMS = "[role=menuitem]";
+/** The items the arrows move between: a menu may hide some at this width. */
+const menuItems = (popup: HTMLElement | null) =>
+  Array.from(popup?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? []).filter(
+    (el) => el.getClientRects().length > 0,
+  );
 
 /**
  * Menu button (WAI-ARIA pattern): opens on click, Enter or Space; arrows, Home and End move;
  * Escape, Tab or a click outside close it and return focus to the button.
  */
-export function Menu({ open, onOpenChange, trigger, className, popupClassName, children }: Props) {
+export function Menu({ open, onOpenChange, trigger, className, popupClassName, children, footer }: Props) {
   const button = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -40,7 +47,7 @@ export function Menu({ open, onOpenChange, trigger, className, popupClassName, c
 
   useEffect(() => {
     if (!open) return;
-    popup.current?.querySelector<HTMLElement>(MENU_ITEMS)?.focus();
+    menuItems(popup.current)[0]?.focus();
     const onDoc = (e: MouseEvent) => {
       if (!wrap.current?.contains(e.target as Node)) change.current(false);
     };
@@ -48,8 +55,18 @@ export function Menu({ open, onOpenChange, trigger, className, popupClassName, c
     return () => document.removeEventListener("mousedown", onDoc);
   }, [open]);
 
+  // Closed by choosing something: the focused item is hidden with the menu, so its button takes the focus.
+  useLayoutEffect(() => {
+    if (!open && popup.current?.contains(document.activeElement)) button.current?.focus();
+  }, [open]);
+
+  // An item that replaces the others, such as "Do it another day", takes the focused one with it.
+  useEffect(() => {
+    if (open && document.activeElement === document.body) menuItems(popup.current)[0]?.focus();
+  });
+
   function onKeyDown(e: React.KeyboardEvent) {
-    const items = Array.from(popup.current?.querySelectorAll<HTMLElement>(MENU_ITEMS) ?? []);
+    const items = menuItems(popup.current);
     const i = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === "Escape" || e.key === "Tab") {
       e.preventDefault();
@@ -68,9 +85,64 @@ export function Menu({ open, onOpenChange, trigger, className, popupClassName, c
   return (
     <div className={cx(styles.wrap, className)} ref={wrap} data-open={open}>
       {trigger({ ref: button, "aria-haspopup": "menu", "aria-expanded": open, onClick: () => onOpenChange(!open) })}
-      <div className={cx(styles.popup, popupClassName)} role="menu" ref={popup} hidden={!open} onKeyDown={onKeyDown}>
-        {children}
+      <div className={cx(styles.popup, popupClassName)} ref={popup} hidden={!open} onKeyDown={onKeyDown}>
+        <div className={styles.list} role="menu">
+          {children}
+        </div>
+        {footer}
       </div>
+    </div>
+  );
+}
+
+export type MenuAction = {
+  label: React.ReactNode;
+  icon?: React.ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
+  title?: string;
+  onClick: () => void;
+};
+
+/** The three-dot button that opens a row's menu. */
+export function KebabButton(props: React.ComponentProps<"button">) {
+  return (
+    <button className={styles.kebab} type="button" {...props}>
+      <DotsIcon />
+    </button>
+  );
+}
+
+/** The three-dot button of a row, and its actions. */
+export function KebabMenu({
+  label,
+  actions,
+  ...rest
+}: { label: string; actions: MenuAction[] } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  return (
+    <div className={styles.kebabMenu} ref={wrap}>
+      <Menu
+        popupClassName={styles.kebabPopup}
+        open={open}
+        onOpenChange={setOpen}
+        trigger={(props) => <KebabButton aria-label={label} {...rest} {...props} />}
+      >
+        {actions.map(({ label: text, onClick, ...action }, i) => (
+          <MenuItem
+            key={i}
+            {...action}
+            onClick={() => {
+              setOpen(false);
+              wrap.current?.querySelector<HTMLButtonElement>("[aria-haspopup]")?.focus();
+              onClick();
+            }}
+          >
+            {text}
+          </MenuItem>
+        ))}
+      </Menu>
     </div>
   );
 }

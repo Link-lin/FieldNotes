@@ -107,7 +107,7 @@ export function PlaceFields({
       <Field
         label={
           <>
-            Place <span className="muted">optional</span>
+            Place <span className="muted">(optional)</span>
           </>
         }
         htmlFor={fieldId("location")}
@@ -119,7 +119,7 @@ export function PlaceFields({
           id={fieldId("location")}
           value={v.location}
           maxLength={500}
-          placeholder="Fushimi Inari Taisha, Kyoto"
+          placeholder="A place or an address"
           onChange={(e) => {
             request.current++;
             setFinding(false);
@@ -196,7 +196,7 @@ export function PlaceFields({
       <Field
         label={
           <>
-            Map link or coordinates <span className="muted">optional</span>
+            Map link or coordinates <span className="muted">(optional)</span>
           </>
         }
         htmlFor={fieldId("mapUrl")}

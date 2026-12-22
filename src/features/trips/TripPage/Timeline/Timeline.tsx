@@ -1,18 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { ApplyProposalOverride } from "@/shared/ai-chat";
-import type { PlanItemDTO, TripIdeaDTO } from "@/shared/dto";
+import type { ItemOutcome, PlanItemDTO, TripIdeaDTO } from "@/shared/dto";
 import type { DayFreeWindow } from "@/shared/trip-insights";
 import { Button } from "@/components/ui/Button/Button";
 import { PlusIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
-import { cx } from "@/lib/cx";
 import { TYPE_LABEL } from "@/lib/format";
+import { timeInZone } from "@/shared/time";
 import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { ProposedCard } from "../ProposedCard/ProposedCard";
 import { proposedItemTime, type ProposedAddition, type ProposedDelete, type ProposedEdit } from "../proposal-view";
+import type { SunMark } from "@/shared/day-sun";
+import { gapLines, type GapLine } from "./gap-lines";
 import { EventRow } from "./EventRow/EventRow";
+import { rowState } from "./EventRow/row-state";
 import styles from "./Timeline.module.css";
 
 type TimelineEntry = { kind: "live"; item: PlanItemDTO } | { kind: "proposed"; addition: ProposedAddition };
@@ -42,7 +45,7 @@ function mergeTimelineEntries(
   return out;
 }
 
-/** Vertical line of events in time order with in-place AI proposed additions and overlays (CHAT-4). */
+/** A day's events in time order, with AI proposed additions and overlays in place (CHAT-4). */
 export function Timeline({
   items,
   numbers,
@@ -64,6 +67,11 @@ export function Timeline({
   ideas = [],
   onPromoteIdeaAt,
   activeEventId = null,
+  today,
+  nowMs,
+  currentId,
+  sun = [],
+  onOutcome,
   proposedAdditions = [],
   editsByItemId,
   deletesByItemId,
@@ -78,7 +86,7 @@ export function Timeline({
   onDismissProposalOp,
 }: {
   items: PlanItemDTO[];
-  numbers: Map<string, { n: number; need: boolean }> | null;
+  numbers: Map<string, number> | null;
   canEdit: boolean;
   tripZone: string;
   tripDates?: string[];
@@ -97,6 +105,11 @@ export function Timeline({
   ideas?: TripIdeaDTO[];
   onPromoteIdeaAt?: (idea: TripIdeaDTO, date: string, time: string) => Promise<string | null>;
   activeEventId?: string | null;
+  today: string;
+  nowMs: number | null;
+  currentId?: string;
+  sun?: SunMark[];
+  onOutcome?: (item: PlanItemDTO, outcome: ItemOutcome | null) => void;
   proposedAdditions?: ProposedAddition[];
   editsByItemId?: ReadonlyMap<string, ProposedEdit>;
   deletesByItemId?: ReadonlyMap<string, ProposedDelete>;
@@ -122,8 +135,6 @@ export function Timeline({
   const entries = mergeTimelineEntries(items, showProposed ? proposedAdditions : [], stagedEdits);
   if (entries.length === 0) return null;
 
-  const windowByAfterId = new Map(freeWindows.map((w) => [w.afterItemId, w]));
-
   async function placeIdea(idea: TripIdeaDTO, win: DayFreeWindow) {
     if (!freeWindowDate || !onPromoteIdeaAt || promoteBusyId) return;
     setPromoteError(null);
@@ -134,37 +145,129 @@ export function Timeline({
     setOpenWindowKey(null);
   }
 
+  const clockOf = (e: TimelineEntry) =>
+    e.kind === "live"
+      ? liveTimeKey(e.item)
+      : proposedItemTime(stagedEdits?.[e.addition.op.opId]?.item ?? e.addition.op.item);
+  const lines = gapLines(
+    entries.map((e) => ({ id: e.kind === "live" ? e.item.id : null, clock: clockOf(e) })),
+    sun,
+    freeWindows,
+    freeWindowDate === today && nowMs !== null ? timeInZone(tripZone, nowMs) : null,
+  );
+  const canPickIdeas = Boolean(canEdit && freeWindowDate && onPromoteIdeaAt && ideas.length > 0);
+
+  function freeLine(win: DayFreeWindow) {
+    const winKey = `${win.afterItemId}:${win.beforeItemId}`;
+    const popoverOpen = openWindowKey === winKey;
+    return (
+      <li key={winKey} className={styles.freeWindowRow} data-free-window={win.startLocalTime} data-print-hide>
+        <div className={styles.freeWindowBar}>
+          <span className={styles.freeWindowLabel}>
+            Free {win.startLocalTime} to {win.endLocalTime}
+          </span>
+          {canPickIdeas ? (
+            <Button
+              variant="quiet"
+              className={styles.pickIdeasBtn}
+              aria-expanded={popoverOpen}
+              data-free-window-promote={win.startLocalTime}
+              onClick={() => {
+                setPromoteError(null);
+                setOpenWindowKey(popoverOpen ? null : winKey);
+              }}
+            >
+              {popoverOpen ? null : <PlusIcon />}
+              {popoverOpen ? "Close" : "Pick from Ideas"}
+            </Button>
+          ) : null}
+        </div>
+        {popoverOpen && canPickIdeas ? (
+          <div
+            className={styles.ideaPopover}
+            role="region"
+            aria-label="Add a saved idea to this free time"
+            data-free-window-popover
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setOpenWindowKey(null);
+              }
+            }}
+          >
+            {promoteError ? (
+              <p className={styles.popoverError} role="alert">
+                {promoteError}
+              </p>
+            ) : null}
+            <ul className={styles.ideaList}>
+              {ideas.map((idea) => (
+                <li key={idea.id} className={styles.ideaOption}>
+                  <div className={styles.ideaMeta}>
+                    <span className={styles.ideaTitle}>{idea.title}</span>
+                    <span className={styles.ideaSub}>
+                      <Tag tone="soft">{TYPE_LABEL[idea.type]}</Tag>
+                      {idea.location ? <span>{idea.location}</span> : null}
+                    </span>
+                  </div>
+                  <Button
+                    variant="outline"
+                    className={styles.placeHereBtn}
+                    disabled={promoteBusyId !== null}
+                    data-place-idea={idea.id}
+                    onClick={() => void placeIdea(idea, win)}
+                  >
+                    {promoteBusyId === idea.id ? "Placing…" : "Place here"}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </li>
+    );
+  }
+  const gap = (at: number) =>
+    lines.get(at)?.map((line: GapLine) =>
+      line.kind === "free" ? (
+        freeLine(line.window)
+      ) : (
+        <li key={line.mark.label} className={styles.sun} data-sun={line.mark.label.toLowerCase()}>
+          {line.mark.label} {line.time}
+        </li>
+      ),
+    );
+
   return (
     <ul className={styles.timeline} data-timeline>
-      {entries.map((entry) => {
+      {entries.map((entry, index) => {
         if (entry.kind === "proposed") {
           return (
-            <li key={`proposed-${entry.addition.proposalId}-${entry.addition.op.opId}`} className={styles.proposedRow}>
-              <ProposedCard
-                proposalId={entry.addition.proposalId}
-                op={entry.addition.op}
-                tripZone={tripZone}
-                busy={proposalBusy}
-                isSharedTrip={isSharedTrip}
-                recentCurrencies={recentCurrencies}
-                defaultCurrency={defaultCurrency}
-                stagedOverride={stagedEdits?.[entry.addition.op.opId]}
-                onStageOverride={onStageProposalOverride}
-                onAskAi={onAskAiProposal}
-                onApply={onApplyProposalOp!}
-                onDismiss={onDismissProposalOp!}
-              />
-            </li>
+            <Fragment key={`proposed-${entry.addition.proposalId}-${entry.addition.op.opId}`}>
+              {gap(index)}
+              <li className={styles.proposedRow}>
+                <ProposedCard
+                  proposalId={entry.addition.proposalId}
+                  op={entry.addition.op}
+                  tripZone={tripZone}
+                  busy={proposalBusy}
+                  isSharedTrip={isSharedTrip}
+                  recentCurrencies={recentCurrencies}
+                  defaultCurrency={defaultCurrency}
+                  stagedOverride={stagedEdits?.[entry.addition.op.opId]}
+                  onStageOverride={onStageProposalOverride}
+                  onAskAi={onAskAiProposal}
+                  onApply={onApplyProposalOp!}
+                  onDismiss={onDismissProposalOp!}
+                />
+              </li>
+            </Fragment>
           );
         }
 
-        const win = windowByAfterId.get(entry.item.id);
-        const winKey = win ? `${win.afterItemId}:${win.beforeItemId}` : null;
-        const popoverOpen = Boolean(winKey && openWindowKey === winKey);
-        const canPickIdeas = Boolean(canEdit && freeWindowDate && onPromoteIdeaAt && ideas.length > 0);
-
         return (
-          <div key={entry.item.id} className={styles.entryGroup}>
+          <Fragment key={entry.item.id}>
+            {gap(index)}
             <EventRow
               item={entry.item}
               num={numbers?.get(entry.item.id) ?? null}
@@ -182,6 +285,8 @@ export function Timeline({
               onMoveToDay={onMoveToDay ? (date) => onMoveToDay(entry.item, date) : undefined}
               onAskAi={onAskAi ? () => onAskAi(entry.item) : undefined}
               selected={activeEventId === entry.item.id}
+              state={rowState(entry.item, today, nowMs, currentId)}
+              onOutcome={onOutcome ? (outcome) => onOutcome(entry.item, outcome) : undefined}
               pendingEdit={editsByItemId?.get(entry.item.id) ?? null}
               pendingDelete={deletesByItemId?.get(entry.item.id) ?? null}
               proposalBusy={proposalBusy}
@@ -194,80 +299,10 @@ export function Timeline({
               onApplyProposalOp={onApplyProposalOp}
               onDismissProposalOp={onDismissProposalOp}
             />
-            {win ? (
-              <li
-                className={styles.freeWindowRow}
-                data-free-window={win.startLocalTime}
-                data-print-hide
-                aria-label={`${win.label} from ${win.startLocalTime} to ${win.endLocalTime}`}
-              >
-                <div className={styles.freeWindowBar}>
-                  <span className={cx("mono", styles.freeWindowLabel)}>
-                    {win.label} · {win.startLocalTime}–{win.endLocalTime}
-                  </span>
-                  {canPickIdeas ? (
-                    <Button
-                      variant="quiet"
-                      className={styles.pickIdeasBtn}
-                      aria-expanded={popoverOpen}
-                      data-free-window-promote={win.startLocalTime}
-                      onClick={() => {
-                        setPromoteError(null);
-                        setOpenWindowKey(popoverOpen ? null : winKey);
-                      }}
-                    >
-                      {popoverOpen ? null : <PlusIcon />}
-                      {popoverOpen ? "Close" : "Pick from Ideas"}
-                    </Button>
-                  ) : null}
-                </div>
-                {popoverOpen && canPickIdeas ? (
-                  <div
-                    className={styles.ideaPopover}
-                    role="region"
-                    aria-label="Promote a saved idea into this open window"
-                    data-free-window-popover
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") {
-                        e.preventDefault();
-                        setOpenWindowKey(null);
-                      }
-                    }}
-                  >
-                    {promoteError ? (
-                      <p className={styles.popoverError} role="alert">
-                        {promoteError}
-                      </p>
-                    ) : null}
-                    <ul className={styles.ideaList}>
-                      {ideas.map((idea) => (
-                        <li key={idea.id} className={styles.ideaOption}>
-                          <div className={styles.ideaMeta}>
-                            <span className={styles.ideaTitle}>{idea.title}</span>
-                            <span className={styles.ideaSub}>
-                              <Tag tone="soft">{TYPE_LABEL[idea.type]}</Tag>
-                              {idea.location ? <span>{idea.location}</span> : null}
-                            </span>
-                          </div>
-                          <Button
-                            variant="outline"
-                            className={styles.placeHereBtn}
-                            disabled={promoteBusyId !== null}
-                            data-place-idea={idea.id}
-                            onClick={() => void placeIdea(idea, win)}
-                          >
-                            {promoteBusyId === idea.id ? "Placing…" : "Place here"}
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-              </li>
-            ) : null}
-          </div>
+          </Fragment>
         );
       })}
+      {gap(entries.length)}
     </ul>
   );
 }

@@ -1,4 +1,5 @@
 import type { PlanItemDTO, TripDayNoteDTO, TripSummaryDTO } from "./dto";
+import { isInPlan } from "./outcome";
 import { addDays, isDate } from "./time";
 import { computeLodgingByNight, lodgingNightsCount, resolveItemEndMs } from "./trip-insights";
 
@@ -92,6 +93,7 @@ export function buildTripIcs(
   );
   const included = items.filter(
     (i) =>
+      isInPlan(i) &&
       i.timelineDate &&
       isDate(i.timelineDate) &&
       (!targetDay || i.timelineDate === targetDay || continuingIds.has(i.id)),

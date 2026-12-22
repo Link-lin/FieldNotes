@@ -14,6 +14,7 @@ import type { MoneyDTO, PlanItemDTO } from "@/shared/dto";
 import { providerLabel } from "@/shared/map-links";
 import { formatMoney } from "@/shared/money";
 import { durationText } from "@/shared/trip-insights";
+import { AskAiButton } from "@/components/ui/AskAiButton/AskAiButton";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
 import {
   CheckIcon,
@@ -24,7 +25,6 @@ import {
   PinIcon,
   PlaneIcon,
   ResetIcon,
-  SparkleIcon,
   TrashIcon,
   WarnIcon,
 } from "@/components/ui/Icon/icons";
@@ -292,8 +292,7 @@ function useProposalEditorState(
           Edit
         </Button>
         {onAskAi ? (
-          <Button
-            variant="quiet"
+          <AskAiButton
             className={cx(styles.compactBtn, styles.quietRaised)}
             disabled={busy}
             onClick={() =>
@@ -306,10 +305,7 @@ function useProposalEditorState(
             }
             aria-label={`Ask AI about ${label}`}
             data-proposed-ask-ai={op.opId}
-          >
-            <SparkleIcon />
-            Ask AI
-          </Button>
+          />
         ) : null}
         {hasStagedEdit && onStageOverride ? (
           <Button
@@ -794,8 +790,7 @@ export function ProposedDeleteOverlay({
             Confirm delete
           </Button>
           {onAskAi ? (
-            <Button
-              variant="quiet"
+            <AskAiButton
               className={cx(styles.compactBtn, styles.quietRaised)}
               disabled={busy}
               onClick={() =>
@@ -808,10 +803,7 @@ export function ProposedDeleteOverlay({
               }
               aria-label={`Ask AI about removing ${op.itemTitle}`}
               data-proposed-ask-ai={op.opId}
-            >
-              <SparkleIcon />
-              Ask AI
-            </Button>
+            />
           ) : null}
           <Button
             variant="quiet"

@@ -3,7 +3,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  border: var(--stroke) solid var(--ink);
+  border: var(--stroke) solid var(--button-border);
   background: var(--button-bg);
   border-radius: var(--radius-pill);
   padding: 9px 16px;
@@ -15,10 +15,10 @@
   box-shadow: var(--button-shadow);
   transition: background 0.2s, transform var(--button-press-dur) var(--ease-spring), box-shadow var(--button-press-dur) var(--ease-spring), border-color 0.2s, opacity 0.2s;
 }
-.button:hover { background: var(--surface-raised); }
+.button:hover { background: var(--button-hover-bg); }
 .button:active {
   transform: var(--button-press);
-  box-shadow: var(--button-shadow-active);
+  box-shadow: none;
 }
 .button:disabled {
   opacity: 0.45;
@@ -46,9 +46,9 @@
   background: var(--ink);
   opacity: 0.92;
 }
-.fill:active { box-shadow: var(--button-shadow-fill-active); }
+.fill:active { box-shadow: none; }
 .quiet {
-  border-color: var(--control-border);
+  border-color: var(--button-quiet-border);
   background: none;
   color: var(--ink-2);
   padding: 6px 12px;
@@ -57,12 +57,12 @@
   box-shadow: none;
 }
 .quiet:hover {
-  border-color: var(--ink);
+  border-color: var(--button-quiet-hover-border);
   color: var(--ink);
 }
 .quiet:active { box-shadow: none; }
 .danger {
-  border-color: var(--danger-ink);
+  border-color: var(--button-danger-border);
   color: var(--danger-ink);
 }
 .danger:hover { background: var(--danger-soft); }
@@ -76,7 +76,7 @@
   background: var(--danger-ink);
   opacity: 0.92;
 }
-.dangerFill:active { box-shadow: var(--button-shadow-fill-active); }
+.dangerFill:active { box-shadow: none; }
 .link {
   border: 0;
   border-bottom: 1px solid transparent;

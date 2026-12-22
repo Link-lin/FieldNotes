@@ -8,6 +8,7 @@ import { HttpError, invalid } from "@/server/core/http/errors";
 import type { TripExpenseDTO } from "@/shared/dto";
 import { trimAmount } from "@/shared/money";
 import type { CreateExpenseInput, UpdateExpenseInput } from "@/shared/schemas";
+import { alreadySaved, claimDeviceId } from "./device-ids";
 import * as repo from "./expenses.repository";
 import { bumpTripVersion } from "./trips.repository";
 
@@ -52,13 +53,19 @@ export const createTripExpense = (
   db: Kysely<DB>,
   actor: Actor,
   tripId: string,
-  input: CreateExpenseInput,
+  input: CreateExpenseInput & { id?: string },
 ): Promise<TripExpenseDTO> =>
   withExpenseTx(db, actor, tripId, async (tx, id) => {
+    if (input.id && (await claimDeviceId(tx, id, "expense", input.id))) {
+      const sent = await repo.findExpense(tx, id, input.id);
+      if (!sent) throw alreadySaved();
+      return expenseDto(sent);
+    }
     if ((await repo.countLiveExpenses(tx, id)) >= MAX_TRIP_EXPENSES)
       throw new HttpError(409, "expense_cap", `A trip can have at most ${MAX_TRIP_EXPENSES} expenses.`);
     return expenseDto(
       await repo.insertExpense(tx, id, {
+        ...(input.id && { id: input.id }),
         title: input.title,
         category: input.category,
         amount: trimAmount(input.amount),

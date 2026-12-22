@@ -20,28 +20,24 @@ import {
 import type { FieldError, GmailBannerStatus, GmailConnectionState, PlaceDTO, TripSummaryDTO } from "@/shared/dto";
 import { formatMoney, trimAmount } from "@/shared/money";
 import { createTripSchema, toFieldErrors } from "@/shared/schemas";
-import { daysBetween, isDate } from "@/shared/time";
 import { Button } from "@/components/ui/Button/Button";
 import { Card } from "@/components/ui/Card/Card";
 import { defaultCurrency } from "@/components/ui/CurrencyOptions/CurrencyOptions";
-import { DestinationInput } from "@/components/ui/DestinationInput/DestinationInput";
-import { SectionFrame } from "@/components/ui/EditSection/EditSection";
-import { Field, FieldGrid, FormError } from "@/components/ui/Field/Field";
+import { FormError } from "@/components/ui/Field/Field";
 import { ResetIcon, SparkleIcon } from "@/components/ui/Icon/icons";
-import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
 import { Tag } from "@/components/ui/Tag/Tag";
-import { TimeZoneSelect } from "@/components/ui/TimeZoneSelect/TimeZoneSelect";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { AiChatPanel } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { api } from "@/lib/api";
 import { browserZone, useClientValue } from "@/lib/client-value";
 import { cx } from "@/lib/cx";
 import { focusById, focusSoon, scrollBehavior } from "@/lib/dom";
-import { fieldAria, fieldError, focusFirstFieldError } from "@/lib/form-errors";
-import { dateRangeLabel, fmtDay, plural } from "@/lib/format";
+import { focusFirstFieldError } from "@/lib/form-errors";
+import { fmtDay, plural } from "@/lib/format";
 import { useGmailBannerToast } from "@/lib/use-action";
 import { proposedItemDate, proposedItemTime } from "../TripPage/proposal-view";
+import { NewTripFields } from "./NewTripFields/NewTripFields";
 import { ProposedItinerary, type DraftItemEntry } from "./ProposedItinerary/ProposedItinerary";
 import styles from "./NewTripWorkspace.module.css";
 
@@ -114,6 +110,12 @@ const formFromDraft = (d: PersistedNewTripDraft | null, defaultCurr: string): Fo
       }
     : EMPTY_FORM(defaultCurr);
 
+/** The name a trip takes from where it goes, until someone names it: "Kyoto, Japan" is "Kyoto". */
+function placeName(destination: string, place: PlaceDTO | null): string {
+  const comma = place?.kind === "city" ? destination.lastIndexOf(",") : -1;
+  return (comma < 0 ? destination : destination.slice(0, comma)).trim().slice(0, 120);
+}
+
 const toDraftEntries = (d: PersistedNewTripDraft | null): DraftItemEntry[] =>
   d?.draftItems.map((x) => ({
     opId: x.clientId,
@@ -167,7 +169,7 @@ function patchFormDetails(
   return next;
 }
 
-/** Unified `/trips/new` split workspace (`CHAT-1`, `CHAT-10`): form + live preview + docked AI Planner. */
+/** Unified `/trips/new` split workspace (`CHAT-1`, `CHAT-10`): form and docked AI Planner. */
 export function NewTripWorkspace({
   aiConfigured,
   recentCurrencies,
@@ -220,6 +222,7 @@ export function NewTripWorkspace({
   const touchedRef = useRef<Set<DetailField>>(new Set(initDraft?.touchedFields ?? []));
 
   const timeZone = form.chosenZone ?? deviceZone;
+  const title = form.title || (touchedFields.includes("title") ? "" : placeName(form.destination, form.place));
   const formRef = useRef({ ...form, timeZone });
   useEffect(() => {
     formRef.current = { ...form, timeZone };
@@ -327,14 +330,14 @@ export function NewTripWorkspace({
   const draftTrip: Partial<DraftTripState> = useMemo(() => {
     const budget = form.budgetAmount.trim();
     return {
-      ...(form.title.trim() ? { title: form.title.trim() } : {}),
+      ...(title.trim() ? { title: title.trim() } : {}),
       ...(form.destination.trim() ? { destination: form.destination.trim() } : {}),
       ...(form.startDate ? { startDate: form.startDate } : {}),
       ...(form.endDate ? { endDate: form.endDate } : {}),
       ...(timeZone ? { timeZone } : {}),
       ...(budget ? { budget: { amount: budget, currency: form.budgetCurrency } } : {}),
     };
-  }, [form, timeZone]);
+  }, [form, title, timeZone]);
 
   const handleDraftProposal = useCallback(
     (summary: string, ops: DraftProposalOp[]) => {
@@ -536,16 +539,13 @@ export function NewTripWorkspace({
     setMobilePane("chat");
   }
 
-  const err = (path: string) => fieldError(errors, path);
-  const aria = (id: string) => fieldAria(errors, "ntw-", id);
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (submitting) return;
     clearFeedback();
     const cleaned = cleanMsgs(messages);
     const payload = {
-      title: form.title,
+      title,
       destination: form.destination,
       startDate: form.startDate,
       endDate: form.endDate,
@@ -602,24 +602,22 @@ export function NewTripWorkspace({
     setDirtyLocal(false);
     setLocalEditSeq(0);
     toast({ message: "Cleared new trip draft.", quiet: true });
-    focusById("ntw-title");
+    focusById("ntw-destination");
   }
 
   const handleJumpToPlan = useCallback(() => {
     setMobilePane("plan");
     requestAnimationFrame(() => {
       document
-        .querySelector<HTMLElement>("[data-proposed-details], [data-proposed-itinerary], [data-live-trip-preview]")
+        .querySelector<HTMLElement>("[data-proposed-details], [data-proposed-itinerary], [data-new-trip-form]")
         ?.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
     });
   }, []);
 
   const [proposedCount, isFormReady] = [
     draftItems.length + (proposedDetails ? 1 : 0),
-    Boolean(form.title.trim() && form.destination.trim() && form.startDate && form.endDate && timeZone),
+    Boolean(title.trim() && form.destination.trim() && form.startDate && form.endDate && timeZone),
   ];
-  const validDates = isDate(form.startDate) && isDate(form.endDate) && form.endDate >= form.startDate;
-  const previewDays = validDates ? daysBetween(form.startDate, form.endDate) + 1 : null;
   const fmtB = (b: AiMoney) => {
     try {
       return formatMoney(b.amount, b.currency);
@@ -627,20 +625,6 @@ export function NewTripWorkspace({
       return `${b.amount} ${b.currency}`;
     }
   };
-  const previewBudget = form.budgetAmount.trim()
-    ? fmtB({ amount: form.budgetAmount.trim(), currency: form.budgetCurrency })
-    : null;
-
-  const previewFacts = [
-    {
-      label: "Dates",
-      muted: !validDates,
-      value: validDates ? `${dateRangeLabel(form)} · ${plural(previewDays!, "day")}` : "Not set",
-    },
-    { label: "Time zone", muted: false, value: timeZone },
-    { label: "Budget", muted: !previewBudget, value: previewBudget ?? "Optional" },
-  ];
-
   const proposedFacts: Array<{ key: DetailField; label: string; value: string }> = proposedDetails
     ? [
         proposedDetails.title ? { key: "title" as const, label: "Trip name", value: proposedDetails.title } : null,
@@ -704,7 +688,7 @@ export function NewTripWorkspace({
         />
       </div>
 
-      <main className={styles.planPane}>
+      <div className={styles.planPane}>
         <div className={styles.planScroll}>
           <div className={styles.planInner}>
             <header className={styles.head}>
@@ -749,8 +733,9 @@ export function NewTripWorkspace({
                 ) : null}
               </div>
               <p className={styles.subtitle}>
-                Fill in the details yourself or brainstorm with AI Planner on the right. Your draft saves automatically
-                until you create the trip.
+                {aiConfigured
+                  ? "Fill it in yourself or ask the AI Planner. Your draft saves automatically."
+                  : "Your draft saves automatically until you create the trip."}
               </p>
             </header>
 
@@ -777,48 +762,6 @@ export function NewTripWorkspace({
                 </div>
               </div>
             ) : null}
-
-            <section className={styles.livePreview} aria-label="Live trip preview" data-live-trip-preview>
-              <div className={styles.previewTop}>
-                <div className={styles.previewIdentity}>
-                  <p className={cx("mono", styles.previewEyebrow)}>Live trip preview</p>
-                  <h2 className={cx(styles.previewTitle, !form.title.trim() && styles.previewMuted)}>
-                    {form.title.trim() || "Untitled trip"}
-                  </h2>
-                  <p className={cx(styles.previewDest, !form.destination.trim() && styles.previewMuted)}>
-                    {form.destination.trim() || "Destination not set yet"}
-                  </p>
-                </div>
-                {aiFillBackup ? (
-                  <div className="cluster-sm">
-                    <span className={styles.aiFillTag}>
-                      <SparkleIcon /> Filled by AI
-                    </span>
-                    <Button variant="quiet" className={styles.previewQuietBtn} onClick={undoAiFill} data-undo-ai-fill>
-                      <ResetIcon /> Undo AI fill
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-              <dl className={styles.previewMeta}>
-                {previewFacts.map((f) => (
-                  <div key={f.label} className={styles.previewFact}>
-                    <dt className="mono">{f.label}</dt>
-                    <dd className={cx(f.muted && styles.previewMuted)}>{f.value}</dd>
-                  </div>
-                ))}
-                <div className={styles.previewFact}>
-                  <dt className="mono">Itinerary</dt>
-                  <dd>
-                    {draftItems.length > 0 ? (
-                      <Tag tone="need">{plural(draftItems.length, "proposed event")}</Tag>
-                    ) : (
-                      <span className={styles.previewMuted}>Empty starter</span>
-                    )}
-                  </dd>
-                </div>
-              </dl>
-            </section>
 
             {proposedDetails ? (
               <section className={styles.proposedDetails} aria-label="AI proposed update" data-proposed-details>
@@ -871,125 +814,49 @@ export function NewTripWorkspace({
             ) : null}
 
             <Card className={styles.formCard}>
-              <form id={formId} className={styles.form} onSubmit={handleSubmit} noValidate>
-                <div className={styles.formHead}>
-                  <Field
-                    label="Trip name"
-                    htmlFor="ntw-title"
-                    className={styles.titleField}
-                    error={err("title")}
-                    errorId="ntw-title-err"
-                  >
-                    <input
-                      id="ntw-title"
-                      value={form.title}
-                      onChange={(e) => updateField("title", { title: e.target.value })}
-                      maxLength={120}
-                      placeholder="Kyoto in spring"
-                      {...aria("title")}
-                    />
-                  </Field>
-                  <Field
-                    label="Main destination"
-                    htmlFor="ntw-destination"
-                    error={err("destination")}
-                    errorId="ntw-destination-err"
-                    hint="Pick a suggestion to pin the trip on the globe, or type any name for a multi-stop trip."
-                    hintId="ntw-destination-hint"
-                  >
-                    <DestinationInput
-                      id="ntw-destination"
-                      value={form.destination}
-                      onChange={(destination) =>
-                        updateField("destination", {
-                          destination,
-                          ...(form.place && destination !== form.place.label ? { place: null } : {}),
-                        })
-                      }
-                      onPick={(place) =>
-                        updateField("destination", {
-                          place,
-                          ...(!form.zoneTouched && place.timeZones[0] ? { chosenZone: place.timeZones[0] } : {}),
-                        })
-                      }
-                      invalid={!!err("destination")}
-                      describedBy={err("destination") ? "ntw-destination-err" : "ntw-destination-hint"}
-                    />
-                  </Field>
-                </div>
-                <SectionFrame title="Dates">
-                  <FieldGrid>
-                    <Field
-                      label="Start date"
-                      htmlFor="ntw-startDate"
-                      error={err("startDate")}
-                      errorId="ntw-startDate-err"
-                    >
-                      <input
-                        id="ntw-startDate"
-                        type="date"
-                        value={form.startDate}
-                        onChange={(e) =>
-                          updateField("startDate", {
-                            startDate: e.target.value,
-                            ...(e.target.value && (!form.endDate || form.endDate < e.target.value)
-                              ? { endDate: e.target.value }
-                              : {}),
-                          })
-                        }
-                        {...aria("startDate")}
-                      />
-                    </Field>
-                    <Field label="End date" htmlFor="ntw-endDate" error={err("endDate")} errorId="ntw-endDate-err">
-                      <input
-                        id="ntw-endDate"
-                        type="date"
-                        value={form.endDate}
-                        min={form.startDate || undefined}
-                        onChange={(e) => updateField("endDate", { endDate: e.target.value })}
-                        {...aria("endDate")}
-                      />
-                    </Field>
-                  </FieldGrid>
-                </SectionFrame>
-                <SectionFrame title="Time zone">
-                  <TimeZoneSelect
-                    id="ntw-timeZone"
-                    value={timeZone}
-                    onChange={(chosenZone) => updateField("timeZone", { chosenZone, zoneTouched: true })}
-                    place={form.place}
-                    currentZone={null}
-                    fromPlace={!form.zoneTouched && form.place !== null}
-                    error={err("timeZone")}
-                    errorId="ntw-timeZone-err"
-                  />
-                </SectionFrame>
-                <SectionFrame title="Budget">
-                  <Field
-                    label={
-                      <>
-                        Budget <span className="muted">optional</span>
-                      </>
-                    }
-                    htmlFor="ntw-budget"
-                    error={err("budget")}
-                    errorId="ntw-budget-err"
-                  >
-                    <MoneyInput
-                      amountId="ntw-budget"
-                      currencyId="ntw-budgetCurrency"
-                      amount={form.budgetAmount}
-                      currency={form.budgetCurrency}
-                      onAmount={(budgetAmount) => updateField("budget", { budgetAmount })}
-                      onCurrency={(budgetCurrency) => updateField("budget", { budgetCurrency })}
-                      recent={recentCurrencies}
-                      currencyLabel="Budget currency"
-                      placeholder="3500"
-                      invalid={!!err("budget")}
-                      describedBy={err("budget") ? "ntw-budget-err" : undefined}
-                    />
-                  </Field>
-                </SectionFrame>
+              <form id={formId} className={styles.form} onSubmit={handleSubmit} noValidate data-new-trip-form>
+                {aiFillBackup ? (
+                  <div className="cluster-sm">
+                    <span className={styles.aiFillTag}>
+                      <SparkleIcon /> Filled by AI
+                    </span>
+                    <Button variant="quiet" onClick={undoAiFill} data-undo-ai-fill>
+                      <ResetIcon /> Undo AI fill
+                    </Button>
+                  </div>
+                ) : null}
+                <NewTripFields
+                  title={title}
+                  destination={form.destination}
+                  place={form.place}
+                  startDate={form.startDate}
+                  endDate={form.endDate}
+                  timeZone={timeZone}
+                  zoneTouched={form.zoneTouched}
+                  budgetAmount={form.budgetAmount}
+                  budgetCurrency={form.budgetCurrency}
+                  recentCurrencies={recentCurrencies}
+                  errors={errors}
+                  onTitle={(title) => updateField("title", { title })}
+                  onDestination={(destination) =>
+                    updateField("destination", {
+                      destination,
+                      ...(form.place && destination !== form.place.label
+                        ? { place: null, ...(form.zoneTouched ? {} : { chosenZone: null }) }
+                        : {}),
+                    })
+                  }
+                  onPlace={(place) =>
+                    updateField("destination", {
+                      place,
+                      ...(!form.zoneTouched && place.timeZones[0] ? { chosenZone: place.timeZones[0] } : {}),
+                    })
+                  }
+                  onDates={(patch) => updateField(patch.startDate !== undefined ? "startDate" : "endDate", patch)}
+                  onZone={(chosenZone) => updateField("timeZone", { chosenZone, zoneTouched: true })}
+                  onBudgetAmount={(budgetAmount) => updateField("budget", { budgetAmount })}
+                  onBudgetCurrency={(budgetCurrency) => updateField("budget", { budgetCurrency })}
+                />
                 {formMessage ? <FormError id="ntw-form-error">{formMessage}</FormError> : null}
               </form>
             </Card>
@@ -1020,7 +887,7 @@ export function NewTripWorkspace({
         <footer className={styles.planFooter}>
           <p className={styles.footerSummary}>
             {!isFormReady
-              ? "Add trip name, destination, and dates — or ask AI Planner to fill them in."
+              ? "Add where and when, or ask the AI Planner to fill them in."
               : draftItems.length > 0
                 ? `Ready to create with ${plural(draftItems.length, "proposed event")} as AI drafts.`
                 : "Ready to create an empty trip you can build manually or with AI Planner."}
@@ -1029,7 +896,7 @@ export function NewTripWorkspace({
             {submitting ? "Creating…" : "Create trip"}
           </Button>
         </footer>
-      </main>
+      </div>
 
       <aside className={styles.chatPane} aria-label="AI Planner">
         <AiChatPanel

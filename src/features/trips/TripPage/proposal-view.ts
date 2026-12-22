@@ -422,9 +422,9 @@ export function buildProposalView(
       date: effDate,
       view: "ideas",
       selector: `[data-proposed-promote="${entry.op.opId}"]`,
-      targetLabel: `Promote ${entry.op.ideaTitle}`,
+      targetLabel: `Add ${entry.op.ideaTitle} to a day`,
       itemLabel: entry.op.ideaTitle,
-      badge: "Promote",
+      badge: "Add to a day",
     });
   }
   if (ideasBucket.length > 0) {
@@ -434,7 +434,7 @@ export function buildProposalView(
       shortLabel: "Ideas",
       subtitle: [
         ideaCount > 0 ? `+${plural(ideaCount, "idea")}` : null,
-        promoteIdeaOps.length > 0 ? plural(promoteIdeaOps.length, "promotion") : null,
+        promoteIdeaOps.length > 0 ? plural(promoteIdeaOps.length, "idea") + " to add to a day" : null,
       ]
         .filter(Boolean)
         .join(" · "),

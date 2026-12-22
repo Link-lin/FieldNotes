@@ -1,6 +1,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { api, lastWriteAt } from "./api";
+import { connection } from "./connection";
 import { createRevisionWatcher, type RevisionWatcher } from "./live-revision";
 
 /** How long after this tab saved something its own refresh is still expected. */
@@ -15,11 +16,11 @@ export function useLiveRevision(url: string, revision: string) {
   const router = useRouter();
   const watcher = useRef<RevisionWatcher | null>(null);
   useEffect(() => {
-    const isActive = () =>
-      document.visibilityState === "visible" && (typeof navigator === "undefined" || navigator.onLine !== false);
+    const isActive = () => document.visibilityState === "visible";
+    // While this page checks for changes, that check is also how we learn the connection is back.
+    const release = connection.claimPolling();
     const w = createRevisionWatcher({
       fetchRevision: async () => {
-        if (typeof navigator !== "undefined" && navigator.onLine === false) return { ok: false, status: 0 };
         const r = await api<{ revision: string }>("GET", url);
         return r.ok ? { ok: true, revision: r.data.revision } : { ok: false, status: r.status };
       },
@@ -36,19 +37,15 @@ export function useLiveRevision(url: string, revision: string) {
     const onFocus = () => {
       if (isActive()) w.poke();
     };
-    const onOnline = () => {
-      syncVisible();
-      w.poke();
-    };
+    const onOnline = () => w.poke();
     document.addEventListener("visibilitychange", syncVisible);
     window.addEventListener("focus", onFocus);
     window.addEventListener("online", onOnline);
-    window.addEventListener("offline", syncVisible);
     return () => {
       document.removeEventListener("visibilitychange", syncVisible);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("online", onOnline);
-      window.removeEventListener("offline", syncVisible);
+      release();
       w.dispose();
       watcher.current = null;
     };

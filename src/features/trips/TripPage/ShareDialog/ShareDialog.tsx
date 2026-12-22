@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import type { InvitationDelivery, InvitationDTO, InvitationLinkDTO, Role, TripDetailDTO } from "@/shared/dto";
 import { ROLE_HELP, ROLE_LABEL, ROLES } from "@/shared/roles";
 import { Banner } from "@/components/ui/Banner/Banner";
+import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
 import { Button } from "@/components/ui/Button/Button";
-import { CheckField, Field, FormError } from "@/components/ui/Field/Field";
+import { Field, FormError } from "@/components/ui/Field/Field";
 import { SidePanel } from "@/components/ui/SidePanel/SidePanel";
 import { api } from "@/lib/api";
 import { focusById, focusSoon } from "@/lib/dom";
@@ -207,55 +208,49 @@ export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, o
         </Button>
       }
     >
-      <p className={styles.lede}>
-        {canEmail
-          ? "Invite people by email and choose what each can do. They sign in with Google."
-          : "Invite people and choose what each can do. They sign in with Google."}
-      </p>
-      <Banner tone="info">
-        <p>
-          Everyone you invite can see everything in this trip: all events, place names, map links and exact pinned
-          positions, planned prices, recorded paid amounts, booking status, confirmation references, links, checklist
-          items, and saved ideas. You can&apos;t share only part of a trip.
-        </p>
-        <ul>
-          {ROLES.map((r) => (
-            <li key={r}>
-              <b>{ROLE_LABEL[r]}:</b> {ROLE_HELP[r]}
-            </li>
-          ))}
-        </ul>
-      </Banner>
+      <div className={styles.seen}>
+        <p>Everyone you invite sees the whole trip, including prices, exact places and booking references.</p>
+        <details>
+          <summary>What they can see and do</summary>
+          <p>
+            They see all events, place names, map links and exact pinned positions, planned prices, recorded paid
+            amounts, booking status, confirmation references, links, checklist items, and saved ideas. You can&apos;t
+            share only part of a trip. They sign in with Google.
+          </p>
+          <ul>
+            {ROLES.map((r) => (
+              <li key={r}>
+                <b>{ROLE_LABEL[r]}:</b> {ROLE_HELP[r]}
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
 
       <form className={styles.invite} onSubmit={onSubmit} noValidate>
-        <fieldset className={styles.mode}>
-          <legend className="visually-hidden">How they will join</legend>
-          {(
-            [
-              ["email", "By email"],
-              ["link", "By link (for example, a WeChat contact)"],
-            ] as const
-          ).map(([val, lbl]) => (
-            <CheckField
-              key={val}
-              type="radio"
-              name="share-mode"
-              checked={mode === val}
-              onChange={() => {
-                setMode(val);
-                setFieldError(null);
-              }}
-              label={lbl}
-            />
-          ))}
-        </fieldset>
+        <SegmentedControl
+          mode="radio"
+          size="md"
+          stretch="always"
+          aria-label="How they will join"
+          className={styles.mode}
+          value={mode}
+          onChange={(val) => {
+            setMode(val);
+            setFieldError(null);
+          }}
+          options={[
+            { value: "email", label: "By email" },
+            { value: "link", label: "By link" },
+          ]}
+        />
         <Field
           label={isEmail ? "Invite by email" : "Name or note"}
           htmlFor={fieldId}
           hint={
             isEmail
               ? "Gmail addresses match even if the dots, a +tag or googlemail.com differ."
-              : "Only you see this. For example: Mei, on WeChat."
+              : "Only you see this. A link also reaches someone without an email, such as a WeChat contact."
           }
           hintId={`${fieldId}-hint`}
           error={fieldError}
@@ -282,22 +277,25 @@ export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, o
           hintId="share-role-hint"
           className={styles.roleField}
         >
-          <select
-            id="share-role"
-            value={role}
-            onChange={(e) => setRole(e.target.value as Role)}
-            aria-describedby="share-role-hint"
-          >
-            {ROLES.map((r) => (
-              <option key={r} value={r}>
-                {ROLE_LABEL[r]}
-              </option>
-            ))}
-          </select>
+          {/* The button sits beside the choice it sends, and lines up with it. */}
+          <div className={styles.roleRow}>
+            <select
+              id="share-role"
+              value={role}
+              onChange={(e) => setRole(e.target.value as Role)}
+              aria-describedby="share-role-hint"
+            >
+              {ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {ROLE_LABEL[r]}
+                </option>
+              ))}
+            </select>
+            <Button variant="fill" type="submit" disabled={creating}>
+              {submitLabel}
+            </Button>
+          </div>
         </Field>
-        <Button variant="fill" type="submit" disabled={creating}>
-          {submitLabel}
-        </Button>
       </form>
       {mode === "link" ? (
         <p className="note">

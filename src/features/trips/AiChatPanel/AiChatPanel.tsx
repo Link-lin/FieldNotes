@@ -22,6 +22,7 @@ import {
   type TripChatStateDTO,
   type TripProposalDTO,
 } from "@/shared/ai-chat";
+import { HiddenFileInput } from "@/components/ui/HiddenFileInput/HiddenFileInput";
 import { Banner } from "@/components/ui/Banner/Banner";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
 import { CheckIcon, MailIcon, NoteIcon, ResetIcon, SparkleIcon } from "@/components/ui/Icon/icons";
@@ -1039,10 +1040,12 @@ export function AiChatPanel(props: AiChatPanelProps) {
 
   const tripAutoPrompt = isTripMode ? props.autoPrompt : undefined;
   useEffect(() => {
-    if (!tripAutoPrompt || !resolvedConfigured || lastAutoPromptIdRef.current === tripAutoPrompt.id) return;
+    // Sent before the history has arrived, the message would be overwritten by it.
+    if (!tripAutoPrompt || !resolvedConfigured || loadingHistory) return;
+    if (lastAutoPromptIdRef.current === tripAutoPrompt.id) return;
     lastAutoPromptIdRef.current = tripAutoPrompt.id;
     void sendPromptRef.current(tripAutoPrompt.text, tripAutoPrompt.context ?? null);
-  }, [tripAutoPrompt, resolvedConfigured]);
+  }, [tripAutoPrompt, resolvedConfigured, loadingHistory]);
 
   const draftPrefill = !isTripMode ? props.draftPrefill : undefined;
   useEffect(() => {
@@ -1318,7 +1321,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
               </p>
               <p className={styles.emptyNote}>
                 {!isTripMode
-                  ? "Tell me your destination, dates or how many days, rough budget, and pace — or fill in the plan on the left manually."
+                  ? "Tell me your destination, dates or how many days, rough budget, and pace — or fill in the plan yourself."
                   : tripHasItems
                     ? "Small tweaks apply right away with Undo. Bigger changes stage on the plan for your review."
                     : "Ask for an outline, stays or things to do. Bigger changes stage on the plan for your review."}
@@ -1587,11 +1590,9 @@ export function AiChatPanel(props: AiChatPanelProps) {
                 <NoteIcon />
                 <span>{attach.parsing ? "Reading PDF…" : "Attach booking"}</span>
               </button>
-              <input
+              <HiddenFileInput
                 ref={pdfInputRef}
-                type="file"
                 accept="application/pdf,.pdf"
-                className="visually-hidden"
                 data-booking-pdf-input
                 onChange={(e) => void handlePdfFileChange(e)}
               />

@@ -1,5 +1,6 @@
 import type { ApiError, FieldError } from "@/shared/dto";
-import { clearOfflineTripCache } from "@/lib/offline-cache";
+import { connection, TIMEOUT } from "@/lib/connection";
+import { forgetSavedTrips } from "@/lib/offline/device";
 
 export type ApiResult<T> =
   { ok: true; data: T } | { ok: false; status: number; code: string; message: string; fields: FieldError[] };
@@ -18,6 +19,15 @@ export function markOwnWrite(): void {
   lastWrite = Date.now();
 }
 
+type ApiOptions = {
+  headers?: Record<string, string>;
+  /** How long to wait for an answer, for a route that is slow by nature; `null` for no limit. */
+  timeoutMs?: number | null;
+};
+
+/** What to say on a control that does nothing without the server. */
+export const NEEDS_CONNECTION = "Needs a connection";
+
 /**
  * Same-origin call to a Route Handler with a JSON body, or a `FormData` one (the trip cover's upload). The browser sends
  * Origin; the server checks it.
@@ -26,18 +36,9 @@ export async function api<T>(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   url: string,
   body?: unknown,
-  options?: { headers?: Record<string, string> },
+  options?: ApiOptions,
 ): Promise<ApiResult<T>> {
   if (method === "GET") return call<T>(method, url, body, options);
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    return {
-      ok: false,
-      status: 0,
-      code: "offline",
-      message: "You’re offline. Editing resumes when you reconnect.",
-      fields: [],
-    };
-  }
   writing += 1;
   try {
     return await call<T>(method, url, body, options);
@@ -47,24 +48,32 @@ export async function api<T>(
   }
 }
 
-async function call<T>(
-  method: string,
-  url: string,
-  body: unknown,
-  options?: { headers?: Record<string, string> },
-): Promise<ApiResult<T>> {
+async function call<T>(method: string, url: string, body: unknown, options?: ApiOptions): Promise<ApiResult<T>> {
+  // Uploads take as long as they take.
+  const limit =
+    options?.timeoutMs !== undefined
+      ? options.timeoutMs
+      : body instanceof FormData
+        ? null
+        : method === "GET"
+          ? TIMEOUT.check
+          : TIMEOUT.save;
   let res: Response;
   try {
-    res = await fetch(url, {
-      method,
-      credentials: "same-origin",
-      // A form sets its own multipart type, with the boundary.
-      headers: {
-        ...(body === undefined || body instanceof FormData ? {} : { "Content-Type": "application/json" }),
-        ...options?.headers,
+    res = await connection.request(
+      url,
+      {
+        method,
+        credentials: "same-origin",
+        // A form sets its own multipart type, with the boundary.
+        headers: {
+          ...(body === undefined || body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+          ...options?.headers,
+        },
+        body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
       },
-      body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
-    });
+      limit,
+    );
   } catch {
     return {
       ok: false,
@@ -83,8 +92,8 @@ async function call<T>(
   }
   if (res.ok) return { ok: true, data: payload as T };
   if (res.status === 401) {
-    // Session ended: purge any cached private trip pages immediately (TRIP-13).
-    void clearOfflineTripCache();
+    // Session ended: nothing private stays readable on this device (TRIP-13). Waiting changes are kept.
+    void forgetSavedTrips();
   }
   const err = (payload as ApiError | null)?.error;
   // A 401 means the session ended; the caller shows the message and the next navigation goes to sign-in.

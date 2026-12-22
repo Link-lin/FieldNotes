@@ -189,21 +189,6 @@ describe("placeMarkerLabel", () => {
     }
   });
 
-  it("keeps labels clear of floating avoidBoxes such as the desktop StatusCard", () => {
-    const statusCard: Box = [40, 40, 140, 120];
-    const x = 145;
-    const y = 170;
-    const markerBox: Box = [x - 10, y - 10, 20, 20];
-    const placed = placeMarkerLabel(x, y, 110, 22, bounds, [markerBox], [], {
-      circle,
-      avoidBoxes: [statusCard],
-    });
-    expect(placed).not.toBeNull();
-    expect(boxInsideCircle(placed!, circle)).toBe(true);
-    expect(boxesOverlap(placed!, statusCard)).toBe(false);
-    expect(boxesOverlap(placed!, markerBox)).toBe(false);
-  });
-
   it("clears Archipelago flag poles without overlapping the marker or flag box", () => {
     const x = 290;
     const y = 110;
@@ -239,8 +224,7 @@ describe("placeMarkerLabel", () => {
   });
 
   it("pairs nearby vertical markers (Seoul/Kyoto) with their own label rather than sitting beside the neighbour", () => {
-    // Reproduces Seoul above Kyoto near the StatusCard keep-out box.
-    const statusCard: Box = [40, 40, 130, 95];
+    // Seoul above Kyoto.
     const seoul: [number, number] = [176, 148];
     const kyoto: [number, number] = [194, 198];
     const seoulBox: Box = [seoul[0] - 13, seoul[1] - 40, 44, 52];
@@ -250,21 +234,18 @@ describe("placeMarkerLabel", () => {
     const seoulLabel = placeMarkerLabel(seoul[0], seoul[1], 102, 22, bounds, markerBoxes, [], {
       flag: true,
       circle,
-      avoidBoxes: [statusCard],
       otherPins: [kyoto],
     });
     expect(seoulLabel).not.toBeNull();
     assertInsideBounds(seoulLabel!, bounds);
     expect(boxesOverlap(seoulLabel!, seoulBox)).toBe(false);
     expect(boxesOverlap(seoulLabel!, kyotoBox)).toBe(false);
-    expect(boxesOverlap(seoulLabel!, statusCard)).toBe(false);
     // Seoul's label center must sit closer to Seoul's anchor Y than to Kyoto's anchor Y.
     const seoulCenterY = seoulLabel![1] + seoulLabel![3] / 2;
     expect(Math.abs(seoulCenterY - seoul[1])).toBeLessThan(Math.abs(seoulCenterY - kyoto[1]));
 
     const kyotoLabel = placeMarkerLabel(kyoto[0], kyoto[1], 124, 22, bounds, markerBoxes, [seoulLabel!], {
       circle,
-      avoidBoxes: [statusCard],
       otherPins: [seoul],
     });
     expect(kyotoLabel).not.toBeNull();

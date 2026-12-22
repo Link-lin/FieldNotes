@@ -39,14 +39,24 @@ const config = [
     },
   },
   {
-    files: ["src/features/**/*.{ts,tsx}"],
+    files: ["src/{app,components,features,lib}/**/*.{ts,tsx}"],
+    ignores: ["src/lib/connection.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",
         {
           selector: "MemberExpression[object.name='navigator'][property.name='onLine']",
           message:
-            "Use useOnline() from @/lib/map-support instead of reading navigator.onLine directly in feature components (avoids SSR hydration mismatches).",
+            "Use useOnline() or connection from @/lib/connection. navigator.onLine only says a network exists, not that it works.",
+        },
+        {
+          selector: "MemberExpression[object.name='crypto'][property.name='randomUUID']",
+          message: "Use newDeviceId() from @/lib/device-id. crypto.randomUUID does not exist over plain http.",
+        },
+        {
+          selector: "ImportSpecifier[imported.name=/^(startTransition|useTransition|useDeferredValue)$/]",
+          message:
+            "A transition waits for any page refresh that is still pending, which offline or on a slow network can be forever. Update state directly.",
         },
       ],
     },

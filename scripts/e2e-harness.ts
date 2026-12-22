@@ -4,8 +4,9 @@
  * Boots an isolated embedded PostgreSQL (ephemeral port, never 5433), runs migrations and
  * `seedDemoTrips`, launches `next start` (ephemeral port, never 3000) + headless Chrome CDP
  * (`2x` DPR), verifies 0 console/page/5xx/React-#418 errors, 0px mobile horizontal overflow,
- * and >=44px coarse-pointer tap targets across Instrument, Paper, and Archipelago at 1440px
- * and 390px, then tears down only its exact spawned child PIDs and temporary directories.
+ * >=44px coarse-pointer tap targets and no axe-core violations (WCAG 2.2 AA, one main, one h1)
+ * across Instrument, Paper, and Archipelago at 1440px and 390px, then tears down only its exact
+ * spawned child PIDs and temporary directories.
  *
  * Exported helpers (`startE2eStack`, `CdpClient`, `findFreePort`) can also be imported by
  * focused milestone verification scripts without rewriting setup boilerplate.
@@ -13,12 +14,14 @@
 import EmbeddedPostgres from "embedded-postgres";
 import type { Kysely } from "kysely";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { CACHE } from "@/lib/offline/caches";
 import { createDb } from "@/server/core/db/client";
 import { migrateToLatest } from "../db/migrate";
 import { HAWAII_TITLE, seedDemoTrips } from "./demo-trips";
@@ -31,6 +34,12 @@ const CHROME_CANDIDATES = [
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",
 ].filter((p): p is string => Boolean(p));
+
+const AXE_SOURCE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+const AXE_OPTIONS = {
+  runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] },
+  rules: { "landmark-one-main": { enabled: true }, "page-has-heading-one": { enabled: true } },
+};
 
 export function resolveChromeBin(): string {
   const found = CHROME_CANDIDATES.find((p) => existsSync(p));
@@ -72,6 +81,10 @@ export class CdpClient {
   public readonly consoleErrors: string[] = [];
   public readonly pageErrors: string[] = [];
   public readonly serverErrors: string[] = [];
+  /** What moved the page, and what was done to it meanwhile: printed when a run fails. */
+  public readonly navigations: string[] = [];
+  private mainFrame = "";
+  private awaitingLoad: Array<() => void> = [];
 
   constructor(private readonly origin: string) {}
 
@@ -105,6 +118,10 @@ export class CdpClient {
       } else if (msg.method === "Runtime.exceptionThrown") {
         const d = msg.params?.exceptionDetails as { text?: string; exception?: { description?: string } } | undefined;
         this.pageErrors.push(d?.exception?.description ?? d?.text ?? "Uncaught page exception");
+      } else if (msg.method === "Page.loadEventFired") {
+        this.awaitingLoad.splice(0).forEach((loaded) => loaded());
+      } else if (msg.method?.startsWith("Page.") || msg.method === "Network.requestWillBeSent") {
+        this.recordNavigation(msg.method, msg.params ?? {});
       } else if (msg.method === "Network.responseReceived") {
         const r = msg.params?.response as { url?: string; status?: number } | undefined;
         if (r?.url?.startsWith(this.origin) && typeof r.status === "number" && r.status >= 500) {
@@ -115,9 +132,40 @@ export class CdpClient {
     await this.send("Page.enable");
     await this.send("Runtime.enable");
     await this.send("Network.enable");
+    const { frameTree } = (await this.send("Page.getFrameTree")) as { frameTree: { frame: { id: string } } };
+    this.mainFrame = frameTree.frame.id;
+  }
+
+  note(line: string): void {
+    this.navigations.push(`${new Date().toISOString().slice(11, 23)} ${line}`);
+    if (this.navigations.length > 200) this.navigations.shift();
+  }
+
+  private recordNavigation(method: string, params: Record<string, unknown>): void {
+    const p = params as {
+      frameId?: string;
+      frame?: { id: string; parentId?: string; url: string };
+      url?: string;
+      reason?: string;
+      type?: string;
+      request?: { url: string };
+      initiator?: { type: string; url?: string; stack?: { callFrames: Array<{ url: string; lineNumber: number }> } };
+      redirectResponse?: unknown;
+    };
+    if ((p.frame?.id ?? p.frameId) !== this.mainFrame) return;
+    if (method === "Page.frameNavigated") this.note(`navigated ${p.frame!.url}`);
+    else if (method === "Page.navigatedWithinDocument") this.note(`within the document ${p.url}`);
+    else if (method === "Page.frameRequestedNavigation") this.note(`page asks (${p.reason}) ${p.url}`);
+    else if (method === "Network.requestWillBeSent" && p.type === "Document") {
+      const at = p.initiator?.stack?.callFrames[0];
+      const by = at ? `${at.url}:${at.lineNumber + 1}` : (p.initiator?.url ?? "");
+      this.note(`document request ${p.request!.url} by ${p.initiator?.type} ${by}`.trimEnd());
+    }
   }
 
   send(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    if (method === "Page.navigate" || method === "Page.reload") this.note(`harness: ${method} ${params.url ?? ""}`);
+    if (method === "Network.emulateNetworkConditions") this.note(`harness: offline ${params.offline}`);
     const id = this.nextId++;
     return new Promise((done, fail) => {
       this.pending.set(id, { resolve: done, reject: fail });
@@ -138,10 +186,59 @@ export class CdpClient {
     });
   }
 
+  /**
+   * Does something that loads a page, and returns once it has loaded. Nothing may be asked of a page on its way out:
+   * the question is answered by the old page, or fails with "Inspected target navigated or closed".
+   */
+  async loading(action: () => Promise<unknown>, timeoutMs = 15_000): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const loaded = new Promise<void>((done, fail) => {
+      timer = setTimeout(() => fail(new Error("No page loaded")), timeoutMs);
+      this.awaitingLoad.push(done);
+    });
+    try {
+      await Promise.all([loaded, action()]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async goto(url: string): Promise<void> {
-    await this.send("Page.navigate", { url });
-    await this.waitFor('document.readyState === "complete"', 15_000);
+    await this.loading(() => this.send("Page.navigate", { url }));
     await sleep(300);
+  }
+
+  async reload(): Promise<void> {
+    await this.loading(() => this.send("Page.reload"));
+  }
+
+  /** Waits until React has taken the element over: before that, a click or typing on server-rendered markup is lost. */
+  async ready(selector: string): Promise<string> {
+    const el = `document.querySelector(${JSON.stringify(selector)})`;
+    await this.waitFor(`${el} && !${el}.disabled && Object.keys(${el}).some((key) => key.startsWith("__reactProps"))`);
+    return el;
+  }
+
+  async click(selector: string): Promise<void> {
+    const el = await this.ready(selector);
+    await this.eval(`${el}.click()`);
+  }
+
+  async type(selector: string, text: string): Promise<void> {
+    const el = await this.ready(selector);
+    await this.eval(`${el}.focus()`);
+    await this.send("Input.insertText", { text });
+  }
+
+  /** What axe-core finds once the page has loaded and stopped moving, one line per broken rule. */
+  async accessibilityViolations(): Promise<string[]> {
+    await this.waitFor(`!document.querySelector("[data-page-loading], [aria-busy=true]") && document.getAnimations()
+      .every((a) => a.playState !== "running" || a.effect.getTiming().iterations === Infinity)`);
+    await this.send("Runtime.evaluate", { expression: AXE_SOURCE });
+    return this.eval<string[]>(`
+      const { violations } = await axe.run(document, ${JSON.stringify(AXE_OPTIONS)});
+      return violations.map((v) => v.id + " on " + v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", "));
+    `);
   }
 
   async eval<T = unknown>(body: string): Promise<T> {
@@ -149,6 +246,9 @@ export class CdpClient {
       expression: `(async () => { ${body} })()`,
       awaitPromise: true,
       returnByValue: true,
+    }).catch((err: Error) => {
+      this.note(`harness: eval failed (${err.message}): ${body.slice(0, 160)}`);
+      throw err;
     })) as { result?: { value?: T }; exceptionDetails?: { text?: string; exception?: { description?: string } } };
     if (res.exceptionDetails) {
       throw new Error(res.exceptionDetails.exception?.description ?? res.exceptionDetails.text ?? "Eval failed");
@@ -177,6 +277,9 @@ export type E2eStack = {
   hawaiiTripId: string;
   cdp: CdpClient;
   switchTheme: (theme: "instrument" | "paper" | "archipelago") => Promise<void>;
+  /** The app's server alone, to take it away and bring it back. */
+  startServer: () => Promise<void>;
+  stopServer: () => Promise<void>;
   stop: () => Promise<void>;
 };
 
@@ -265,25 +368,38 @@ export async function startE2eStack(
       await db.destroy();
     }
 
-    nextProc = spawn("npx", ["next", "start", "-H", "127.0.0.1", "-p", String(appPort)], {
-      cwd: workdir,
-      env: {
-        ...process.env,
-        NODE_ENV: "production",
-        DATABASE_URL: dbUrl,
-        APP_ORIGIN: origin,
-        AUTH_URL: origin,
-        AUTH_SECRET: "e2e-smoke-secret-at-least-32-characters-long",
-        AUTH_GOOGLE_ID: "e2e-google-id",
-        AUTH_GOOGLE_SECRET: "e2e-google-secret",
-        TRIP_OWNER_EMAILS: ownerEmail,
-        ROUTING_BASE_URL: "off",
-        FX_RATES_URL: "off",
-        ...options.extraEnv,
-      },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    await waitForHttp(`${origin}/api/health`, 20_000);
+    // Node runs Next itself, so stopping this process stops the server.
+    const next = join(workdir, "node_modules/next/dist/bin/next");
+    const startServer = async () => {
+      nextProc = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", String(appPort)], {
+        cwd: workdir,
+        env: {
+          ...process.env,
+          NODE_ENV: "production",
+          DATABASE_URL: dbUrl,
+          APP_ORIGIN: origin,
+          AUTH_URL: origin,
+          AUTH_SECRET: "e2e-smoke-secret-at-least-32-characters-long",
+          AUTH_GOOGLE_ID: "e2e-google-id",
+          AUTH_GOOGLE_SECRET: "e2e-google-secret",
+          TRIP_OWNER_EMAILS: ownerEmail,
+          ROUTING_BASE_URL: "off",
+          FX_RATES_URL: "off",
+          ...options.extraEnv,
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      await waitForHttp(`${origin}/api/health`, 20_000);
+      cdp?.note("harness: server up");
+    };
+    const stopServer = async () => {
+      const exited = new Promise((done) => nextProc!.once("exit", done));
+      // A graceful stop waits for every busy connection, and a page in view asks again every few seconds.
+      nextProc!.kill("SIGKILL");
+      await exited;
+      cdp?.note("harness: server stopped");
+    };
+    await startServer();
 
     chromeProc = spawn(
       resolveChromeBin(),
@@ -308,6 +424,8 @@ export async function startE2eStack(
 
     cdp = new CdpClient(origin);
     await cdp.connect(pageTarget.webSocketDebuggerUrl);
+    // Headless Chrome can report its only tab as hidden, and a hidden page draws no frames for React to start on.
+    await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     await cdp.send("Network.setCookie", {
       name: "authjs.session-token",
       value: sessionToken,
@@ -327,10 +445,209 @@ export async function startE2eStack(
       `);
     };
 
-    return { origin, dbUrl, ownerId, hawaiiTripId, cdp, switchTheme, stop };
+    return { origin, dbUrl, ownerId, hawaiiTripId, cdp, switchTheme, startServer, stopServer, stop };
   } catch (err) {
     await stop();
     throw err;
+  }
+}
+
+const setOffline = (cdp: CdpClient, offline: boolean, latency = 0) =>
+  cdp.send("Network.emulateNetworkConditions", {
+    offline,
+    latency,
+    downloadThroughput: -1,
+    uploadThroughput: -1,
+  });
+
+/**
+ * PLAN-11: 40 minutes behind with no signal. Running late, a skip and an idea placed from the sky card survive a
+ * reload and are saved when the server is back. The page believes it is half past twelve at the destination.
+ */
+async function runLiveDay({ cdp, origin, dbUrl, startServer, stopServer }: E2eStack): Promise<void> {
+  const db = createDb(dbUrl);
+  let clock: string | null = null;
+  try {
+    const trip = await db
+      .selectFrom("plan_items")
+      .innerJoin("trips", "trips.id", "plan_items.trip_id")
+      .select(["trips.id", "plan_items.local_date as today"])
+      .where("trips.title", "like", "Kaua%")
+      .where("plan_items.title", "like", "Dinner%")
+      .executeTakeFirstOrThrow();
+    const shift = Date.parse(`${trip.today}T12:30:00-10:00`) - Date.now();
+    ({ identifier: clock } = (await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(()=>{const R=Date,s=${shift};window.Date=class extends R{constructor(...a){a.length?super(...a):super(R.now()+s)}static now(){return R.now()+s}}})()`,
+    })) as { identifier: string });
+
+    const planned = async () =>
+      (
+        await db
+          .selectFrom("plan_items")
+          .select(["title", "local_time", "outcome"])
+          .where("trip_id", "=", trip.id)
+          .where("local_date", "=", trip.today)
+          .where("deleted_at", "is", null)
+          .execute()
+      ).map((r) => `${r.title} ${r.local_time?.slice(0, 5)} ${r.outcome ?? "open"}`);
+    const card = (text: string) =>
+      cdp.waitFor(`document.querySelector("[data-sky-card]")?.textContent.includes("${text}")`);
+
+    await cdp.setViewport(390, 844, true);
+    await cdp.goto(`${origin}/trips/${trip.id}`);
+    for (const line of ["13:00 Smoke beach", "14:00 Smoke garden"]) {
+      await cdp.type(`[data-quick-add-input="${trip.today}"]`, line);
+      await cdp.click(`[data-quick-add-submit="${trip.today}"]`);
+      await cdp.waitFor(
+        `document.querySelector("[data-timeline]").textContent.includes("${line.slice(6)}") && !document.querySelector("[data-timeline]").textContent.includes("Waiting to send")`,
+      );
+    }
+    await cdp.goto(`${origin}/`);
+    await cdp.waitFor(
+      `navigator.serviceWorker.controller && (await (await (await caches.open("${CACHE.private}")).match("/trips/${trip.id}", { ignoreVary: true }))?.text())?.includes("Smoke garden")`,
+      60_000,
+    );
+
+    await stopServer();
+    await setOffline(cdp, true);
+    // With no server the app loads the saved copy as a whole page (saved-navigation).
+    await cdp.loading(() => cdp.click(`a[href="/trips/${trip.id}"]`));
+    await card("Smoke beach");
+    await cdp.click('[data-sky-action="late"]');
+    await cdp.click('[data-late="30"]');
+    await cdp.click("[data-late-apply]");
+    await cdp.waitFor(`!document.querySelector("[data-running-late]")`);
+    await cdp.click('[data-sky-action="skip"]');
+    await card("Smoke garden");
+    await cdp.click('[data-sky-action="else"]');
+    await cdp.click("[data-something-else] [data-do-now]");
+    // Asked only when the idea would run into what is next.
+    await sleep(300);
+    await cdp.eval(`document.querySelector("[data-clash-keep]")?.click()`);
+    await cdp.waitFor(`!document.querySelector("[data-something-else]")`);
+    const shown = `[...document.querySelectorAll("[data-timeline] li[data-hl]")].map((li) => li.textContent).join("|")`;
+    const before = await cdp.eval<string>(`return ${shown}`);
+    await cdp.reload();
+    await cdp.waitFor(`${shown} === ${JSON.stringify(before)}`);
+    if (!before.includes("Waiting to send")) throw new Error(`Live day: nothing shows as waiting (${before}).`);
+    if ((await planned()).includes("Smoke beach 13:30 skipped")) {
+      throw new Error("Live day: a change reached a stopped server.");
+    }
+
+    await startServer();
+    await setOffline(cdp, false);
+    await cdp.waitFor(`!${shown}.includes("Waiting to send")`, 45_000);
+    const rows = await planned();
+    for (const row of ["Smoke beach 13:30 skipped", "Smoke garden 14:30 open", " 12:45 open"]) {
+      if (!rows.some((r) => r.endsWith(row))) throw new Error(`Live day: no "${row.trim()}" in ${rows.join(", ")}.`);
+    }
+
+    const errors = [...cdp.pageErrors, ...cdp.serverErrors];
+    if (errors.length) throw new Error(`Live day: ${errors.join(" | ")}`);
+    console.log("PASS live day offline (running late, skip, idea placed, reloaded, saved)");
+  } finally {
+    if (clock) await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: clock });
+    await db.destroy();
+  }
+}
+
+/**
+ * TRIP-13: a trip saved from the dashboard opens with no server, keeps a change across a reload, and the change is
+ * saved exactly once when the server is back.
+ */
+async function runOffline({ cdp, origin, dbUrl, startServer, stopServer }: E2eStack): Promise<void> {
+  const db = createDb(dbUrl);
+  const offline = (on: boolean) => setOffline(cdp, on);
+  try {
+    const event = await db
+      .selectFrom("plan_items")
+      .innerJoin("trips", "trips.id", "plan_items.trip_id")
+      .select(["plan_items.id", "plan_items.trip_id", "plan_items.version"])
+      .where("trips.title", "like", "Kaua%")
+      .where("plan_items.title", "like", "Dinner%")
+      .executeTakeFirstOrThrow();
+    const saved = () =>
+      db.selectFrom("plan_items").select(["outcome", "version"]).where("id", "=", event.id).executeTakeFirstOrThrow();
+    const row = `document.querySelector('li[data-hl="${event.id}"]')`;
+    const waiting = `${row}?.textContent.includes("Waiting to send")`;
+
+    await cdp.setViewport(1440, 900, false);
+    await cdp.goto(`${origin}/`);
+    await cdp.waitFor(
+      `navigator.serviceWorker.controller && await (await caches.open("${CACHE.private}")).match("/__saved__/trip-${event.trip_id}.json")`,
+      60_000,
+    );
+
+    await stopServer();
+    await offline(true);
+    await cdp.loading(() => cdp.click(`a[href="/trips/${event.trip_id}"]`));
+    await cdp.waitFor(`document.documentElement.hasAttribute("data-saved-copy") && ${row}`);
+    await cdp.click(`[data-menu="${event.id}"]`);
+    await cdp.click(`li[data-hl="${event.id}"] [data-outcome="skipped"]`);
+    await cdp.waitFor(waiting);
+    await cdp.reload();
+    await cdp.waitFor(waiting);
+    if ((await saved()).outcome !== null) throw new Error("Offline: the change reached a stopped server.");
+
+    await startServer();
+    await offline(false);
+    await cdp.waitFor(`${row} && !${waiting}`, 45_000);
+    const after = await saved();
+    if (after.outcome !== "skipped" || after.version !== event.version + 1) {
+      throw new Error(`Offline: expected one skip, got ${after.outcome} at version ${after.version}.`);
+    }
+    console.log("PASS offline (saved from the dashboard, changed, reloaded, saved once)");
+
+    // A browser that refuses storage keeps the change in the tab, says so, and sends it when it can.
+    const ideas = async (title: string) =>
+      (await db.selectFrom("trip_ideas").select("id").where("title", "=", title).execute()).length;
+    const addIdea = async (title: string) => {
+      await cdp.type("[data-idea-add-form] input", title);
+      await cdp.click("[data-idea-add-submit]");
+    };
+    const until = async (done: () => Promise<boolean>, what: string) => {
+      for (const end = Date.now() + 45_000; !(await done()); await sleep(200))
+        if (Date.now() > end) throw new Error(`Offline: ${what}.`);
+    };
+    const { identifier } = (await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `IDBFactory.prototype.open = () => { throw new Error("refused"); };`,
+    })) as { identifier: string };
+    await cdp.goto(`${origin}/trips/${event.trip_id}?view=ideas`);
+    await addIdea("Saved without storage");
+    await until(async () => (await ideas("Saved without storage")) === 1, "a change made without storage was lost");
+    await stopServer();
+    await offline(true);
+    await addIdea("Kept in the tab");
+    await cdp.waitFor(`document.querySelector("[data-unstored]")`);
+    await startServer();
+    await offline(false);
+    await until(async () => (await ideas("Kept in the tab")) === 1, "a change held in the tab was not sent");
+    await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    console.log("PASS offline without storage (saved online, held offline, sent)");
+
+    // On a slow line, another person's change arrives without the page loading again over what is being typed.
+    await cdp.goto(`${origin}/trips/${event.trip_id}`);
+    await cdp.waitFor(row);
+    await cdp.click("[data-add-top]");
+    await cdp.type("#ev-title", "Typed on a slow line");
+    await cdp.eval(`window.__samePage = true`);
+    await setOffline(cdp, false, 4500);
+    await db.updateTable("plan_items").set({ title: "Dinner moved by Mei" }).where("id", "=", event.id).execute();
+    await db
+      .updateTable("trips")
+      .set((eb) => ({ version: eb("version", "+", 1) }))
+      .where("id", "=", event.trip_id)
+      .execute();
+    await cdp.waitFor(`${row}?.textContent.includes("moved by Mei")`, 45_000);
+    const kept = await cdp.eval(`return window.__samePage === true && document.querySelector("#ev-title").value`);
+    if (kept !== "Typed on a slow line") throw new Error(`Offline: the slow refresh lost what was typed (${kept}).`);
+    await offline(false);
+    console.log("PASS slow line (refreshed in place, typed text kept)");
+
+    const errors = [...cdp.pageErrors, ...cdp.serverErrors];
+    if (errors.length) throw new Error(`Offline: ${errors.join(" | ")}`);
+  } finally {
+    await db.destroy();
   }
 }
 
@@ -338,6 +655,18 @@ async function runSmoke(): Promise<void> {
   const build = process.argv.includes("--build");
   const stack = await startE2eStack({ build });
   try {
+    const db = createDb(stack.dbUrl);
+    const event = await db
+      .selectFrom("plan_items")
+      .select("id")
+      .where("trip_id", "=", stack.hawaiiTripId)
+      .where("deleted_at", "is", null)
+      .orderBy("local_date")
+      .orderBy("local_time")
+      .limit(1)
+      .executeTakeFirstOrThrow()
+      .finally(() => db.destroy());
+    const violations: string[] = [];
     const routes = [
       { name: "Dashboard", path: "/" },
       { name: "Settings", path: "/settings" },
@@ -346,6 +675,7 @@ async function runSmoke(): Promise<void> {
       { name: "HawaiiBookings", path: `/trips/${stack.hawaiiTripId}?view=bookings` },
       { name: "HawaiiIdeas", path: `/trips/${stack.hawaiiTripId}?view=ideas` },
       { name: "HawaiiPrep", path: `/trips/${stack.hawaiiTripId}?view=prep` },
+      { name: "HawaiiEvent", path: `/trips/${stack.hawaiiTripId}/items/${event.id}` },
     ];
 
     await stack.cdp.setViewport(1440, 900, false);
@@ -362,7 +692,7 @@ async function runSmoke(): Promise<void> {
           await stack.cdp.goto(`${stack.origin}${r.path}`);
           await stack.cdp.waitFor(`document.documentElement.dataset.theme === ${JSON.stringify(theme)}`, 8_000);
           const check = await stack.cdp.eval<{ overflow: number; avatarH: number }>(`
-            const av = document.querySelector('header button[aria-haspopup="menu"]');
+            const av = [...document.querySelectorAll('header button[aria-haspopup="menu"]')].find((b) => b.getClientRects().length);
             return {
               overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
               avatarH: av ? Math.round(av.getBoundingClientRect().height) : 44,
@@ -374,15 +704,27 @@ async function runSmoke(): Promise<void> {
           if (vp.mobile && check.avatarH < 44) {
             throw new Error(`${theme} ${r.name} @ 390px coarse header menu height=${check.avatarH}px < 44px`);
           }
+          for (const found of await stack.cdp.accessibilityViolations()) {
+            violations.push(`${theme} ${r.name} @ ${vp.width}px: ${found}`);
+          }
         }
       }
+      if (violations.length) throw new Error(`Accessibility violations:\n${violations.join("\n")}`);
       console.log(`PASS ${theme} (1440px & 390px across ${routes.length} routes)`);
     }
 
     if (stack.cdp.consoleErrors.length) throw new Error(`Console errors: ${stack.cdp.consoleErrors.join(" | ")}`);
     if (stack.cdp.pageErrors.length) throw new Error(`Page errors: ${stack.cdp.pageErrors.join(" | ")}`);
     if (stack.cdp.serverErrors.length) throw new Error(`5xx responses: ${stack.cdp.serverErrors.join(" | ")}`);
-    console.log("E2E smoke passed: 0 console/page/5xx errors, 0px mobile overflow across all 3 themes.");
+    console.log(
+      "E2E smoke passed: 0 console/page/5xx errors, 0 axe violations, 0px mobile overflow across all 3 themes.",
+    );
+    // Last, because a browser with no server logs the requests that fail.
+    await runLiveDay(stack);
+    await runOffline(stack);
+  } catch (err) {
+    console.error(`What moved the page before the failure:\n${stack.cdp.navigations.join("\n")}`);
+    throw err;
   } finally {
     await stack.stop();
   }

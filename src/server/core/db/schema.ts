@@ -1,5 +1,5 @@
 import type { ColumnType, Generated, Selectable } from "kysely";
-import type { ChecklistCategory, ExpenseCategory, IdeaType, ReminderLeadDays } from "@/shared/dto";
+import type { ChecklistCategory, ExpenseCategory, IdeaType, ItemOutcome, ReminderLeadDays } from "@/shared/dto";
 import type { Theme } from "@/shared/theme";
 
 type Numeric = ColumnType<string, string, string>;
@@ -256,6 +256,7 @@ export interface PlanItemsTable {
   pin_source: "lookup" | null;
   source: "ai" | "manual";
   reviewed_at: Date | null;
+  outcome: ItemOutcome | null;
   person_edited_at: Date | null;
   is_copy: Generated<boolean>;
   local_date: DateText | null;
@@ -306,7 +307,15 @@ export interface TripExpensesTable {
   deleted_at: Date | null;
 }
 
+export interface DeviceIdsTable {
+  id: string;
+  trip_id: string;
+  kind: "event" | "idea" | "expense";
+  created_at: Generated<Date>;
+}
+
 export interface DB {
+  device_ids: DeviceIdsTable;
   User: UserTable;
   Account: AccountTable;
   Session: SessionTable;

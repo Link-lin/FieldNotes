@@ -4,6 +4,7 @@ import type { DB, ReminderKind } from "@/server/core/db/schema";
 import { appOrigin, ownerEmails } from "@/server/core/env";
 import { errorTag } from "@/server/core/http/respond";
 import { sendMail } from "@/server/core/mail";
+import { inPlan } from "@/server/modules/items/items.repository";
 import type { ReminderLeadDays } from "@/shared/dto";
 import { emailKey } from "@/shared/email";
 import { dateInZone, daysBetween } from "@/shared/time";
@@ -70,6 +71,7 @@ export async function runBookingReminderSweep(
           ])
           .where("plan_items.deleted_at", "is", null)
           .where("plan_items.booking_status", "=", "needs_booking")
+          .where(inPlan())
           .where("plan_items.booking_due_date", "is not", null)
           .where((eb) =>
             eb.or([

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width" />
+<title>Live day reference board</title>
+<style>
+@font-face { font-family: "Archivo Variable"; src: url("../../../node_modules/@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; }
+:root {
+  --surface: #f3f4f5; --raised: #fff; --inset: #ebedef; --rule: #e2e5e8; --control: #838a93;
+  --ink: #14181d; --ink-2: #474e57; --ink-3: #646b75; --accent: #ff5a1f; --accent-ink: #b83a0e;
+  --positive-ink: #187941; --caution-ink: #8a5300;
+  --display: "Archivo Variable", sans-serif; --body: -apple-system, "Inter", sans-serif;
+  --shadow: 0 1px 2px rgba(20,24,29,.04), 0 8px 24px -12px rgba(20,24,29,.10);
+  --float: 0 2px 6px rgba(20,24,29,.06), 0 24px 48px -16px rgba(20,24,29,.28);
+  --sky: linear-gradient(178deg, #16476f 0%, #2a648f 46%, #4a7fa3 78%, #cfe0e4 100%);
+}
+* { box-sizing: border-box; } body { margin: 0; background: var(--surface); color: var(--ink); font: 400 15px/1.5 var(--body); -webkit-font-smoothing: antialiased; }
+h1,h2,h3,p { margin: 0; } button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+.display { font-family: var(--display); font-stretch: 100%; font-weight: 560; letter-spacing: -.022em; }
+.num { font-variant-numeric: tabular-nums; }
+.app { height: 56px; padding: 0 40px; display: flex; align-items: center; justify-content: space-between; }
+.logo { font: 600 15px var(--display); letter-spacing: -.01em; display: flex; gap: 10px; align-items: center; }
+.logo i { width: 18px; height: 18px; border-radius: 50%; background: var(--ink); box-shadow: inset -5px -3px 0 -1px var(--surface); }
+.avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--inset); display: grid; place-items: center; font-size: 11px; font-weight: 600; color: var(--ink-2); }
+.head { padding: 8px 40px 18px; display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+.head h1 { font-size: 34px; line-height: 1.08; }
+.facts { color: var(--ink-3); font-size: 13.5px; margin-top: 6px; }
+.acts { display: flex; gap: 6px; }
+.btn { height: 36px; padding: 0 14px; border-radius: 18px; background: var(--inset); font-size: 13.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 7px; }
+.btn.ghost { background: none; color: var(--ink-2); } .btn.ink { background: var(--ink); color: #fff; }
+.bar { position: sticky; top: 0; padding: 0 40px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--rule); }
+.tabs { display: flex; gap: 26px; } .tabs button { padding: 12px 0 13px; font-size: 14.5px; font-weight: 500; color: var(--ink-3); position: relative; }
+.tabs .on { color: var(--ink); } .tabs .on::after { content: ""; position: absolute; inset: auto 0 -1px; height: 2px; border-radius: 2px; background: var(--ink); }
+.tabs sup { font-size: 11px; font-weight: 600; margin-left: 4px; color: var(--ink-3); vertical-align: 3px; line-height: 0; }
+.cost { font-size: 13.5px; color: var(--ink-3); } .cost b { color: var(--ink); font-weight: 600; }
+.days { padding: 14px 40px 6px; display: flex; gap: 4px; }
+.day { width: 92px; padding: 8px 12px 9px; border-radius: 14px; text-align: left; } .day .d { font-size: 12px; color: var(--ink-3); } .day .n { font: 560 19px/1.2 var(--display); letter-spacing: -.02em; }
+.day { align-self: stretch; display: flex; flex-direction: column; justify-content: flex-start; } .day svg { display: block; margin-top: 6px; width: 100%; height: 10px; } .day.on { background: var(--raised); box-shadow: var(--shadow); } .day.today .d { color: var(--accent-ink); font-weight: 600; }
+.grid { padding: 14px 40px 120px; display: grid; grid-template-columns: minmax(0,1fr) 440px; gap: 28px; align-items: start; }
+.sky { position: relative; border-radius: 26px; padding: 26px 30px 0; color: #fff; background: var(--sky); overflow: hidden; isolation: isolate; box-shadow: 0 30px 60px -34px rgba(16,58,94,.75); }
+.sky .top { display: flex; justify-content: space-between; font-size: 13px; font-weight: 500; color: rgba(255,255,255,.86); }
+.sky h2 { font-size: 40px; line-height: 1.05; margin: 20px 0 8px; max-width: 14em; } .sky .when { font-size: 16.5px; font-weight: 500; }
+.sky .row { display: flex; gap: 8px; margin-top: 20px; flex-wrap: wrap; }
+.glass { height: 38px; padding: 0 16px; border-radius: 19px; font-size: 13.5px; font-weight: 500; background: rgba(9,34,56,.34); color: #fff; } .glass.solid { background: #fff; color: var(--ink); }
+.arc { display: block; width: calc(100% + 60px); margin: 6px -30px 0; height: 104px; }
+.section { margin-top: 26px; } .section header { display: flex; align-items: baseline; justify-content: space-between; padding: 0 4px 10px; } .section h3 { font-size: 21px; } .section header span { font-size: 13px; color: var(--ink-3); }
+.list { background: var(--raised); border-radius: 22px; box-shadow: var(--shadow); padding: 6px 0; }
+.ev { display: grid; grid-template-columns: 74px 1fr auto; gap: 4px 14px; padding: 14px 22px; position: relative; } .ev + .ev::before { content: ""; position: absolute; left: 110px; right: 22px; top: 0; height: 1px; background: var(--rule); }
+.ev .t { font: 560 15px/1.45 var(--display); letter-spacing: -.01em; } .ev .t small { display: block; font: 400 12px/1.4 var(--body); color: var(--ink-3); letter-spacing: 0; }
+.ev .ti { font-weight: 600; } .ev .s { font-size: 13.5px; color: var(--ink-3); } .ev .r { font-size: 13px; color: var(--ink-3); text-align: right; } .ev .ok { color: var(--positive-ink); font-weight: 500; } .ev .need { color: var(--caution-ink); font-weight: 500; }
+.ev.past .t, .ev.past .ti { color: var(--ink-3); font-weight: 500; } .ev.skip .ti { text-decoration: line-through; text-decoration-thickness: 1px; } .ev.now .t { color: var(--accent-ink); }
+.sun { display: flex; align-items: center; gap: 10px; padding: 6px 22px 6px 110px; color: var(--ink-3); font-size: 12px; } .sun::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, #f0b27a, transparent); }
+.map { height: 600px; border-radius: 26px; background: linear-gradient(#dfe7ea, #dfe7ea); position: sticky; top: 120px; overflow: hidden; }
+.ask { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); width: 580px; height: 56px; border-radius: 28px; background: rgba(255,255,255,.86); backdrop-filter: blur(24px) saturate(1.6); box-shadow: var(--float); display: flex; align-items: center; padding: 0 8px; gap: 8px; color: var(--ink-3); }
+.ask b { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 400; font-size: 21px; color: var(--ink); background: var(--inset); } .ask span { flex: 1; font-size: 15px; } .ask em { width: 40px; height: 40px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-style: normal; }
+.skies { display: grid; grid-template-columns: repeat(5,1fr); gap: 12px; padding: 0 40px 60px; } .skies div { height: 150px; border-radius: 22px; color: #fff; padding: 16px 18px; font: 560 19px var(--display); }
+</style>
+</head>
+<body>
+<div class="app"><div class="logo"><i></i>Field Notes</div><div class="avatar">DT</div></div>
+<div class="head"><div><h1 class="display">Kauaʻi long weekend</h1><p class="facts num">21–23 Dec · 3 days · Kauaʻi, Hawaiʻi</p></div>
+<div class="acts"><button class="btn ghost">Share</button><button class="btn ghost">More</button><button class="btn">Add</button></div></div>
+<div class="bar"><div class="tabs"><button class="on">Itinerary</button><button>Bookings<sup>1</sup></button><button>Ideas<sup>2</sup></button><button>Prep</button></div><div class="cost num"><b>$1,089</b> planned</div></div>
+<div class="days num">
+ <button class="day"><div class="d">Trip</div><div class="n">All</div></button>
+ <button class="day"><div class="d">Mon</div><div class="n">21</div><svg viewBox="0 0 68 10"><path d="M0 9.5H68" stroke="#d3d8dc"/><rect x="26" y="2" width="9" height="6" rx="2" fill="#14181d"/><rect x="46" y="2" width="8" height="6" rx="2" fill="#14181d"/></svg></button>
+ <button class="day on today"><div class="d">Today</div><div class="n">22</div><svg viewBox="0 0 68 10"><path d="M0 9.5H68" stroke="#d3d8dc"/><rect x="10" y="2" width="7" height="6" rx="2" fill="#a9b0b8"/><rect x="33" y="2" width="12" height="6" rx="2" fill="#ff5a1f"/><rect x="50" y="2" width="8" height="6" rx="2" fill="#14181d"/></svg></button>
+ <button class="day"><div class="d">Wed</div><div class="n">23</div><svg viewBox="0 0 68 10"><path d="M0 9.5H68" stroke="#d3d8dc"/><rect x="20" y="2" width="10" height="6" rx="2" fill="#14181d"/><rect x="40" y="2" width="14" height="6" rx="2" fill="#14181d"/></svg></button>
+</div>
+<div class="grid"><main>
+ <section class="sky"><div class="top num"><span>14:05 in Kauaʻi</span><span>Sunset 18:02</span></div>
+  <h2 class="display">Waimea Canyon overlook</h2><p class="when num">In 40 min. Leave by 14:15.</p>
+  <div class="row"><button class="glass solid">Directions</button><button class="glass">Running late</button><button class="glass">Skip</button><button class="glass">Something else</button></div>
+  <svg class="arc num" viewBox="0 0 860 104" preserveAspectRatio="none"><path d="M0 104V76C220 60 420 58 860 72V104Z" fill="#0d3350" opacity=".30"/><path d="M0 104V88C260 74 560 78 860 86V104Z" fill="#0d3350" opacity=".34"/>
+   <path d="M70 84C230 6 630 6 790 84" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.2" stroke-dasharray="1 5" stroke-linecap="round"/>
+   <circle cx="150" cy="55" r="4" fill="#fff" opacity=".55"/><circle cx="556" cy="31" r="5" fill="#fff"/><circle cx="690" cy="52" r="5" fill="#fff"/><circle cx="492" cy="27" r="20" fill="#ffd9a0" opacity=".28"/><circle cx="492" cy="27" r="9" fill="#fff3dc"/></svg>
+ </section>
+ <section class="section"><header><h3 class="display">Tuesday</h3><span>North Shore and Waimea</span></header>
+  <div class="list num">
+   <div class="ev past"><div class="t">06:30<small>90 min</small></div><div><div class="ti">Kalalau Lookout at sunrise</div><div class="s">Kōkeʻe State Park</div></div><div class="r">Done</div></div>
+   <div class="ev past skip"><div class="t">11:00</div><div><div class="ti">Kōkeʻe Museum</div><div class="s">Skipped</div></div><div class="r"></div></div>
+   <div class="ev now"><div class="t">14:45<small>2 h</small></div><div><div class="ti">Waimea Canyon overlook</div><div class="s">Waimea Canyon Dr</div></div><div class="r"></div></div>
+   <div class="sun">Sunset 18:02</div>
+   <div class="ev"><div class="t">19:00<small>90 min</small></div><div><div class="ti">Hanalei Dolphin</div><div class="s">5-5016 Kuhio Hwy, Hanalei</div></div><div class="r"><span class="ok">Booked</span><br/>$120</div></div>
+  </div></section>
+</main><aside class="map"></aside></div>
+<div class="skies num">
+ <div style="background:linear-gradient(178deg,#0a1220 0%,#14233b 55%,#2a4362 100%)">Night 23:10</div>
+ <div style="background:linear-gradient(178deg,#26385e 0%,#6b5c80 48%,#a86d66 80%,#f0bd92 100%)">Dawn 06:40</div>
+ <div style="background:linear-gradient(178deg,#16476f 0%,#2a648f 46%,#4a7fa3 78%,#cfe0e4 100%)">Day 13:00</div>
+ <div style="background:linear-gradient(178deg,#2f4a6b 0%,#7c5465 44%,#a4593f 76%,#f6c27f 100%)">Golden 17:30</div>
+ <div style="background:linear-gradient(178deg,#111d38 0%,#3a3a63 50%,#8a5570 82%,#cf8068 100%)">Dusk 18:25</div>
+</div>
+<div class="ask"><b>+</b><span>Ask anything, or say what changed</span><em>↑</em></div>
+</body></html>

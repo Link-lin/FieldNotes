@@ -12,9 +12,9 @@ export function AppShell({ header, children }: { header: React.ReactNode; childr
       </a>
       {header}
       <div id="header-toast-slot" />
-      <div id="main" className={styles.main}>
+      <main id="main" tabIndex={-1} className={styles.main}>
         {children}
-      </div>
+      </main>
     </div>
   );
 }

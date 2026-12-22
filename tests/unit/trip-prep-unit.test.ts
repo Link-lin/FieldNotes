@@ -64,6 +64,7 @@ function makeItemRow(over: Partial<PlanItemRow> = {}): PlanItemRow {
     pin_source: null,
     source: "manual",
     reviewed_at: null,
+    outcome: null,
     person_edited_at: null,
     is_copy: false,
     local_date: "2026-11-15",
@@ -917,6 +918,7 @@ describe("AI tool validation (GMAIL-6, PREP-3, IDEA-2, paidPrice forbidden)", ()
       ideas: manyIdeas,
       pendingProposals: [],
       today: "2026-09-26",
+      nowMs: 0,
     });
     const jsonLine = ctxText.split("Current live trip snapshot (JSON):\n")[1]!;
     const snapshot = JSON.parse(jsonLine) as { checklist: unknown[]; ideas: unknown[] };

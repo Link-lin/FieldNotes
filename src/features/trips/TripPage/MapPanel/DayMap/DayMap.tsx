@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { cx as cn } from "@/lib/cx";
 import { focusSoon, prefersReducedMotion } from "@/lib/dom";
 import { haversineKm } from "@/shared/map-links";
 import type { Stop } from "@/features/trips/trip-days";
@@ -339,6 +338,7 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
   return (
     <div
       className={styles.wrap}
+      data-day-map
       onPointerEnter={() => director.current?.hold()}
       onPointerLeave={() => director.current?.release()}
     >
@@ -433,7 +433,7 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
                 }
               }}
             >
-              <circle className={cn(styles.dot, lead.need && styles.need)} r={d.r} />
+              <circle className={styles.dot} r={d.r} />
               <text className={styles.pinNum} style={{ fontSize: d.text.length > 2 ? 10 : pr > 12 ? 13 : 11 }}>
                 {d.text}
               </text>

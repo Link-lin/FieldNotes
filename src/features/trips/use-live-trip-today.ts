@@ -7,21 +7,37 @@ import { useClientValue } from "@/lib/client-value";
 
 const thisMinute = () => Math.floor(Date.now() / 60_000) * 60_000;
 
+/** The current minute on this device; null until the browser has hydrated. */
+export function useMinute(): number | null {
+  const clientNow = useClientValue<number | null>(thisMinute, null);
+  const [tickNow, setTickNow] = useState<number | null>(null);
+
+  // On each new minute, and at once on coming back to the tab: timers stall while a phone is locked.
+  useEffect(() => {
+    let timer: number;
+    const tick = () => {
+      window.clearTimeout(timer);
+      setTickNow(thisMinute());
+      timer = window.setTimeout(tick, 60_000 - (Date.now() % 60_000));
+    };
+    timer = window.setTimeout(tick, 60_000 - (Date.now() % 60_000));
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
+
+  return tickNow ?? clientNow;
+}
+
 /**
  * Tracks the current minute on the client and resolves `today`, `dayIndex`, and `status` in the
  * trip's IANA time zone so `Today` focus, Today badges, and nightly stays roll over at midnight
  * without reloading the page. SSR and initial hydration return the server snapshot cleanly.
  */
 export function useLiveTripToday(trip: TripDetailDTO["trip"]) {
-  const clientNow = useClientValue<number | null>(thisMinute, null);
-  const [tickNow, setTickNow] = useState<number | null>(null);
-
-  useEffect(() => {
-    const id = setInterval(() => setTickNow(thisMinute()), 60_000);
-    return () => clearInterval(id);
-  }, []);
-
-  const nowMs = tickNow ?? clientNow;
+  const nowMs = useMinute();
   const liveToday = useMemo(
     () => (nowMs !== null ? dateInZone(trip.timeZone, nowMs) : trip.today),
     [nowMs, trip.timeZone, trip.today],

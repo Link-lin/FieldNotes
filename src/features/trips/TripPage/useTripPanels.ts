@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PlanItemDTO } from "@/shared/dto";
 import { isPhoneWidth } from "@/lib/client-value";
+import { connection } from "@/lib/connection";
 import { rememberEventReturn } from "@/lib/event-return";
 import { isPanelEntry, keepPanelEntryMark, panelEntry } from "@/lib/panel-history";
 import type { QuickAddPrefill } from "./DaySection/QuickAddRow/QuickAddRow";
@@ -105,9 +106,9 @@ export function useTripPanels({
     event: PlanItemDTO,
     { focusTitle = false, trigger, from }: { focusTitle?: boolean; trigger?: string; from?: From } = {},
   ) {
-    if (event.id.startsWith("optimistic-")) return;
     closeMenu();
-    if (isPhoneWidth()) {
+    // The event's own page needs the server; without it the event opens here.
+    if (isPhoneWidth() && connection.isOnline()) {
       const q = new URLSearchParams();
       if (view !== "itinerary") q.set("view", view);
       else if (day !== "all") q.set("day", day);
@@ -163,6 +164,12 @@ export function useTripPanels({
   }
 
   const closing = useRef<(() => void) | null>(null);
+  /** Does `next` once no panel is open, closing one first, after asking about unsaved changes. */
+  function closeThen(next: () => void) {
+    if (!live.current.panel?.open) return next();
+    guardedSwitch(() => void close().then(next));
+  }
+
   function close(): Promise<void> {
     setPanel((s) => (s ? { ...s, open: false } : s));
     if (!pushed.current) {
@@ -248,6 +255,7 @@ export function useTripPanels({
     openTrip,
     openShare,
     close,
+    closeThen,
     exited: () => setPanel((s) => (s && !s.open ? null : s)),
     go: (event: PlanItemDTO, fresh = false) =>
       showEventPanel(

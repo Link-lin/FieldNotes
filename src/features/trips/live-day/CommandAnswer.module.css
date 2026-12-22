@@ -1,0 +1,19 @@
+/* TRIP-17: an answer above the Ask bar. */
+.answer {
+  pointer-events: auto;
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: var(--stroke) solid var(--float-border);
+  border-radius: var(--radius-xl);
+  background: var(--surface-raised);
+  box-shadow: var(--float-shadow);
+  animation: var(--kf-settle) var(--dur-fast) var(--ease-out) both;
+}
+.answer p { margin: 0; }
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

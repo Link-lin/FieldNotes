@@ -21,11 +21,11 @@
   display: flex;
   flex-direction: column;
   background: var(--surface-raised);
-  border-left: var(--stroke) solid var(--card-outline);
+  border-left: var(--stroke) solid var(--card-border);
   box-shadow: var(--shadow-panel);
   overflow-y: auto;
   overscroll-behavior: contain;
-  animation: var(--kf-panel-in) var(--dur-slow) var(--ease-out) both;
+  animation: var(--kf-panel-in) var(--dur-base) var(--ease-out) both;
   will-change: transform;
 }
 .panel[data-size="wide"] { width: min(820px, 100%); }
@@ -42,25 +42,19 @@
   min-height: calc(100vh - 160px);
   margin: 0 auto;
   overflow: visible;
-  border: var(--stroke) solid var(--card-outline);
+  border: var(--stroke) solid var(--card-border);
   border-radius: var(--radius-2xl);
   box-shadow: var(--shadow);
   animation: none;
 }
+/* Docked: it fills the box the page gives it. */
 .panel[data-presentation="dock"] {
-  position: sticky;
-  inset: auto;
-  top: var(--space-4);
-  height: calc(100vh - var(--header-h) - var(--space-4));
-  height: calc(100dvh - var(--header-h) - var(--space-4));
-  max-height: calc(100dvh - var(--header-h) - var(--space-4));
-  flex: 0 0 auto;
-  min-width: 0;
-  z-index: 4;
-  border: var(--stroke) solid var(--card-outline);
+  inset: 0;
+  width: auto;
+  z-index: 3;
   border-radius: var(--radius-2xl);
   background: var(--surface-raised);
-  box-shadow: var(--shadow);
+  box-shadow: var(--card-shadow);
   animation: var(--kf-dock-in) var(--dur-base) var(--ease-out) both;
   will-change: auto;
 }
@@ -100,8 +94,8 @@
   height: var(--tap);
   flex: none;
   border-radius: 50%;
-  border: var(--stroke) solid var(--control-border);
-  background: none;
+  border: var(--stroke) solid var(--button-quiet-border);
+  background: var(--button-bg);
   font-size: 22px;
   line-height: 1;
   color: var(--ink-2);
@@ -113,7 +107,8 @@
     transform var(--dur-fast) var(--ease-out);
 }
 .close:hover {
-  border-color: var(--ink);
+  border-color: var(--button-quiet-hover-border);
+  background: var(--button-hover-bg);
   color: var(--ink);
   transform: rotate(90deg);
 }
@@ -175,21 +170,26 @@
   border-top: var(--hairline);
 }
 @media (max-width: 600px) {
-  .page { padding: 0; }
+  /* Phones have no app header on a page like this: its back button leads home. */
+  :global(body):has(.page) :global([data-app-header]) { display: none; }
+  .page { padding: env(safe-area-inset-top) 0 0; }
   .panel, .panel[data-presentation="page"] {
     border: 0;
     border-radius: 0;
     box-shadow: none;
   }
-  .bar {
-    padding: var(--space-2) var(--space-3);
-    flex-wrap: wrap;
-  }
+  .bar { padding: var(--space-2) var(--space-3); }
   .barActions { margin-left: auto; }
-  .panel[data-bar-wraps] .barStart {
-    order: 2;
-    width: 100%;
-  }
   .body { padding: var(--space-4) var(--space-4) var(--space-7); }
   .footer { padding: var(--space-3) var(--space-4); }
+  .panel[data-size="sheet"] {
+    top: auto;
+    max-height: 92dvh;
+    border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+    box-shadow: var(--shadow-panel);
+    animation: var(--kf-sheet-in) var(--dur-base) var(--ease-out) both;
+  }
+  .backdrop[data-state="closing"] .panel[data-size="sheet"] {
+    animation: var(--kf-sheet-out) var(--dur-base) var(--ease-out) both;
+  }
 }

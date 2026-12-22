@@ -20,6 +20,7 @@ function makeItem(over: Partial<PlanItemDTO> = {}): PlanItemDTO {
     title: "Fushimi Inari at sunrise",
     source: "manual",
     reviewedAt: null,
+    outcome: null,
     location: "Fushimi Inari Taisha, Kyoto",
     notes: "Bring comfortable shoes.\nArrive early; beat crowds.",
     links: [],

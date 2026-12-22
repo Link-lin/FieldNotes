@@ -10,18 +10,19 @@ import {
 import type { FieldError, TripDetailDTO } from "@/shared/dto";
 import { formatMoney, trimAmount } from "@/shared/money";
 import { toFieldErrors } from "@/shared/schemas";
+import { AskAiButton } from "@/components/ui/AskAiButton/AskAiButton";
 import { Banner } from "@/components/ui/Banner/Banner";
 import { Button } from "@/components/ui/Button/Button";
 import { defaultCurrency } from "@/components/ui/CurrencyOptions/CurrencyOptions";
 import { Field } from "@/components/ui/Field/Field";
-import { CheckIcon, EditIcon, ResetIcon, SparkleIcon } from "@/components/ui/Icon/icons";
+import { CheckIcon, EditIcon, ResetIcon } from "@/components/ui/Icon/icons";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { TimeZoneSelect } from "@/components/ui/TimeZoneSelect/TimeZoneSelect";
 import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { cx } from "@/lib/cx";
 import { focusSoon } from "@/lib/dom";
 import { fieldError } from "@/lib/form-errors";
-import { dateRangeLabel } from "@/lib/format";
+import { dayRangeLabel } from "@/lib/format";
 import styles from "./TripProposalBanner.module.css";
 
 function tripDetailDiffs(trip: TripDetailDTO["trip"], op: SetTripDetailsOp) {
@@ -36,8 +37,8 @@ function tripDetailDiffs(trip: TripDetailDTO["trip"], op: SetTripDetailsOp) {
     if (nextStart !== trip.startDate || nextEnd !== trip.endDate)
       rows.push({
         label: "Dates",
-        before: dateRangeLabel(trip),
-        after: dateRangeLabel({ startDate: nextStart, endDate: nextEnd }),
+        before: dayRangeLabel(trip),
+        after: dayRangeLabel({ startDate: nextStart, endDate: nextEnd }),
       });
   }
   if (op.timeZone !== undefined && op.timeZone !== trip.timeZone)
@@ -211,8 +212,7 @@ export function TripProposalBanner({
               Edit
             </Button>
             {onAskAi ? (
-              <Button
-                variant="quiet"
+              <AskAiButton
                 className={styles.quietRaised}
                 disabled={busy}
                 onClick={() =>
@@ -225,10 +225,7 @@ export function TripProposalBanner({
                 }
                 aria-label="Ask AI about proposed trip details"
                 data-proposed-ask-ai={op.opId}
-              >
-                <SparkleIcon />
-                Ask AI
-              </Button>
+              />
             ) : null}
             {hasStagedEdit && onStageOverride ? (
               <Button

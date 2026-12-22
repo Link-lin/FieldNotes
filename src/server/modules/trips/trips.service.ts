@@ -110,6 +110,8 @@ export async function getTripDetail(
   tripId: string,
   now = new Date(),
 ): Promise<dto.TripDetailDTO> {
+  // Read first: a change saved after this moment may or may not be in what follows (TRIP-13).
+  const readAt = Date.now();
   let access = await requireTripRead(db, actor, tripId);
   const canEdit = access.role === "owner" || access.role === "editor";
   if (canEdit && (await reconcileOrphanedAiRuns(db, access.trip.id))) access = await requireTripRead(db, actor, tripId);
@@ -155,6 +157,7 @@ export async function getTripDetail(
     today,
   };
   return {
+    readAt,
     trip: tripSummaryDto,
     ...summary,
     dayNotes: mapper.dayNotesDto(notes),

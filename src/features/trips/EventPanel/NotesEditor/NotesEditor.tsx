@@ -4,6 +4,7 @@ import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } f
 import type { PlanItemDTO } from "@/shared/dto";
 import { Button } from "@/components/ui/Button/Button";
 import { api } from "@/lib/api";
+import { useOnline } from "@/lib/connection";
 import styles from "./NotesEditor.module.css";
 
 const MAX = 5000;
@@ -109,6 +110,11 @@ export const NotesEditor = forwardRef<NotesEditorHandle, Props>(function NotesEd
     flush.current = save;
   });
   useEffect(() => () => void flush.current(), []);
+  // What couldn't be saved without a connection goes when it is back.
+  const online = useOnline();
+  useEffect(() => {
+    if (online) void flush.current();
+  }, [online]);
 
   function onChange(value: string) {
     setText(value);

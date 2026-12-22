@@ -4,6 +4,9 @@ import type { Disambiguation, DueState, TripStatus } from "./time";
 export type Role = "owner" | "editor" | "viewer";
 export type ItemType = "flight" | "lodging" | "transport" | "meal" | "activity" | "other";
 export type BookingStatus = "not_required" | "needs_booking" | "booked";
+/** PLAN-11: what happened to an event on the road; null while it is still part of the plan. */
+export const ITEM_OUTCOMES = ["done", "skipped"] as const;
+export type ItemOutcome = (typeof ITEM_OUTCOMES)[number];
 export type MoneyDTO = { amount: string; currency: string };
 export type LatLon = { latitude: number; longitude: number };
 
@@ -102,18 +105,13 @@ export type BookingTaskDTO = {
   dueDate: string | null;
   state: DueState | "no_due_date";
 };
-export type DashboardStatusEventDTO = { id: string; title: string; time: string | null; sortInstant: string | null };
-export type DashboardStatusDTO =
-  | {
-      kind: "ongoing";
-      tripId: string;
-      title: string;
-      dayIndex: number;
-      dayCount: number;
-      today: string;
-      todayEvents: DashboardStatusEventDTO[];
-    }
-  | { kind: "upcoming"; tripId: string; title: string; daysToStart: number; flightRoute: string | null };
+/** DASH-7: the trip the dashboard's sky card is about. The card works out "now" from these on the device. */
+export type DashboardStatusDTO = {
+  tripId: string;
+  title: string;
+  trip: Pick<TripSummaryDTO, "startDate" | "endDate" | "timeZone" | "destination" | "atlasLocation">;
+  items: PlanItemDTO[];
+};
 
 export type ActiveNewTripDraftSummaryDTO = {
   title: string | null;
@@ -148,6 +146,7 @@ export type PlanItemDTO = Timestamps & {
   title: string;
   source: "ai" | "manual";
   reviewedAt: string | null;
+  outcome: ItemOutcome | null;
   location: string | null;
   notes: string | null;
   links: TripLinkDTO[];
@@ -212,6 +211,8 @@ export type ConvertedBudgetComparisonDTO = {
 
 export type TripDayNoteDTO = { title: string | null; note: string | null };
 export type TripDetailDTO = {
+  /** When the server began reading this, on its clock: what tells a saved change it is included (TRIP-13). */
+  readAt: number;
   trip: TripSummaryDTO & { version: number; budget: MoneyDTO | null; today: string };
   items: PlanItemDTO[];
   dayNotes: Record<string, TripDayNoteDTO>;

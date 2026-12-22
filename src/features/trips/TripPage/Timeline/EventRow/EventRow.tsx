@@ -2,35 +2,46 @@
 
 import { useState } from "react";
 import type { ApplyProposalOverride } from "@/shared/ai-chat";
-import type { PlanItemDTO } from "@/shared/dto";
+import type { ItemOutcome, PlanItemDTO } from "@/shared/dto";
 import { isAiDraft } from "@/shared/drafts";
-import { googleSearchUrl } from "@/shared/map-links";
 import { shiftLocalTime } from "@/shared/quick-add";
-import { ButtonLink } from "@/components/ui/Button/Button";
 import {
-  CalendarIcon,
   CheckIcon,
   ClockIcon,
   CopyIcon,
   DotsIcon,
   EditIcon,
-  PinIcon,
+  ShowIcon,
   SparkleIcon,
   TrashIcon,
 } from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
-import { Tag } from "@/components/ui/Tag/Tag";
 import { useCopyFeedback } from "@/lib/clipboard";
-import { fmtDay, priceText } from "@/lib/format";
+import { cx } from "@/lib/cx";
+import { useOnline } from "@/lib/connection";
+import { NeedsConnection } from "@/components/ui/NeedsConnection/NeedsConnection";
+import { fmtDay, rowPriceText } from "@/lib/format";
+import { useUnsent, WAITING } from "@/lib/unsent";
+import { DayItems, OutcomeItems } from "@/features/trips/EventMenu/EventMenu";
+import { canShowCard, ShowCard } from "@/features/trips/ShowCard/ShowCard";
 import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
-import { eventTimeText, hasTime } from "@/features/trips/trip-days";
-import { FlightCard } from "@/features/trips/FlightCard/FlightCard";
+import { durationText } from "@/shared/trip-insights";
 import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import type { ProposedDelete, ProposedEdit } from "../../proposal-view";
 import { ProposedDeleteOverlay, ProposedEditOverlay } from "../../ProposedCard/ProposedCard";
+import type { RowState } from "./row-state";
 import styles from "./EventRow.module.css";
 
-/** One timeline summary: number, time, title (or flight card), place, map link, status, and edit menu. */
+/** "Hawaiian Airlines HA 294, arrives 15:50", with the day when it lands on another one. */
+function flightLine(f: NonNullable<PlanItemDTO["flightDetails"]>): string {
+  const carrier = [f.airline, f.flightNumber].filter(Boolean).join(" ");
+  const [leaves, lands] = [f.departure.localDateTime, f.arrival.localDateTime];
+  const day = lands && leaves && lands.slice(0, 10) !== leaves.slice(0, 10) ? `${fmtDay(lands.slice(0, 10))} ` : "";
+  const arrives = lands ? `arrives ${day}${lands.slice(11, 16)}` : "";
+  return [carrier, arrives].filter(Boolean).join(", ");
+}
+
+/** One timeline row: time and length, title and place, booking state and price, and the event menu. */
 export function EventRow({
   item,
   num,
@@ -48,6 +59,8 @@ export function EventRow({
   onMoveToDay,
   onAskAi,
   selected = false,
+  state = null,
+  onOutcome,
   pendingEdit = null,
   pendingDelete = null,
   proposalBusy = false,
@@ -61,7 +74,7 @@ export function EventRow({
   onDismissProposalOp,
 }: {
   item: PlanItemDTO;
-  num: { n: number; need: boolean } | null;
+  num: number | null;
   canEdit: boolean;
   tripZone: string;
   tripDates?: string[];
@@ -76,6 +89,8 @@ export function EventRow({
   onMoveToDay?: (targetDate: string | null) => void;
   onAskAi?: () => void;
   selected?: boolean;
+  state?: RowState;
+  onOutcome?: (outcome: ItemOutcome | null) => void;
   pendingEdit?: ProposedEdit | null;
   pendingDelete?: ProposedDelete | null;
   proposalBusy?: boolean;
@@ -93,6 +108,7 @@ export function EventRow({
   onDismissProposalOp?: (proposalId: string, opId: string) => void;
 }) {
   const [pickingDay, setPickingDay] = useState(false);
+  const [showing, setShowing] = useState(false);
   const [prevMenuOpen, setPrevMenuOpen] = useState(menuOpen);
   if (menuOpen !== prevMenuOpen) {
     setPrevMenuOpen(menuOpen);
@@ -101,12 +117,24 @@ export function EventRow({
   const { status: copyStatus, copy } = useCopyFeedback();
 
   const f = item.flightDetails;
-  const isPendingOptimistic = item.id.startsWith("optimistic-");
+  const unsent = useUnsent();
+  const online = useOnline();
+  // Editing and deleting need the server to have the event.
+  const local = unsent.ids.has(item.id);
   const draft = isAiDraft(item);
   const showOverlays =
     canEdit && Boolean(onApplyProposalOp && onDismissProposalOp) && Boolean(pendingEdit || pendingDelete);
-  const moveDays = !f ? tripDates.filter((d) => d !== item.localDate) : [];
-  const showMoveToDay = !f && Boolean(onMoveToDay) && (moveDays.length > 0 || item.localDate !== null);
+  const clock = f ? (f.departure.localDateTime?.slice(11) ?? null) : item.localTime;
+  const zone = f ? f.departure.timeZone : item.timeZone;
+  /* A time in another zone says which, by its city. */
+  const otherZone = clock && zone && zone !== tripZone ? zone : null;
+  const length = !f && item.localTime ? durationText(item.type, item.durationMinutes) : null;
+  const [dep, arr] = [f?.departure.airportCode, f?.arrival.airportCode];
+  const title = dep && arr ? `${dep} → ${arr}` : item.title;
+  const place = state === "skipped" ? "Skipped" : f ? flightLine(f) : item.location;
+  const unpinned = !num && !f && item.localDate && state !== "skipped";
+  const showMoveToDay =
+    !f && Boolean(onMoveToDay) && (tripDates.some((d) => d !== item.localDate) || item.localDate !== null);
   const moveToDay = (target: string | null) => {
     setPickingDay(false);
     onMenu(false);
@@ -117,7 +145,7 @@ export function EventRow({
     item.bookingStatus === "booked" && item.confirmationRef ? (
       <button
         type="button"
-        className={styles.refBadge}
+        className={cx("line-target", styles.refBadge)}
         data-copy-ref={item.id}
         data-print-hide
         aria-label={`Copy confirmation reference ${item.confirmationRef}`}
@@ -128,11 +156,7 @@ export function EventRow({
       >
         <CopyIcon />
         <span>
-          {copyStatus === "copied"
-            ? "Copied"
-            : copyStatus === "error"
-              ? "Couldn’t copy"
-              : `Ref: ${item.confirmationRef}`}
+          {copyStatus === "copied" ? "Copied" : copyStatus === "error" ? "Couldn’t copy" : item.confirmationRef}
         </span>
       </button>
     ) : null;
@@ -147,22 +171,20 @@ export function EventRow({
       data-selected={selected ? "true" : undefined}
       data-proposed-edit={pendingEdit ? "true" : undefined}
       data-proposed-delete={pendingDelete ? "true" : undefined}
+      data-state={state ?? undefined}
     >
-      {num ? <StopNumber n={num.n} need={num.need} className={styles.num} /> : null}
       <button
         type="button"
         className={styles.open}
         data-details={item.id}
-        disabled={isPendingOptimistic}
         aria-haspopup="dialog"
         aria-current={selected ? "true" : undefined}
         aria-label={`Details for ${item.title}`}
-        onClick={isPendingOptimistic ? undefined : onOpen}
+        onClick={onOpen}
       />
-      {canEdit && !isPendingOptimistic ? (
-        <div data-print-hide>
+      {canEdit ? (
+        <div className={styles.menu} data-print-hide>
           <Menu
-            className={styles.menu}
             popupClassName={styles.popup}
             open={menuOpen}
             onOpenChange={onMenu}
@@ -179,31 +201,20 @@ export function EventRow({
             )}
           >
             {pickingDay && showMoveToDay ? (
-              <>
-                <MenuItem
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setPickingDay(false);
-                  }}
-                >
-                  ← Back
-                </MenuItem>
-                {moveDays.map((d) => (
-                  <MenuItem key={d} data-move-day={d} onClick={() => moveToDay(d)}>
-                    Day {tripDates.indexOf(d) + 1} · {fmtDay(d)}
-                  </MenuItem>
-                ))}
-                {item.localDate !== null ? (
-                  <MenuItem data-move-day="undated" onClick={() => moveToDay(null)}>
-                    Undated
-                  </MenuItem>
-                ) : null}
-              </>
+              <DayItems item={item} tripDates={tripDates} onBack={() => setPickingDay(false)} onMove={moveToDay} />
             ) : (
               <>
-                <MenuItem icon={<EditIcon />} onClick={onEdit}>
-                  Edit event
-                </MenuItem>
+                {onOutcome ? (
+                  <OutcomeItems
+                    item={item}
+                    canMove={showMoveToDay}
+                    onOutcome={(outcome) => {
+                      onMenu(false);
+                      onOutcome(outcome);
+                    }}
+                    onPickDay={() => setPickingDay(true)}
+                  />
+                ) : null}
                 {!f && item.localTime && onShiftTime
                   ? ([-30, 30] as const).map((delta) => (
                       <MenuItem
@@ -211,38 +222,45 @@ export function EventRow({
                         icon={<ClockIcon />}
                         disabled={!shiftLocalTime(item.localTime!, delta)}
                         data-shift-time={delta > 0 ? "+30" : "-30"}
-                        onClick={() => onShiftTime(delta)}
+                        onClick={() => {
+                          onMenu(false);
+                          onShiftTime(delta);
+                        }}
                       >
                         {delta > 0 ? "+30 min" : "−30 min"}
                       </MenuItem>
                     ))
                   : null}
-                {showMoveToDay ? (
+                {canShowCard(item) ? (
                   <MenuItem
-                    icon={<CalendarIcon />}
-                    data-move-day-open
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setPickingDay(true);
+                    icon={<ShowIcon />}
+                    data-show-to-driver
+                    onClick={() => {
+                      onMenu(false);
+                      setShowing(true);
                     }}
                   >
-                    Move to day…
+                    Show to a driver
                   </MenuItem>
                 ) : null}
+                <MenuItem icon={<EditIcon />} disabled={local || !online} onClick={onEdit}>
+                  Edit event{online ? null : <NeedsConnection />}
+                </MenuItem>
                 {onAskAi ? (
-                  <MenuItem icon={<SparkleIcon />} onClick={onAskAi}>
+                  <MenuItem icon={<SparkleIcon />} disabled={local || !online} onClick={onAskAi}>
                     Ask AI
+                    {online ? null : <NeedsConnection />}
                   </MenuItem>
                 ) : null}
                 {draft ? (
-                  <MenuItem icon={<CheckIcon />} onClick={onReview}>
+                  <MenuItem icon={<CheckIcon />} disabled={local || !online} onClick={onReview}>
                     Mark as reviewed
                   </MenuItem>
                 ) : null}
-                <MenuItem icon={<CopyIcon />} onClick={onDuplicate}>
+                <MenuItem icon={<CopyIcon />} disabled={local || !online} onClick={onDuplicate}>
                   Duplicate
                 </MenuItem>
-                <MenuItem icon={<TrashIcon />} danger onClick={onDelete}>
+                <MenuItem icon={<TrashIcon />} danger disabled={local || !online} onClick={onDelete}>
                   Delete event
                 </MenuItem>
               </>
@@ -250,37 +268,69 @@ export function EventRow({
           </Menu>
         </div>
       ) : null}
-      {hasTime(item) ? <span className={styles.time}>{eventTimeText(item, tripZone)}</span> : null}
-      {f ? <FlightCard item={item} className={styles.flight} /> : <span className={styles.title}>{item.title}</span>}
-      {item.location || item.mapUrl ? (
-        <span className={styles.links}>
-          {item.location ? (
-            <span className={styles.place}>
-              <PinIcon />
-              <span className={styles.placeName} title={item.location}>
-                {item.location}
+      {showing ? (
+        <ShowCard item={item} triggerSelector={`[data-menu="${item.id}"]`} onClose={() => setShowing(false)} />
+      ) : null}
+      <div className={styles.when}>
+        {clock ? <span className={styles.time}>{clock}</span> : null}
+        {length ? <span className={styles.length}>{length}</span> : null}
+      </div>
+      <div className={styles.what}>
+        <span className={styles.title}>{title}</span>
+        {place || num ? (
+          <span className={styles.sub}>
+            {num && state !== "skipped" ? <StopNumber n={num} className={styles.num} /> : null}
+            {place}
+          </span>
+        ) : null}
+        {otherZone ? (
+          <span className={styles.nopin} title={otherZone}>
+            {otherZone.split("/").at(-1)!.replaceAll("_", " ")} time
+          </span>
+        ) : null}
+        {unpinned ? <span className={styles.nopin}>Not on the map yet</span> : null}
+        {unsent.held.has(item.id) ? (
+          <span className={styles.nopin} data-waiting>
+            {WAITING}
+          </span>
+        ) : null}
+      </div>
+      <div className={styles.side}>
+        {state === "skipped" ? (
+          canEdit && onOutcome ? (
+            <button
+              type="button"
+              className={cx("line-target", styles.undo)}
+              data-undo-skip={item.id}
+              data-print-hide
+              onClick={() => onOutcome(null)}
+            >
+              Undo skip
+            </button>
+          ) : null
+        ) : (
+          <>
+            {state === "done" ? <span>Done</span> : null}
+            {item.bookingStatus === "needs_booking" && !state ? (
+              <span className={styles.need} data-tag>
+                Needs booking
               </span>
-            </span>
-          ) : null}
-          {item.mapUrl || item.location ? (
-            <ButtonLink variant="quiet" external href={item.mapUrl ?? googleSearchUrl(item.location!)} data-print-hide>
-              Open in {item.mapUrl ? (item.mapProvider ?? "map") : "Google Maps"} ↗
-            </ButtonLink>
-          ) : null}
-        </span>
-      ) : null}
-      {!num && !f && item.localDate ? <span className={styles.nopin}>Not on the map yet</span> : null}
-      {!f && (item.plannedPrice || item.bookingStatus !== "not_required" || draft) ? (
-        <span className={styles.tags}>
-          {item.plannedPrice ? <Tag tone="price">{priceText(item.plannedPrice)}</Tag> : null}
-          {item.bookingStatus === "needs_booking" ? <Tag tone="need">Needs booking</Tag> : null}
-          {item.bookingStatus === "booked" ? <Tag tone="booked">Booked</Tag> : null}
-          {refBadge}
-          {draft ? <Tag tone="soft">AI draft, unverified</Tag> : null}
-        </span>
-      ) : f && refBadge ? (
-        <span className={styles.tags}>{refBadge}</span>
-      ) : null}
+            ) : null}
+            {item.bookingStatus === "booked" ? (
+              <span className={styles.booked} data-tag>
+                Booked
+              </span>
+            ) : null}
+            {item.plannedPrice ? <span>{rowPriceText(item.plannedPrice)}</span> : null}
+            {draft ? (
+              <span className={styles.draft} data-tag title="Added by AI and not checked yet">
+                AI draft, unverified
+              </span>
+            ) : null}
+            {refBadge}
+          </>
+        )}
+      </div>
       {copyStatus !== "idle" ? (
         <span className="visually-hidden" role="status">
           {copyStatus === "copied" ? "Confirmation reference copied." : "Couldn’t copy confirmation reference."}

@@ -11,6 +11,8 @@ type FieldProps = {
   errorId?: string;
   /** Span both columns of a FieldGrid. */
   wide?: boolean;
+  /** The label is for screen readers only, where the control's place already says what it is. */
+  hideLabel?: boolean;
   className?: string;
   children: React.ReactNode;
 };
@@ -19,10 +21,23 @@ type FieldProps = {
  * Label, control and one line of help or error. Inputs, selects and textareas inside get the
  * shared control look; give the control aria-invalid and aria-describedby={errorId} on error.
  */
-export function Field({ label, htmlFor, hint, hintId, error, errorId, wide, className, children }: FieldProps) {
+export function Field({
+  label,
+  htmlFor,
+  hint,
+  hintId,
+  error,
+  errorId,
+  wide,
+  hideLabel,
+  className,
+  children,
+}: FieldProps) {
   return (
     <div className={cx(styles.field, wide && styles.wide, className)}>
-      <label htmlFor={htmlFor}>{label}</label>
+      <label className={cx(hideLabel && "visually-hidden")} htmlFor={htmlFor}>
+        {label}
+      </label>
       {children}
       {error ? (
         <span className={styles.error} id={errorId}>

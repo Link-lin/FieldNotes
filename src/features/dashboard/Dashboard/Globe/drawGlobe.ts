@@ -162,7 +162,6 @@ export type GlobeView = {
   sh: number;
   dpr: number;
   pulse: number;
-  cardKeepOut?: Box | null;
 };
 
 export function groupsOf(trips: TripSummaryDTO[]): Group[] {
@@ -282,33 +281,10 @@ export function drawGlobe(
 ): Pin[] {
   if (!s.w) return [];
   const R = (s.sw < 560 ? Math.min(s.sw * 0.44, s.sh * 0.46) : Math.min(s.sh * 0.43, s.sw * 0.42)) * s.zoom;
-  const spareRight = s.cardKeepOut && s.zoom <= 1.05 ? Math.max(0, (s.sw - R * 2.26) / 2 - 8) : 0;
-  const cx = s.sx + s.sw / 2 + Math.min(96, spareRight);
-  let cy = s.sy + s.sh / 2;
+  const cx = s.sx + s.sw / 2;
+  const cy = s.sy + s.sh / 2;
   const center: [number, number] = [-s.rot[0], -s.rot[1]];
   projection.scale(R).translate([cx, cy]).rotate([s.rot[0], s.rot[1]]);
-
-  if (s.cardKeepOut && s.zoom <= 1.05) {
-    const [cardX, cardY, cardW, cardH] = s.cardKeepOut;
-    let maxOverlapY = 0;
-    for (const g of allGroups) {
-      if (geoDistance([g.lon, g.lat], center) > Math.PI / 2 - 0.05) continue;
-      const p = projection([g.lon, g.lat]);
-      if (!p) continue;
-      const [px, py] = p;
-      const pinTop = py - 40;
-      if (px - 13 < cardX + cardW && px + 30 > cardX && pinTop < cardY + cardH && py + 12 > cardY) {
-        maxOverlapY = Math.max(maxOverlapY, cardY + cardH - pinTop);
-      }
-    }
-    if (maxOverlapY > 0) {
-      const cardShiftY = Math.min(46, maxOverlapY + 6, Math.max(0, (s.sh - R * 2) / 2 - 14));
-      if (cardShiftY > 0) {
-        cy += cardShiftY;
-        projection.translate([cx, cy]);
-      }
-    }
-  }
 
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const geomKey = `${r2(s.rot[0])}|${r2(s.rot[1])}|${r2(R)}|${r2(cx)}|${r2(cy)}`;
@@ -331,7 +307,6 @@ export function drawGlobe(
     maxY: Math.min(s.h - 6, s.sy + s.sh - 6, cy + R - 6),
   };
   const sphereCircle: Circle = { cx, cy, r: Math.max(10, R - 6) };
-  const avoidBoxes: Box[] = s.cardKeepOut ? [s.cardKeepOut] : [];
   const maxLabelTextW = Math.max(40, stageBounds.maxX - stageBounds.minX - 20);
 
   const visiblePins: Array<{
@@ -379,14 +354,13 @@ export function drawGlobe(
       flag: vp.hasFlag,
       force: vp.sel,
       circle: sphereCircle,
-      avoidBoxes,
       otherPins,
     });
     if (box) placedLabels.push(box);
     labelForPin[idx] = box;
   }
 
-  const keepOut: Box[] = [...markerBoxes, ...placedLabels, ...avoidBoxes];
+  const keepOut: Box[] = [...markerBoxes, ...placedLabels];
   const keepOutKey = keepOut.map((b) => b.map(Math.round).join(",")).join(";");
   const styleKey = [
     colors.oceanA,
@@ -537,13 +511,13 @@ export function drawGlobe(
       const [bx, by, bw, bh] = box;
       ctx.save();
       ctx.font = markerFont;
+      // A soft patch under plain text, with no outline.
       ctx.fillStyle = colors.surfaceRaised;
-      ctx.strokeStyle = colors.ink;
-      ctx.lineWidth = colors.landStyle === "islands" ? 1.5 : 1;
+      ctx.globalAlpha = 0.86;
       ctx.beginPath();
       ctx.roundRect(bx, by, bw, bh, 8);
       ctx.fill();
-      ctx.stroke();
+      ctx.globalAlpha = 1;
       ctx.fillStyle = colors.ink;
       ctx.textBaseline = "middle";
       ctx.fillText(vp.name, bx + 8, by + bh / 2 + 0.5);

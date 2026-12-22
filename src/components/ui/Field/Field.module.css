@@ -4,14 +4,17 @@
   font-size: var(--text-sm);
   color: var(--ink-2);
 }
-.field > label { color: var(--ink-2); }
+.field > label {
+  color: var(--ink-2);
+  font-size: 13px;
+}
 .field :where(input, select, textarea) {
   width: 100%;
   min-height: var(--control-h);
   padding: 9px 14px;
   border: var(--stroke) solid var(--control-border);
   border-radius: var(--radius-md);
-  background: var(--surface-inset);
+  background: var(--surface-raised);
   color: var(--ink);
   font: inherit;
   font-size: var(--text-base);

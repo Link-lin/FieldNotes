@@ -1,0 +1,20 @@
+.ends {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  border: var(--stroke) solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+.ends input {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.ends input + input { border-left: var(--stroke) solid var(--control-border); }
+.ends input:focus-visible { outline-offset: -3px; }
+.ends[data-invalid] {
+  border-color: var(--danger-ink);
+  box-shadow: 0 0 0 1px var(--danger-ink);
+}
+.ends input[aria-invalid="true"] { box-shadow: none; }

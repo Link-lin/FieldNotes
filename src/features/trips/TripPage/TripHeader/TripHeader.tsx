@@ -1,55 +1,60 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { PlanItemDTO, TripDetailDTO, TripSummaryDTO } from "@/shared/dto";
-import { Button, ButtonLink } from "@/components/ui/Button/Button";
+import type { TripDetailDTO, TripSummaryDTO } from "@/shared/dto";
+import { Button } from "@/components/ui/Button/Button";
 import {
   CalendarIcon,
   CopyIcon,
-  DownloadIcon,
+  DotsIcon,
   EditIcon,
   GlobeIcon,
   PlusIcon,
   PrinterIcon,
+  SearchIcon,
   ShareIcon,
   SparkleIcon,
-  StatusIcon,
+  TrashIcon,
+  BackIcon,
+  ImageIcon,
 } from "@/components/ui/Icon/icons";
-import { Menu, MenuAnchor, MenuItem } from "@/components/ui/Menu/Menu";
-import { Tag } from "@/components/ui/Tag/Tag";
-import { TripCover } from "@/components/ui/TripCover/TripCover";
+import { Menu, MenuAnchor, MenuItem, MenuLink } from "@/components/ui/Menu/Menu";
 import { cx } from "@/lib/cx";
 import { dashboardUrl } from "@/lib/dashboard-return";
-import { useOnline } from "@/lib/map-support";
+import { useOnline } from "@/lib/connection";
 import { TripTitleField } from "@/features/trips/TripTitleField/TripTitleField";
 import { CoverView } from "./CoverView/CoverView";
 import { tripHeaderFacts } from "./facts";
-import { Stamp } from "./Stamp/Stamp";
-import { UpNext } from "./UpNext/UpNext";
+import { OfflineLabel } from "@/components/layout/OfflineLabel/OfflineLabel";
+import { NeedsConnection } from "@/components/ui/NeedsConnection/NeedsConnection";
+import { NEEDS_CONNECTION } from "@/lib/api";
+import { clockTime } from "@/lib/format";
+import { useSaveState } from "@/lib/offline/save";
+import { takeOpenedByKeys } from "@/lib/dashboard-return";
 import styles from "./TripHeader.module.css";
 
-/** One-band trip header: All trips, title, facts line, role actions, Up next card and stamp or cover. */
+/** TRIP-4: the title row, the same in all four views: back, title, facts, Share, More and Add. */
 export function TripHeader({
   trip,
   canEdit,
   canManage,
   canCreateTrips = false,
-  compact = false,
   activeDay = "all",
-  items,
-  onOpenEvent,
+  cost,
+  attention,
   onAdd,
   onEdit,
   onShare,
   onCopyRecommendations,
   onDuplicatePlaces,
-  chatOpen = false,
+  onShowDeleted,
+  deletedCount = 0,
+  onOpenChat,
   pendingProposalCount = 0,
   aiRunning = false,
   aiRunDetail = null,
-  onToggleChat,
   onOpenPalette,
   onTripSaved,
 }: {
@@ -57,235 +62,236 @@ export function TripHeader({
   canEdit: boolean;
   canManage: boolean;
   canCreateTrips?: boolean;
-  compact?: boolean;
   activeDay?: string;
-  items?: PlanItemDTO[];
-  onOpenEvent?: (item: PlanItemDTO) => void;
+  /** The planned cost, shown with the facts on phones, where the tabs have no room for it. */
+  cost?: React.ReactNode;
+  /** What wants a look, at the end of the facts line. */
+  attention?: React.ReactNode;
   onAdd: () => void;
-  onEdit: () => void;
-  onShare: () => void;
+  onEdit: (trigger: string) => void;
+  onShare: (trigger: string) => void;
   onCopyRecommendations?: () => void;
   onDuplicatePlaces?: () => void;
-  chatOpen?: boolean;
+  onShowDeleted?: () => void;
+  deletedCount?: number;
+  onOpenChat?: () => void;
   pendingProposalCount?: number;
   aiRunning?: boolean;
   aiRunDetail?: string | null;
-  onToggleChat?: () => void;
-  onOpenPalette?: () => void;
+  onOpenPalette: () => void;
   onTripSaved?: (trip: TripSummaryDTO) => void;
 }) {
   const router = useRouter();
   const offline = !useOnline();
-  const [viewing, setViewing] = useState<string | null>(null);
-  const [failedCoverVersion, setFailedCoverVersion] = useState<string | null>(null);
-  const [exportOpen, setExportOpen] = useState(false);
-  const showVisual = !compact;
-  const showCover = Boolean(trip.cover && failedCoverVersion !== trip.cover.version);
+  const saved = useSaveState(trip.id);
+  useEffect(() => {
+    if (takeOpenedByKeys()) document.getElementById("trip-title")?.focus({ preventScroll: true });
+  }, []);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [viewingCover, setViewingCover] = useState(false);
+  const more = useRef<HTMLButtonElement | null>(null);
   const facts = tripHeaderFacts(trip);
   const singleDay = activeDay !== "all" ? activeDay : null;
-  const actionLabel = (icon: React.ReactNode, label: string, capClass?: string) => (
-    <>
-      <span className={cx(styles.keyCap, capClass)} aria-hidden="true">
-        {icon}
-      </span>
-      <span className={styles.actionLabel}>{label}</span>
-    </>
-  );
-  const runExport = (fn: () => void) => () => {
-    setExportOpen(false);
-    fn();
+  const chatNews = aiRunning || pendingProposalCount > 0;
+
+  // Focus returns to More before the action runs, so a dialog it opens gives focus back there.
+  const run = (action: () => void) => () => {
+    setMenuOpen(false);
+    more.current?.focus();
+    action();
   };
+  const close = () => setMenuOpen(false);
 
   return (
-    <>
-      <header className={styles.head} data-compact={compact || undefined}>
-        <div className={styles.lead}>
-          <div className={styles.topRow}>
-            <Link
-              className={cx("mono", styles.back)}
-              href="/"
-              data-print-hide
-              onClick={(e) => {
-                const url = dashboardUrl();
-                if (url !== "/") {
-                  e.preventDefault();
-                  router.push(url);
-                }
-              }}
-            >
-              ← All trips
-            </Link>
-            {onOpenPalette ? (
-              <button
-                type="button"
-                className={cx("mono", styles.paletteTrigger)}
-                data-print-hide
-                data-palette-trigger
-                onClick={onOpenPalette}
-                aria-label="Open quick-jump palette (Command K)"
-              >
-                <span>Jump</span>
-                <kbd className={styles.paletteKbd}>⌘K</kbd>
-              </button>
-            ) : null}
-          </div>
-          <TripTitleField
-            tripId={trip.id}
-            title={trip.title}
-            canEdit={canManage}
-            as="h1"
-            headingId="trip-title"
-            className={styles.title}
-            focusable
-            onSaved={onTripSaved}
-          />
-          <div className={styles.facts}>
-            {facts.destination ? <span className={styles.dest}>{facts.destination}</span> : null}
-            {facts.schedule.length ? (
-              <span className={cx("mono", styles.dates)}>
-                {facts.schedule.map((part, i) => (
-                  <span key={`${part}-${i}`} className={styles.datePart}>
-                    {i > 0 ? (
-                      <span className={styles.dateSep} aria-hidden="true">
-                        {"·\u00A0"}
-                      </span>
-                    ) : null}
-                    {part}
-                  </span>
-                ))}
-              </span>
-            ) : null}
-            <span className={styles.badges}>
-              <Tag tone={facts.status}>
-                <StatusIcon status={facts.status} />
-                {facts.statusLabel}
-              </Tag>
-              <Tag tone="soft">{facts.roleLabel}</Tag>
-            </span>
-          </div>
-        </div>
-        <div className={styles.actions} data-print-hide>
-          {canEdit ? (
-            <Button className={cx(styles.action, styles.addAction)} variant="fill" data-add-top onClick={onAdd}>
-              {actionLabel(<PlusIcon />, "Add to itinerary")}
-            </Button>
-          ) : null}
-          {canEdit && onToggleChat ? (
+    <header className={styles.head}>
+      <Link
+        className={styles.back}
+        href="/"
+        aria-label="All trips"
+        data-print-hide
+        onClick={(e) => {
+          const url = dashboardUrl();
+          if (url !== "/") {
+            e.preventDefault();
+            router.push(url);
+          }
+        }}
+      >
+        <BackIcon />
+      </Link>
+      <div className={styles.lead}>
+        <TripTitleField
+          tripId={trip.id}
+          title={trip.title}
+          canEdit={canManage}
+          as="h1"
+          headingId="trip-title"
+          className={styles.title}
+          focusable
+          onSaved={onTripSaved}
+        />
+        <p className={styles.facts}>
+          <span className={styles.group}>
+            {facts.line.map((part) => (
+              <span key={part}>{part}</span>
+            ))}
+            {facts.role ? <span data-trip-role>{facts.role}</span> : null}
+          </span>
+          {/* What changes: a line of its own where the facts do not fit on one. */}
+          <span className={styles.group} data-follows={attention ? "true" : undefined}>
+            {cost ? <span className={styles.cost}>{cost}</span> : null}
+            {attention ? <span data-print-hide>{attention}</span> : null}
+            <OfflineLabel className={styles.offline} />
+          </span>
+        </p>
+      </div>
+      <div className={styles.actions} data-print-hide>
+        {canManage ? (
+          <Button
+            className={styles.share}
+            variant="quiet"
+            data-share-trip
+            disabled={offline}
+            title={offline ? NEEDS_CONNECTION : undefined}
+            onClick={() => onShare("[data-share-trip]")}
+          >
+            Share
+          </Button>
+        ) : null}
+        <Menu
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          popupClassName={styles.popup}
+          trigger={({ ref, ...props }) => (
             <Button
-              className={cx(styles.action, styles.chatAction)}
-              variant="outline"
-              data-ai-planner
-              data-active={chatOpen || undefined}
-              data-ai-running={aiRunning || undefined}
-              aria-expanded={chatOpen}
-              aria-label={
-                aiRunning ? `AI Planner — running in background${aiRunDetail ? ` (${aiRunDetail})` : ""}` : undefined
-              }
+              ref={(el) => {
+                ref.current = el;
+                more.current = el;
+              }}
+              className={styles.more}
+              variant="quiet"
+              data-more
+              aria-label={aiRunning ? "More (AI Planner is running)" : "More"}
               title={aiRunning ? (aiRunDetail ?? "AI Planner running in background") : undefined}
-              onClick={onToggleChat}
+              {...props}
             >
-              {actionLabel(<SparkleIcon />, "AI Planner")}
-              {aiRunning ? (
-                <span className={styles.runningIndicator} aria-hidden="true">
-                  <span className="ai-running-dot" />
-                  <span className={styles.runningText}>Running</span>
-                </span>
-              ) : null}
-              {pendingProposalCount > 0 ? (
-                <span className={styles.proposalBadge} aria-label={`${pendingProposalCount} proposed`}>
-                  {pendingProposalCount}
-                </span>
-              ) : null}
+              <span className={styles.label}>More</span>
+              <span className={styles.icon} aria-hidden="true">
+                <DotsIcon />
+              </span>
+              {chatNews ? <span className={cx(styles.dot, aiRunning && "ai-running-dot")} /> : null}
             </Button>
-          ) : null}
+          )}
+          footer={
+            saved.savedAt || saved.saving ? (
+              <p className={styles.saved} data-saved-state role="status">
+                {saved.saving && !saved.savedAt
+                  ? "Saving for offline…"
+                  : `Saved on this device, ${clockTime(saved.savedAt!)}`}
+              </p>
+            ) : null
+          }
+        >
           {canManage ? (
             <>
-              <Button className={styles.action} data-edit-trip onClick={onEdit}>
-                {actionLabel(<EditIcon />, "Trip details")}
-              </Button>
-              <Button className={styles.action} data-share-trip onClick={onShare}>
-                {actionLabel(<ShareIcon />, "Share")}
-              </Button>
+              <MenuItem
+                icon={<EditIcon />}
+                data-edit-trip
+                disabled={offline}
+                onClick={run(() => onEdit("[data-more]"))}
+              >
+                Trip details
+                {offline ? <NeedsConnection /> : null}
+              </MenuItem>
+              <MenuItem
+                className={styles.phoneItem}
+                icon={<ShareIcon />}
+                disabled={offline}
+                onClick={run(() => onShare("[data-more]"))}
+              >
+                Share
+                {offline ? <NeedsConnection /> : null}
+              </MenuItem>
             </>
           ) : null}
-          <Menu
-            open={exportOpen}
-            onOpenChange={setExportOpen}
-            className={styles.exportMenu}
-            popupClassName={styles.exportPopup}
-            trigger={({ ref, ...props }) => (
-              <Button ref={ref} className={styles.action} variant="outline" data-export-trip {...props}>
-                {actionLabel(<DownloadIcon />, "Export")}
-              </Button>
-            )}
-          >
-            <MenuAnchor
-              icon={<CalendarIcon />}
-              href={`/api/trips/${trip.id}/calendar.ics`}
-              download
-              onClick={() => setExportOpen(false)}
-            >
-              Download calendar (.ics)
-            </MenuAnchor>
-            {singleDay ? (
-              <MenuAnchor
-                icon={<CalendarIcon />}
-                href={`/api/trips/${trip.id}/calendar.ics?day=${encodeURIComponent(singleDay)}`}
-                download
-                onClick={() => setExportOpen(false)}
-              >
-                Download this day (.ics)
-              </MenuAnchor>
-            ) : null}
-            <MenuItem icon={<PrinterIcon />} onClick={runExport(() => requestAnimationFrame(() => window.print()))}>
-              Print / Save PDF
+          {onOpenChat ? (
+            <MenuItem icon={<SparkleIcon />} data-ai-planner disabled={offline} onClick={run(onOpenChat)}>
+              AI Planner
+              {offline ? <NeedsConnection /> : null}
+              {pendingProposalCount > 0 ? (
+                <span className={styles.badge}>{pendingProposalCount} proposed</span>
+              ) : aiRunning ? (
+                <span className={styles.badge}>Running</span>
+              ) : null}
             </MenuItem>
-            {onCopyRecommendations ? (
-              <MenuItem icon={<CopyIcon />} data-copy-recommendations onClick={runExport(onCopyRecommendations)}>
-                Copy recommendations
-              </MenuItem>
-            ) : null}
-            {canCreateTrips && onDuplicatePlaces ? (
-              <MenuItem icon={<PlusIcon />} disabled={offline} data-reuse-places onClick={runExport(onDuplicatePlaces)}>
-                Reuse places in new trip…
-              </MenuItem>
-            ) : null}
-          </Menu>
-          {trip.atlasLocation ? (
-            <ButtonLink className={styles.action} variant={canEdit ? "quiet" : "outline"} href={`/?focus=${trip.id}`}>
-              {actionLabel(<GlobeIcon />, "Show on globe", styles.globeCap)}
-            </ButtonLink>
           ) : null}
-        </div>
-        <UpNext className={styles.upNext} trip={trip} items={items} onOpen={onOpenEvent} compact={compact} />
-        {showVisual && !showCover ? (
-          <Stamp
-            className={styles.stamp}
-            city={trip.destination.split(",")[0] ?? trip.destination}
-            start={trip.startDate}
-            days={trip.dayCount}
-            status={trip.status}
-          />
+          <MenuItem icon={<SearchIcon />} data-palette-trigger onClick={run(onOpenPalette)}>
+            Jump to… <kbd className={styles.kbd}>⌘K</kbd>
+          </MenuItem>
+          {offline ? (
+            <MenuItem icon={<CalendarIcon />} disabled>
+              Download calendar (.ics)
+              <NeedsConnection />
+            </MenuItem>
+          ) : (
+            <>
+              <MenuAnchor icon={<CalendarIcon />} href={`/api/trips/${trip.id}/calendar.ics`} download onClick={close}>
+                Download calendar (.ics)
+              </MenuAnchor>
+              {singleDay ? (
+                <MenuAnchor
+                  icon={<CalendarIcon />}
+                  href={`/api/trips/${trip.id}/calendar.ics?day=${encodeURIComponent(singleDay)}`}
+                  download
+                  onClick={close}
+                >
+                  Download this day (.ics)
+                </MenuAnchor>
+              ) : null}
+            </>
+          )}
+          <MenuItem icon={<PrinterIcon />} onClick={run(() => requestAnimationFrame(() => window.print()))}>
+            Print / Save PDF
+          </MenuItem>
+          {onCopyRecommendations ? (
+            <MenuItem icon={<CopyIcon />} data-copy-recommendations onClick={run(onCopyRecommendations)}>
+              Copy recommendations
+            </MenuItem>
+          ) : null}
+          {canCreateTrips && onDuplicatePlaces ? (
+            <MenuItem icon={<PlusIcon />} disabled={offline} data-reuse-places onClick={run(onDuplicatePlaces)}>
+              Reuse places in new trip…
+              {offline ? <NeedsConnection /> : null}
+            </MenuItem>
+          ) : null}
+          {trip.cover ? (
+            <MenuItem icon={<ImageIcon />} data-cover-open onClick={run(() => setViewingCover(true))}>
+              Show cover
+            </MenuItem>
+          ) : null}
+          {trip.atlasLocation ? (
+            <MenuLink icon={<GlobeIcon />} href={`/?focus=${trip.id}`}>
+              Show on globe
+            </MenuLink>
+          ) : null}
+          {onShowDeleted && deletedCount > 0 ? (
+            <MenuItem icon={<TrashIcon />} data-recently-deleted onClick={run(onShowDeleted)}>
+              Recently deleted ({deletedCount})
+            </MenuItem>
+          ) : null}
+        </Menu>
+        {canEdit ? (
+          <Button className={styles.add} data-add-top aria-label="Add to itinerary" onClick={onAdd}>
+            <span className={styles.label}>Add</span>
+            <span className={styles.icon} aria-hidden="true">
+              <PlusIcon />
+            </span>
+          </Button>
         ) : null}
-        {showVisual && showCover && trip.cover ? (
-          <button
-            type="button"
-            className={styles.cover}
-            data-cover-open
-            onClick={() => setViewing(trip.cover?.version ?? null)}
-            aria-label="Show the trip's cover"
-          >
-            <TripCover
-              cover={trip.cover}
-              size="small"
-              onError={() => setFailedCoverVersion(trip.cover?.version ?? null)}
-            />
-          </button>
-        ) : null}
-      </header>
-      {trip.cover && viewing === trip.cover.version ? (
-        <CoverView title={trip.title} cover={trip.cover} onClose={() => setViewing(null)} />
+      </div>
+      {trip.cover && viewingCover ? (
+        <CoverView title={trip.title} cover={trip.cover} onClose={() => setViewingCover(false)} />
       ) : null}
-    </>
+    </header>
   );
 }

@@ -6,6 +6,8 @@ import type { Actor } from "@/server/auth/actor";
 import { requireActor } from "@/server/auth/session";
 import { getDb } from "@/server/core/db/client";
 import type { DB } from "@/server/core/db/schema";
+import { QUEUED_BY } from "@/shared/offline";
+import { HttpError } from "./errors";
 import { assertSameOrigin, readJson } from "./request";
 import { handle, json, noContent } from "./respond";
 
@@ -44,6 +46,9 @@ export function route<
     handle(async () => {
       if (req.method !== "GET" && req.method !== "HEAD") assertSameOrigin(req);
       const actor = await requireActor();
+      // The session can change under a page that still holds someone's waiting changes.
+      const author = req.headers.get(QUEUED_BY);
+      if (author && author !== actor.userId) throw new HttpError(401, "unauthenticated", "Sign in to continue.");
       if (options.ownerAccount) requireOwnerAccount(actor);
       if (options.editorAccount) await requireEditorAccount(getDb(), actor);
       const body = (
@@ -52,7 +57,10 @@ export function route<
       const params = (ctx ? await ctx.params : {}) as P;
       const result = await handler({ actor, db: getDb(), params, body, req });
       if (result instanceof Response) return result;
-      return result === undefined ? noContent() : json(result, options.status ?? 200);
+      const response = result === undefined ? noContent() : json(result, options.status ?? 200);
+      // When a change was committed, on the same clock a page's `readAt` uses (TRIP-13).
+      if (req.method !== "GET") response.headers.set("x-saved-at", String(Date.now()));
+      return response;
     });
 }
 

@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect } from "react";
-import { clearOfflineTripCache } from "@/lib/offline-cache";
+import { forgetSavedTrips } from "@/lib/offline/device";
 
-/** Runs once on sign-out or account-deletion landing to guarantee offline trip caches are purged. */
+/** Runs once on the sign-out and account-deletion pages, so no saved trip is left (TRIP-13). */
 export function ClearOfflineCacheEffect() {
   useEffect(() => {
-    void clearOfflineTripCache();
+    void forgetSavedTrips();
   }, []);
   return null;
 }

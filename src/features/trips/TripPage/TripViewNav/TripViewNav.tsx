@@ -1,4 +1,4 @@
-import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
+import { Tabs } from "@/components/ui/Tabs/Tabs";
 import styles from "./TripViewNav.module.css";
 
 export type TripView = "itinerary" | "bookings" | "ideas" | "prep";
@@ -11,60 +11,51 @@ type Props = {
   packedCount: number;
   totalChecklist: number;
   onSelect: (view: TripView) => void;
+  /** Shown at the end of the bar, the same in every view. */
+  cost?: React.ReactNode;
 };
 
 /**
  * Primary 4-section switch on the trip page (TRIP-1, PREP-1, IDEA-1):
  * Itinerary, Bookings, Ideas, and Prep — synced with `?view=bookings|ideas|prep`.
  */
-export function TripViewNav({ selected, toBook, overdue, ideasCount, packedCount, totalChecklist, onSelect }: Props) {
+export function TripViewNav({
+  selected,
+  toBook,
+  overdue,
+  ideasCount,
+  packedCount,
+  totalChecklist,
+  onSelect,
+  cost,
+}: Props) {
   return (
-    <nav className={styles.nav} aria-label="Trip sections" data-print-hide data-trip-view-nav>
-      <SegmentedControl<TripView>
-        mode="group"
-        size="md"
-        stretch="mobile"
-        className={styles.control}
-        aria-label="View"
-        value={selected}
-        onChange={onSelect}
-        options={[
-          { value: "itinerary", label: "Itinerary" },
-          {
-            value: "bookings",
-            label: (
-              <>
-                Bookings{" "}
-                <span className={styles.count} data-overdue={overdue > 0 ? "true" : undefined}>
-                  {toBook}
-                </span>
-                {overdue ? (
-                  <span className={styles.overdue} data-selected={selected === "bookings" ? "true" : undefined}>
-                    {overdue} overdue
-                  </span>
-                ) : null}
-              </>
-            ),
-          },
-          {
-            value: "ideas",
-            label: <>Ideas{ideasCount > 0 ? <span className={styles.count}>{ideasCount}</span> : null}</>,
-          },
-          {
-            value: "prep",
-            label: (
-              <>
-                Prep
-                {totalChecklist > 0 ? (
-                  <span className={styles.count}>
-                    {packedCount}/{totalChecklist}
-                  </span>
-                ) : null}
-              </>
-            ),
-          },
-        ]}
-      />
-    </nav>
+    <div className={styles.bar} data-print-hide>
+      <nav aria-label="Trip sections" data-trip-view-nav>
+        <Tabs
+          label="View"
+          selected={selected}
+          onSelect={onSelect}
+          tabs={[
+            { id: "itinerary", label: "Itinerary" },
+            {
+              id: "bookings",
+              label: "Bookings",
+              count:
+                toBook > 0 ? (
+                  <>
+                    {toBook}
+                    {overdue ? <span className="visually-hidden"> to book, {overdue} overdue</span> : null}
+                  </>
+                ) : null,
+              late: overdue > 0,
+            },
+            { id: "ideas", label: "Ideas", count: ideasCount },
+            { id: "prep", label: "Prep", count: totalChecklist > 0 ? `${packedCount}/${totalChecklist}` : null },
+          ]}
+        />
+      </nav>
+      {cost ? <div className={styles.cost}>{cost}</div> : null}
+    </div>
   );
 }

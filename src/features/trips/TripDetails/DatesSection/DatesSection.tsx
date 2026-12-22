@@ -3,8 +3,8 @@
 import { useRouter } from "next/navigation";
 import type { TripSummaryDTO } from "@/shared/dto";
 import { EditSection } from "@/components/ui/EditSection/EditSection";
-import { Field, FieldGrid } from "@/components/ui/Field/Field";
-import { dateRangeLabel, plural } from "@/lib/format";
+import { DateRangeField } from "@/components/ui/DateRangeField/DateRangeField";
+import { dayRangeLabel, plural } from "@/lib/format";
 import { useInlineField } from "@/lib/use-inline-field";
 import { newlyOutside } from "../date-range";
 import { saveTripFields, tripFailure } from "../../trip-edit";
@@ -51,40 +51,19 @@ export function DatesSection({ tripId, dates, dayCount, itemDates, onSaved }: Pr
       status={field.status}
       view={
         <p>
-          {dateRangeLabel(dates)} · {plural(dayCount, "day")}
+          {dayRangeLabel(dates)} · {plural(dayCount, "day")}
         </p>
       }
     >
-      <FieldGrid>
-        <Field label="Start date" htmlFor="td-startDate" error={err("startDate")} errorId="td-startDate-err">
-          <input
-            id="td-startDate"
-            type="date"
-            value={field.draft.startDate}
-            onChange={(e) => {
-              const startDate = e.target.value;
-              // The end date follows the start date, so its picker opens on the right month.
-              field.setDraft((d) => ({
-                startDate,
-                endDate: startDate && (!d.endDate || d.endDate < startDate) ? startDate : d.endDate,
-              }));
-            }}
-            aria-invalid={err("startDate") ? true : undefined}
-            aria-describedby={err("startDate") ? "td-startDate-err" : undefined}
-          />
-        </Field>
-        <Field label="End date" htmlFor="td-endDate" error={err("endDate")} errorId="td-endDate-err">
-          <input
-            id="td-endDate"
-            type="date"
-            value={field.draft.endDate}
-            min={field.draft.startDate || undefined}
-            onChange={(e) => field.setDraft((d) => ({ ...d, endDate: e.target.value }))}
-            aria-invalid={err("endDate") ? true : undefined}
-            aria-describedby={err("endDate") ? "td-endDate-err" : undefined}
-          />
-        </Field>
-      </FieldGrid>
+      <DateRangeField
+        label="Dates"
+        hideLabel
+        idPrefix="td-"
+        value={field.draft}
+        onChange={(patch) => field.setDraft((d) => ({ ...d, ...patch }))}
+        startError={err("startDate")}
+        endError={err("endDate")}
+      />
       {out ? (
         <p className="note" role="status">
           {plural(out, "event")} will fall outside these dates. They stay on the trip, marked as outside the trip dates.

@@ -69,6 +69,16 @@
     flex: none;
     animation: var(--kf-blink) 1.1s ease-in-out infinite;
   }
+  /* A text-sized button: its target is taller than its line, and the line stays as it was. */
+  .line-target {
+    --target: 24px;
+    --grow: max(0px, (var(--target) - 1lh) / 2);
+    padding-block: var(--grow);
+    margin-block: calc(-1 * var(--grow));
+  }
+  @media (pointer: coarse) {
+    .line-target { --target: var(--tap); }
+  }
   /* Opt-in "also record as paid" checkbox pill inside proposal cards & editors. */
   .record-paid-row {
     display: inline-flex;

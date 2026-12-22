@@ -28,6 +28,7 @@ function makeItem(id: string, version: number, overrides: Partial<PlanItemDTO> =
     title: `Item ${id}`,
     source: "manual",
     reviewedAt: "2026-12-22T00:00:00.000Z",
+    outcome: null,
     location: null,
     notes: null,
     links: [],
@@ -203,6 +204,7 @@ describe("TripPage optimistic reconciliation and history preservation", () => {
       activeAiRun: null,
       members: [{ id: "user-1", name: "Owner", role: "owner" }],
       expenses: [],
+      readAt: 0,
       currentUserId: "user-1",
     } satisfies TripDetailDTO;
 

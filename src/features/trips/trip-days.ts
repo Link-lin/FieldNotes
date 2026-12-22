@@ -1,8 +1,10 @@
 import type { LatLon, PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { haversineKm } from "@/shared/map-links";
-import { addDays, dateRange } from "@/shared/time";
+import { isInPlan } from "@/shared/outcome";
+import { stayName } from "@/shared/stay";
+import { dateRange } from "@/shared/time";
 import { durationText, continuingLodgingForDate, type LodgingNight } from "@/shared/trip-insights";
-import { flightRoute, selectUpNextItem } from "@/shared/trip-status";
+import { flightRoute } from "@/shared/trip-status";
 import { fmtDay } from "@/lib/format";
 
 export { flightRoute };
@@ -17,7 +19,6 @@ export type Stop = {
   lon: number;
   flight: boolean;
   airport: string | null;
-  need: boolean;
   day: string;
   dayLabel: string;
   stayAnchor?: boolean;
@@ -40,14 +41,15 @@ export function tripDays(trip: Trip, items: PlanItemDTO[]) {
 function stopLabel(item: PlanItemDTO): string {
   if (item.flightDetails) return `Arrive ${item.flightDetails.arrival.airportCode}`;
   const firstSegment = item.location?.split(",")[0]?.trim() ?? "";
-  return !firstSegment || /^\d+\s/.test(firstSegment) ? item.title : firstSegment;
+  if (firstSegment && !/^\d+\s/.test(firstSegment)) return firstSegment;
+  return item.type === "lodging" ? stayName(item.title) : item.title;
 }
 
 export function tripStops(trip: Trip, byDate: Map<string, PlanItemDTO[]>, days: string[]): Stop[] {
   const out: Stop[] = [];
   for (const d of days)
     for (const i of byDate.get(d) ?? [])
-      if (i.coordinates)
+      if (i.coordinates && isInPlan(i))
         out.push({
           id: i.id,
           n: out.length + 1,
@@ -56,7 +58,6 @@ export function tripStops(trip: Trip, byDate: Map<string, PlanItemDTO[]>, days: 
           lon: i.coordinates.longitude,
           flight: !!i.flightDetails,
           airport: i.coordinates.source === "airport" ? (i.flightDetails?.arrival.airportCode ?? null) : null,
-          need: i.bookingStatus === "needs_booking",
           day: d,
           dayLabel: `${dayTag(trip, d)} · ${fmtDay(d)}`,
         });
@@ -105,7 +106,6 @@ export function withDayStayAnchor(
       lon: stayItem.coordinates.longitude,
       flight: false,
       airport: null,
-      need: stayItem.bookingStatus === "needs_booking",
       day,
       dayLabel: first?.dayLabel ?? day,
       stayAnchor: true,
@@ -164,15 +164,4 @@ export function eventTimeText(item: PlanItemDTO, tripZone: string): string {
   if (!item.localTime) return "Time not set";
   const length = durationText(item.type, item.durationMinutes);
   return `${item.localTime}${item.timeZone && item.timeZone !== tripZone ? ` (${item.timeZone})` : ""}${length ? ` · ${length}` : ""}`;
-}
-
-export function upNext(
-  trip: Trip,
-  items: PlanItemDTO[],
-  now: number | null,
-): { item: PlanItemDTO; label: string } | null {
-  const item = selectUpNextItem(trip, items, now);
-  if (!item) return null;
-  const date = item.timelineDate!;
-  return { item, label: date === trip.today ? "Today" : date === addDays(trip.today, 1) ? "Tomorrow" : fmtDay(date) };
 }

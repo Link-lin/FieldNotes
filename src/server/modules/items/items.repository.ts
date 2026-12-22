@@ -4,7 +4,11 @@ import type { Conn, Tx } from "@/server/core/db/client";
 import type { PlanItemRow, PlanItemsTable } from "@/server/core/db/schema";
 import { notFound } from "@/server/core/http/errors";
 import { isUuid } from "@/server/core/http/request";
+import type { ItemOutcome } from "@/shared/dto";
 import type { Values } from "./items.rules";
+
+/** The SQL form of `isInPlan`, for a `plan_items` table or its alias. */
+export const inPlan = (table = "plan_items") => sql<boolean>`${sql.ref(`${table}.outcome`)} is distinct from 'skipped'`;
 
 const UNSET_PAYMENT_FIELDS = {
   booking_due_date: null,
@@ -15,7 +19,7 @@ const UNSET_PAYMENT_FIELDS = {
   confirmation_ref: null,
 };
 const UNDATED_COLS =
-  "reviewed_at person_edited_at local_date local_time time_zone time_disambiguation duration_minutes planned_departure_date airline flight_number departure_airport_code departure_local_datetime departure_time_zone departure_disambiguation arrival_airport_code arrival_local_datetime arrival_time_zone arrival_disambiguation planned_amount planned_currency price_label price_source";
+  "reviewed_at outcome person_edited_at local_date local_time time_zone time_disambiguation duration_minutes planned_departure_date airline flight_number departure_airport_code departure_local_datetime departure_time_zone departure_disambiguation arrival_airport_code arrival_local_datetime arrival_time_zone arrival_disambiguation planned_amount planned_currency price_label price_source";
 const UNDATED_CLEAN_DEFAULTS = {
   ...Object.fromEntries(UNDATED_COLS.split(" ").map((k) => [k, null])),
   source: "manual" as const,
@@ -69,9 +73,12 @@ export async function liveCount(tx: Tx, tripId: string): Promise<number> {
 export const loadItemForUpdate = (tx: Tx, tripId: string, itemId: string, includeDeleted = false) =>
   fetchOneItem(tx, tripId, itemId, { lock: true, includeDeleted });
 
-export async function loadItemsForUpdate(tx: Tx, tripId: string, itemIds: string[]): Promise<PlanItemRow[]> {
-  if (!itemIds.length || !itemIds.every(isUuid)) throw notFound();
-  const rows = await tx
+/** An event of the trip, deleted or not. */
+export const findItem = (conn: Conn, tripId: string, itemId: string) =>
+  conn.selectFrom("plan_items").selectAll().where("id", "=", itemId).where("trip_id", "=", tripId).executeTakeFirst();
+
+export const findItemsForUpdate = (tx: Tx, tripId: string, itemIds: string[]): Promise<PlanItemRow[]> =>
+  tx
     .selectFrom("plan_items")
     .selectAll()
     .where("trip_id", "=", tripId)
@@ -79,6 +86,10 @@ export async function loadItemsForUpdate(tx: Tx, tripId: string, itemIds: string
     .where("deleted_at", "is", null)
     .forUpdate()
     .execute();
+
+export async function loadItemsForUpdate(tx: Tx, tripId: string, itemIds: string[]): Promise<PlanItemRow[]> {
+  if (!itemIds.length || !itemIds.every(isUuid)) throw notFound();
+  const rows = await findItemsForUpdate(tx, tripId, itemIds);
   if (rows.length !== new Set(itemIds).size) throw notFound();
   return rows;
 }
@@ -91,13 +102,22 @@ export const setReviewed = (tx: Tx, itemIds: string[], reviewedAt: Date | null) 
     .returningAll()
     .execute();
 
+export const setOutcome = (tx: Tx, itemId: string, expectedVersion: number, outcome: ItemOutcome | null) =>
+  bumpItemRow(tx, itemId, { outcome }, expectedVersion);
+
 export const liveItem = (db: Conn, tripId: string, itemId: string) => fetchOneItem(db, tripId, itemId);
 export const liveItems = (db: Conn, tripId: string): Promise<PlanItemRow[]> =>
   db.selectFrom("plan_items").selectAll().where("trip_id", "=", tripId).where("deleted_at", "is", null).execute();
-export const insertItem = (tx: Tx, tripId: string, source: "manual" | "ai", values: Values): Promise<PlanItemRow> =>
+export const insertItem = (
+  tx: Tx,
+  tripId: string,
+  source: "manual" | "ai",
+  values: Values,
+  id?: string,
+): Promise<PlanItemRow> =>
   tx
     .insertInto("plan_items")
-    .values({ ...values, trip_id: tripId, source })
+    .values({ ...values, ...(id && { id }), trip_id: tripId, source })
     .returningAll()
     .executeTakeFirstOrThrow();
 
@@ -165,6 +185,7 @@ export async function clearOverdueDueDates(tx: Tx, tripId: string, today: string
     .where("trip_id", "=", tripId)
     .where("deleted_at", "is", null)
     .where("booking_status", "=", "needs_booking")
+    .where(inPlan())
     .where("booking_due_date", "is not", null)
     .where("booking_due_date", "<", today)
     .forUpdate()
@@ -191,6 +212,7 @@ export async function copyItem(tx: Tx, src: PlanItemRow): Promise<PlanItemRow> {
     links: JSON.stringify(src.links),
     ...UNSET_PAYMENT_FIELDS,
     booking_status: src.booking_status === "booked" ? "needs_booking" : src.booking_status,
+    outcome: null,
     is_copy: true,
   };
   for (const k of ["id", "version", "created_at", "updated_at", "deleted_at", "person_edited_at"]) delete row[k];
@@ -222,6 +244,7 @@ export async function openBookingItems(db: Conn, tripIds: string[], withDueDateO
     .select(["id", "trip_id", "title", "booking_due_date"])
     .where("trip_id", "in", tripIds)
     .where("booking_status", "=", "needs_booking")
+    .where(inPlan())
     .where("deleted_at", "is", null);
   if (withDueDateOnly) q = q.where("booking_due_date", "is not", null).orderBy("booking_due_date");
   return q.execute();

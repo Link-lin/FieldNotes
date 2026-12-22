@@ -60,6 +60,8 @@ export function proxy(request: NextRequest) {
   response.headers.set("X-Frame-Options", "DENY");
   response.headers.set("Referrer-Policy", "no-referrer");
   response.headers.set("Cache-Control", "private, no-store");
+  // Before anything is read, so a saved copy of this page is known to hold every change saved before then (TRIP-13).
+  response.headers.set("x-server-time", String(Date.now()));
   if (!dev) response.headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains");
   return response;
 }

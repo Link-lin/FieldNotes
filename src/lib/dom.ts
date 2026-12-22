@@ -8,6 +8,11 @@ export function scrollBehavior(): ScrollBehavior {
   return prefersReducedMotion() ? "auto" : "smooth";
 }
 
+/** Whether keys typed at this element are text, or choose a value. */
+export function isEditable(el: Element | null): boolean {
+  return Boolean(el?.matches("input, textarea, select") || el?.closest('[contenteditable="true"]'));
+}
+
 export function focusSoon(target: string | (() => HTMLElement | SVGElement | null | undefined)): void {
   requestAnimationFrame(() => {
     const el = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target();

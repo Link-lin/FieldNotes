@@ -58,6 +58,7 @@ export function itemDto(row: PlanItemRow, tripZone: string, today: string): Plan
     title: row.title,
     source: row.source,
     reviewedAt: row.reviewed_at ? iso(row.reviewed_at) : null,
+    outcome: row.outcome,
     location: row.location,
     notes: row.notes,
     links: row.links ?? [],

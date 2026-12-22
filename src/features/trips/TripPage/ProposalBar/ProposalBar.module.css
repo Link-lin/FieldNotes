@@ -52,7 +52,7 @@
 }
 .heading {
   font-size: var(--text-base);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ink);
 }
 .breakdown {
@@ -89,7 +89,7 @@
   background: transparent;
   color: var(--ink);
   font-size: var(--text-sm);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
 }
 .stepBtn:hover {
@@ -136,7 +136,7 @@
   align-items: center;
   gap: var(--space-2);
   font-size: var(--text-md);
-  font-weight: 700;
+  font-weight: 600;
 }
 .conflictTitle svg {
   width: 15px;

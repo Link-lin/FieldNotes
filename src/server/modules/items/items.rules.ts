@@ -117,6 +117,7 @@ const BOOKKEEPING = new Set([
   "updated_at",
   "deleted_at",
   "reviewed_at",
+  "outcome",
   "person_edited_at",
   "is_copy",
 ]);
@@ -169,7 +170,20 @@ const NULL_FLIGHT = {
   arrival_disambiguation: null,
 };
 
+const minuteOf = (v: string | null | undefined) => (v ? v.replace(" ", "T").slice(0, v.includes("-") ? 16 : 5) : null);
+const START_COLUMNS = ["local_date", "local_time", "planned_departure_date", "departure_local_datetime"] as const;
+
+/** PLAN-11: giving a done or skipped event a new date or time puts it back in the plan. */
+export const outcomeAfter = (current: PlanItemRow, next: Pick<Values, (typeof START_COLUMNS)[number]>) =>
+  START_COLUMNS.every((k) => minuteOf(current[k]) === minuteOf(next[k])) ? current.outcome : null;
+
 export function toValues(input: ItemInput, current: PlanItemRow | null, confirmPrice = false): Values | FieldError {
+  const values = columnValues(input, current, confirmPrice);
+  if ("path" in values || !current) return values;
+  return { ...values, outcome: outcomeAfter(current, values) };
+}
+
+function columnValues(input: ItemInput, current: PlanItemRow | null, confirmPrice: boolean): Values | FieldError {
   let map = mapFields(input, current);
   if ("path" in map) return map;
   if (current && map.pin_source === "lookup" && placeChanged(input, current)) map = NO_PIN;

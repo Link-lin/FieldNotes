@@ -1,5 +1,6 @@
 import type { PlanItemDTO, TripSummaryDTO } from "./dto";
 import { haversineKm } from "./map-links";
+import { isInPlan } from "./outcome";
 import { addDays, dateRange, isDate, isTime, resolveLocal } from "./time";
 
 export const MAX_LODGING_NIGHTS = 60;
@@ -33,14 +34,17 @@ export const lodgingNightsCount = (mins: number | null): number =>
 
 export function durationText(type: string, durationMinutes: number | null): string | null {
   if (!durationMinutes) return null;
-  if (type !== "lodging") return `${durationMinutes} min`;
+  if (type !== "lodging") {
+    const [h, m] = [Math.floor(durationMinutes / 60), durationMinutes % 60];
+    return [h ? `${h} h` : "", m ? `${m} min` : ""].filter(Boolean).join(" ");
+  }
   const nights = lodgingNightsCount(durationMinutes);
   return `${nights} ${nights === 1 ? "night" : "nights"}`;
 }
 
 export function computeLodgingByNight(items: readonly PlanItemDTO[]): Map<string, LodgingNight[]> {
   const byNight = new Map<string, LodgingNight[]>();
-  for (const item of items) {
+  for (const item of items.filter(isInPlan)) {
     if (item.type !== "lodging" || !item.timelineDate || !isDate(item.timelineDate)) continue;
     const totalNights = lodgingNightsCount(item.durationMinutes);
     for (let i = 0; i < totalNights; i++) {
@@ -121,7 +125,7 @@ export function computeTripSanityChecks(
     itemIds: string[] = [],
   ) => warnings.push({ id, kind, date, title, detail, itemIds });
 
-  for (const item of items) {
+  for (const item of items.filter(isInPlan)) {
     const s = item.timelineDate && isDate(item.timelineDate) ? startMsOf(item) : null;
     if (s === null) continue;
     if (item.type === "flight") {
@@ -222,14 +226,13 @@ export type DayFreeWindow = {
   startLocalTime: string;
   endLocalTime: string;
   gapMinutes: number;
-  label: string;
 };
 const toMins = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 const toHhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const hmMins = (t: string | null | undefined) => (t && isTime(t) ? toMins(t) : null);
 
 export function computeDayFreeWindows(dayItems: readonly PlanItemDTO[], minGapMinutes = 180): DayFreeWindow[] {
-  const slots = dayItems.flatMap((item) => {
+  const slots = dayItems.filter(isInPlan).flatMap((item) => {
     const startMs = startMsOf(item);
     if (startMs === null) return [];
     const fd = item.type === "flight" ? item.flightDetails : null;
@@ -260,16 +263,12 @@ export function computeDayFreeWindows(dayItems: readonly PlanItemDTO[], minGapMi
     const ok =
       gapMinutes >= minGapMinutes && endM !== null && endM < 1440 && startM! > endM && oEnd - oStart >= minGapMinutes;
     if (ok) {
-      const mid = (oStart + oEnd) / 2;
-      const period = mid < 720 ? "morning" : mid < 1020 ? "afternoon" : "evening";
-      const [h, m] = [Math.floor(gapMinutes / 60), gapMinutes % 60];
       windows.push({
         afterItemId: cur.item.id,
         beforeItemId: next.item.id,
         startLocalTime: toHhmm(endM),
         endLocalTime: toHhmm(startM!),
         gapMinutes,
-        label: `${m === 0 ? `${h}h` : `${h}h ${m}m`} open ${period}`,
       });
     }
     cur = next;
