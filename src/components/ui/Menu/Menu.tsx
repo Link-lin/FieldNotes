@@ -23,7 +23,11 @@ type Props = {
   children: React.ReactNode;
 };
 
-const MENU_ITEMS = "[role=menuitem]";
+/** The items the arrows move between: a menu may hide some at this width. */
+const menuItems = (popup: HTMLElement | null) =>
+  Array.from(popup?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? []).filter(
+    (el) => el.getClientRects().length > 0,
+  );
 
 /**
  * Menu button (WAI-ARIA pattern): opens on click, Enter or Space; arrows, Home and End move;
@@ -40,7 +44,7 @@ export function Menu({ open, onOpenChange, trigger, className, popupClassName, c
 
   useEffect(() => {
     if (!open) return;
-    popup.current?.querySelector<HTMLElement>(MENU_ITEMS)?.focus();
+    menuItems(popup.current)[0]?.focus();
     const onDoc = (e: MouseEvent) => {
       if (!wrap.current?.contains(e.target as Node)) change.current(false);
     };
@@ -49,7 +53,7 @@ export function Menu({ open, onOpenChange, trigger, className, popupClassName, c
   }, [open]);
 
   function onKeyDown(e: React.KeyboardEvent) {
-    const items = Array.from(popup.current?.querySelectorAll<HTMLElement>(MENU_ITEMS) ?? []);
+    const items = menuItems(popup.current);
     const i = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === "Escape" || e.key === "Tab") {
       e.preventDefault();
