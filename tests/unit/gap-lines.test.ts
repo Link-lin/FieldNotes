@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SunMark } from "@/features/trips/TripPage/Timeline/day-sun";
+import type { SunMark } from "@/shared/day-sun";
 import { freeFrom, gapLines } from "@/features/trips/TripPage/Timeline/gap-lines";
 import type { DayFreeWindow } from "@/shared/trip-insights";
 

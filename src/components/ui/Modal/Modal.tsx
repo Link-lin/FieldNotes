@@ -16,21 +16,10 @@ type Props = {
   fallbackFocus?: () => HTMLElement | null;
   /** A stable selector for the trigger, used when a re-render replaced it. */
   triggerSelector?: string | null;
-  /** What to focus on open, instead of the first field. */
-  initialFocus?: () => HTMLElement | null;
 };
 
 /** Accessible dialog: focus trap, inert background, Escape to close, focus returned to the trigger. */
-export function Modal({
-  open = true,
-  title,
-  subtitle,
-  onClose,
-  children,
-  fallbackFocus,
-  triggerSelector,
-  initialFocus,
-}: Props) {
+export function Modal({ open = true, title, subtitle, onClose, children, fallbackFocus, triggerSelector }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const [prevOpen, setPrevOpen] = useState(open);
@@ -69,7 +58,6 @@ export function Modal({
     onClose: requestClose,
     fallbackFocus,
     triggerSelector,
-    initialFocus,
   });
 
   if (!open && !closing) return null;

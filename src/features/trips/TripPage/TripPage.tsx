@@ -81,7 +81,7 @@ import { PrepView } from "./PrepView/PrepView";
 import { ProposalBar } from "./ProposalBar/ProposalBar";
 import { RecentlyDeleted } from "./RecentlyDeleted/RecentlyDeleted";
 import { ShareDialog } from "./ShareDialog/ShareDialog";
-import { daySun } from "./Timeline/day-sun";
+import { daySun, sunPlace } from "@/shared/day-sun";
 import { Timeline } from "./Timeline/Timeline";
 import { CommandAnswer } from "../live-day/CommandAnswer";
 import { SkyCard } from "../live-day/SkyCard";
@@ -1310,7 +1310,7 @@ export function TripPage({
   function handleIdeaPromoted(item: PlanItemDTO) {
     commitTripChange(item, true);
     toast({
-      message: `Added "${item.title}" to itinerary.`,
+      message: `Added "${item.title}" to ${item.timelineDate ? fmtDay(item.timelineDate) : "the plan"}.`,
       actionLabel: "Open event",
       onAction: () => {
         selectView("itinerary");
@@ -1641,8 +1641,8 @@ export function TripPage({
 
   const sunOn = (date: string) => {
     if (date < liveToday) return undefined;
-    const place = allStops.find((s) => s.day === date && !s.flight);
-    return place ? daySun(date, trip.timeZone, { latitude: place.lat, longitude: place.lon }) : undefined;
+    const place = sunPlace(items, date, trip.atlasLocation);
+    return place ? daySun(date, trip.timeZone, place) : undefined;
   };
 
   const timeline = (
@@ -1851,6 +1851,7 @@ export function TripPage({
                     onClearOverdueSucceeded={handleClearOverdueSucceeded}
                     onClearOverdueFailed={handleClearOverdueFailed}
                     onReviewDrafts={review}
+                    onAdd={() => panels.openAdd("", "[data-bookings-add]")}
                   />
                 ) : view === "ideas" ? (
                   <IdeasView

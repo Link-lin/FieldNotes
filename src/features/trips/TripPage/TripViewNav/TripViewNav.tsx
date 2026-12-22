@@ -1,4 +1,4 @@
-import { cx } from "@/lib/cx";
+import { Tabs } from "@/components/ui/Tabs/Tabs";
 import styles from "./TripViewNav.module.css";
 
 export type TripView = "itinerary" | "bookings" | "ideas" | "prep";
@@ -29,36 +29,31 @@ export function TripViewNav({
   onSelect,
   cost,
 }: Props) {
-  const tab = (view: TripView, label: string, count?: React.ReactNode, late = false) => (
-    <button type="button" className={styles.tab} aria-pressed={selected === view} onClick={() => onSelect(view)}>
-      {label}
-      {count ? (
-        <sup className={cx(styles.count, late && styles.late)} data-overdue={late || undefined}>
-          {count}
-        </sup>
-      ) : null}
-    </button>
-  );
-
   return (
     <div className={styles.bar} data-print-hide>
       <nav aria-label="Trip sections" data-trip-view-nav>
-        <div className={styles.tabs} role="group" aria-label="View">
-          {tab("itinerary", "Itinerary")}
-          {tab(
-            "bookings",
-            "Bookings",
-            toBook > 0 ? (
-              <>
-                {toBook}
-                {overdue ? <span className="visually-hidden"> to book, {overdue} overdue</span> : null}
-              </>
-            ) : null,
-            overdue > 0,
-          )}
-          {tab("ideas", "Ideas", ideasCount || null)}
-          {tab("prep", "Prep", totalChecklist > 0 ? `${packedCount}/${totalChecklist}` : null)}
-        </div>
+        <Tabs
+          label="View"
+          selected={selected}
+          onSelect={onSelect}
+          tabs={[
+            { id: "itinerary", label: "Itinerary" },
+            {
+              id: "bookings",
+              label: "Bookings",
+              count:
+                toBook > 0 ? (
+                  <>
+                    {toBook}
+                    {overdue ? <span className="visually-hidden"> to book, {overdue} overdue</span> : null}
+                  </>
+                ) : null,
+              late: overdue > 0,
+            },
+            { id: "ideas", label: "Ideas", count: ideasCount },
+            { id: "prep", label: "Prep", count: totalChecklist > 0 ? `${packedCount}/${totalChecklist}` : null },
+          ]}
+        />
       </nav>
       {cost ? <div className={styles.cost}>{cost}</div> : null}
     </div>

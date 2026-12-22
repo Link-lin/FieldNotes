@@ -105,18 +105,13 @@ export type BookingTaskDTO = {
   dueDate: string | null;
   state: DueState | "no_due_date";
 };
-export type DashboardStatusEventDTO = { id: string; title: string; time: string | null; sortInstant: string | null };
-export type DashboardStatusDTO =
-  | {
-      kind: "ongoing";
-      tripId: string;
-      title: string;
-      dayIndex: number;
-      dayCount: number;
-      today: string;
-      todayEvents: DashboardStatusEventDTO[];
-    }
-  | { kind: "upcoming"; tripId: string; title: string; daysToStart: number; flightRoute: string | null };
+/** DASH-7: the trip the dashboard's sky card is about. The card works out "now" from these on the device. */
+export type DashboardStatusDTO = {
+  tripId: string;
+  title: string;
+  trip: Pick<TripSummaryDTO, "startDate" | "endDate" | "timeZone" | "destination" | "atlasLocation">;
+  items: PlanItemDTO[];
+};
 
 export type ActiveNewTripDraftSummaryDTO = {
   title: string | null;

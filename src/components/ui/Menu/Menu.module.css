@@ -59,3 +59,26 @@
   color: var(--ink-2);
   font-size: 13px;
 }
+.kebabMenu { flex: none; }
+.kebabMenu .kebabPopup {
+  top: calc(var(--tap) + 4px);
+  min-width: 200px;
+}
+.kebab {
+  width: var(--tap);
+  height: var(--tap);
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
+}
+.kebab svg {
+  width: 16px;
+  height: 16px;
+}
+.kebab:hover, .kebab[aria-expanded="true"] {
+  background: var(--surface-inset);
+  color: var(--ink);
+}

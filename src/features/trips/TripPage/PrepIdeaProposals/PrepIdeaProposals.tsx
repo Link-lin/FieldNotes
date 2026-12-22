@@ -672,9 +672,9 @@ function PromoteIdeaCard({
 
   return (
     <ProposalCardShell
-      ariaLabel={`Proposed promotion for ${op.ideaTitle}`}
+      ariaLabel={`Proposed for a day: ${op.ideaTitle}`}
       dataAttr={{ "data-proposed-promote": op.opId }}
-      heading="Promote idea to itinerary"
+      heading="Add an idea to a day"
       busy={busy}
       edited={isEdited}
       opId={op.opId}

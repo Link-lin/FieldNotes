@@ -187,4 +187,14 @@
   }
   .body { padding: var(--space-4) var(--space-4) var(--space-7); }
   .footer { padding: var(--space-3) var(--space-4); }
+  .panel[data-size="sheet"] {
+    top: auto;
+    max-height: 92dvh;
+    border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+    box-shadow: var(--shadow-panel);
+    animation: var(--kf-sheet-in) var(--dur-slow) var(--ease-out) both;
+  }
+  .backdrop[data-state="closing"] .panel[data-size="sheet"] {
+    animation: var(--kf-sheet-out) var(--dur-base) var(--ease-out) both;
+  }
 }

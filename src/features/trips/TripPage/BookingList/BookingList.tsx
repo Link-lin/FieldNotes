@@ -6,16 +6,14 @@ import type { PlanItemDTO, TripDetailDTO, TripMemberSummaryDTO } from "@/shared/
 import { flightReadyToBook } from "@/shared/booking";
 import { needsBooking } from "@/shared/outcome";
 import { Button } from "@/components/ui/Button/Button";
-import { Card } from "@/components/ui/Card/Card";
-import { TaskList } from "@/components/ui/TaskList/TaskList";
+import { Tabs } from "@/components/ui/Tabs/Tabs";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { BookingTask, type BookingRow } from "@/features/trips/BookingTask/BookingTask";
 import { REVIEW_CHANGED, sendReview } from "@/features/trips/TripPage/review-events";
 import { api, markOwnWrite } from "@/lib/api";
-import { cx } from "@/lib/cx";
 import { focusSoon } from "@/lib/dom";
 import { plural } from "@/lib/format";
-import styles from "./BookingList.module.css";
+import { EmptyView, RowList, ViewHead, viewStyles } from "../ViewParts/ViewParts";
 
 type BookingTypeFilter = "all" | "flight" | "lodging" | "other";
 
@@ -25,12 +23,6 @@ const BOOKING_FILTERS: ReadonlyArray<[BookingTypeFilter, string]> = [
   ["lodging", "Stays"],
   ["other", "Activities & other"],
 ];
-
-const EMPTY_FILTER_MSG: Record<Exclude<BookingTypeFilter, "all">, string> = {
-  flight: "No flights need booking.",
-  lodging: "No stays need booking.",
-  other: "No activities or other events need booking.",
-};
 
 /** Booking work for this trip, grouped by urgency, filterable by type, with bulk triage. */
 export function BookingList({
@@ -48,6 +40,7 @@ export function BookingList({
   onClearOverdueSucceeded,
   onClearOverdueFailed,
   onReviewDrafts,
+  onAdd,
 }: {
   trip: TripDetailDTO["trip"];
   items: PlanItemDTO[];
@@ -66,10 +59,11 @@ export function BookingList({
   ) => void;
   onClearOverdueFailed?: (snapshot: PlanItemDTO[]) => void;
   onReviewDrafts?: (list: PlanItemDTO[], reviewed: boolean) => Promise<PlanItemDTO[] | null>;
+  onAdd?: () => void;
 }) {
   const router = useRouter();
   const toast = useToast();
-  const [filter, setFilter] = useState<BookingTypeFilter>("all");
+  const [chosen, setFilter] = useState<BookingTypeFilter>("all");
   const [clearingOverdue, setClearingOverdue] = useState(false);
   const [markingReviewed, setMarkingReviewed] = useState(false);
   const pendingFocus = useRef<{ itemId: string; version: number } | null>(null);
@@ -90,6 +84,13 @@ export function BookingList({
   const matchesFilter = (i: PlanItemDTO, f: BookingTypeFilter) =>
     f === "all" || (f === "other" ? i.type !== "flight" && i.type !== "lodging" : i.type === f);
 
+  const filters = BOOKING_FILTERS.map(([id, label]) => ({
+    id,
+    label,
+    count: toBook.filter((i) => matchesFilter(i, id)).length,
+  })).filter((f) => f.count > 0);
+  // A filter whose last task is done is no longer offered.
+  const filter = filters.some((f) => f.id === chosen) ? chosen : "all";
   const filteredToBook = toBook.filter((i) => matchesFilter(i, filter));
   const overdueCount = toBook.filter((i) => i.bookingDueState === "overdue").length;
   const unreviewedDrafts = toBook.filter((i) => i.source === "ai" && i.reviewedAt === null);
@@ -216,21 +217,10 @@ export function BookingList({
     {
       key: "urgent",
       title: "Due now",
-      description: "Past due or due today. Handle these first.",
       items: filteredToBook.filter((i) => i.bookingDueState === "overdue" || i.bookingDueState === "due_today"),
     },
-    {
-      key: "upcoming",
-      title: "Coming up",
-      description: "Tasks with a later book-by date.",
-      items: filteredToBook.filter((i) => i.bookingDueState === "upcoming"),
-    },
-    {
-      key: "undated",
-      title: "No book-by date",
-      description: "Set a date when you know when to book.",
-      items: filteredToBook.filter((i) => !i.bookingDueDate),
-    },
+    { key: "upcoming", title: "Coming up", items: filteredToBook.filter((i) => i.bookingDueState === "upcoming") },
+    { key: "undated", title: "No book-by date", items: filteredToBook.filter((i) => !i.bookingDueDate) },
   ].filter((g) => g.items.length);
 
   const task = (i: PlanItemDTO): BookingRow => ({
@@ -254,105 +244,58 @@ export function BookingList({
   });
 
   return (
-    <section className={styles.overview} id="bookings" aria-labelledby="bookings-title">
-      <div className={styles.intro}>
-        <p className="mono">For this trip</p>
-        <h2 id="bookings-title" tabIndex={-1}>
-          Bookings
-        </h2>
-        <p>
-          {toBook.length
-            ? `${toBook.length} ${toBook.length === 1 ? "item needs" : "items need"} booking. Keep dates and booking status here; open an event for its details.`
-            : items.length
-              ? "No booking tasks right now."
-              : "No events yet, so there is nothing to book."}
-        </p>
-        {!canEdit ? <p className="note">Read only. {trip.ownerName ?? "The owner"} manages the bookings.</p> : null}
-        {toBook.length > 0 ? (
-          <div className={styles.filters} role="group" aria-label="Filter bookings by type">
-            {BOOKING_FILTERS.map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                className={styles.filterPill}
-                aria-pressed={filter === key}
-                data-selected={filter === key ? "true" : undefined}
-                data-booking-filter={key}
-                onClick={() => setFilter(key)}
-              >
-                <span>{label}</span>
-                <span className={cx("mono", styles.filterCount)}>
-                  {toBook.filter((i) => matchesFilter(i, key)).length}
-                </span>
-              </button>
+    <section className={viewStyles.view} id="bookings" aria-labelledby="bookings-title">
+      <ViewHead id="bookings-title" title="Bookings">
+        {canEdit && overdueCount > 0 ? (
+          <Button disabled={clearingOverdue} onClick={() => void clearOverdueDates()} data-clear-overdue>
+            {clearingOverdue ? "Clearing…" : `Clear ${plural(overdueCount, "past-due date")}`}
+          </Button>
+        ) : null}
+        {canEdit && unreviewedDrafts.length > 0 ? (
+          <Button disabled={markingReviewed} onClick={() => void markBookingDraftsReviewed()} data-bookings-review-all>
+            {markingReviewed ? "Marking…" : `Mark ${plural(unreviewedDrafts.length, "AI draft")} reviewed`}
+          </Button>
+        ) : null}
+      </ViewHead>
+      {!canEdit ? <p className="note">Read only. {trip.ownerName ?? "The owner"} manages the bookings.</p> : null}
+      {filters.length > 2 ? (
+        <Tabs label="Filter bookings by type" tabs={filters} selected={filter} onSelect={setFilter} />
+      ) : null}
+      {toBook.length === 0 ? (
+        <EmptyView
+          action={
+            canEdit && onAdd ? (
+              <Button onClick={onAdd} data-bookings-add>
+                Add an event
+              </Button>
+            ) : null
+          }
+        >
+          Nothing to book. An event marked as needing a booking waits here with its book-by date.
+        </EmptyView>
+      ) : null}
+      {groups.map((group) => (
+        <section key={group.key} className={viewStyles.view} aria-labelledby={`booking-${group.key}`}>
+          <h3 className={viewStyles.group} id={`booking-${group.key}`}>
+            {group.title} <span className={viewStyles.status}>{group.items.length}</span>
+          </h3>
+          <RowList>
+            {group.items.map((i) => (
+              <BookingTask
+                key={i.id}
+                task={task(i)}
+                canEdit={canEdit}
+                onOpen={() => onOpen(i)}
+                onDateSaved={(itemId, version) => {
+                  pendingFocus.current = { itemId, version };
+                }}
+                onItemUpdated={onItemUpdated}
+                emptyFocus="#bookings-title"
+              />
             ))}
-          </div>
-        ) : null}
-        {canEdit && (overdueCount > 0 || unreviewedDrafts.length > 0) ? (
-          <div className={styles.bulkBar}>
-            {overdueCount > 0 ? (
-              <Button
-                variant="outline"
-                className={styles.bulkBtn}
-                disabled={clearingOverdue}
-                onClick={() => void clearOverdueDates()}
-                data-clear-overdue
-              >
-                {clearingOverdue ? "Clearing…" : `Clear ${plural(overdueCount, "past-due date")}`}
-              </Button>
-            ) : null}
-            {unreviewedDrafts.length > 0 ? (
-              <Button
-                variant="outline"
-                className={styles.bulkBtn}
-                disabled={markingReviewed}
-                onClick={() => void markBookingDraftsReviewed()}
-                data-bookings-review-all
-              >
-                {markingReviewed ? "Marking…" : `Mark ${plural(unreviewedDrafts.length, "AI draft")} reviewed`}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-      <div className={styles.groups}>
-        {toBook.length > 0 && groups.length === 0 ? (
-          <Card className={styles.card}>
-            <div className={styles.filteredEmpty}>
-              <p>{EMPTY_FILTER_MSG[filter as Exclude<BookingTypeFilter, "all">]}</p>
-              <Button variant="quiet" onClick={() => setFilter("all")}>
-                Show all ({toBook.length})
-              </Button>
-            </div>
-          </Card>
-        ) : null}
-        {groups.map((group) => (
-          <section key={group.key} className={styles.group} aria-labelledby={`booking-${group.key}`}>
-            <div className={styles.groupHead}>
-              <h3 id={`booking-${group.key}`}>{group.title}</h3>
-              <span className="mono">{group.items.length}</span>
-            </div>
-            <p className={styles.hint}>{group.description}</p>
-            <Card className={styles.card}>
-              <TaskList className={styles.tasks}>
-                {group.items.map((i) => (
-                  <BookingTask
-                    key={i.id}
-                    task={task(i)}
-                    canEdit={canEdit}
-                    onOpen={() => onOpen(i)}
-                    onDateSaved={(itemId, version) => {
-                      pendingFocus.current = { itemId, version };
-                    }}
-                    onItemUpdated={onItemUpdated}
-                    emptyFocus="#bookings-title"
-                  />
-                ))}
-              </TaskList>
-            </Card>
-          </section>
-        ))}
-      </div>
+          </RowList>
+        </section>
+      ))}
     </section>
   );
 }

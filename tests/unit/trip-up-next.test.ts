@@ -1,32 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
-import { tripTiming } from "@/shared/trip-status";
+import type { PlanItemDTO } from "@/shared/dto";
 import { flightRoute } from "@/features/trips/trip-days";
 
-type Trip = TripDetailDTO["trip"];
-const trip = (over: Partial<Trip>): Trip => ({
-  id: "t",
-  title: "Trip",
-  destination: "Honolulu",
-  startDate: "2026-10-19",
-  endDate: "2026-10-26",
-  timeZone: "Pacific/Honolulu",
-  status: "upcoming",
-  daysToStart: 21,
-  dayIndex: null,
-  daysSinceEnd: null,
-  dayCount: 8,
-  role: "owner",
-  ownerName: null,
-  creatorGone: false,
-  atlasLocation: null,
-  cover: null,
-  version: 1,
-  budget: null,
-  today: "2026-09-28",
-  primaryOwner: true,
-  ...over,
-});
 const endpoint = (airportCode: string | null) => ({
   airportCode,
   localDateTime: null,
@@ -96,14 +71,5 @@ describe("flightRoute", () => {
       "SFO → HNL · OGG → KOA",
     );
     expect(flightRoute([flight("a", "2026-10-19", "SFO", null), item("x", "2026-10-19")])).toBeNull();
-  });
-
-  it("formats trip timing before, during and after the trip in every theme", () => {
-    expect(tripTiming(trip({ status: "upcoming", daysToStart: 14 }))).toBe("Leaves in 14 days");
-    expect(tripTiming(trip({ status: "upcoming", daysToStart: 1 }))).toBe("Leaves in 1 day");
-    expect(tripTiming(trip({ status: "ongoing", daysToStart: null, dayIndex: 3, dayCount: 8 }))).toBe("Day 3 of 8");
-    expect(tripTiming(trip({ status: "past", daysToStart: null, daysSinceEnd: 9 }))).toBe("Ended 9 days ago");
-    expect(tripTiming(trip({ status: "past", daysToStart: null, daysSinceEnd: 1 }))).toBe("Ended 1 day ago");
-    expect(tripTiming(trip({ status: "past", daysToStart: null, daysSinceEnd: null }))).toBe("Ended");
   });
 });

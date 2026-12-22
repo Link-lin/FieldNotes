@@ -9,7 +9,6 @@ const SRC_DIR = join(ROOT, "src");
 /** Exact documented theme-art CSS modules allowed to use `:global([data-theme=...])` (themes-v1.md). */
 const ALLOWED_DATA_THEME_MODULES = new Set([
   "src/features/dashboard/Dashboard/Globe/GlobeControls/GlobeControls.module.css",
-  "src/features/dashboard/Dashboard/StatusCard/StatusCard.module.css",
   "src/features/trips/TripPage/DaySection/DaySection.module.css",
   "src/features/trips/TripPage/MapPanel/DayMap/DayMap.module.css",
   "src/features/trips/TripPage/TripHeader/TripHeader.module.css",

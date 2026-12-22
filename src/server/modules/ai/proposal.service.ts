@@ -482,7 +482,7 @@ export async function applyProposal(
           op.status = "dismissed";
           conflicts.push({
             opId: op.opId,
-            message: `"${op.ideaTitle}" was already removed or promoted since this proposal was created.`,
+            message: `"${op.ideaTitle}" was already removed or added to a day since this proposal was created.`,
           });
           continue;
         }

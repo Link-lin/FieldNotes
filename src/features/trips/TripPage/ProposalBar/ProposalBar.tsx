@@ -19,7 +19,7 @@ function formatBreakdown(counts?: ProposalCounts): string | null {
     counts.tripDetails > 0 && plural(counts.tripDetails, "trip detail"),
     counts.checklist > 0 && `+${plural(counts.checklist, "packing item")}`,
     counts.ideas > 0 && `+${plural(counts.ideas, "idea")}`,
-    counts.promotions > 0 && plural(counts.promotions, "idea promotion"),
+    counts.promotions > 0 && `${plural(counts.promotions, "idea")} to add to a day`,
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : null;
 }

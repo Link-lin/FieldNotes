@@ -16,6 +16,8 @@
     --kf-fade-out: fade-out;
     --kf-panel-in: panel-in;
     --kf-panel-out: panel-out;
+    --kf-sheet-in: sheet-in;
+    --kf-sheet-out: sheet-out;
     --kf-dock-in: dock-in;
     --kf-dock-out: dock-out;
     --kf-settle: settle;
@@ -51,6 +53,8 @@
   @keyframes fade-out { to { opacity: 0; } }
   @keyframes panel-in { from { transform: translateX(100%); } }
   @keyframes panel-out { to { transform: translateX(100%); } }
+  @keyframes sheet-in { from { transform: translateY(100%); } }
+  @keyframes sheet-out { to { transform: translateY(100%); } }
   @keyframes dock-in {
     from {
       opacity: 0;

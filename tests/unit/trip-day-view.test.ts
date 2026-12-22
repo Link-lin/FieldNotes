@@ -3,7 +3,7 @@ import type { PlanItemDTO } from "@/shared/dto";
 import { buildLiveDay } from "@/shared/live-day";
 import { dayShape, SHAPE_WIDTH } from "@/features/trips/TripPage/DayStrip/day-shape";
 import { rowState } from "@/features/trips/TripPage/Timeline/EventRow/row-state";
-import { daySun } from "@/features/trips/TripPage/Timeline/day-sun";
+import { daySun } from "@/shared/day-sun";
 
 const at = (time: string, over: Partial<PlanItemDTO> = {}) =>
   ({

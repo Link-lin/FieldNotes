@@ -7,12 +7,8 @@ import { useClientValue } from "@/lib/client-value";
 
 const thisMinute = () => Math.floor(Date.now() / 60_000) * 60_000;
 
-/**
- * Tracks the current minute on the client and resolves `today`, `dayIndex`, and `status` in the
- * trip's IANA time zone so `Today` focus, Today badges, and nightly stays roll over at midnight
- * without reloading the page. SSR and initial hydration return the server snapshot cleanly.
- */
-export function useLiveTripToday(trip: TripDetailDTO["trip"]) {
+/** The current minute on this device; null until the browser has hydrated. */
+export function useMinute(): number | null {
   const clientNow = useClientValue<number | null>(thisMinute, null);
   const [tickNow, setTickNow] = useState<number | null>(null);
 
@@ -32,7 +28,16 @@ export function useLiveTripToday(trip: TripDetailDTO["trip"]) {
     };
   }, []);
 
-  const nowMs = tickNow ?? clientNow;
+  return tickNow ?? clientNow;
+}
+
+/**
+ * Tracks the current minute on the client and resolves `today`, `dayIndex`, and `status` in the
+ * trip's IANA time zone so `Today` focus, Today badges, and nightly stays roll over at midnight
+ * without reloading the page. SSR and initial hydration return the server snapshot cleanly.
+ */
+export function useLiveTripToday(trip: TripDetailDTO["trip"]) {
+  const nowMs = useMinute();
   const liveToday = useMemo(
     () => (nowMs !== null ? dateInZone(trip.timeZone, nowMs) : trip.today),
     [nowMs, trip.timeZone, trip.today],

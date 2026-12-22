@@ -26,8 +26,8 @@ type Props = {
   children: React.ReactNode;
   /** "dock": inline non-modal desktop side pane beside content; "page": standalone phone event page. */
   presentation?: "panel" | "dock" | "page";
-  /** The event view is wide for its map; forms and lists are narrower. */
-  size?: "wide" | "medium";
+  /** The event view is wide for its map; forms and lists are narrower. A "sheet" rises from the bottom of a phone. */
+  size?: "wide" | "medium" | "sheet";
   closeLabel: string;
   /** Visible text on the close button of a page ("← Trip"); a panel shows ×. */
   closeText?: string;

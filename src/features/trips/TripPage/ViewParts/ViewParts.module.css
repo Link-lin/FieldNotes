@@ -1,0 +1,140 @@
+.view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-content: start;
+  min-width: 0;
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: var(--tap);
+}
+.head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: calc(24px * var(--display-scale));
+  line-height: 1.2;
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+}
+.head h2:focus { outline: none; }
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+.status {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.group {
+  margin: var(--space-2) 0 0;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.card { padding: 0; }
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-5);
+}
+.row + .row::before {
+  content: "";
+  position: absolute;
+  inset: 0 var(--space-5) auto;
+  border-top: var(--hairline);
+}
+.main {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.title {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.45;
+}
+.sub {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.sub[data-overdue] {
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+.side {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: -6px calc(var(--space-3) * -1) -6px auto;
+}
+/* A form opened from a row takes a line of its own. */
+.full {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.empty {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  padding: var(--space-5);
+}
+.empty p {
+  margin: 0;
+  color: var(--ink-2);
+}
+.quick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.quickMain {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.quickSelect { flex: 0 1 140px; }
+.more {
+  justify-self: start;
+  padding-inline: 0;
+}
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+@media (max-width: 600px) {
+  .row { padding: var(--space-3) var(--space-4); }
+  .row + .row::before { inset-inline: var(--space-4); }
+  .empty { padding: var(--space-4); }
+  /* Two controls do not fit beside the heading: they take the next line, from the left edge. */
+  .controls:has(> * + *) {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+}

@@ -5,8 +5,9 @@ import { buildTripIcs } from "@/shared/ics";
 import { plannedTotalsOf } from "@/shared/money";
 import { needsBooking } from "@/shared/outcome";
 import { formatCleanRecommendations } from "@/shared/recommendations";
+import { buildLiveDay, openSlots } from "@/shared/live-day";
 import { computeDayFreeWindows, computeLodgingByNight, computeTripSanityChecks } from "@/shared/trip-insights";
-import { buildStatusTrip, flightRoute } from "@/shared/trip-status";
+import { flightRoute } from "@/shared/trip-status";
 
 const trip = {
   id: "t",
@@ -61,8 +62,8 @@ const items = [skipped, done, open];
 
 describe("readers of done and skipped events (PLAN-11)", () => {
   it("offers only open events as next", () => {
-    const status = buildStatusTrip(trip, items, trip.today);
-    expect(status?.kind === "ongoing" && status.todayEvents.map((e) => e.id)).toEqual(["open"]);
+    const day = buildLiveDay(items, "2026-12-15", Date.parse("2026-12-15T08:00:00.000Z"));
+    expect(openSlots(day).map((s) => s.item.id)).toEqual(["open"]);
   });
 
   it("leaves skipped events out of costs, bookings and the route, and keeps done ones", () => {

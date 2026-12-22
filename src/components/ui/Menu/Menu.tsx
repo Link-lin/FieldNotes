@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { DotsIcon } from "@/components/ui/Icon/icons";
 import { cx } from "@/lib/cx";
 import styles from "./Menu.module.css";
 
@@ -75,6 +76,58 @@ export function Menu({ open, onOpenChange, trigger, className, popupClassName, c
       <div className={cx(styles.popup, popupClassName)} role="menu" ref={popup} hidden={!open} onKeyDown={onKeyDown}>
         {children}
       </div>
+    </div>
+  );
+}
+
+export type MenuAction = {
+  label: React.ReactNode;
+  icon?: React.ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
+  title?: string;
+  onClick: () => void;
+};
+
+/** The three-dot button that opens a row's menu. */
+export function KebabButton(props: React.ComponentProps<"button">) {
+  return (
+    <button className={styles.kebab} type="button" {...props}>
+      <DotsIcon />
+    </button>
+  );
+}
+
+/** The three-dot button of a row, and its actions. */
+export function KebabMenu({
+  label,
+  actions,
+  ...rest
+}: { label: string; actions: MenuAction[] } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  return (
+    <div className={styles.kebabMenu} ref={wrap}>
+      <Menu
+        popupClassName={styles.kebabPopup}
+        open={open}
+        onOpenChange={setOpen}
+        trigger={(props) => <KebabButton aria-label={label} {...rest} {...props} />}
+      >
+        {actions.map(({ label: text, onClick, ...action }, i) => (
+          <MenuItem
+            key={i}
+            {...action}
+            onClick={() => {
+              setOpen(false);
+              wrap.current?.querySelector<HTMLButtonElement>("[aria-haspopup]")?.focus();
+              onClick();
+            }}
+          >
+            {text}
+          </MenuItem>
+        ))}
+      </Menu>
     </div>
   );
 }
