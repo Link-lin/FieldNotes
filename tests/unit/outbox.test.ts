@@ -395,4 +395,15 @@ describe("outbox (TRIP-13)", () => {
     await second.add(addEvent("c"));
     expect((await second.all()).map((e) => eventIds(e.change)[0])).toEqual(["a", "b", "c"]);
   });
+
+  it("saves none of a change that must go whole when one part of it conflicts (PLAN-12)", async () => {
+    const t = setup();
+    await t.go(false);
+    await t.add({ ...replan([move("a", "11:00"), move("b", "11:00")]), whole: true } as Change);
+    t.answers.push(conflict("a"));
+    await t.go(true);
+    expect(t.sent).toHaveLength(1);
+    expect((await t.all()).map((e) => e.problem?.kind)).toEqual(["rejected"]);
+    expect((await t.all())[0]!.change).toMatchObject({ changes: [{ id: "a" }, { id: "b" }] });
+  });
 });

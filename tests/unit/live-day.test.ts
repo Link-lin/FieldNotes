@@ -13,6 +13,7 @@ import {
   nextStartTime,
   openSlots,
   planDelay,
+  planSwap,
   replanStep,
   undoChanges,
   type ReplanChange,
@@ -443,5 +444,149 @@ describe("the live day at its edges (TRIP-16)", () => {
     expect(from("07:00")).toBe("stay");
     expect(from("08:30")).toBe("walk");
     expect(from("12:00")).toBe("walk");
+  });
+});
+
+describe("swapping two days (PLAN-12)", () => {
+  const NOW = Date.parse("2026-12-01T00:00:00Z");
+  const on = (id: string, date: string, time: string | null, over: Partial<PlanItemDTO> = {}, zone = "Z") =>
+    makeItem({
+      id,
+      title: id,
+      localDate: date,
+      timelineDate: date,
+      localTime: time,
+      sortInstant: time ? `${date}T${time}:00.000${zone}` : null,
+      durationMinutes: 60,
+      ...over,
+    });
+  const swap = (items: PlanItemDTO[], a: string, b: string, now = NOW, zone = "UTC") =>
+    planSwap(items, [a, b], zone, now);
+  const moved = (plan: ReturnType<typeof swap>) => plan.moves.map((m) => [m.item.id, m.to]);
+  const stayed = (plan: ReturnType<typeof swap>) => plan.stays.map((s) => [s.item.id, s.why]);
+
+  it("trades the events that are free to move and keeps their times", () => {
+    const plan = swap(
+      [
+        on("hike", "2026-12-15", "09:00"),
+        on("swim", "2026-12-16", "14:00"),
+        on("errand", "2026-12-16", null),
+        on("dinner", "2026-12-15", "19:00", { bookingStatus: "booked" }),
+        on("plane", "2026-12-16", "07:00", { type: "flight" }),
+      ],
+      "2026-12-15",
+      "2026-12-16",
+    );
+    expect(moved(plan)).toEqual([
+      ["hike", "2026-12-16"],
+      ["swim", "2026-12-15"],
+      ["errand", "2026-12-15"],
+    ]);
+    expect(stayed(plan)).toEqual([
+      ["dinner", "booked"],
+      ["plane", "flight"],
+    ]);
+    expect(plan.changes[0]).toEqual({
+      id: "hike",
+      expected: { localDate: "2026-12-15", localTime: "09:00", outcome: null },
+      localDate: "2026-12-16",
+      timeDisambiguation: null,
+    });
+  });
+
+  it("moves one way when the other day is empty", () => {
+    const plan = swap([on("hike", "2026-12-15", "09:00")], "2026-12-15", "2026-12-16");
+    expect(moved(plan)).toEqual([["hike", "2026-12-16"]]);
+    expect(swap([], "2026-12-15", "2026-12-16").changes).toEqual([]);
+  });
+
+  it("keeps what has already happened today and warns about a new start that is behind us", () => {
+    const plan = swap(
+      [
+        on("breakfast", "2026-12-15", "08:00"),
+        on("museum", "2026-12-15", "11:30", { durationMinutes: 120 }),
+        on("gallery", "2026-12-15", "09:30", { outcome: "done" }),
+        on("spa", "2026-12-15", "16:00", { outcome: "skipped" }),
+        on("errand", "2026-12-15", null),
+        on("dinner", "2026-12-15", "19:00"),
+        on("walk", "2026-12-16", "10:00"),
+        on("drinks", "2026-12-16", "21:00"),
+      ],
+      "2026-12-15",
+      "2026-12-16",
+      Date.parse("2026-12-15T12:00:00Z"),
+    );
+    expect(stayed(plan)).toEqual([
+      ["breakfast", "started"],
+      ["gallery", "done"],
+      ["museum", "started"],
+      ["spa", "skipped"],
+    ]);
+    expect(moved(plan)).toEqual([
+      ["dinner", "2026-12-16"],
+      ["errand", "2026-12-16"],
+      ["walk", "2026-12-15"],
+      ["drinks", "2026-12-15"],
+    ]);
+    expect(plan.moves.filter((m) => m.past).map((m) => m.item.id)).toEqual(["walk"]);
+  });
+
+  it("takes no part of a day that is over", () => {
+    const items = [on("hike", "2026-12-15", "09:00"), on("swim", "2026-12-17", "09:00")];
+    expect(swap(items, "2026-12-15", "2026-12-17", Date.parse("2026-12-16T12:00:00Z")).changes).toEqual([]);
+  });
+
+  it("leaves a stay over both days and never counts it as in the way", () => {
+    const stay = on("hotel", "2026-12-14", "15:00", { type: "lodging", durationMinutes: 4 * 1440 });
+    const later = on("cabin", "2026-12-16", "15:00", { type: "lodging", durationMinutes: 1440 });
+    const plan = swap([stay, later, on("hike", "2026-12-15", "15:00")], "2026-12-15", "2026-12-16");
+    expect(stayed(plan)).toEqual([
+      ["hotel", "stay"],
+      ["cabin", "stay"],
+    ]);
+    expect(plan.overlaps).toEqual([]);
+  });
+
+  it("lists what a moved event would run into, past midnight too", () => {
+    const plan = swap(
+      [
+        on("luau", "2026-12-15", "23:00", { durationMinutes: 180 }),
+        on("show", "2026-12-16", "22:30", { bookingStatus: "booked", durationMinutes: 90 }),
+        on("sunrise", "2026-12-17", "01:00", { bookingStatus: "booked" }),
+      ],
+      "2026-12-15",
+      "2026-12-16",
+    );
+    expect(moved(plan)).toEqual([["luau", "2026-12-16"]]);
+    expect(plan.overlaps.map((o) => [o.item.id, o.other.id])).toEqual([
+      ["luau", "show"],
+      ["luau", "sunrise"],
+    ]);
+  });
+
+  it("takes the first of a time that happens twice, and leaves a time the clocks skip", () => {
+    const la = "America/Los_Angeles";
+    const fallBack = swap([on("late", "2026-10-31", "01:30", {}, "-07:00")], "2026-10-31", "2026-11-01", 0, la);
+    expect(fallBack.moves[0]).toMatchObject({ to: "2026-11-01", twice: true });
+    expect(fallBack.changes[0]!.timeDisambiguation).toBe("earlier");
+
+    const back = swap(
+      [on("late", "2026-11-01", "01:30", { timeDisambiguation: "later" }, "-08:00")],
+      "2026-10-31",
+      "2026-11-01",
+      0,
+      la,
+    );
+    expect(back.moves[0]).toMatchObject({ to: "2026-10-31", twice: false });
+    expect(back.changes[0]!.timeDisambiguation).toBeNull();
+
+    const spring = swap([on("early", "2027-03-13", "02:30", {}, "-08:00")], "2027-03-13", "2027-03-14", 0, la);
+    expect(stayed(spring)).toEqual([["early", "no_such_time"]]);
+    expect(spring.changes).toEqual([]);
+  });
+
+  it("swaps days outside the trip dates like any other", () => {
+    const plan = swap([on("early", "2027-01-20", "09:00")], "2027-01-20", "2027-02-02");
+    expect(moved(plan)).toEqual([["early", "2027-02-02"]]);
   });
 });

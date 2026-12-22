@@ -11,7 +11,14 @@ import type { CreateExpenseInput, IdeaCreateInput, IdeaPromoteInput, ItemInput }
 export type WithId<T> = T & { id: string };
 
 export type Change =
-  | { kind: "replan"; changes: ReplanChange[]; before: PlanItemDTO[]; after: PlanItemDTO[] }
+  | {
+      kind: "replan";
+      changes: ReplanChange[];
+      before: PlanItemDTO[];
+      after: PlanItemDTO[];
+      /** Saved all together or not at all, so a conflict refuses the lot instead of saving the rest. */
+      whole?: boolean;
+    }
   | { kind: "addEvent"; item: WithId<ItemInput> }
   | { kind: "addIdea"; idea: WithId<IdeaCreateInput> }
   | { kind: "promote"; ideaId: string; body: WithId<IdeaPromoteInput>; idea: TripIdeaDTO }
@@ -100,6 +107,8 @@ const STUCK_AFTER = 5;
 /** How long a caller that wants the server's verdict waits before carrying on. */
 const PATIENCE = 3000;
 
+const NOTHING_SAVED = "Some of these events were changed elsewhere, so none of this was saved.";
+
 const unsent = (e: Entry) => e.savedAt === undefined && !e.problem;
 /** Still waiting to be sent, but no longer tried until the person says so. */
 export const isStuck = (e: Entry) => unsent(e) && (e.failures ?? 0) >= STUCK_AFTER;
@@ -130,7 +139,7 @@ const overlaps = (a: ReplanChange, b: ReplanChange) => START.some((k) => a[k] !=
 /** A replan narrowed to some of its events. */
 function only(change: Extract<Change, { kind: "replan" }>, keep: (id: string) => boolean): Change {
   return {
-    kind: "replan",
+    ...change,
     changes: change.changes.filter((c) => keep(c.id)),
     before: change.before.filter((i) => keep(i.id)),
     after: change.after.filter((i) => keep(i.id)),
@@ -226,7 +235,7 @@ export function createOutbox(env: {
       let after = change.after.find((i) => i.id === id)!;
       // Later changes to the same thing belong to the same question: the person answers once, with their latest.
       for (const next of later) {
-        if (next.change.kind !== "replan") continue;
+        if (next.change.kind !== "replan" || next.change.whole) continue;
         const step = next.change.changes.find((c) => c.id === id);
         if (!step || !overlaps(wanted, step)) continue;
         wanted = { ...wanted, ...step, expected: { ...step.expected, ...wanted.expected } };
@@ -297,11 +306,13 @@ export function createOutbox(env: {
         return "next";
       }
     }
-    if (a.code === "field_conflict" && entry.change.kind === "replan" && a.fields?.length) {
+    const whole = entry.change.kind === "replan" && entry.change.whole;
+    if (a.code === "field_conflict" && entry.change.kind === "replan" && !whole && a.fields?.length) {
       const ids = new Set(a.fields.map((f) => f.path));
       return (await split(entry, entry.change, ids)) ? "next" : "failed";
     }
-    await refuse(entry, { state: "rejected", message, fields: a.fields ?? [] });
+    const reason = whole && a.code === "field_conflict" ? NOTHING_SAVED : message;
+    await refuse(entry, { state: "rejected", message: reason, fields: a.fields ?? [] });
     return "next";
   }
 
@@ -449,7 +460,7 @@ export function createOutbox(env: {
       tripId,
       tripTitle,
       label: `Undo: ${label}`,
-      change: { kind: "replan", changes, before: change.after, after: change.before },
+      change: { kind: "replan", changes, before: change.after, after: change.before, whole: change.whole },
     });
   }
 

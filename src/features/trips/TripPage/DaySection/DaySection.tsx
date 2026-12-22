@@ -6,7 +6,7 @@ import type { ItemInput } from "@/shared/schemas";
 import { stayName } from "@/shared/stay";
 import type { LodgingNight } from "@/shared/trip-insights";
 import { Button } from "@/components/ui/Button/Button";
-import { BedIcon, DotsIcon, NoteIcon, SparkleIcon } from "@/components/ui/Icon/icons";
+import { BedIcon, DotsIcon, NoteIcon, SparkleIcon, SwapIcon } from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { NeedsConnection } from "@/components/ui/NeedsConnection/NeedsConnection";
@@ -36,6 +36,7 @@ export function DaySection({
   onQuickAddFullDetails,
   onFillWithAi,
   onAskDayAi,
+  onSwap,
   highlightDay,
   proposedCount = 0,
   children,
@@ -60,6 +61,7 @@ export function DaySection({
   onQuickAddFullDetails?: (prefill: QuickAddPrefill) => void;
   onFillWithAi?: () => void;
   onAskDayAi?: () => void;
+  onSwap?: () => void;
   highlightDay?: string;
   proposedCount?: number;
   children?: React.ReactNode;
@@ -77,6 +79,8 @@ export function DaySection({
   const online = useOnline();
   const hasDayNote = Boolean(dayNote?.title || dayNote?.note);
   const editableNote = Boolean(canEditDayNote && tripId && date);
+
+  const hasMenu = editableNote || Boolean(onAskDayAi) || Boolean(onSwap);
 
   useEffect(() => {
     if (editingNote) focusSoon(() => titleInputRef.current);
@@ -116,7 +120,7 @@ export function DaySection({
     <section
       className={styles.day}
       data-day-section={date}
-      data-has-menus={editableNote || onAskDayAi ? "true" : undefined}
+      data-has-menus={hasMenu ? "true" : undefined}
       data-empty={empty}
       data-outside={outside}
       data-has-proposals={proposedCount > 0 ? "true" : undefined}
@@ -136,7 +140,7 @@ export function DaySection({
           ) : null}
           {outside ? <span className={styles.outside}>Outside trip dates</span> : null}
           {proposedCount > 0 ? <span className={styles.proposedPill}>+{proposedCount} proposed</span> : null}
-          {editableNote || onAskDayAi ? (
+          {hasMenu ? (
             <Menu
               className={styles.menu}
               open={menuOpen}
@@ -162,6 +166,18 @@ export function DaySection({
                 <MenuItem icon={<NoteIcon />} data-day-note-btn={date} disabled={!online} onClick={toggleNoteEditor}>
                   {hasDayNote ? "Edit day note" : "Add day note"}
                   {online ? null : <NeedsConnection />}
+                </MenuItem>
+              ) : null}
+              {onSwap ? (
+                <MenuItem
+                  icon={<SwapIcon />}
+                  data-swap-day={date}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onSwap();
+                  }}
+                >
+                  Swap with another day
                 </MenuItem>
               ) : null}
               {onAskDayAi ? (

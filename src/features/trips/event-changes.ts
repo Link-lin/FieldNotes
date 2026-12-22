@@ -17,7 +17,11 @@ export type ChangedTrip = Pick<TripDetailDTO["trip"], "id" | "title" | "timeZone
 export function useEventChanges({ id: tripId, title: tripTitle, timeZone }: ChangedTrip) {
   const toast = useToast();
 
-  async function replanMany(steps: ReadonlyArray<readonly [PlanItemDTO, Step]>, done: string) {
+  async function replanMany(
+    steps: ReadonlyArray<readonly [PlanItemDTO, Step]>,
+    done: string,
+    { whole }: { whole?: boolean } = {},
+  ) {
     const changes: ReplanChange[] = steps.map(([{ id, localDate, localTime, outcome }, to]) => ({
       id,
       expected: { localDate, localTime, outcome },
@@ -32,6 +36,7 @@ export function useEventChanges({ id: tripId, title: tripTitle, timeZone }: Chan
         changes,
         before: steps.map(([item]) => item),
         after: steps.map(([item], i) => replanned(item, changes[i]!, timeZone)),
+        whole,
       },
     });
     toast({ message: done, actionLabel: "Undo", onAction: () => void outbox.undo(id) });

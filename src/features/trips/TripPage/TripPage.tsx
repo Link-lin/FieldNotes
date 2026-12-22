@@ -61,6 +61,7 @@ import {
 } from "@/shared/trip-insights";
 import type { AiAutoPrompt, AiChatContext } from "../AiChatPanel/AiChatPanel";
 import { useEventChanges } from "../event-changes";
+import { SwapDays } from "./SwapDays/SwapDays";
 import { AskBar } from "./AskBar/AskBar";
 import { EmptyTrip } from "./EmptyTrip/EmptyTrip";
 import { SidePlace } from "./SidePlace/SidePlace";
@@ -283,6 +284,7 @@ export function TripPage({
     [data, items, exchangeRates, expenses, trip],
   );
   const changes = useEventChanges(trip);
+  const [swapFrom, setSwapFrom] = useState<string | null>(null);
 
   // Saved again whenever what is shown is newer, so the copy on the device is what was last seen.
   useEffect(() => {
@@ -1646,6 +1648,8 @@ export function TripPage({
     waitForEl("#costs-title", (el) => el.scrollIntoView({ behavior: scrollBehavior(), block: "start" }));
   };
 
+  const swappableWith = (date: string) => days.filter((d) => d !== date && d >= liveToday);
+
   const sunOn = (date: string) => {
     if (date < liveToday) return undefined;
     const place = sunPlace(items, date, trip.atlasLocation);
@@ -1946,6 +1950,7 @@ export function TripPage({
                         const hasTimed = timed.length > 0 || proposedTimed.length > 0;
                         const hasUnscheduled = unscheduled.length > 0 || proposedUnscheduled.length > 0;
                         const outside = isOutside(trip, d);
+                        const canSwap = canEdit && d >= liveToday && swappableWith(d).length > 0;
                         return (
                           <DaySection
                             key={d}
@@ -1983,6 +1988,7 @@ export function TripPage({
                                 ? () => launchAi(dayContextOf(d))
                                 : undefined
                             }
+                            onSwap={canSwap ? () => setSwapFrom(d) : undefined}
                             highlightDay={d}
                           >
                             {hasTimed || hasUnscheduled ? (
@@ -2240,6 +2246,18 @@ export function TripPage({
             onClose={() => void panels.close()}
             onTripSaved={applyTripSummary}
             onExited={panels.exited}
+          />
+        ) : null}
+        {swapFrom && nowMs !== null ? (
+          <SwapDays
+            from={swapFrom}
+            choices={swappableWith(swapFrom)}
+            items={items}
+            dayNotes={dayNotes}
+            tripZone={trip.timeZone}
+            nowMs={nowMs}
+            changes={changes}
+            onClose={() => setSwapFrom(null)}
           />
         ) : null}
         <CommandPalette

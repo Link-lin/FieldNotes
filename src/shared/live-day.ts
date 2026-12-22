@@ -2,7 +2,8 @@ import type { ItemOutcome, PlanItemDTO, TripIdeaDTO } from "./dto";
 import { haversineKm } from "./map-links";
 import { isInPlan, isOpen } from "./outcome";
 import { shiftLocalTime } from "./quick-add";
-import { comparePlanItems, resolveItemEndMs } from "./trip-insights";
+import { addDays, dateInZone, resolveLocal } from "./time";
+import { comparePlanItems, lodgingNightsCount, resolveItemEndMs } from "./trip-insights";
 
 const MIN_MS = 60_000;
 const STEP_MIN = 5;
@@ -249,6 +250,112 @@ export function undoChanges(before: readonly PlanItemDTO[], saved: readonly Plan
     const expected = item.type === "flight" ? { outcome: now.outcome } : seen(now);
     return [{ id, expected, outcome, ...(moved ? { localDate, localTime, timeDisambiguation } : {}) }];
   });
+}
+
+/** Why an event of one of two swapped days keeps its date. */
+export type SwapStay = "flight" | "booked" | "stay" | "done" | "skipped" | "started" | "no_such_time";
+export type SwapMove = {
+  item: PlanItemDTO;
+  to: string;
+  /** The clock reads this time twice on the new day, so it is taken as the first. */
+  twice: boolean;
+  /** The new start is already behind us. */
+  past: boolean;
+};
+export type SwapPlan = {
+  moves: SwapMove[];
+  stays: { item: PlanItemDTO; why: SwapStay }[];
+  /** A moved event that would run into another one. */
+  overlaps: { item: PlanItemDTO; other: PlanItemDTO }[];
+  changes: ReplanChange[];
+};
+
+const coversNight = (stay: PlanItemDTO, date: string) =>
+  stay.localDate !== null &&
+  stay.localDate <= date &&
+  date < addDays(stay.localDate, lodgingNightsCount(stay.durationMinutes));
+
+/**
+ * PLAN-12: two days trade their events. Flights, stays and booked events keep their date, and so does whatever has
+ * already happened; everything else moves and keeps its time. A day that is over takes no part.
+ */
+export function planSwap(
+  items: readonly PlanItemDTO[],
+  days: readonly [string, string],
+  zone: string,
+  nowMs: number,
+): SwapPlan {
+  const plan: SwapPlan = { moves: [], stays: [], overlaps: [], changes: [] };
+  const [first, second] = days;
+  const today = dateInZone(zone, nowMs);
+  if (first === second || first < today || second < today) return plan;
+  const starts = new Map<string, number>();
+  for (const item of [...items].sort(comparePlanItems)) {
+    const date = item.timelineDate;
+    const onDay = date === first || date === second;
+    if (item.type === "lodging") {
+      if (onDay || days.some((d) => coversNight(item, d))) plan.stays.push({ item, why: "stay" });
+      continue;
+    }
+    if (!onDay) continue;
+    const startMs = item.sortInstant ? Date.parse(item.sortInstant) : null;
+    const why: SwapStay | null =
+      item.type === "flight"
+        ? "flight"
+        : item.outcome
+          ? item.outcome
+          : startMs !== null && startMs <= nowMs
+            ? "started"
+            : isHeld(item)
+              ? "booked"
+              : null;
+    if (why) {
+      plan.stays.push({ item, why });
+      continue;
+    }
+    const to = date === first ? second : first;
+    let timeDisambiguation = item.timeDisambiguation;
+    let twice = false;
+    if (item.localTime) {
+      const at = item.timeZone ?? zone;
+      let start = resolveLocal(to, item.localTime, at, null);
+      if (!start.ok && start.reason === "gap") {
+        plan.stays.push({ item, why: "no_such_time" });
+        continue;
+      }
+      if (start.ok) timeDisambiguation = null;
+      else {
+        twice = !timeDisambiguation;
+        timeDisambiguation ??= "earlier";
+        start = resolveLocal(to, item.localTime, at, timeDisambiguation);
+      }
+      if (start.ok) starts.set(item.id, start.epochMs);
+    }
+    const newStart = starts.get(item.id);
+    plan.moves.push({ item, to, twice, past: newStart !== undefined && newStart <= nowMs });
+    plan.changes.push({ id: item.id, expected: seen(item), localDate: to, timeDisambiguation });
+  }
+
+  const moving = new Map(plan.moves.map((m) => [m.item.id, m]));
+  const span = (item: PlanItemDTO) => {
+    const startMs = starts.get(item.id) ?? (moving.has(item.id) ? Number.NaN : Date.parse(item.sortInstant ?? ""));
+    return Number.isFinite(startMs) ? { startMs, endMs: liveEndMs(item, startMs) } : null;
+  };
+  const paired = new Set<string>();
+  for (const { item } of plan.moves) {
+    const mine = span(item);
+    if (!mine) continue;
+    for (const other of items) {
+      // Events that moved together keep the distance they had. Checking in late is fine, so a stay is never in the way.
+      if (other.id === item.id || other.type === "lodging" || !isInPlan(other)) continue;
+      if (moving.get(other.id)?.to === moving.get(item.id)!.to || paired.has(`${other.id} ${item.id}`)) continue;
+      const theirs = span(other);
+      if (!theirs || theirs.startMs >= mine.endMs || mine.startMs >= theirs.endMs) continue;
+      paired.add(`${item.id} ${other.id}`);
+      plan.overlaps.push({ item, other });
+    }
+  }
+  return plan;
 }
 
 const IDEA_MINUTES: Record<TripIdeaDTO["type"], number> = {

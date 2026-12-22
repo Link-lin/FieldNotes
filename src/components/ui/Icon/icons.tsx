@@ -22,6 +22,8 @@ export const ResetIcon = makeIcon(<path d="M3 8a5 5 0 1 0 1.7-3.7M3 3v3h3" />);
 export const CheckIcon = makeIcon(<path d="M3 8.5l3.2 3L13 4.5" />, 1.8);
 export const SkipIcon = makeIcon(<path d="M3 3.5l6 4.5-6 4.5zM12.5 3.5v9" />);
 export const EditIcon = makeIcon(<path d="M2.5 13.5l1-3.5L11 2.5 13.5 5 6 12.5zM9.5 4l2.5 2.5" />);
+export const SwapIcon = makeIcon(<path d="M2.5 5h11L11 2.5M13.5 11h-11L5 13.5" />);
+export const ShowIcon = makeIcon(<path d="M2.5 3.5h11v9h-11zM5 6.5h6M5 9.5h4" />);
 export const SparkleIcon = makeIcon(<path d="M8 1.5l1.6 4.4L14 7.5l-4.4 1.6L8 13.5l-1.6-4.4L2 7.5l4.4-1.6L8 1.5z" />);
 export const StarIcon = ({ filled = false }: { filled?: boolean }) => (
   <svg
@@ -133,6 +135,7 @@ export const AppleIcon = () => (
   </svg>
 );
 export const BackIcon = makeIcon(<path d="M10 3L5 8l5 5" />, 1.8);
+export const ForwardIcon = makeIcon(<path d="M6 3l5 5-5 5" />, 1.8);
 export const SearchIcon = makeIcon(<path d="M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.8 10.8L14 14" />);
 export const ImageIcon = makeIcon(<path d="M2.5 3.5h11v9h-11zM2.5 11l3.5-3.5 3 3 2-2 2.5 2.5M10.5 6h.1" />);
 export const InfoIcon = makeIcon(<path d="M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 7.5v3.5M8 5h.01" />);
