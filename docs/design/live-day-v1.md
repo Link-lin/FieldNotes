@@ -1,6 +1,6 @@
 # Live day v1 — a calmer app built around the day you are actually having
 
-**Status:** Approved direction for the redesign. Where it differs from [Trip page v1](trip-page-v1.md) or [Themes v1](themes-v1.md), this document wins until those two are updated in the last phase.
+**Status:** Built. How the pages are laid out and what the day does as it happens; [Trip page v1](trip-page-v1.md) has the rest of the pages' behaviour and [Themes v1](themes-v1.md) each theme's look.
 **Reference board:** [`live-day/board.html`](live-day/board.html). Open it in a browser. It is the look to match; the numbers in it are deliberate.
 
 ## The goal
