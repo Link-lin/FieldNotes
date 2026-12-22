@@ -1,55 +1,36 @@
 .event {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-1);
-  padding-block: var(--timeline-row-py);
+  grid-template-columns: 74px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-3) var(--space-5);
   isolation: isolate;
-  transition: transform var(--button-press-dur) var(--ease-out);
 }
-.event:has(.open:active) {
-  transform: scale(0.992);
-}
-.event:first-child { padding-top: var(--timeline-row-py-first); }
-.event + .event { border-top: var(--timeline-row-divider); }
 .event::before {
   content: "";
   position: absolute;
-  left: calc(-1 * var(--timeline-pl) - 6px);
-  top: calc(var(--timeline-row-py) + 5px);
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--timeline-dot-bg);
-  border: 2px solid var(--ink);
-  transition: background 0.2s, border-color 0.2s, transform 0.2s;
+  top: 0;
+  left: calc(var(--space-5) + 74px + var(--space-4));
+  right: var(--space-5);
+  border-top: var(--hairline);
 }
-.event:first-child::before { top: calc(var(--timeline-row-py-first) + 5px); }
-.event[data-numbered="true"]::before, .printNotes, .printRef { display: none; }
+.event:first-child::before { display: none; }
 .event::after {
   content: "";
   position: absolute;
-  inset: var(--timeline-hit-inset);
+  inset: 2px 6px;
   border-radius: var(--radius-lg);
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 10%, transparent), color-mix(in srgb, var(--accent) 3%, transparent) 75%);
-  box-shadow: inset 3px 0 0 var(--accent);
+  background: var(--accent-wash);
   opacity: 0;
-  transition: opacity 0.25s;
+  transition: opacity var(--dur-base) var(--ease-out);
   z-index: -1;
   pointer-events: none;
 }
 .event:is([data-lit], [data-selected="true"])::after { opacity: 1; }
-.event:is([data-lit], [data-selected="true"]) .time { color: var(--accent-ink); }
-.num {
-  position: absolute;
-  left: calc(-1 * var(--timeline-pl) - 12px);
-  top: var(--timeline-row-py);
-  z-index: 1;
-}
-.event:first-child .num { top: var(--timeline-row-py-first); }
 .open {
   position: absolute;
-  inset: var(--timeline-hit-inset);
+  inset: 2px 6px;
   z-index: 0;
   border: 0;
   padding: 0;
@@ -59,28 +40,84 @@
 }
 .open:focus-visible {
   outline: 2px solid var(--ink);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
-.links > a {
+.when, .what, .side {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.what { align-content: start; }
+.side {
+  justify-items: end;
+  text-align: right;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.side button {
   position: relative;
   z-index: 1;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
+  pointer-events: auto;
 }
-.event:is([data-lit], [data-selected="true"]) .num {
-  box-shadow: 0 0 0 4px var(--accent-soft), 0 0 0 5px color-mix(in srgb, var(--accent) 35%, transparent);
+.event[data-editable="true"] .side { padding-right: 32px; }
+.time {
+  font: var(--display-weight) 15px/1.45 var(--font-display);
+  font-stretch: var(--display-stretch);
+  font-variant-numeric: tabular-nums;
 }
-.event[data-editable="true"] > :is(.time, .title, .flight) { margin-right: 40px; }
+.length {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+.num {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  font-size: 11px;
+}
+.title {
+  font-weight: 560;
+  line-height: 1.45;
+}
+.sub, .nopin {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.nopin { font-size: var(--text-xs); }
+.booked {
+  color: var(--positive-ink);
+  font-weight: 550;
+}
+.need {
+  color: var(--caution-ink);
+  font-weight: 550;
+}
+.draft { font-size: var(--text-xs); }
+.undo {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.event:is([data-state="past"], [data-state="done"], [data-state="skipped"]) :is(.time, .title) {
+  color: var(--ink-3);
+  font-weight: 480;
+}
+.event[data-state="skipped"] .title { text-decoration: line-through; }
+.event[data-state="now"] .time { color: var(--accent-ink); }
 .event[data-menu-open="true"] { z-index: 8; }
 .event .menu {
   position: absolute;
-  right: 0;
-  top: calc(var(--timeline-row-py) - 6px);
+  right: var(--space-2);
+  top: var(--space-2);
   z-index: 2;
 }
-.event:first-child .menu { top: calc(var(--timeline-row-py-first) - 6px); }
 .menu .popup {
   top: 38px;
   min-width: 190px;
@@ -89,41 +126,27 @@
   width: var(--tap);
   height: var(--tap);
   border-radius: 50%;
-  border: 1px solid transparent;
+  border: 0;
   background: none;
   display: grid;
   place-items: center;
   color: var(--ink-2);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.event:is(:hover, :focus-within, [data-menu-open="true"]) .kebab { opacity: 1; }
+@media (hover: none), (pointer: coarse) {
+  .kebab { opacity: 1; }
+  .event[data-editable="true"] .side { padding-right: 40px; }
 }
 .kebab svg {
   width: 16px;
   height: 16px;
 }
 .kebab:hover, .kebab[aria-expanded="true"] {
-  border-color: var(--ink);
-  background: var(--surface-raised);
+  background: var(--button-hover-bg);
   color: var(--ink);
 }
-.time {
-  overflow-wrap: anywhere;
-  font: 500 12px var(--font-data);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-3);
-  letter-spacing: var(--track-sm);
-}
-.title {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.flight {
-}
-.tags, .links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.links { gap: var(--space-2); }
 .refBadge {
   position: relative;
   z-index: 1;
@@ -153,36 +176,17 @@
   height: 12px;
   flex: none;
 }
-.place {
-  display: inline-flex;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  gap: var(--space-2);
-  align-items: center;
-  color: var(--ink-2);
-  font-size: var(--text-md);
-}
-.placeName {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.place svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-}
-.nopin {
-  font-size: 12px;
-  color: var(--ink-3);
-}
 .proposalSlot {
+  grid-column: 1 / -1;
   position: relative;
   z-index: 2;
   display: grid;
   gap: var(--space-2);
   margin-top: var(--space-2);
+}
+.event .printNotes, .event .printRef {
+  display: none;
+  grid-column: 2 / -1;
 }
 .event[data-proposed-delete="true"] .title {
   text-decoration: line-through;
@@ -191,11 +195,32 @@
 .event[data-proposed-delete="true"] .time { text-decoration: line-through; }
 .event[data-proposed-delete="true"] .flight { opacity: 0.72; }
 @media (pointer: coarse) {
-  .event[data-editable="true"] > :is(.time, .title, .flight) { margin-right: 52px; }
   .refBadge {
     min-height: var(--tap);
     padding-inline: var(--space-3);
   }
+}
+@media (max-width: 600px) {
+  .event {
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: var(--space-1) var(--space-3);
+    padding-inline: var(--space-4);
+  }
+  .event::before {
+    left: calc(var(--space-4) + 52px + var(--space-3));
+    right: var(--space-4);
+  }
+  /* The booking state and price go under the place, so the title keeps the row's width. */
+  .side {
+    grid-column: 2;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px var(--space-3);
+    justify-content: start;
+    text-align: left;
+  }
+  .event[data-editable="true"] .side { padding-right: 0; }
+  .event[data-editable="true"] .what { padding-right: 36px; }
 }
 @media print {
   .event {
@@ -204,13 +229,7 @@
     padding-block: 8px;
   }
   .event::after, .open, .nopin { display: none !important; }
-  .event[data-editable="true"] > :is(.time, .title, .flight) { margin-right: 0; }
-  .placeName {
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
-  }
-  .printRef, .printNotes {
+  .event .printRef, .event .printNotes {
     display: block;
     font-size: var(--text-xs);
   }

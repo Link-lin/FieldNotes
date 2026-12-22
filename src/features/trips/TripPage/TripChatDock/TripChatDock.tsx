@@ -89,6 +89,8 @@ export type TripChatDockProps = {
   onUndoDirectChange: (receipt: DirectChangeReceipt) => Promise<boolean>;
   onCleared: () => void;
   onClose: () => void;
+  /** The control that opened the planner, for focus to return to. */
+  triggerSelector: string;
   onJumpToPlan: (closeChat?: boolean, proposalId?: string) => void;
 };
 
@@ -102,6 +104,7 @@ export function TripChatDock(props: TripChatDockProps) {
     onDockWidthPreview,
     onClose,
     onJumpToPlan,
+    triggerSelector,
     ...chatProps
   } = props;
   const isSheet = useMediaQuery("(max-width: 1060px)");
@@ -168,7 +171,7 @@ export function TripChatDock(props: TripChatDockProps) {
   const { onKeyDown, close } = useDialog(sheetRef, {
     active: open && isSheet,
     onClose,
-    triggerSelector: "[data-ai-planner]",
+    triggerSelector,
     initialFocus: () => sheetRef.current?.querySelector<HTMLElement>("[data-chat-close]") ?? null,
     skipRestoreFocusRef,
   });

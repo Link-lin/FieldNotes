@@ -9,7 +9,7 @@ import styles from "./CoverView.module.css";
 /** DASH-8: the trip's cover at full size, for everyone the trip is shared with. */
 export function CoverView({ title, cover, onClose }: { title: string; cover: TripCoverDTO; onClose: () => void }) {
   return (
-    <Modal title={title} subtitle="Cover" onClose={onClose} triggerSelector="[data-cover-open]">
+    <Modal title={title} subtitle="Cover" onClose={onClose} triggerSelector="[data-more]">
       {(close) => (
         <>
           <TripCover cover={cover} size="full" alt={`The cover of ${title}`} className={styles.image} />

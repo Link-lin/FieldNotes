@@ -1,4 +1,12 @@
-.wrap { padding: var(--space-2) var(--gutter) 96px; }
+.wrap {
+  /* The stuck tabs, and tabs plus day strip: where content that scrolls into view has to stop. */
+  --trip-tabs-h: 44px;
+  --trip-top: 128px;
+  /* What a full-height column leaves clear at the foot of the window. */
+  --foot-room: var(--space-3);
+  padding: 0 var(--gutter) 120px;
+}
+.wrap:has([data-ask-bar]) { --foot-room: 88px; }
 .planPane {
   min-width: 0;
   width: 100%;
@@ -6,33 +14,22 @@
 .trip {
   width: 100%;
   display: grid;
-  gap: var(--space-7);
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-1);
   animation: var(--kf-settle) var(--dur-base) var(--ease-out) both;
 }
-.hero, .heading {
-  display: grid;
-  gap: var(--space-5);
-  min-width: 0;
-}
-.sectionNav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-6);
-  padding-bottom: var(--space-3);
-  border-bottom: var(--hairline);
-  min-width: 0;
-}
+/* The itinerary's day strip sits right under the tabs; the other views keep their distance. */
+.trip:not([data-view="itinerary"]) > :nth-child(3) { margin-top: var(--space-4); }
 .grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 560px);
-  gap: var(--space-10);
+  grid-template-columns: minmax(0, 1fr) 440px;
+  gap: var(--space-7);
   align-items: start;
   min-width: 0;
 }
 .mainColumn {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-10);
   align-content: start;
   min-width: 0;
@@ -40,9 +37,12 @@
 .main {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-7);
+  gap: var(--space-6);
   align-content: start;
   min-width: 0;
+}
+.wrap :global([data-timeline] [data-hl]), .wrap :global([data-day-section]), .wrap :global(#costs-title) {
+  scroll-margin-top: var(--trip-top);
 }
 @media (min-width: 1061px) {
   .wrap:is([data-chat-open="true"], [data-event-dock="true"]) {
@@ -61,20 +61,11 @@
     flex: 0 0 440px;
     width: 440px;
   }
-  .wrap[data-chat-open="true"]:not([data-event-dock="true"]) [data-fab] {
-    right: calc(var(--ai-dock-w, 400px) + var(--space-6) + var(--space-5));
-  }
-  .wrap[data-event-dock="true"]:not([data-chat-open="true"]) [data-fab] {
-    right: calc(440px + var(--space-6) + var(--space-5));
-  }
 }
 @media (min-width: 1320px) {
   .wrap[data-event-dock="true"]:not([data-chat-open="true"]) > .eventDock {
     flex: 0 0 min(540px, 44vw);
     width: min(540px, 44vw);
-  }
-  .wrap[data-event-dock="true"]:not([data-chat-open="true"]) [data-fab] {
-    right: calc(min(540px, 44vw) + var(--space-6) + var(--space-5));
   }
   .wrap[data-event-dock="true"][data-chat-open="true"] {
     gap: var(--space-4);
@@ -89,33 +80,21 @@
     flex: 0 0 var(--ai-dock-w, clamp(360px, 25.5vw, 380px));
     width: var(--ai-dock-w, clamp(360px, 25.5vw, 380px));
   }
-  .wrap[data-event-dock="true"][data-chat-open="true"] [data-fab] {
-    right: calc(clamp(440px, 31vw, 480px) + var(--ai-dock-w, clamp(360px, 25.5vw, 380px)) + 2 * var(--space-4) + clamp(16px, 2vw, 28px) + var(--space-4));
-  }
 }
 @container (max-width: 960px) {
   .grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-7);
+    gap: var(--space-6);
   }
-  .grid > :last-child {
+  /* The plan keeps the width; the map goes above it. */
+  .grid > :global([data-map-panel]) {
     position: static;
     order: -1;
-    max-height: none;
-    overflow: visible;
+    height: 440px;
   }
 }
 @media (max-width: 1060px) {
-  .grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-7);
-  }
-}
-@media (max-width: 600px) {
-  .sectionNav {
-    display: grid;
-    justify-content: stretch;
-  }
+  .grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media print {
   .wrap {
@@ -129,10 +108,6 @@
   .trip {
     gap: 18px;
     animation: none !important;
-  }
-  .sectionNav {
-    padding-bottom: 8px;
-    border-bottom: 1px solid #bbb;
   }
   .grid { display: block !important; }
   .mainColumn { gap: 18px; }

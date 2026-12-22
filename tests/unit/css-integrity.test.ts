@@ -10,11 +10,9 @@ const SRC_DIR = join(ROOT, "src");
 const ALLOWED_DATA_THEME_MODULES = new Set([
   "src/features/dashboard/Dashboard/Globe/GlobeControls/GlobeControls.module.css",
   "src/features/dashboard/Dashboard/StatusCard/StatusCard.module.css",
-  "src/features/trips/TripPage/DayKeys/DayKeys.module.css",
   "src/features/trips/TripPage/DaySection/DaySection.module.css",
   "src/features/trips/TripPage/MapPanel/DayMap/DayMap.module.css",
   "src/features/trips/TripPage/TripHeader/TripHeader.module.css",
-  "src/features/trips/TripPage/TripHeader/UpNext/UpNext.module.css",
 ]);
 
 function walk(dir: string, ext: string, out: string[] = []): string[] {

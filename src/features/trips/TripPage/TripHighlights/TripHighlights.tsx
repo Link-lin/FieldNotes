@@ -2,35 +2,27 @@ import type { TripDetailDTO } from "@/shared/dto";
 import { formatMoney } from "@/shared/money";
 import styles from "./TripHighlights.module.css";
 
-/**
- * Planned-cost highlight beside the Itinerary/Bookings switch (TRIP-4, trip-page-v1 item 3).
- * Timing now lives in the header's Up next card.
- */
-export function TripHighlights({ data }: { data: TripDetailDTO }) {
+/** TRIP-4: the planned cost, which opens Costs. */
+export function TripHighlights({ data, onOpen }: { data: TripDetailDTO; onOpen: () => void }) {
   const { budgetComparison: comparison, plannedTotals } = data;
   if (!comparison && plannedTotals.length === 0) return null;
+  const single = comparison
+    ? { total: comparison.planned, currency: comparison.currency }
+    : plannedTotals.length === 1
+      ? plannedTotals[0]!
+      : null;
 
   return (
-    <div className={styles.highlights} aria-label="Planned cost">
-      {comparison ? (
-        <span className={styles.fact} data-over={comparison.over || undefined}>
-          <strong>{formatMoney(comparison.planned, comparison.currency)}</strong>
-          <span>
-            {comparison.currency} planned · {formatMoney(comparison.budget, comparison.currency)} budget
-            {comparison.over ? " · over budget" : ""}
-          </span>
-        </span>
-      ) : plannedTotals.length === 1 ? (
-        <span className={styles.fact}>
-          <strong>{formatMoney(plannedTotals[0]!.total, plannedTotals[0]!.currency)}</strong>
-          <span>planned in {plannedTotals[0]!.currency}</span>
-        </span>
-      ) : (
-        <span className={styles.fact}>
-          <strong>{plannedTotals.length} currencies</strong>
-          <span>planned separately</span>
-        </span>
-      )}
-    </div>
+    <button
+      type="button"
+      className={styles.cost}
+      data-planned-cost
+      data-over={comparison?.over || undefined}
+      title={comparison ? `Budget ${formatMoney(comparison.budget, comparison.currency)}` : undefined}
+      onClick={onOpen}
+    >
+      <strong>{single ? formatMoney(single.total, single.currency) : `${plannedTotals.length} currencies`}</strong>{" "}
+      planned{comparison?.over ? ", over budget" : ""}
+    </button>
   );
 }

@@ -339,6 +339,7 @@ export function DayMap({ stops, focus, onPin }: { stops: Stop[]; focus: MapFocus
   return (
     <div
       className={styles.wrap}
+      data-day-map
       onPointerEnter={() => director.current?.hold()}
       onPointerLeave={() => director.current?.release()}
     >

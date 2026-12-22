@@ -32,12 +32,12 @@ import { useMediaQuery } from "@/lib/client-value";
 import { copyToClipboard } from "@/lib/clipboard";
 import { focusById, focusSoon, scrollBehavior, updateUrlParams } from "@/lib/dom";
 import { clearEventReturn } from "@/lib/event-return";
-import { fmtDay, fmtShort, plural } from "@/lib/format";
+import { fmtDay, fmtShort, fmtWeekday, plural } from "@/lib/format";
 import { useOnline } from "@/lib/map-support";
 import { useGmailBannerToast } from "@/lib/use-action";
 import { useLiveRevision } from "@/lib/use-live-revision";
 import { isAiDraft } from "@/shared/drafts";
-import { isInPlan, needsBooking } from "@/shared/outcome";
+import { needsBooking } from "@/shared/outcome";
 import { shiftLocalTime } from "@/shared/quick-add";
 import { formatCleanRecommendations } from "@/shared/recommendations";
 import { tripRevision } from "@/shared/revision";
@@ -53,15 +53,15 @@ import {
 } from "@/shared/trip-insights";
 import type { AiAutoPrompt, AiChatContext } from "../AiChatPanel/AiChatPanel";
 import { saveEventFields, whenDraftOf, whenFields } from "../EventPanel/event-edit";
-import { AddFab } from "./AddFab/AddFab";
+import { AskBar } from "./AskBar/AskBar";
+import { AttentionLine } from "./AttentionLine/AttentionLine";
 import { BookingList } from "./BookingList/BookingList";
 import { CommandPalette } from "./CommandPalette/CommandPalette";
 import { CostsSection } from "./CostsSection/CostsSection";
-import { DaySection, SubHeading, TodayMark } from "./DaySection/DaySection";
-import { DraftsNote } from "./DraftsNote/DraftsNote";
+import { DaySection, SubHeading } from "./DaySection/DaySection";
+import { DayStrip } from "./DayStrip/DayStrip";
 import { DuplicatePlacesDialog } from "./DuplicatePlacesDialog/DuplicatePlacesDialog";
 import { EventPanel } from "../EventPanel/EventPanel";
-import { DayKeys } from "./DayKeys/DayKeys";
 import { IdeasView } from "./IdeasView/IdeasView";
 import { MapPanel } from "./MapPanel/MapPanel";
 import { createMapFocus } from "./MapPanel/map-focus";
@@ -70,8 +70,8 @@ import { PrepIdeaProposals } from "./PrepIdeaProposals/PrepIdeaProposals";
 import { PrepView } from "./PrepView/PrepView";
 import { ProposalBar } from "./ProposalBar/ProposalBar";
 import { RecentlyDeleted } from "./RecentlyDeleted/RecentlyDeleted";
-import { SanityChecks } from "./SanityChecks/SanityChecks";
 import { ShareDialog } from "./ShareDialog/ShareDialog";
+import { daySun } from "./Timeline/day-sun";
 import { Timeline } from "./Timeline/Timeline";
 import { TodayFocusCard } from "./TodayFocusCard/TodayFocusCard";
 import { TripChatDock } from "./TripChatDock/TripChatDock";
@@ -79,16 +79,7 @@ import { TripHeader } from "./TripHeader/TripHeader";
 import { TripHighlights } from "./TripHighlights/TripHighlights";
 import { TripProposalBanner } from "./TripProposalBanner/TripProposalBanner";
 import { TripViewNav, type TripView } from "./TripViewNav/TripViewNav";
-import {
-  dayNumber,
-  dayTag,
-  fallbackPinCenter,
-  isOutside,
-  pad2,
-  tripDays,
-  tripStops,
-  withDayStayAnchor,
-} from "../trip-days";
+import { dayNumber, dayTag, fallbackPinCenter, isOutside, tripDays, tripStops, withDayStayAnchor } from "../trip-days";
 import { useLiveTripToday } from "../use-live-trip-today";
 import { changesMessage, liveChanges } from "./live-changes";
 import {
@@ -222,7 +213,7 @@ export function TripPage({
     reconcilePendingTemps(next, cur ?? [], "opt-prep-"),
   );
   const [ideas, setIdeas] = useSynced(data.ideas, (next, cur) => reconcilePendingTemps(next, cur ?? [], "opt-idea-"));
-  const { liveToday, liveTrip } = useLiveTripToday(trip);
+  const { nowMs, liveToday, liveTrip } = useLiveTripToday(trip);
   const [canEdit, canManage] = [mayEdit(trip.role), mayManage(trip.role)];
   const [duplicateOpen, setDuplicateOpen] = useState(false);
 
@@ -347,12 +338,6 @@ export function TripPage({
   const runBaselineProposalIdsRef = useRef<Set<string> | null>(null);
 
   const effectiveChatOpen = canEdit && chatOpen;
-  const [prevWatchedRun, setPrevWatchedRun] = useState<ActiveAiRunDTO | null>(activeAiRun);
-  if (prevWatchedRun !== activeAiRun) {
-    const endedWhileClosed = prevWatchedRun !== null && activeAiRun === null && !effectiveChatOpen;
-    setPrevWatchedRun(activeAiRun);
-    if (endedWhileClosed) setChatLoaded(false);
-  }
   const effectiveChatOpenRef = useRef(effectiveChatOpen);
   useEffect(() => {
     effectiveChatOpenRef.current = effectiveChatOpen;
@@ -386,6 +371,7 @@ export function TripPage({
     });
     return () => {
       cancelled = true;
+      setChatLoaded(false);
     };
   }, [canEdit, trip.id, effectiveChatOpen, setActiveAiRun, setPendingProposals]);
 
@@ -629,8 +615,8 @@ export function TripPage({
     const idx = menus.findIndex((el) => el.dataset.menu === id);
     const nextMenu = menus[idx + 1] ?? menus[idx - 1];
     if (nextMenu) return `[data-menu="${nextMenu.dataset.menu}"]`;
-    const add = row?.closest("section")?.querySelector<HTMLElement>("[data-add-day]");
-    return add ? `[data-add-day="${add.dataset.addDay}"]` : "#trip-title";
+    const add = row?.closest("section")?.querySelector<HTMLElement>("[data-quick-add-input]");
+    return add ? `[data-quick-add-input="${add.dataset.quickAddInput}"]` : "#trip-title";
   }
 
   const pendingRestoreFocusRef = useRef<string | null>(null);
@@ -1406,6 +1392,19 @@ export function TripPage({
     );
   }
 
+  async function undoSkip(item: PlanItemDTO) {
+    const res = await api<PlanItemDTO[]>("POST", `/api/trips/${trip.id}/items/replan`, {
+      changes: [{ id: item.id, expected: { outcome: "skipped" }, outcome: null }],
+    });
+    if (!res.ok) {
+      router.refresh();
+      return toast({ message: res.message });
+    }
+    commitTripChanges(res.data);
+    focusSoon(() => document.querySelector<HTMLElement>(`[data-details="${CSS.escape(item.id)}"]`));
+    toast({ message: `"${item.title}" is back in the plan.`, quiet: true });
+  }
+
   async function moveEventToDay(item: PlanItemDTO, targetDate: string | null) {
     if (!canEdit || item.flightDetails || item.localDate === targetDate) return;
     setMenuFor(null);
@@ -1554,6 +1553,14 @@ export function TripPage({
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const isWideDesktop = useMediaQuery(WIDE_DESKTOP_QUERY);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const openPalette = (query = "") => {
+    setPaletteQuery(query);
+    setPaletteOpen(true);
+  };
+  const [mapOpen, setMapOpen] = useState(false);
+  const [deletedOpen, setDeletedOpen] = useState(false);
+  const [chatOpener, setChatOpener] = useState("[data-more]");
   const [kbdEventId, setKbdEventId] = useState<string | null>(null);
 
   const eventPanelMounted = Boolean((panels.panel?.kind === "event" && panels.item) || panels.panel?.kind === "add");
@@ -1587,6 +1594,7 @@ export function TripPage({
         )
           return;
         e.preventDefault();
+        setPaletteQuery("");
         return setPaletteOpen((open) => !open);
       }
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "j" && e.key !== "k")) return;
@@ -1651,15 +1659,38 @@ export function TripPage({
     if (found) panels.openEvent(found, { trigger });
   };
 
+  const openChat = (opener: string) => {
+    setChatOpener(opener);
+    setChatState(true);
+  };
+  const closeChat = () => {
+    setChatState(false);
+    focusSoon(() => document.querySelector<HTMLElement>(chatOpener));
+  };
+
+  const openCosts = () => {
+    if (view !== "itinerary") selectView("itinerary");
+    waitForEl("#costs-title", (el) => el.scrollIntoView({ behavior: scrollBehavior(), block: "start" }));
+  };
+
+  const sunOn = (date: string) => {
+    const place = allStops.find((s) => s.day === date && !s.flight);
+    return place ? daySun(date, trip.timeZone, { latitude: place.lat, longitude: place.lon }) : undefined;
+  };
+
   const timeline = (
     list: PlanItemDTO[],
     numbered: boolean,
     proposedAdditions: ProposedAddition[] = [],
-    extra?: { freeWindows?: DayFreeWindow[]; freeWindowDate?: string },
+    extra?: { freeWindows?: DayFreeWindow[]; freeWindowDate?: string; sun?: ReturnType<typeof daySun> },
   ) => (
     <Timeline
       items={list}
       numbers={numbered ? numbers : null}
+      today={liveToday}
+      nowMs={nowMs}
+      sun={extra?.sun}
+      onUndoSkip={canEdit ? (i) => void undoSkip(i) : undefined}
       canEdit={canEdit}
       tripZone={trip.timeZone}
       tripDates={inRange}
@@ -1770,69 +1801,56 @@ export function TripPage({
       data-event-dock={eventDocked ? "true" : undefined}
     >
       <div className={styles.planPane}>
-        <article className={styles.trip}>
-          <div className={styles.hero} data-view={view}>
-            <div className={styles.heading}>
-              <TripHeader
-                trip={trip}
-                canEdit={canEdit}
-                canManage={canManage}
-                canCreateTrips={canCreateTrips}
-                compact={view !== "itinerary"}
-                activeDay={day}
-                items={items}
-                onOpenEvent={(i) => panels.openEvent(i, { trigger: "[data-up-next]" })}
-                onAdd={() => panels.openAdd(all ? "" : day, "[data-add-top]")}
-                onEdit={() => panels.openTrip("details", "[data-edit-trip]")}
-                onShare={() => panels.openShare("[data-share-trip]")}
-                onCopyRecommendations={() => void handleCopyRecommendations()}
-                onDuplicatePlaces={canCreateTrips ? () => setDuplicateOpen(true) : undefined}
-                chatOpen={effectiveChatOpen}
-                pendingProposalCount={canEdit ? proposalView.pendingCount : 0}
-                aiRunning={canEdit && Boolean(activeAiRun)}
-                aiRunDetail={canEdit ? (activeAiRun?.currentDetail ?? null) : null}
-                onToggleChat={canEdit ? () => setChatState(!effectiveChatOpen) : undefined}
-                onOpenPalette={() => setPaletteOpen(true)}
-                onTripSaved={canManage ? (summary) => applyTripSummary(summary) : undefined}
-              />
-              {canManage && proposalView.tripDetailOp ? (
-                <TripProposalBanner
-                  trip={trip}
-                  proposalId={proposalView.tripDetailOp.proposalId}
-                  op={proposalView.tripDetailOp.op}
-                  busy={proposalBusy}
-                  recentCurrencies={data.recentCurrencies}
-                  stagedOverride={stagedEdits[proposalView.tripDetailOp.op.opId]}
-                  onStageOverride={handleStageOverride}
-                  onApply={(pid, oid, ov) => applyProposal(pid, oid, ov)}
-                  onDismiss={(pid, oid) => void dismissProposal(pid, oid)}
-                  onAskAi={canEdit && chatConfigured ? askAiAboutProposal : undefined}
-                />
-              ) : null}
-            </div>
-            <div className={styles.sectionNav}>
-              <TripViewNav
-                selected={tabView}
-                toBook={toBook.length}
-                overdue={overdueCount}
-                ideasCount={liveIdeas.length}
-                packedCount={checklist.filter((c) => c.packed).length}
-                totalChecklist={checklist.length}
-                onSelect={selectView}
-              />
-              {view === "itinerary" ? <TripHighlights data={liveData} /> : null}
-            </div>
-            {view === "itinerary" && sanityWarnings.length > 0 ? (
-              <SanityChecks
-                tripId={trip.id}
-                warnings={sanityWarnings}
-                canEdit={canEdit}
-                aiConfigured={chatConfigured}
-                onJumpToWarning={jumpToSanityWarning}
-                onAskAiToFix={canEdit && chatConfigured ? askAiToFixWarning : undefined}
-              />
-            ) : null}
-          </div>
+        <article className={styles.trip} data-view={view}>
+          <TripHeader
+            trip={liveTrip}
+            canEdit={canEdit}
+            canManage={canManage}
+            canCreateTrips={canCreateTrips}
+            activeDay={day}
+            cost={
+              liveData.budgetComparison || liveData.plannedTotals.length ? (
+                <TripHighlights data={liveData} onOpen={openCosts} />
+              ) : null
+            }
+            onAdd={() => panels.openAdd(all ? "" : day, "[data-add-top]")}
+            onEdit={(trigger) => panels.openTrip("details", trigger)}
+            onShare={(trigger) => panels.openShare(trigger)}
+            onCopyRecommendations={() => void handleCopyRecommendations()}
+            onDuplicatePlaces={canCreateTrips ? () => setDuplicateOpen(true) : undefined}
+            onShowDeleted={canEdit ? () => setDeletedOpen(true) : undefined}
+            deletedCount={recentlyDeleted.length}
+            onOpenChat={canEdit ? () => (effectiveChatOpen ? closeChat() : openChat("[data-more]")) : undefined}
+            pendingProposalCount={canEdit ? proposalView.pendingCount : 0}
+            aiRunning={canEdit && Boolean(activeAiRun)}
+            aiRunDetail={canEdit ? (activeAiRun?.currentDetail ?? null) : null}
+            onOpenPalette={() => openPalette()}
+            onTripSaved={canManage ? (summary) => applyTripSummary(summary) : undefined}
+          />
+          <TripViewNav
+            selected={tabView}
+            toBook={toBook.length}
+            overdue={overdueCount}
+            ideasCount={liveIdeas.length}
+            packedCount={checklist.filter((c) => c.packed).length}
+            totalChecklist={checklist.length}
+            onSelect={selectView}
+            cost={<TripHighlights data={liveData} onOpen={openCosts} />}
+          />
+          {canManage && proposalView.tripDetailOp ? (
+            <TripProposalBanner
+              trip={trip}
+              proposalId={proposalView.tripDetailOp.proposalId}
+              op={proposalView.tripDetailOp.op}
+              busy={proposalBusy}
+              recentCurrencies={data.recentCurrencies}
+              stagedOverride={stagedEdits[proposalView.tripDetailOp.op.opId]}
+              onStageOverride={handleStageOverride}
+              onApply={(pid, oid, ov) => applyProposal(pid, oid, ov)}
+              onDismiss={(pid, oid) => void dismissProposal(pid, oid)}
+              onAskAi={canEdit && chatConfigured ? askAiAboutProposal : undefined}
+            />
+          ) : null}
           {nonBookingProposals}
           {view === "bookings" ? (
             <BookingList
@@ -1892,24 +1910,27 @@ export function TripPage({
             />
           ) : (
             <>
-              {canEdit && drafts.length ? (
-                <DraftsNote
-                  count={drafts.length}
-                  busy={reviewing}
-                  compact={proposalView.pendingCount > 0}
-                  onReviewAll={() => void reviewEvents(drafts)}
-                />
-              ) : null}
-              <DayKeys
+              <AttentionLine
+                tripId={trip.id}
+                warnings={sanityWarnings}
+                canEdit={canEdit}
+                aiConfigured={chatConfigured}
+                onJumpToWarning={jumpToSanityWarning}
+                onAskAiToFix={canEdit && chatConfigured ? askAiToFixWarning : undefined}
+                draftCount={drafts.length}
+                reviewing={reviewing}
+                onReviewAll={() => void reviewEvents(drafts)}
+              />
+              <DayStrip
                 trip={liveTrip}
                 days={days}
                 byDate={byDate}
-                eventCount={items.filter(isInPlan).length}
-                pinCount={allStops.length}
+                nowMs={nowMs}
                 selected={activeDay}
                 onSelect={selectDay}
                 proposedByDate={canEdit ? proposalView.pendingCountByDate : undefined}
                 totalProposedCount={canEdit ? proposalView.pendingCount : 0}
+                onOpenMap={() => setMapOpen(true)}
               />
 
               <div id="trip-panel" role="tabpanel" aria-labelledby={`tab-${day}`} className={styles.grid}>
@@ -1939,15 +1960,10 @@ export function TripPage({
                       return (
                         <DaySection
                           key={d}
-                          title={fmtDay(d)}
-                          meta={
-                            <>
-                              {outside
-                                ? "Outside trip dates"
-                                : `Day ${pad2(dayNumber(trip, d))} of ${pad2(inRange.length)}`}
-                              {d === liveToday ? <TodayMark /> : null}
-                            </>
-                          }
+                          title={fmtWeekday(d)}
+                          sub={d === liveToday ? `${fmtShort(d)} · Today` : fmtShort(d)}
+                          label={{ name: fmtDay(d), add: fmtWeekday(d) }}
+                          note={hasTimed || hasUnscheduled ? undefined : "Nothing planned."}
                           outside={outside}
                           empty={!hasTimed && !hasUnscheduled}
                           dayNote={dayNotes[d] ?? null}
@@ -1963,7 +1979,6 @@ export function TripPage({
                           continuingLodging={continuingLodgingForDate(lodgingByNight, d)}
                           onOpenLodging={(itemId) => openLodging(`[data-stay-item="${itemId}"]`)(itemId)}
                           proposedCount={canEdit ? (proposalView.pendingCountByDate.get(d) ?? 0) : 0}
-                          onAdd={canEdit ? () => panels.openAdd(d, `[data-add-day="${d}"]`) : undefined}
                           onQuickAddOptimistic={canEdit ? handleQuickAddOptimistic : undefined}
                           onQuickAddCreated={canEdit ? handleQuickAddCreated : undefined}
                           onQuickAddFailed={canEdit ? handleQuickAddFailed : undefined}
@@ -1982,7 +1997,6 @@ export function TripPage({
                               ? () => launchAi(dayContextOf(d))
                               : undefined
                           }
-                          addKey={d}
                           highlightDay={d}
                         >
                           {hasTimed || hasUnscheduled ? (
@@ -1991,6 +2005,7 @@ export function TripPage({
                                 ? timeline(timed, true, proposedTimed, {
                                     freeWindows: computeDayFreeWindows(timed),
                                     freeWindowDate: d,
+                                    sun: sunOn(d),
                                   })
                                 : null}
                               {hasUnscheduled ? (
@@ -2000,9 +2015,7 @@ export function TripPage({
                                 </>
                               ) : null}
                             </>
-                          ) : (
-                            <p className="note">Nothing planned.</p>
-                          )}
+                          ) : null}
                         </DaySection>
                       );
                     })}
@@ -2024,7 +2037,6 @@ export function TripPage({
                         <DaySection
                           key={s.title}
                           title={s.title}
-                          meta="No date yet"
                           note={s.note}
                           proposedCount={canEdit ? s.additions.length : 0}
                         >
@@ -2032,9 +2044,6 @@ export function TripPage({
                         </DaySection>
                       ) : null,
                     )}
-                    {canEdit && recentlyDeleted.length ? (
-                      <RecentlyDeleted items={recentlyDeleted} onRestore={restoreEvent} />
-                    ) : null}
                   </div>
                   <CostsSection
                     data={liveData}
@@ -2053,12 +2062,15 @@ export function TripPage({
                   />
                 </div>
                 <MapPanel
+                  open={mapOpen}
+                  onClose={() => setMapOpen(false)}
                   day={day}
                   stops={stops}
                   items={all ? items : undefined}
                   focus={mapFocus}
                   onPin={(id) => {
                     const event = items.find((c) => c.id === id);
+                    setMapOpen(false);
                     if (event) panels.openEvent(event);
                   }}
                   mapsKey={mapsKey}
@@ -2186,13 +2198,27 @@ export function TripPage({
             setBlockedOpIdsState([]);
             setProposalSummaries({});
           }}
-          onClose={() => setChatState(false)}
+          onClose={closeChat}
+          triggerSelector={chatOpener}
           onJumpToPlan={handleJumpToPlan}
         />
       ) : null}
 
-      {canEdit && view === "itinerary" && proposalView.pendingCount === 0 && panels.panel?.kind !== "add" ? (
-        <AddFab onClick={() => panels.openAdd(all ? "" : day, "[data-fab]")} />
+      {canEdit && !effectiveChatOpen && !panels.panel?.open && !mapOpen ? (
+        <AskBar
+          status={liveTrip.status}
+          aiConfigured={chatConfigured}
+          onSend={(message) => {
+            if (!message) return openChat("[data-ask-input]");
+            setChatOpener("[data-ask-input]");
+            launchAi(null, message);
+          }}
+          onSearch={openPalette}
+          onAdd={() => panels.openAdd(all ? "" : day, "[data-ask-add]")}
+        />
+      ) : null}
+      {deletedOpen && recentlyDeleted.length ? (
+        <RecentlyDeleted items={recentlyDeleted} onRestore={restoreEvent} onClose={() => setDeletedOpen(false)} />
       ) : null}
       {panels.panel?.kind === "share" && canManage ? (
         <ShareDialog
@@ -2228,6 +2254,7 @@ export function TripPage({
       ) : null}
       <CommandPalette
         open={paletteOpen}
+        initialQuery={paletteQuery}
         trip={trip}
         days={days}
         dayNotes={dayNotes}
@@ -2250,7 +2277,7 @@ export function TripPage({
           trip={trip}
           items={items}
           ideas={liveIdeas}
-          triggerSelector="[data-export-trip]"
+          triggerSelector="[data-more]"
           onClose={() => setDuplicateOpen(false)}
         />
       ) : null}

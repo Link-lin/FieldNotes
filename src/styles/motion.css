@@ -12,7 +12,6 @@
     --kf-grow: grow;
     --kf-march: march;
     --kf-fly: fly;
-    --kf-stamp-in: stamp-in;
     --kf-blink: blink;
     --kf-fade-out: fade-out;
     --kf-panel-in: panel-in;
@@ -21,7 +20,6 @@
     --kf-dock-out: dock-out;
     --kf-settle: settle;
     --kf-settle-out: settle-out;
-    --kf-flag-wave: flag-wave;
     --kf-wave-drift: wave-drift;
   }
   @keyframes rise {
@@ -48,13 +46,6 @@
   @keyframes fly {
     0%, 100% { transform: translateX(0); }
     50% { transform: translateX(6px); }
-  }
-  @keyframes stamp-in {
-    from {
-      opacity: 0;
-      transform: rotate(-10deg) scale(1.7);
-    }
-    60% { opacity: 1; }
   }
   @keyframes blink { 50% { opacity: 0.25; } }
   @keyframes fade-out { to { opacity: 0; } }
@@ -83,11 +74,6 @@
       opacity: 0;
       transform: translateY(4px) scale(0.99);
     }
-  }
-  @keyframes flag-wave {
-    0% { transform: rotate(-10deg); }
-    50% { transform: rotate(8deg); }
-    100% { transform: rotate(0deg); }
   }
   @keyframes wave-drift {
     from { transform: translate3d(0, 0, 0); }

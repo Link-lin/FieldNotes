@@ -13,7 +13,7 @@ import {
   computeTripSanityChecks,
   continuingLodgingForDate,
 } from "@/shared/trip-insights";
-import { upNext } from "@/features/trips/trip-days";
+import { buildLiveDay } from "@/shared/live-day";
 import {
   HAWAII_TITLE,
   KAUAI_TITLE,
@@ -266,10 +266,9 @@ describe("test trips seed", () => {
       today: "2026-09-28",
     });
     const kauai = await getTripDetail(testDb(), owner, ids[KAUAI_TITLE]!, NOW);
-    expect(upNext(kauai.trip, kauai.items, NOW.getTime())).toMatchObject({
-      item: { title: "Dinner at Hanalei Dolphin" },
-      label: "Today",
-    });
+    expect(buildLiveDay(kauai.items, kauai.trip.today, NOW.getTime()).next?.item.title).toBe(
+      "Dinner at Hanalei Dolphin",
+    );
     expect(kauai.ideas.length).toBeGreaterThanOrEqual(2);
     expect(computeLodgingByNight(kauai.items).get(kauai.trip.today)?.[0]).toMatchObject({
       title: "1 Hotel Hanalei Bay",

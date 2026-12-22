@@ -25,6 +25,8 @@ type PaletteEntry = {
 
 type Props = {
   open: boolean;
+  /** What the search box holds when the palette opens. */
+  initialQuery?: string;
   trip: TripDetailDTO["trip"];
   days: string[];
   dayNotes: Record<string, TripDayNoteDTO | undefined>;
@@ -48,6 +50,7 @@ const GROUP_ORDER: PaletteGroup[] = ["Views", "Days", "Events", "Ideas", "Action
 /** TRIP-15: Quick-jump command palette (`⌘K` / `Ctrl+K`). */
 export function CommandPalette({
   open,
+  initialQuery = "",
   trip,
   days,
   dayNotes,
@@ -74,7 +77,7 @@ export function CommandPalette({
     setPrevOpen(open);
     if (open) {
       setMounted(true);
-      setQuery("");
+      setQuery(initialQuery);
       setActiveIndex(0);
     } else if (prefersReducedMotion()) {
       setMounted(false);

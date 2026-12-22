@@ -4,19 +4,20 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { PlanItemDTO, TripDayNoteDTO } from "@/shared/dto";
 import type { LodgingNight } from "@/shared/trip-insights";
 import { Button } from "@/components/ui/Button/Button";
-import { BedIcon, NoteIcon, PlusIcon, SparkleIcon } from "@/components/ui/Icon/icons";
+import { BedIcon, DotsIcon, NoteIcon, SparkleIcon } from "@/components/ui/Icon/icons";
+import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { api } from "@/lib/api";
-import { cx } from "@/lib/cx";
 import { focusSoon } from "@/lib/dom";
 import { QuickAddRow, type QuickAddPrefill } from "./QuickAddRow/QuickAddRow";
 import styles from "./DaySection.module.css";
 
-/** One day of the itinerary, or Undated / Undated flights / Recently deleted sections. */
+/** One day of the itinerary, or the Undated and Undated flights sections: a heading, its events and a quiet add row. */
 export function DaySection({
   title,
   titleId,
-  meta,
+  sub,
+  label,
   outside,
   empty,
   note,
@@ -28,22 +29,22 @@ export function DaySection({
   onDayNoteSaved,
   continuingLodging = [],
   onOpenLodging,
-  onAdd,
   onQuickAddOptimistic,
   onQuickAddCreated,
   onQuickAddFailed,
   onQuickAddFullDetails,
   onFillWithAi,
   onAskDayAi,
-  addKey,
   highlightDay,
   proposedCount = 0,
-  className,
   children,
 }: {
   title: string;
   titleId?: string;
-  meta: React.ReactNode;
+  /** Beside the title: the date, and whether it is today. */
+  sub?: React.ReactNode;
+  /** The accessible name of the section and the word in its add row. */
+  label?: { name: string; add: string };
   outside?: boolean;
   empty?: boolean;
   note?: React.ReactNode;
@@ -55,17 +56,14 @@ export function DaySection({
   onDayNoteSaved?: (date: string, saved: TripDayNoteDTO) => void;
   continuingLodging?: LodgingNight[];
   onOpenLodging?: (itemId: string) => void;
-  onAdd?: () => void;
   onQuickAddOptimistic?: (item: PlanItemDTO) => void;
   onQuickAddCreated?: (item: PlanItemDTO, tempId?: string) => void;
   onQuickAddFailed?: (tempId: string) => void;
   onQuickAddFullDetails?: (prefill: QuickAddPrefill) => void;
   onFillWithAi?: () => void;
   onAskDayAi?: () => void;
-  addKey?: string;
   highlightDay?: string;
   proposedCount?: number;
-  className?: string;
   children?: React.ReactNode;
 }) {
   const [editingNote, setEditingNote] = useState(false);
@@ -73,6 +71,7 @@ export function DaySection({
   const [noteDraft, setNoteDraft] = useState("");
   const [savingNote, setSavingNote] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const formId = useId();
@@ -105,63 +104,80 @@ export function DaySection({
     focusSoon(() => triggerRef.current);
   }
 
+  function toggleNoteEditor() {
+    setMenuOpen(false);
+    if (editingNote) return closeNoteEditor(false);
+    setTitleDraft(dayNote?.title ?? "");
+    setNoteDraft(dayNote?.note ?? "");
+    setNoteError(null);
+    setEditingNote(true);
+  }
+
   return (
     <section
-      className={cx(styles.day, className)}
+      className={styles.day}
       data-day-section={date}
       data-empty={empty}
       data-outside={outside}
       data-has-proposals={proposedCount > 0 ? "true" : undefined}
-      aria-label={titleId ? undefined : title}
+      aria-label={titleId ? undefined : (label?.name ?? title)}
       aria-labelledby={titleId}
     >
       <div className={styles.head} data-hl-day={highlightDay}>
-        <div className={styles.headLead}>
-          <h2 id={titleId}>{title}</h2>
+        <h2 id={titleId}>
+          {title}
+          {sub ? <span className={styles.date}>{sub}</span> : null}
+        </h2>
+        <div className={styles.aside}>
           {dayNote?.title ? (
-            <span className={styles.dayHeadline} data-day-title={date}>
+            <span className={styles.headline} data-day-title={date}>
               {dayNote.title}
             </span>
           ) : null}
-        </div>
-        <span className={cx("mono", styles.meta)}>
-          {meta}
+          {outside ? <span className={styles.outside}>Outside trip dates</span> : null}
           {proposedCount > 0 ? <span className={styles.proposedPill}>+{proposedCount} proposed</span> : null}
-          {editableNote ? (
-            <button
-              ref={triggerRef}
-              type="button"
-              className={styles.dayNoteBtn}
-              data-day-note-btn={date}
-              data-print-hide
-              aria-expanded={editingNote}
-              aria-controls={editingNote ? `${formId}-form` : undefined}
-              onClick={() => {
-                if (editingNote) return closeNoteEditor(false);
-                setTitleDraft(dayNote?.title ?? "");
-                setNoteDraft(dayNote?.note ?? "");
-                setNoteError(null);
-                setEditingNote(true);
-              }}
+          {editableNote || onAskDayAi ? (
+            <Menu
+              className={styles.menu}
+              open={menuOpen}
+              onOpenChange={setMenuOpen}
+              trigger={({ ref, ...props }) => (
+                <button
+                  ref={(el) => {
+                    ref.current = el;
+                    triggerRef.current = el;
+                  }}
+                  type="button"
+                  className={styles.more}
+                  data-day-menu={date}
+                  data-print-hide
+                  aria-label={`Actions for ${label?.name ?? title}`}
+                  {...props}
+                >
+                  <DotsIcon />
+                </button>
+              )}
             >
-              <NoteIcon />
-              <span>{hasDayNote ? "Edit day note" : "Add day note"}</span>
-            </button>
+              {editableNote ? (
+                <MenuItem icon={<NoteIcon />} data-day-note-btn={date} onClick={toggleNoteEditor}>
+                  {hasDayNote ? "Edit day note" : "Add day note"}
+                </MenuItem>
+              ) : null}
+              {onAskDayAi ? (
+                <MenuItem
+                  icon={<SparkleIcon />}
+                  data-ask-day-ai={date}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onAskDayAi();
+                  }}
+                >
+                  Ask AI about this day
+                </MenuItem>
+              ) : null}
+            </Menu>
           ) : null}
-          {onAskDayAi ? (
-            <button
-              type="button"
-              className={styles.askDayBtn}
-              data-ask-day-ai={addKey}
-              data-print-hide
-              aria-label={`Ask AI about ${title}`}
-              onClick={onAskDayAi}
-            >
-              <SparkleIcon />
-              <span>Ask AI</span>
-            </button>
-          ) : null}
-        </span>
+        </div>
       </div>
 
       {editingNote && editableNote ? (
@@ -242,71 +258,60 @@ export function DaySection({
         </p>
       ) : null}
 
-      {continuingLodging.length > 0 ? (
-        <div className={styles.stayStrip} data-stay-strip={date} aria-label="Continuing lodging">
-          {continuingLodging.map((stay) => (
-            <button
-              key={`${stay.itemId}-${stay.nightIndex}`}
-              type="button"
-              className={styles.stayBtn}
-              data-stay-item={stay.itemId}
-              onClick={() => onOpenLodging?.(stay.itemId)}
-            >
-              <span className={styles.stayLead}>
-                <BedIcon />
-                <span className={styles.stayPrefix}>Staying at:</span>
-                <strong className={styles.stayTitle}>{stay.title}</strong>
-                <span className={cx("mono", styles.stayNight)}>
-                  Night {stay.nightIndex} of {stay.totalNights}
+      <div className={styles.list}>
+        {continuingLodging.length > 0 ? (
+          <div data-stay-strip={date} aria-label="Continuing lodging">
+            {continuingLodging.map((stay) => (
+              <button
+                key={`${stay.itemId}-${stay.nightIndex}`}
+                type="button"
+                className={styles.stay}
+                data-stay-item={stay.itemId}
+                onClick={() => onOpenLodging?.(stay.itemId)}
+              >
+                <span className={styles.stayLead}>
+                  <BedIcon />
+                  <span>Staying at</span>
+                  <strong>{stay.title}</strong>
+                  <span>
+                    night {stay.nightIndex} of {stay.totalNights}
+                  </span>
                 </span>
-              </span>
-              {stay.bookingStatus === "booked" ? (
-                <Tag tone="booked">Booked</Tag>
-              ) : stay.bookingStatus === "needs_booking" ? (
-                <Tag tone="need">Needs booking</Tag>
-              ) : null}
-            </button>
-          ))}
-        </div>
-      ) : null}
+                {stay.bookingStatus === "booked" ? (
+                  <Tag tone="booked">Booked</Tag>
+                ) : stay.bookingStatus === "needs_booking" ? (
+                  <Tag tone="need">Needs booking</Tag>
+                ) : null}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
-      {note ? <p className="note">{note}</p> : null}
-      {children}
-      {tripId && tripZone && date && onQuickAddCreated && onQuickAddFullDetails ? (
-        <QuickAddRow
-          tripId={tripId}
-          tripZone={tripZone}
-          date={date}
-          onOptimisticCreate={onQuickAddOptimistic}
-          onCreated={onQuickAddCreated}
-          onCreateFailed={onQuickAddFailed}
-          onFullDetails={onQuickAddFullDetails}
-        />
-      ) : null}
-      {onAdd || onFillWithAi ? (
-        <div className={styles.dayActions} data-has-ai={onFillWithAi ? "true" : undefined} data-print-hide>
-          {onAdd ? (
-            <button className={styles.add} type="button" data-add-day={addKey} onClick={onAdd}>
-              <PlusIcon /> Add an event to this day
-            </button>
-          ) : null}
-          {onFillWithAi ? (
-            <button className={styles.fillAi} type="button" data-fill-day-ai={addKey} onClick={onFillWithAi}>
-              <SparkleIcon /> Fill this day with AI
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+        {note ? <p className={styles.note}>{note}</p> : null}
+        {children}
+        {empty && onFillWithAi ? (
+          <button type="button" className={styles.fill} data-fill-day-ai={date} data-print-hide onClick={onFillWithAi}>
+            <SparkleIcon /> Fill this day with AI
+          </button>
+        ) : null}
+        {tripId && tripZone && date && onQuickAddCreated && onQuickAddFullDetails ? (
+          <QuickAddRow
+            tripId={tripId}
+            tripZone={tripZone}
+            date={date}
+            placeholder={`Add to ${label?.add ?? title}`}
+            onOptimisticCreate={onQuickAddOptimistic}
+            onCreated={onQuickAddCreated}
+            onCreateFailed={onQuickAddFailed}
+            onFullDetails={onQuickAddFullDetails}
+          />
+        ) : null}
+      </div>
     </section>
   );
 }
 
-/** "· Today" after a date. */
-export function TodayMark() {
-  return <span className={styles.today}> · Today</span>;
-}
-
 /** The "Unscheduled" heading between timed and date-only events of a day (PLAN-1). */
 export function SubHeading({ children }: { children: React.ReactNode }) {
-  return <h3 className={cx("mono", styles.sub)}>{children}</h3>;
+  return <h3 className={styles.sub}>{children}</h3>;
 }

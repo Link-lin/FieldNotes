@@ -6,7 +6,7 @@ import { plannedTotalsOf } from "@/shared/money";
 import { needsBooking } from "@/shared/outcome";
 import { formatCleanRecommendations } from "@/shared/recommendations";
 import { computeDayFreeWindows, computeLodgingByNight, computeTripSanityChecks } from "@/shared/trip-insights";
-import { buildStatusTrip, flightRoute, selectUpNextItem } from "@/shared/trip-status";
+import { buildStatusTrip, flightRoute } from "@/shared/trip-status";
 
 const trip = {
   id: "t",
@@ -61,7 +61,6 @@ const items = [skipped, done, open];
 
 describe("readers of done and skipped events (PLAN-11)", () => {
   it("offers only open events as next", () => {
-    expect(selectUpNextItem(trip, items, null)).toBe(open);
     const status = buildStatusTrip(trip, items, trip.today);
     expect(status?.kind === "ongoing" && status.todayEvents.map((e) => e.id)).toEqual(["open"]);
   });

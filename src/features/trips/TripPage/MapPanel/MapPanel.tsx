@@ -2,13 +2,17 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { PlanItemDTO } from "@/shared/dto";
 import { googleDayUrl } from "@/shared/map-links";
 import type { RouteLegResult, TravelMode } from "@/shared/route-geometry";
-import { ButtonLink } from "@/components/ui/Button/Button";
+import { Button, ButtonLink } from "@/components/ui/Button/Button";
+import { InfoIcon } from "@/components/ui/Icon/icons";
 import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
+import { useMediaQuery } from "@/lib/client-value";
 import { fmtDay } from "@/lib/format";
 import { useOnline } from "@/lib/map-support";
+import { useDialog } from "@/lib/use-dialog";
 import type { Stop } from "../../trip-days";
 import { framedStops } from "./DayMap/framing";
 import { GoogleRoadMap } from "./GoogleRoadMap/GoogleRoadMap";
@@ -45,7 +49,11 @@ function setClientCachedRoute(key: string, result: RouteLegResult): void {
   clientRouteCache.set(key, { result, expiresAt: Date.now() + (result.routed ? 86_400_000 : 30_000) });
 }
 
-/** Sticky map column: vector/offline day map with cached street routing, PathStrip, and Google road route toggle. */
+/**
+ * The day's map with cached street routing, PathStrip and the Google road route toggle: a column beside the plan, or
+ * where the page has one column, a full-height sheet opened from the day strip. It stays mounted while closed, so
+ * the routed drive times the schedule checks use are still worked out.
+ */
 export function MapPanel({
   day,
   stops,
@@ -56,6 +64,8 @@ export function MapPanel({
   vectorTileUrl,
   vectorGlyphsUrl,
   onRoutedDriveMinutes,
+  open,
+  onClose,
 }: {
   day: string;
   stops: Stop[];
@@ -66,6 +76,9 @@ export function MapPanel({
   vectorTileUrl?: string;
   vectorGlyphsUrl?: string;
   onRoutedDriveMinutes?: (durations: Map<string, number>) => void;
+  /** Whether the sheet is open; a column is always shown. */
+  open: boolean;
+  onClose: () => void;
 }) {
   const all = day === "all";
   const online = useOnline();
@@ -83,6 +96,16 @@ export function MapPanel({
   const [routeCacheTick, setRouteCacheTick] = useState(0);
   const lastDriveSigRef = useRef("");
   const stopListId = useId();
+  const aboutId = useId();
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const isSheet = useMediaQuery("(max-width: 1060px)");
+  const sheetRef = useRef<HTMLElement>(null);
+  const { onKeyDown, close } = useDialog(sheetRef, {
+    active: isSheet && open,
+    onClose,
+    triggerSelector: "[data-open-map]",
+    initialFocus: () => sheetRef.current?.querySelector<HTMLElement>("[data-map-close]") ?? null,
+  });
 
   const road = !all && showRoad && !!mapsKey && stops.length > 0;
   const effectiveMode: TravelMode = all ? "drive" : travelMode;
@@ -156,14 +179,16 @@ export function MapPanel({
       ? " Opening Road route sends this day's pinned coordinates to Google."
       : "";
 
-  return (
-    <aside className={styles.aside} aria-label="Map" data-map-panel>
+  const panel = (
+    <aside
+      ref={sheetRef}
+      className={styles.aside}
+      aria-label="Map"
+      data-map-panel
+      {...(isSheet ? { role: "dialog", "aria-modal": true, onKeyDown } : null)}
+    >
       <div className={styles.card}>
         <div className={styles.top}>
-          <div className={styles.cap}>
-            <b>{all ? "Whole trip" : fmtDay(day)}</b>
-            <span className="mono">{subtitle}</span>
-          </div>
           {!all && stops.length ? (
             <div className={styles.controls} data-print-hide>
               {!road && legPlan.groundCount > 0 ? (
@@ -205,6 +230,24 @@ export function MapPanel({
               </ButtonLink>
             </div>
           ) : null}
+          <div className={styles.topActions} data-print-hide>
+            <button
+              type="button"
+              className={styles.info}
+              aria-label="About this map"
+              aria-expanded={aboutOpen}
+              aria-controls={aboutOpen ? aboutId : undefined}
+              data-map-info
+              onClick={() => setAboutOpen((v) => !v)}
+            >
+              <InfoIcon />
+            </button>
+            {isSheet ? (
+              <Button data-map-close onClick={close}>
+                Close
+              </Button>
+            ) : null}
+          </div>
         </div>
         {road && mapsKey ? (
           <GoogleRoadMap key={day} stops={stops} apiKey={mapsKey} />
@@ -251,53 +294,55 @@ export function MapPanel({
         ) : (
           <StopList legs={legPlan.stopListLegs} onOpen={onPin} />
         )}
-        {distanceNote ? (
-          <p className="note" data-map-distance-note>
-            {distanceNote}
-          </p>
-        ) : null}
-        {!all && stops.length ? (
-          <p className="note">
-            Google Maps opens with this day&apos;s pinned locations
-            {stops.length > 10 ? ", the first 10 stops only" : ""}.
-          </p>
-        ) : null}
         {stops.length ? (
-          <>
-            <p className="note">
+          <p className={styles.credit}>
+            {!road && mapMode === "vector" ? (
+              <>
+                <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">
+                  OpenFreeMap
+                </a>
+                {" · "}
+              </>
+            ) : null}
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+              © OpenStreetMap contributors
+            </a>
+            {" · "}
+            <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">
+              Powered by Geoapify
+            </a>
+          </p>
+        ) : null}
+        {aboutOpen ? (
+          <div id={aboutId} className={styles.about} data-map-about>
+            <p>
+              {all ? "Whole trip" : fmtDay(day)}. {subtitle}.
+            </p>
+            {distanceNote ? <p data-map-distance-note>{distanceNote}</p> : null}
+            {!all && stops.length ? (
+              <p>
+                Google Maps opens with this day&apos;s pinned locations
+                {stops.length > 10 ? ", the first 10 stops only" : ""}.
+              </p>
+            ) : null}
+            <p>
               {road
                 ? "The road route is provided by Google. Stop-list distances remain straight-line estimates."
                 : mapMode === "vector"
                   ? `Zoom with + and −, the wheel or a pinch, and drag to move. Only public map tile coordinates and anonymous leg coordinates are requested; zero trip data leaves this page.${scopeNote}`
                   : `Zoom with + and −, the wheel or a pinch, and drag to move. Bundled coastlines, borders and cities work offline with zero map-service requests.${scopeNote}`}
             </p>
-            <p className="note">
-              {!road && mapMode === "vector" ? (
-                <>
-                  Map tiles:{" "}
-                  <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">
-                    OpenFreeMap
-                  </a>{" "}
-                  ·{" "}
-                  <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
-                    © OpenStreetMap contributors
-                  </a>
-                  .{" "}
-                </>
-              ) : null}
-              Place lookup:{" "}
-              <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">
-                Powered by Geoapify
-              </a>{" "}
-              ·{" "}
-              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
-                © OpenStreetMap contributors
-              </a>
-              .
-            </p>
-          </>
+          </div>
         ) : null}
       </div>
     </aside>
+  );
+
+  if (!isSheet) return panel;
+  return createPortal(
+    <div className={styles.sheet} data-modal={open || undefined} data-open={open || undefined} inert={!open}>
+      {panel}
+    </div>,
+    document.body,
   );
 }

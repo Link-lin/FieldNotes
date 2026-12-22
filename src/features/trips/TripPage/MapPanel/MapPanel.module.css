@@ -1,52 +1,91 @@
-/* Sticky map column (even in Whole trip); long stop lists scroll internally. */
+/* Beside the plan: stuck under the day strip and as tall as the window. */
 .aside {
   position: sticky;
-  top: var(--space-4);
-  display: grid;
-  gap: var(--space-3);
-  max-height: calc(100vh - 2 * var(--space-4));
+  top: var(--trip-top);
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--trip-top) - var(--foot-room));
+  min-width: 0;
+}
+.card {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--control-border) transparent;
-  border-radius: var(--radius-2xl);
-  min-width: 0;
-}
-.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
   background: var(--surface-raised);
   border: var(--stroke) solid var(--card-border);
   border-radius: var(--radius-2xl);
-  padding: var(--space-3);
-  display: grid;
-  gap: var(--space-3);
-  min-width: 0;
   box-shadow: var(--card-shadow);
 }
-.card > * { animation: var(--kf-settle) 0.34s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-.card > :nth-child(2) { animation-delay: 40ms; }
-.card > :nth-child(n + 3) { animation-delay: 80ms; }
+.card > * { flex: none; }
+/* The map takes what the list and notes under it leave. */
+.card > [data-day-map] {
+  flex: 1 0 260px;
+  min-height: 260px;
+}
+.topActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+.info {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-3);
+}
+.info:hover, .info[aria-expanded="true"] {
+  background: var(--button-hover-bg);
+  color: var(--ink);
+}
+.info svg {
+  width: 17px;
+  height: 17px;
+}
+.credit {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 11px;
+}
+.credit a { color: inherit; }
+.about {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+}
+.about p { margin: 0; }
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background: var(--surface);
+  visibility: hidden;
+}
+.sheet[data-open] { visibility: visible; }
+.sheet .aside {
+  position: static;
+  height: 100dvh;
+  padding: var(--space-3);
+  padding-bottom: max(var(--space-3), env(safe-area-inset-bottom));
+}
 .top {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-2) var(--space-3);
-  padding: 2px 4px 0;
   min-width: 0;
-}
-.cap {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.cap b {
-  font: var(--display-weight) 18px/1.2 var(--font-display);
-  font-stretch: var(--display-stretch);
-  color: var(--ink);
-}
-.cap :global(.mono) {
-  color: var(--ink-3);
-  font-size: max(10px, var(--label-min));
 }
 .controls {
   display: flex;
@@ -104,12 +143,10 @@
   display: grid;
   gap: var(--space-2);
 }
-@media (pointer: coarse) { .stopToggle { min-height: 44px; } }
-@media (max-width: 1060px) {
-  .aside {
-    position: static;
-    order: -1;
-    max-height: none;
-    overflow: visible;
+@media (pointer: coarse) {
+  .stopToggle { min-height: 44px; }
+  .info {
+    width: 44px;
+    height: 44px;
   }
 }

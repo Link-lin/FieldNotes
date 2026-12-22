@@ -1,18 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { ApplyProposalOverride } from "@/shared/ai-chat";
 import type { PlanItemDTO, TripIdeaDTO } from "@/shared/dto";
 import type { DayFreeWindow } from "@/shared/trip-insights";
 import { Button } from "@/components/ui/Button/Button";
 import { PlusIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
-import { cx } from "@/lib/cx";
 import { TYPE_LABEL } from "@/lib/format";
 import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { ProposedCard } from "../ProposedCard/ProposedCard";
 import { proposedItemTime, type ProposedAddition, type ProposedDelete, type ProposedEdit } from "../proposal-view";
+import type { SunMark } from "./day-sun";
 import { EventRow } from "./EventRow/EventRow";
+import { rowState } from "./EventRow/row-state";
 import styles from "./Timeline.module.css";
 
 type TimelineEntry = { kind: "live"; item: PlanItemDTO } | { kind: "proposed"; addition: ProposedAddition };
@@ -42,7 +43,26 @@ function mergeTimelineEntries(
   return out;
 }
 
-/** Vertical line of events in time order with in-place AI proposed additions and overlays (CHAT-4). */
+/** Where each sunrise or sunset line goes: before the first entry that starts later, else at the end. */
+function sunPlaces(entries: TimelineEntry[], sun: SunMark[], staged?: Readonly<Record<string, ApplyProposalOverride>>) {
+  const places = new Map<number, SunMark[]>();
+  for (const mark of sun) {
+    const later = entries.findIndex((e) => {
+      const clock =
+        e.kind === "live"
+          ? liveTimeKey(e.item)
+          : proposedItemTime(staged?.[e.addition.op.opId]?.item ?? e.addition.op.item);
+      return Boolean(clock && clock > mark.time);
+    });
+    const at = later < 0 ? entries.length : later;
+    // A sunrise before everything planned divides nothing.
+    if (mark.label === "Sunrise" && at === 0) continue;
+    places.set(at, [...(places.get(at) ?? []), mark]);
+  }
+  return places;
+}
+
+/** A day's events in time order, with AI proposed additions and overlays in place (CHAT-4). */
 export function Timeline({
   items,
   numbers,
@@ -64,6 +84,10 @@ export function Timeline({
   ideas = [],
   onPromoteIdeaAt,
   activeEventId = null,
+  today,
+  nowMs,
+  sun = [],
+  onUndoSkip,
   proposedAdditions = [],
   editsByItemId,
   deletesByItemId,
@@ -97,6 +121,10 @@ export function Timeline({
   ideas?: TripIdeaDTO[];
   onPromoteIdeaAt?: (idea: TripIdeaDTO, date: string, time: string) => Promise<string | null>;
   activeEventId?: string | null;
+  today: string;
+  nowMs: number | null;
+  sun?: SunMark[];
+  onUndoSkip?: (item: PlanItemDTO) => void;
   proposedAdditions?: ProposedAddition[];
   editsByItemId?: ReadonlyMap<string, ProposedEdit>;
   deletesByItemId?: ReadonlyMap<string, ProposedDelete>;
@@ -134,27 +162,38 @@ export function Timeline({
     setOpenWindowKey(null);
   }
 
+  const marks = sunPlaces(entries, sun, stagedEdits);
+  const sunLines = (at: number) =>
+    marks.get(at)?.map((mark) => (
+      <li key={mark.label} className={styles.sun} data-sun={mark.label.toLowerCase()}>
+        {mark.label} {mark.time}
+      </li>
+    ));
+
   return (
     <ul className={styles.timeline} data-timeline>
-      {entries.map((entry) => {
+      {entries.map((entry, index) => {
         if (entry.kind === "proposed") {
           return (
-            <li key={`proposed-${entry.addition.proposalId}-${entry.addition.op.opId}`} className={styles.proposedRow}>
-              <ProposedCard
-                proposalId={entry.addition.proposalId}
-                op={entry.addition.op}
-                tripZone={tripZone}
-                busy={proposalBusy}
-                isSharedTrip={isSharedTrip}
-                recentCurrencies={recentCurrencies}
-                defaultCurrency={defaultCurrency}
-                stagedOverride={stagedEdits?.[entry.addition.op.opId]}
-                onStageOverride={onStageProposalOverride}
-                onAskAi={onAskAiProposal}
-                onApply={onApplyProposalOp!}
-                onDismiss={onDismissProposalOp!}
-              />
-            </li>
+            <Fragment key={`proposed-${entry.addition.proposalId}-${entry.addition.op.opId}`}>
+              {sunLines(index)}
+              <li className={styles.proposedRow}>
+                <ProposedCard
+                  proposalId={entry.addition.proposalId}
+                  op={entry.addition.op}
+                  tripZone={tripZone}
+                  busy={proposalBusy}
+                  isSharedTrip={isSharedTrip}
+                  recentCurrencies={recentCurrencies}
+                  defaultCurrency={defaultCurrency}
+                  stagedOverride={stagedEdits?.[entry.addition.op.opId]}
+                  onStageOverride={onStageProposalOverride}
+                  onAskAi={onAskAiProposal}
+                  onApply={onApplyProposalOp!}
+                  onDismiss={onDismissProposalOp!}
+                />
+              </li>
+            </Fragment>
           );
         }
 
@@ -164,7 +203,8 @@ export function Timeline({
         const canPickIdeas = Boolean(canEdit && freeWindowDate && onPromoteIdeaAt && ideas.length > 0);
 
         return (
-          <div key={entry.item.id} className={styles.entryGroup}>
+          <Fragment key={entry.item.id}>
+            {sunLines(index)}
             <EventRow
               item={entry.item}
               num={numbers?.get(entry.item.id) ?? null}
@@ -182,6 +222,8 @@ export function Timeline({
               onMoveToDay={onMoveToDay ? (date) => onMoveToDay(entry.item, date) : undefined}
               onAskAi={onAskAi ? () => onAskAi(entry.item) : undefined}
               selected={activeEventId === entry.item.id}
+              state={rowState(entry.item, today, nowMs)}
+              onUndoSkip={onUndoSkip ? () => onUndoSkip(entry.item) : undefined}
               pendingEdit={editsByItemId?.get(entry.item.id) ?? null}
               pendingDelete={deletesByItemId?.get(entry.item.id) ?? null}
               proposalBusy={proposalBusy}
@@ -202,7 +244,7 @@ export function Timeline({
                 aria-label={`${win.label} from ${win.startLocalTime} to ${win.endLocalTime}`}
               >
                 <div className={styles.freeWindowBar}>
-                  <span className={cx("mono", styles.freeWindowLabel)}>
+                  <span className={styles.freeWindowLabel}>
                     {win.label} · {win.startLocalTime}–{win.endLocalTime}
                   </span>
                   {canPickIdeas ? (
@@ -265,9 +307,10 @@ export function Timeline({
                 ) : null}
               </li>
             ) : null}
-          </div>
+          </Fragment>
         );
       })}
+      {sunLines(entries.length)}
     </ul>
   );
 }

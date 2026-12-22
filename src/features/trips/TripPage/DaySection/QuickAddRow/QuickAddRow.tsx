@@ -20,11 +20,12 @@ export type QuickAddPrefill = {
   location: string | null;
 };
 
-/** PLAN-9: Single-line inline day quick-add composer with optimistic insert. */
+/** PLAN-9: the quiet last row of a day. Its type and buttons appear once it has focus or text. */
 export function QuickAddRow({
   tripId,
   tripZone,
   date,
+  placeholder,
   onOptimisticCreate,
   onCreated,
   onCreateFailed,
@@ -33,6 +34,7 @@ export function QuickAddRow({
   tripId: string;
   tripZone: string;
   date: string;
+  placeholder: string;
   onOptimisticCreate?: (item: PlanItemDTO) => void;
   onCreated: (item: PlanItemDTO, tempId?: string) => void;
   onCreateFailed?: (tempId: string) => void;
@@ -132,6 +134,7 @@ export function QuickAddRow({
     <form
       className={styles.wrap}
       data-quick-add={date}
+      data-filled={text.trim() ? "true" : undefined}
       data-print-hide
       onSubmit={(e) => void handleSubmit(e)}
       noValidate
@@ -143,7 +146,7 @@ export function QuickAddRow({
           className={styles.input}
           value={text}
           maxLength={2048}
-          placeholder="09:30 Coffee at Arsicault, or paste a map link…"
+          placeholder={placeholder}
           aria-label={`Quick add to ${date}`}
           aria-invalid={error ? true : undefined}
           data-quick-add-input={date}

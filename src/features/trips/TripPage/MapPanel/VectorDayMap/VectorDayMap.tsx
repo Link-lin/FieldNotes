@@ -259,6 +259,7 @@ export function VectorDayMap({
   useEffect(() => {
     if (!containerRef.current) return;
     let lastW = containerRef.current.getBoundingClientRect().width || 400;
+    let lastH = containerRef.current.getBoundingClientRect().height;
     const mounted = mountMapLibreMap({
       container: containerRef.current,
       vectorTileUrl,
@@ -277,8 +278,9 @@ export function VectorDayMap({
           lastW = 0;
           return;
         }
-        if (!tookOverRef.current && Math.abs(w - lastW) > 12) {
-          lastW = w;
+        const h = map.getContainer().clientHeight;
+        if (!tookOverRef.current && (Math.abs(w - lastW) > 12 || Math.abs(h - lastH) > 12)) {
+          [lastW, lastH] = [w, h];
           const next = initialCameraFor(map, r.stops.current, r.core.current, r.median.current, w);
           homeRef.current = next;
           map.jumpTo({ center: next.center, zoom: next.zoom });
@@ -491,6 +493,7 @@ export function VectorDayMap({
   return (
     <div
       className={styles.wrap}
+      data-day-map
       data-vector-map
       onPointerEnter={() => {
         holdRef.current = true;

@@ -1,4 +1,4 @@
-/* Schedule sanity checks drawer using role tokens only. */
+/* One quiet line for what wants a look; it opens in place. */
 .wrap {
   display: grid;
   justify-items: start;
@@ -9,25 +9,16 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 34px;
-  padding: 5px 12px;
-  border-radius: var(--radius-pill);
-  border: var(--stroke) solid var(--caution-ink);
-  background: var(--caution-soft);
+  min-height: 32px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
   color: var(--caution-ink);
-  box-shadow: var(--button-shadow);
   font-size: var(--text-sm);
-  font-weight: 600;
-  transition: background var(--dur-fast), border-color var(--dur-fast), box-shadow var(--button-press-dur) var(--ease-spring), transform var(--button-press-dur) var(--ease-spring);
+  font-weight: 550;
+  text-align: left;
 }
-.toggle:hover {
-  border-color: var(--ink);
-  color: var(--ink);
-}
-.toggle:active {
-  transform: var(--button-press);
-  box-shadow: none;
-}
+.toggle:hover { color: var(--ink); }
 .toggle svg {
   width: 14px;
   height: 14px;
@@ -35,10 +26,12 @@
 }
 .chevron {
   display: inline-flex;
-  align-items: center;
   transition: transform var(--dur-fast) var(--ease-out);
 }
 .wrap[data-open="true"] .chevron { transform: rotate(180deg); }
+@media (pointer: coarse) {
+  .toggle, .quiet { min-height: 44px; }
+}
 .panel {
   width: 100%;
   border: var(--stroke) solid var(--card-border);
@@ -133,7 +126,7 @@
   flex: none;
 }
 .rowActions { flex: none; }
-.dismissBtn, .restoreBtn {
+.quiet {
   flex: none;
   min-height: 32px;
   padding: 4px 10px;
@@ -145,7 +138,7 @@
   font-weight: 600;
   transition: color var(--dur-fast), background var(--dur-fast);
 }
-.dismissBtn:hover, .restoreBtn:hover {
+.quiet:hover {
   color: var(--ink);
   background: var(--surface-inset);
   text-decoration: underline;
@@ -155,6 +148,24 @@
   display: flex;
   justify-content: flex-end;
   margin-top: var(--space-2);
+}
+.drafts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+.drafts p {
+  margin: 0;
+  flex: 1 1 32ch;
+}
+.list + .drafts {
+  margin-top: var(--space-2);
+  border-top: var(--hairline);
 }
 @media (max-width: 600px) {
   .row { align-items: stretch; }

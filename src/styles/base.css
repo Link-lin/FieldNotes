@@ -82,6 +82,8 @@
 @layer base {
   * { box-sizing: border-box; }
   html, body { min-height: 100%; }
+  /* A view that needs no scrollbar must not shift the page sideways. */
+  html { scrollbar-gutter: stable; }
   body {
     margin: 0;
     background-color: var(--surface);
@@ -106,7 +108,7 @@
   }
   :root[data-wave-drift="paused"] body::before { animation-play-state: paused; }
   /* TRIP-13: visually dim explicit write controls while offline (read-only mode); api() also blocks writes cleanly. */
-  :root[data-offline="true"] :where([data-add-top], [data-add-day], [data-fab], [data-edit-trip], [data-share-trip], [data-ai-planner], [data-day-note-btn], [data-ask-day-ai], [data-fill-day-ai], [data-sanity-ask-ai], [data-review-all], [data-menu], [data-prep-write], [data-idea-write], [data-quick-add], [data-free-window-promote]) {
+  :root[data-offline="true"] :where([data-add-top], [data-ask-add], [data-edit-trip], [data-share-trip], [data-ai-planner], [data-day-note-btn], [data-ask-day-ai], [data-fill-day-ai], [data-sanity-ask-ai], [data-review-all], [data-menu], [data-undo-skip], [data-prep-write], [data-idea-write], [data-quick-add], [data-free-window-promote]) {
     opacity: 0.48;
     cursor: not-allowed;
   }

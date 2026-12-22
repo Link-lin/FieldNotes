@@ -4,9 +4,7 @@ import { useState } from "react";
 import type { ApplyProposalOverride } from "@/shared/ai-chat";
 import type { PlanItemDTO } from "@/shared/dto";
 import { isAiDraft } from "@/shared/drafts";
-import { googleSearchUrl } from "@/shared/map-links";
 import { shiftLocalTime } from "@/shared/quick-add";
-import { ButtonLink } from "@/components/ui/Button/Button";
 import {
   CalendarIcon,
   CheckIcon,
@@ -14,23 +12,22 @@ import {
   CopyIcon,
   DotsIcon,
   EditIcon,
-  PinIcon,
   SparkleIcon,
   TrashIcon,
 } from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
-import { Tag } from "@/components/ui/Tag/Tag";
 import { useCopyFeedback } from "@/lib/clipboard";
 import { fmtDay, priceText } from "@/lib/format";
 import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
-import { eventTimeText, hasTime } from "@/features/trips/trip-days";
+import { durationText } from "@/shared/trip-insights";
 import { FlightCard } from "@/features/trips/FlightCard/FlightCard";
 import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import type { ProposedDelete, ProposedEdit } from "../../proposal-view";
 import { ProposedDeleteOverlay, ProposedEditOverlay } from "../../ProposedCard/ProposedCard";
+import type { RowState } from "./row-state";
 import styles from "./EventRow.module.css";
 
-/** One timeline summary: number, time, title (or flight card), place, map link, status, and edit menu. */
+/** One timeline row: time and length, title and place, booking state and price, and the event menu. */
 export function EventRow({
   item,
   num,
@@ -48,6 +45,8 @@ export function EventRow({
   onMoveToDay,
   onAskAi,
   selected = false,
+  state = null,
+  onUndoSkip,
   pendingEdit = null,
   pendingDelete = null,
   proposalBusy = false,
@@ -76,6 +75,8 @@ export function EventRow({
   onMoveToDay?: (targetDate: string | null) => void;
   onAskAi?: () => void;
   selected?: boolean;
+  state?: RowState;
+  onUndoSkip?: () => void;
   pendingEdit?: ProposedEdit | null;
   pendingDelete?: ProposedDelete | null;
   proposalBusy?: boolean;
@@ -105,6 +106,11 @@ export function EventRow({
   const draft = isAiDraft(item);
   const showOverlays =
     canEdit && Boolean(onApplyProposalOp && onDismissProposalOp) && Boolean(pendingEdit || pendingDelete);
+  const clock = f ? (f.departure.localDateTime?.slice(11) ?? null) : item.localTime;
+  const zone = f ? f.departure.timeZone : item.timeZone;
+  /* A time in another zone says which, by its city. */
+  const otherZone = clock && zone && zone !== tripZone ? zone : null;
+  const length = !f && item.localTime ? durationText(item.type, item.durationMinutes) : null;
   const moveDays = !f ? tripDates.filter((d) => d !== item.localDate) : [];
   const showMoveToDay = !f && Boolean(onMoveToDay) && (moveDays.length > 0 || item.localDate !== null);
   const moveToDay = (target: string | null) => {
@@ -147,8 +153,8 @@ export function EventRow({
       data-selected={selected ? "true" : undefined}
       data-proposed-edit={pendingEdit ? "true" : undefined}
       data-proposed-delete={pendingDelete ? "true" : undefined}
+      data-state={state ?? undefined}
     >
-      {num ? <StopNumber n={num.n} need={num.need} className={styles.num} /> : null}
       <button
         type="button"
         className={styles.open}
@@ -160,9 +166,8 @@ export function EventRow({
         onClick={isPendingOptimistic ? undefined : onOpen}
       />
       {canEdit && !isPendingOptimistic ? (
-        <div data-print-hide>
+        <div className={styles.menu} data-print-hide>
           <Menu
-            className={styles.menu}
             popupClassName={styles.popup}
             open={menuOpen}
             onOpenChange={onMenu}
@@ -250,37 +255,57 @@ export function EventRow({
           </Menu>
         </div>
       ) : null}
-      {hasTime(item) ? <span className={styles.time}>{eventTimeText(item, tripZone)}</span> : null}
-      {f ? <FlightCard item={item} className={styles.flight} /> : <span className={styles.title}>{item.title}</span>}
-      {item.location || item.mapUrl ? (
-        <span className={styles.links}>
-          {item.location ? (
-            <span className={styles.place}>
-              <PinIcon />
-              <span className={styles.placeName} title={item.location}>
-                {item.location}
+      <div className={styles.when}>
+        {clock ? <span className={styles.time}>{clock}</span> : null}
+        {otherZone ? (
+          <span className={styles.length} title={otherZone}>
+            {otherZone.split("/").at(-1)!.replaceAll("_", " ")} time
+          </span>
+        ) : null}
+        {length ? <span className={styles.length}>{length}</span> : null}
+        {num ? <StopNumber n={num.n} need={num.need} className={styles.num} /> : null}
+      </div>
+      <div className={styles.what}>
+        {f ? <FlightCard item={item} className={styles.flight} /> : <span className={styles.title}>{item.title}</span>}
+        {state === "skipped" ? (
+          <span className={styles.sub}>Skipped</span>
+        ) : item.location ? (
+          <span className={styles.sub}>{item.location}</span>
+        ) : null}
+        {!num && !f && item.localDate && state !== "skipped" ? (
+          <span className={styles.nopin}>Not on the map yet</span>
+        ) : null}
+      </div>
+      <div className={styles.side}>
+        {state === "skipped" ? (
+          canEdit && onUndoSkip ? (
+            <button type="button" className={styles.undo} data-undo-skip={item.id} data-print-hide onClick={onUndoSkip}>
+              Undo skip
+            </button>
+          ) : null
+        ) : (
+          <>
+            {state === "done" ? <span>Done</span> : null}
+            {!f && item.bookingStatus === "needs_booking" && !state ? (
+              <span className={styles.need} data-tag>
+                Needs booking
               </span>
-            </span>
-          ) : null}
-          {item.mapUrl || item.location ? (
-            <ButtonLink variant="quiet" external href={item.mapUrl ?? googleSearchUrl(item.location!)} data-print-hide>
-              Open in {item.mapUrl ? (item.mapProvider ?? "map") : "Google Maps"} ↗
-            </ButtonLink>
-          ) : null}
-        </span>
-      ) : null}
-      {!num && !f && item.localDate ? <span className={styles.nopin}>Not on the map yet</span> : null}
-      {!f && (item.plannedPrice || item.bookingStatus !== "not_required" || draft) ? (
-        <span className={styles.tags}>
-          {item.plannedPrice ? <Tag tone="price">{priceText(item.plannedPrice)}</Tag> : null}
-          {item.bookingStatus === "needs_booking" ? <Tag tone="need">Needs booking</Tag> : null}
-          {item.bookingStatus === "booked" ? <Tag tone="booked">Booked</Tag> : null}
-          {refBadge}
-          {draft ? <Tag tone="soft">AI draft, unverified</Tag> : null}
-        </span>
-      ) : f && refBadge ? (
-        <span className={styles.tags}>{refBadge}</span>
-      ) : null}
+            ) : null}
+            {!f && item.bookingStatus === "booked" ? (
+              <span className={styles.booked} data-tag>
+                Booked
+              </span>
+            ) : null}
+            {!f && item.plannedPrice ? <span>{priceText(item.plannedPrice)}</span> : null}
+            {draft ? (
+              <span className={styles.draft} data-tag title="Added by AI and not checked yet">
+                AI draft, unverified
+              </span>
+            ) : null}
+            {refBadge}
+          </>
+        )}
+      </div>
       {copyStatus !== "idle" ? (
         <span className="visually-hidden" role="status">
           {copyStatus === "copied" ? "Confirmation reference copied." : "Couldn’t copy confirmation reference."}

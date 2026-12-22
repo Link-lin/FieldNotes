@@ -14,6 +14,8 @@ export const fmtDay = (d: string) => {
   const p = parts(d);
   return `${WEEKDAYS[p.wd]} ${p.day} ${MONTHS[p.m - 1]}`;
 };
+const LONG_WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+export const fmtWeekday = (d: string) => LONG_WEEKDAYS[parts(d).wd]!;
 export const fmtShort = (d: string) => {
   const p = parts(d);
   return `${p.day} ${MONTHS[p.m - 1]}`;
@@ -29,6 +31,15 @@ export function instantDate(iso: string): string {
   return `${d.getDate()} ${MONTHS[d.getMonth()] ?? ""} ${d.getFullYear()}`;
 }
 export const dotted = (d: string) => d.replace(/-/g, ".");
+
+/** "21–23 Dec", "28 Nov – 3 Dec"; a year is added only when it is not the year of `today`. */
+export function dayRangeLabel(t: { startDate: string; endDate: string }, today: string): string {
+  const [from, to] = [parts(t.startDate), parts(t.endDate)];
+  const end = `${to.day} ${MONTHS[to.m - 1]}${to.y === parts(today).y ? "" : ` ${to.y}`}`;
+  if (t.startDate === t.endDate) return end;
+  if (from.y !== to.y) return `${fmtFullDate(t.startDate)} – ${fmtFullDate(t.endDate)}`;
+  return from.m === to.m ? `${from.day}–${end}` : `${fmtShort(t.startDate)} – ${end}`;
+}
 
 export function dateRangeLabel(t: { startDate: string; endDate: string }): string {
   const end = t.startDate.slice(0, 4) === t.endDate.slice(0, 4) ? dotted(t.endDate).slice(5) : dotted(t.endDate);

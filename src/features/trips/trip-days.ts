@@ -1,9 +1,9 @@
 import type { LatLon, PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { haversineKm } from "@/shared/map-links";
 import { isInPlan } from "@/shared/outcome";
-import { addDays, dateRange } from "@/shared/time";
+import { dateRange } from "@/shared/time";
 import { durationText, continuingLodgingForDate, type LodgingNight } from "@/shared/trip-insights";
-import { flightRoute, selectUpNextItem } from "@/shared/trip-status";
+import { flightRoute } from "@/shared/trip-status";
 import { fmtDay } from "@/lib/format";
 
 export { flightRoute };
@@ -165,15 +165,4 @@ export function eventTimeText(item: PlanItemDTO, tripZone: string): string {
   if (!item.localTime) return "Time not set";
   const length = durationText(item.type, item.durationMinutes);
   return `${item.localTime}${item.timeZone && item.timeZone !== tripZone ? ` (${item.timeZone})` : ""}${length ? ` · ${length}` : ""}`;
-}
-
-export function upNext(
-  trip: Trip,
-  items: PlanItemDTO[],
-  now: number | null,
-): { item: PlanItemDTO; label: string } | null {
-  const item = selectUpNextItem(trip, items, now);
-  if (!item) return null;
-  const date = item.timelineDate!;
-  return { item, label: date === trip.today ? "Today" : date === addDays(trip.today, 1) ? "Tomorrow" : fmtDay(date) };
 }

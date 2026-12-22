@@ -3,11 +3,14 @@
   border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--globe-ocean-a);
+  display: flex;
+  flex-direction: column;
 }
 .stage {
   position: relative;
+  flex: 1 0 auto;
   width: 100%;
-  aspect-ratio: 400 / 340;
+  min-height: 260px;
 }
 .stage[hidden] { display: none; }
 .mapCanvas, .overlay, .routeOverlay {

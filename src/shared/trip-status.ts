@@ -1,6 +1,5 @@
 import type { DashboardStatusDTO, DashboardStatusEventDTO, PlanItemDTO, TripSummaryDTO } from "./dto";
 import { isInPlan, isOpen } from "./outcome";
-import { addDays } from "./time";
 
 /** "20:00", or "20:00 Los Angeles time" for an event or departure in another zone than the trip's. */
 export function itemStartTime(item: PlanItemDTO, tripZone: string): string | null {
@@ -43,41 +42,11 @@ export function tripTiming(
 
 /**
  * True when an event on `today` has not yet started (or is date-only, or before client hydration).
- * Shared by StatusCard (`pickNextTodayEvent`) and the trip header Up next card (`selectUpNextItem`).
+ * Used by StatusCard (`pickNextTodayEvent`).
  */
 export function isAheadToday(sortInstant: string | null, now: number | null): boolean {
   if (now === null || !sortInstant) return true;
   return Date.parse(sortInstant) >= now;
-}
-
-/**
- * Picks the event the trip header's Up next card shows (trip-page-v1 item 1):
- * - upcoming: first dated event on or after today;
- * - ongoing: next event today (skipping ones that have started) or else tomorrow's first;
- * - past: null.
- */
-export function selectUpNextItem(
-  trip: Pick<TripSummaryDTO, "status"> & { today: string },
-  items: PlanItemDTO[],
-  now: number | null,
-): PlanItemDTO | null {
-  if (trip.status === "past") return null;
-  const open = items.filter(isOpen);
-  if (trip.status === "ongoing") {
-    const tomorrow = addDays(trip.today, 1);
-    return (
-      open.find((i) => i.timelineDate === trip.today && isAheadToday(i.sortInstant, now)) ??
-      open.find((i) => i.timelineDate === tomorrow) ??
-      null
-    );
-  }
-  return (
-    open.find((i) => {
-      if (!i.timelineDate || i.timelineDate < trip.today) return false;
-      if (i.timelineDate > trip.today) return true;
-      return isAheadToday(i.sortInstant, now);
-    }) ?? null
-  );
 }
 
 /** DASH-7 / TRIP-5: ongoing trip (earliest start), else next upcoming trip (earliest start), else null. */
