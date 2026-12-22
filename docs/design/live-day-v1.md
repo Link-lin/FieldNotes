@@ -127,7 +127,7 @@ Tonight's stay is one quiet line under the card's text ("Tonight: Hanalei Bay Re
 
 **Buttons** (owners and editors): **Directions**, **Running late**, **Skip**, **Something else**. While something is on, **Done** takes the place of Skip. Viewers get Directions only. They all work without internet (see below).
 
-On phones, Directions takes the full first row and the others share the second.
+When there is an address, **Show to a driver** stands beside Directions. On phones the two share the first row, or Directions takes it alone, and the others share the second.
 
 ## When the plan changes (PLAN-11)
 
@@ -192,7 +192,7 @@ A floating, solid bar at the bottom, centred on the plan column and at most 580p
 
 ## Show card (TRIP-18)
 
-"Show to a driver", in the event menu and in the sky card's Directions menu. Full screen, very large type: place name, address, and the booking reference if there is one. Black on white in every theme, works offline, closes with Escape or a tap on Close. It keeps the screen awake where the browser allows.
+"Show to a driver", in the event's menus and on the sky card. Full screen, very large type: place name, address, and the booking reference if there is one. Black on white in every theme, works offline, closes with Escape or a tap on Close. It keeps the screen awake where the browser allows.
 
 ## The trip you took (TRIP-19)
 
@@ -295,7 +295,11 @@ White inside with a thin border, radius 12px. A grey fill with a dark outline lo
 
 **Event page on the phone**
 
-One bar: a back button on the left; Previous, Next and the menu on the right, as icons with names. Not two rows of outlined buttons.
+One bar: a back button on the left; Previous, Next and the menu on the right, as icons with names. Not two rows of outlined buttons, and no app header above it: like on the trip page, back leads home.
+
+**Adding an event**
+
+The Add form asks in the order people think: what (the title), when (date and time side by side), where, and the type. A stay also asks for the nights, a flight for its flight fields. Everything else is under **More options**: booking, price, duration, notes, no date yet, and a different time zone. It opens by itself when something in it is already filled in or has an error. The event's time is the trip's local time, said in one quiet line with **Change**; the list of time zones is built only when someone asks for it, because building it held the form back by a quarter of a second on a phone.
 
 **Share**
 
@@ -305,12 +309,11 @@ The form comes first. Above it one sentence: "Everyone you invite sees the whole
 
 ## Motion
 
-- One easing, `cubic-bezier(.32,.72,0,1)`: 180ms for small things, 320ms for panels and cards, 480ms for the sky.
+- One easing, `cubic-bezier(.32,.72,0,1)`: 180ms for small things, 320ms for panels and cards, 480ms for the sky. Paper and Archipelago keep their own easing and slightly different durations ([Themes v1](themes-v1.md#motion)).
 - Only `transform` and `opacity`. Nothing loops except the sun's soft glow.
 - When times change, rows slide to their new places, so you see the day rearrange.
 - The day strip's selection slides between days.
-- Opening a trip from the dashboard moves its card into the title row with React's `ViewTransition` (works in this Next version without configuration).
-- Buttons press to 97%. Content never waits for an animation.
+- Buttons press to 97%, or dip into their shadow in Archipelago. Content never waits for an animation.
 - Reduced motion turns all of it off.
 
 ## Rules that must keep holding
