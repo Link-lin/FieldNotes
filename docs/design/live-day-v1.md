@@ -173,7 +173,7 @@ A floating, solid bar at the bottom, centred on the plan column and at most 580p
 - Without AI set up, the field becomes a search over the trip (the command palette) and says "Search this trip". It never offers something that will fail.
 - The page has enough bottom padding that the bar never covers the last row.
 
-**What the AI knows (CHAT-13).** Its context gains the current local time, what is on now and next, open minutes until the next event, which events stay put because they are booked or flights, and what was done or skipped. It also gets short guidance for the road: answer first, one or two options, respect booked events, and stage the change instead of describing it. It is not told where the device is. It is given the forecast (TRIP-20) with the time it was read, and says it is a forecast. The app still has no live opening hours, and the AI must not imply otherwise, nor about the weather when there is no forecast.
+**What the AI knows (CHAT-13).** Its context gains the current local time, what is on now and next, open minutes until the next event, which events stay put because they are booked or flights, and what was done or skipped. It also gets short guidance for the road: answer first, one or two options, respect booked events, and stage the change instead of describing it. It is not told where the device is. It is given the forecast (TRIP-20) with the time it was read, and says it is a forecast. It is given listed opening hours (PLAN-13), and says they can be out of date. Where there is no forecast or no listing, it must not imply that it knows.
 
 **Understood on the device.** A few simple sentences are answered at once, without the AI, online or not. `src/shared/quick-commands.ts` is a pure function from the text and the current day to one of the results below, with tests.
 
@@ -210,7 +210,7 @@ Rain is the most common reason a day changes. A weather app says it will rain; t
 - **Rain is likely** in an hour with a chance of at least 50% and at least 0.2 mm. A chance alone flags drizzle nobody notices. A dry hour between two wet ones does not split them. Snow and thunderstorms are named as such.
 - **Hours only for five days ahead.** Beyond that a forecast cannot tell which hour it rains, so the heading says "Rain possible", and no event is marked and no swap offered. Nothing is shown beyond ten days or for a day that is over.
 - **Outdoors** means an activity whose title and place don't say otherwise. One word list (museum, gallery, aquarium, theatre, market hall, spa and so on) says what is indoors. Meals, stays, transport and flights are never marked, nor is "Lunch with Mei" added as an ordinary event; a picnic is. When it cannot tell, the app states the rain and the event, and leaves the rest to people.
-- **A drier day** is offered only when the swap helps: count the outdoor events the rain would fall on, on both days, before and after the swap (`planSwap`, so booked events and flights stay). It has to go down, and the swap must not make anything overlap. The fewest wins, then the nearest day.
+- **A drier day** is offered only when the swap helps: count the outdoor events the rain would fall on, on both days, before and after the swap (`planSwap`, so booked events and flights stay). It has to go down, and the swap must not make anything overlap or move it to a time its place is listed as closed (PLAN-13). The fewest wins, then the nearest day.
 - **Only the waking day counts** for a heading and its icon: rain that falls entirely between midnight and 06:00 is left out. Rain past both ends reads "Rain all day", one that began in the night "Rain until 09:00", one that goes on to midnight "Rain from 18:00", and more than two stretches "Rain on and off 08:00 to 21:00".
 - **Each place has its own forecast:** the north shore can be wet while the south is dry, and a lookout at 1,200 m is ten degrees colder than the beach below. So the place is chosen with care. The sun lines can borrow any place on the trip; the weather cannot.
   - *An event:* its own pin, or its day's place when it has none.
@@ -234,6 +234,41 @@ The licence asks for a link beside the forecast: "Open-Meteo" stands at the end 
 - It is saved with the trip (TRIP-13), so it works without internet. When it is over 3 hours old the card says "Forecast from 08:10", or "Forecast from Wed 08:10" on another day. After 48 hours it is not shown.
 - If the service fails, the last forecast stays, and otherwise there is none. No error is shown: nobody can do anything about it.
 - Signing out removes it with the saved trips.
+
+## Opening hours (PLAN-13)
+
+Arriving at a closed door is the other common way a day goes wrong, and it can be seen coming. With place lookup set up (`GEOAPIFY_API_KEY`), the app compares the plan with each place's listed hours. Volunteers keep those hours in OpenStreetMap: many places have none, and some are out of date. So the app says what is *listed*, never that a place *is* closed, and says nothing when it does not know.
+
+### What it says
+
+| Where | What |
+| --- | --- |
+| Event row | Only when the plan and the hours disagree, in amber under the place (wording below) |
+| Checks ("2 to check") | "Hanalei Dolphin looks closed at 14:00", and "OpenStreetMap lists 17:00 to 21:00 on Mon 11 Jan. That can be out of date, so check with the place." Opens the event. **Dismiss** silences the row and the sky card too: someone who knows better is not asked again, until the event moves to another day or time |
+| Sky card | For what is next: "Listed to open at 17:00. Check before you go." |
+| Running late, Swap days | Before anything changes: "Kauaʻi Museum is listed to close at 16:00." Running late then offers to skip it |
+| A drier day (TRIP-20) | Never offered when it moves something to a time its place is listed as closed |
+| Event view | "Mon 11 Jan: 11:00 to 21:00", then "Listed on OpenStreetMap, can be out of date", which links to the place there. Also when nothing is wrong |
+
+| The event starts | It says |
+| --- | --- |
+| On a day with no hours | Listed as closed that day |
+| Before the first opening | Listed to open at 17:00 |
+| Between two openings | Listed as closed 14:00 to 17:00 |
+| After the last closing | Listed as closed from 15:00 |
+| While open, but it closes 15 minutes or more before the event ends | Listed to close at 16:00 |
+
+- **What is checked:** meals and activities that are still to come, in the plan, with a pin, a place name and a date. Without a time, only a day with no hours counts. The end counts only when someone set a length; the app's own guess does not.
+- **Unknown is silence:** no match, no hours, "by appointment", hours by sunrise or sunset, and anything the parser cannot read. "10:00+" has a known opening and an unknown closing.
+- **The right place:** within 300 m of the event's pin, with a name that matches by the same rule as automatic pins (MAP-2). A wrong place's hours are worse than none.
+- Hours past midnight belong to the day they start on. Public holidays count where the listing mentions them.
+- The AI Planner gets the hours of the events that have them, is told they are listed in OpenStreetMap and can be out of date, and says so when it uses them (CHAT-13).
+
+### Where it comes from
+
+Geoapify, which the app already uses for place lookup: one search for the name around the pin, then that place's details. The place name and its pin leave the server, nothing about the trip or the person. The hours are read on the server with the OpenStreetMap community's own parser (`opening_hours`), so none of it goes to the browser: the page gets plain opening and closing times for the days of the trip and works them out against any day, online or not.
+
+Answers are kept in the database for 30 days, by a fingerprint of the name and the place, with no link to a trip or a person. "Not found" and "no hours" are answers too. Lookups run in the background after an event is added or changed and when an editor opens a trip, at the same pace as automatic pins, and arrive by the usual live update. A lookup that fails is not kept and is tried again another time. Without a key nothing is looked up, and the app is as it was.
 
 ## Show card (TRIP-18)
 
