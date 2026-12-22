@@ -6,12 +6,14 @@ export function EmptyTrip({
   onPlanWithAi,
   onAddEvent,
   onSaveIdea,
+  onAddExpense,
 }: {
   onPlanWithAi?: () => void;
   onAddEvent?: () => void;
   onSaveIdea?: () => void;
+  onAddExpense?: () => void;
 }) {
-  const canAct = Boolean(onPlanWithAi || onAddEvent || onSaveIdea);
+  const canAct = Boolean(onPlanWithAi || onAddEvent || onSaveIdea || onAddExpense);
   return (
     <section className={styles.card} data-empty-trip aria-labelledby="empty-trip-title">
       <h2 id="empty-trip-title">Nothing planned yet</h2>
@@ -33,6 +35,11 @@ export function EmptyTrip({
             </Button>
           ) : null}
           {onSaveIdea ? <Button onClick={onSaveIdea}>Save an idea</Button> : null}
+          {onAddExpense ? (
+            <Button data-add-first-expense onClick={onAddExpense}>
+              Add an expense
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </section>

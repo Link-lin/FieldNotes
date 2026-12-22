@@ -121,23 +121,20 @@ export function Dashboard({
       <div className={styles.split} onClickCapture={onOpen}>
         <div className={styles.stageWrap}>
           {hasTrips ? (
-            <>
-              <Globe
-                className={styles.globe}
-                trips={visible}
-                selectedId={selected}
-                focusKey={focusKey}
-                onSelect={select}
-                hasStatus={Boolean(data.statusTrip)}
-                initialTripId={data.statusTrip?.tripId ?? null}
-              />
-              {data.statusTrip ? <SmallSkyCard className={styles.status} status={data.statusTrip} /> : null}
-            </>
+            <Globe
+              className={styles.globe}
+              trips={visible}
+              selectedId={selected}
+              focusKey={focusKey}
+              onSelect={select}
+              initialTripId={data.statusTrip?.tripId ?? null}
+            />
           ) : (
             <Hero className={styles.hero} data={data} />
           )}
         </div>
         <div className={styles.panel} id="dashboard-trip-pane" data-dash-scroll>
+          {data.statusTrip ? <SmallSkyCard className={styles.status} status={data.statusTrip} /> : null}
           {hasTrips && data.canCreateTrips && data.activeNewTripDraft ? (
             <DraftResumeCard className={styles.draftCard} draft={data.activeNewTripDraft} />
           ) : null}

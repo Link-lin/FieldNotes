@@ -15,6 +15,11 @@ import styles from "./TripCard.module.css";
 
 type Booking = { total: number; overdue: number };
 
+const SKIES = ["night", "dawn", "day", "golden", "dusk"] as const;
+
+/** The sky that stands in for a missing cover: the same one every time for a trip. */
+const skyOf = (id: string) => SKIES[[...id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % SKIES.length];
+
 /** The one thing most worth knowing about a trip right now. */
 function statusOf(trip: TripSummaryDTO, booking: Booking | undefined) {
   if (booking?.overdue) return { text: `${plural(booking.overdue, "booking")} overdue`, urgent: true };
@@ -63,7 +68,7 @@ export function TripCard({
       data-menu-open={menuOpen || undefined}
       style={{ animationDelay: `${Math.min(index, 6) * 35}ms` }}
     >
-      <span className={styles.photo} aria-hidden="true">
+      <span className={styles.photo} data-sky={trip.cover ? undefined : skyOf(trip.id)} aria-hidden="true">
         {trip.cover ? <TripCover cover={trip.cover} size="small" /> : [...trip.title.trim()][0]?.toUpperCase()}
       </span>
       <div className={styles.text}>

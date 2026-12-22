@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/Button/Button";
 import { Field } from "@/components/ui/Field/Field";
 import { CheckIcon, EditIcon, SparkleIcon, TrashIcon } from "@/components/ui/Icon/icons";
 import { KebabMenu } from "@/components/ui/Menu/Menu";
-import { Tabs } from "@/components/ui/Tabs/Tabs";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { outbox } from "@/lib/outbox-client";
@@ -78,7 +77,6 @@ export function PrepView({
   const idPrefix = useId();
   const fid = (name: string) => `${idPrefix}-${name}`;
 
-  const [chosen, setFilter] = useState<"all" | ChecklistCategory>("all");
   const [more, setMore] = useState(false);
   const [addDraft, setAddDraft] = useState<ItemDraft>({ label: "", category: "gear", note: "" });
   const addAct = useBusyAction();
@@ -91,25 +89,14 @@ export function PrepView({
   const progressRatio = totalCount > 0 ? packedCount / totalCount : 0;
   const progressPct = Math.round(progressRatio * 100);
 
-  const countByCategory = useMemo(() => {
-    const map = new Map<ChecklistCategory, number>();
-    for (const item of items) map.set(item.category, (map.get(item.category) ?? 0) + 1);
-    return map;
-  }, [items]);
-
-  // A filter whose last item goes is no longer offered.
-  const filter = chosen !== "all" && !countByCategory.has(chosen) ? "all" : chosen;
-
   const groups = useMemo(
     () =>
-      (filter === "all" ? CHECKLIST_CATEGORIES : [filter])
-        .map((category) => ({
-          category,
-          title: CHECKLIST_CATEGORY_LABEL[category],
-          items: items.filter((i) => i.category === category),
-        }))
-        .filter((g) => g.items.length > 0),
-    [items, filter],
+      CHECKLIST_CATEGORIES.map((category) => ({
+        category,
+        title: CHECKLIST_CATEGORY_LABEL[category],
+        items: items.filter((i) => i.category === category),
+      })).filter((g) => g.items.length > 0),
+    [items],
   );
 
   async function handleAdd(e: React.FormEvent) {
@@ -137,7 +124,6 @@ export function PrepView({
       updatedAt: nowIso,
     };
     onChecklistChange((prev) => [...prev, optimisticItem]);
-    if (chosen !== "all" && chosen !== addDraft.category) setFilter("all");
     setAddDraft((d) => ({ ...d, label: "", note: "" }));
     focusById(fid("label"));
     markOwnWrite();
@@ -324,24 +310,6 @@ export function PrepView({
             </>
           ) : null}
         </form>
-      ) : null}
-
-      {countByCategory.size > 1 ? (
-        <div data-prep-filters>
-          <Tabs
-            label="Filter checklist by category"
-            selected={filter}
-            onSelect={setFilter}
-            tabs={[
-              { id: "all" as const, label: "All", count: totalCount },
-              ...CHECKLIST_CATEGORIES.filter((cat) => countByCategory.has(cat)).map((cat) => ({
-                id: cat,
-                label: CHECKLIST_CATEGORY_LABEL[cat],
-                count: countByCategory.get(cat),
-              })),
-            ]}
-          />
-        </div>
       ) : null}
 
       {totalCount === 0 ? (

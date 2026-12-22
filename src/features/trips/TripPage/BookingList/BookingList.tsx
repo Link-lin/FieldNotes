@@ -7,6 +7,7 @@ import { flightReadyToBook } from "@/shared/booking";
 import { needsBooking } from "@/shared/outcome";
 import { Button } from "@/components/ui/Button/Button";
 import { Tabs } from "@/components/ui/Tabs/Tabs";
+import { KebabMenu } from "@/components/ui/Menu/Menu";
 import { useToast } from "@/components/ui/Toast/Toast";
 import { BookingTask, type BookingRow } from "@/features/trips/BookingTask/BookingTask";
 import { REVIEW_CHANGED, sendReview } from "@/features/trips/TripPage/review-events";
@@ -243,18 +244,40 @@ export function BookingList({
     currentUserId,
   });
 
+  /** What can be done to many tasks at once: buttons beside the heading, one menu on a phone. */
+  const bulk = canEdit
+    ? [
+        overdueCount > 0 && {
+          key: "data-clear-overdue",
+          label: clearingOverdue ? "Clearing…" : `Clear ${plural(overdueCount, "past-due date")}`,
+          busy: clearingOverdue,
+          run: () => void clearOverdueDates(),
+        },
+        unreviewedDrafts.length > 0 && {
+          key: "data-bookings-review-all",
+          label: markingReviewed ? "Marking…" : `Mark ${plural(unreviewedDrafts.length, "AI draft")} reviewed`,
+          busy: markingReviewed,
+          run: () => void markBookingDraftsReviewed(),
+        },
+      ].filter((action) => action !== false)
+    : [];
+
   return (
     <section className={viewStyles.view} id="bookings" aria-labelledby="bookings-title">
       <ViewHead id="bookings-title" title="Bookings">
-        {canEdit && overdueCount > 0 ? (
-          <Button disabled={clearingOverdue} onClick={() => void clearOverdueDates()} data-clear-overdue>
-            {clearingOverdue ? "Clearing…" : `Clear ${plural(overdueCount, "past-due date")}`}
+        {bulk.map(({ key, label, busy, run }) => (
+          <Button key={key} className={viewStyles.desktopOnly} disabled={busy} onClick={run} {...{ [key]: true }}>
+            {label}
           </Button>
-        ) : null}
-        {canEdit && unreviewedDrafts.length > 0 ? (
-          <Button disabled={markingReviewed} onClick={() => void markBookingDraftsReviewed()} data-bookings-review-all>
-            {markingReviewed ? "Marking…" : `Mark ${plural(unreviewedDrafts.length, "AI draft")} reviewed`}
-          </Button>
+        ))}
+        {bulk.length > 0 ? (
+          <div className={viewStyles.phoneOnly}>
+            <KebabMenu
+              label="More for bookings"
+              data-bookings-menu
+              actions={bulk.map(({ label, busy, run }) => ({ label, disabled: busy, onClick: run }))}
+            />
+          </div>
         ) : null}
       </ViewHead>
       {!canEdit ? <p className="note">Read only. {trip.ownerName ?? "The owner"} manages the bookings.</p> : null}

@@ -262,7 +262,7 @@ export function NewEvent({
         <Field
           label={
             <>
-              Notes <span className="muted">optional</span>
+              Notes <span className="muted">(optional)</span>
             </>
           }
           htmlFor={fieldId("notes")}

@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import type { InvitationDelivery, InvitationDTO, InvitationLinkDTO, Role, TripDetailDTO } from "@/shared/dto";
 import { ROLE_HELP, ROLE_LABEL, ROLES } from "@/shared/roles";
 import { Banner } from "@/components/ui/Banner/Banner";
+import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
 import { Button } from "@/components/ui/Button/Button";
-import { CheckField, Field, FormError } from "@/components/ui/Field/Field";
+import { Field, FormError } from "@/components/ui/Field/Field";
 import { SidePanel } from "@/components/ui/SidePanel/SidePanel";
 import { api } from "@/lib/api";
 import { focusById, focusSoon } from "@/lib/dom";
@@ -228,34 +229,29 @@ export function ShareDialog({ trip, canEmail, open, triggerSelector, guardRef, o
       </Banner>
 
       <form className={styles.invite} onSubmit={onSubmit} noValidate>
-        <fieldset className={styles.mode}>
-          <legend className="visually-hidden">How they will join</legend>
-          {(
-            [
-              ["email", "By email"],
-              ["link", "By link (for example, a WeChat contact)"],
-            ] as const
-          ).map(([val, lbl]) => (
-            <CheckField
-              key={val}
-              type="radio"
-              name="share-mode"
-              checked={mode === val}
-              onChange={() => {
-                setMode(val);
-                setFieldError(null);
-              }}
-              label={lbl}
-            />
-          ))}
-        </fieldset>
+        <SegmentedControl
+          mode="radio"
+          size="md"
+          stretch="always"
+          aria-label="How they will join"
+          className={styles.mode}
+          value={mode}
+          onChange={(val) => {
+            setMode(val);
+            setFieldError(null);
+          }}
+          options={[
+            { value: "email", label: "By email" },
+            { value: "link", label: "By link" },
+          ]}
+        />
         <Field
           label={isEmail ? "Invite by email" : "Name or note"}
           htmlFor={fieldId}
           hint={
             isEmail
               ? "Gmail addresses match even if the dots, a +tag or googlemail.com differ."
-              : "Only you see this. For example: Mei, on WeChat."
+              : "Only you see this. A link also reaches someone without an email, such as a WeChat contact."
           }
           hintId={`${fieldId}-hint`}
           error={fieldError}

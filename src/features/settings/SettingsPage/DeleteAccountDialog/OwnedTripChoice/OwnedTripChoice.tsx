@@ -4,7 +4,7 @@ import { useId } from "react";
 import type { OwnedTripDTO } from "@/shared/dto";
 import { ROLE_LABEL } from "@/shared/roles";
 import { Field } from "@/components/ui/Field/Field";
-import { dateRangeLabel } from "@/lib/format";
+import { dayRangeLabel } from "@/lib/format";
 import { namesText, type Choice } from "../owned-trip-choice";
 import styles from "./OwnedTripChoice.module.css";
 
@@ -17,7 +17,7 @@ type Props = { trip: OwnedTripDTO; choice: Choice; onChange: (choice: Choice) =>
  */
 export function OwnedTripChoice({ trip, choice, onChange }: Props) {
   const id = useId();
-  const dates = dateRangeLabel(trip);
+  const dates = dayRangeLabel(trip);
   const title = (
     <>
       <span className={styles.title}>{trip.title}</span> <span className={styles.dates}>{dates}</span>

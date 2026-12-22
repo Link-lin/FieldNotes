@@ -228,11 +228,6 @@
     --control-h: 42px;
     --tap: 34px;
 
-    /* Theme switch swatches (each always previews its own theme palette). */
-    --swatch-paper: linear-gradient(135deg, #faf5e8 50%, #3a3026 50%);
-    --swatch-instrument: radial-gradient(circle at 72% 72%, #ff5a1f 0 3.2px, transparent 3.6px),
-      linear-gradient(135deg, #f3f4f5 50%, #14181d 50%);
-    --swatch-archipelago: linear-gradient(135deg, #8ed0d6 50%, #ff7a5c 50%);
     color-scheme: light;
   }
 
@@ -592,6 +587,8 @@
 
   /* The sky card and everything on it looks the same in every theme. */
   :root {
+    /* A starred idea: amber in every theme. */
+    --star: #b86e00;
     --sky-night: linear-gradient(178deg, #0a1220 0%, #14233b 55%, #2a4362 100%);
     --sky-dawn: linear-gradient(178deg, #26385e 0%, #6b5c80 48%, #a86d66 80%, #f0bd92 100%);
     --sky-day: linear-gradient(178deg, #16476f 0%, #2a648f 46%, #4a7fa3 78%, #cfe0e4 100%);

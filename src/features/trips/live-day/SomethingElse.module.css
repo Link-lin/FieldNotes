@@ -3,7 +3,10 @@
   display: grid;
   gap: var(--space-5);
 }
-.title { font-size: var(--text-xl); }
+.title {
+  margin: 0;
+  font-size: var(--text-lg);
+}
 .heading {
   margin: 0 0 var(--space-2);
   font-size: var(--text-sm);

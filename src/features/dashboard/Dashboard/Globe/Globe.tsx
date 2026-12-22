@@ -28,8 +28,6 @@ type Props = {
   onSelect: (id: string | null, fromGlobe: boolean) => void;
   /** Placement from the page layout. */
   className?: string;
-  /** Whether a floating StatusCard overlaps the top-left corner on wide viewports. */
-  hasStatus?: boolean;
   /** Status card trip id so the globe opens centred on it when it has a point (atlas-v1). */
   initialTripId?: string | null;
 };
@@ -68,15 +66,7 @@ function readGlobeColors(): GlobeColors {
  * Dashboard globe (ATLAS-1, ATLAS-6): bundled Natural Earth land on a canvas, one marker per
  * located trip, status by shape. The trip list is the complete alternative.
  */
-export function Globe({
-  trips,
-  selectedId,
-  focusKey,
-  onSelect,
-  className,
-  hasStatus = false,
-  initialTripId = null,
-}: Props) {
+export function Globe({ trips, selectedId, focusKey, onSelect, className, initialTripId = null }: Props) {
   const wrap = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -142,14 +132,6 @@ export function Globe({
       s.sy = st ? st.top - r.top : 0;
       s.sw = st?.width || r.width;
       s.sh = st?.height || r.height;
-      // Reserve the floating StatusCard's area on desktop (>= 1061 px) so labels & country names stay clear of it.
-      const statusEl = wrap.current?.parentElement?.querySelector<HTMLElement>("[data-status-card]");
-      if (statusEl && getComputedStyle(statusEl).position === "absolute") {
-        const cr = statusEl.getBoundingClientRect();
-        s.cardKeepOut = [cr.left - r.left - 8, cr.top - r.top - 8, cr.width + 16, cr.height + 16];
-      } else {
-        s.cardKeepOut = null;
-      }
     }
 
     function draw() {
@@ -436,8 +418,6 @@ export function Globe({
     const ro = new ResizeObserver(() => scheduleLayoutAndDraw(false));
     ro.observe(wrap.current!);
     if (stage.current) ro.observe(stage.current);
-    const statusCardEl = wrap.current?.parentElement?.querySelector<HTMLElement>("[data-status-card]");
-    if (statusCardEl) ro.observe(statusCardEl);
     layout();
 
     // Repaint country names once web fonts finish loading (important under reduced motion or after intro).
@@ -587,12 +567,7 @@ export function Globe({
   };
 
   return (
-    <section
-      className={cx(styles.globe, className)}
-      aria-label="Globe"
-      data-has-status={hasStatus || undefined}
-      ref={wrap}
-    >
+    <section className={cx(styles.globe, className)} aria-label="Globe" ref={wrap}>
       {failed ? (
         <div className={styles.fallback}>
           <b>The globe can&apos;t load here</b>

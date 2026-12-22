@@ -18,11 +18,7 @@
   font-size: calc(32px * var(--display-scale));
   line-height: 1.08;
 }
-.emptyHeading {
-  margin: 0;
-  font-size: calc(24px * var(--display-scale));
-}
-:is(.heading, .emptyHeading):focus { outline: none; }
+.heading:focus { outline: none; }
 .list {
   list-style: none;
   margin: 0;

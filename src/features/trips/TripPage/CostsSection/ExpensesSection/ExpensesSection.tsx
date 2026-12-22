@@ -13,6 +13,7 @@ import { formatMoney, PAID_AMOUNT_PATTERN } from "@/shared/money";
 import { isDate } from "@/shared/time";
 import { Button } from "@/components/ui/Button/Button";
 import { Card } from "@/components/ui/Card/Card";
+import { Field, FieldGrid } from "@/components/ui/Field/Field";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { defaultPaidByUser, PaidByOptions } from "@/components/ui/PaidByOptions/PaidByOptions";
 import { Tag } from "@/components/ui/Tag/Tag";
@@ -110,9 +111,8 @@ function ExpenseForm({
         }
       }}
     >
-      <div className={styles.formGrid}>
-        <div className={cx(styles.field, styles.titleField)}>
-          <label htmlFor={`${idPrefix}-title`}>Title</label>
+      <FieldGrid>
+        <Field label="Title" htmlFor={`${idPrefix}-title`} wide>
           <input
             id={`${idPrefix}-title`}
             type="text"
@@ -122,9 +122,8 @@ function ExpenseForm({
             onChange={(e) => onChange({ title: e.target.value })}
             disabled={busy}
           />
-        </div>
-        <div className={styles.field}>
-          <label htmlFor={`${idPrefix}-category`}>Category</label>
+        </Field>
+        <Field label="Category" htmlFor={`${idPrefix}-category`}>
           <select
             id={`${idPrefix}-category`}
             value={draft.category}
@@ -137,9 +136,8 @@ function ExpenseForm({
               </option>
             ))}
           </select>
-        </div>
-        <div className={styles.field}>
-          <label htmlFor={`${idPrefix}-amount`}>Amount</label>
+        </Field>
+        <Field label="Amount" htmlFor={`${idPrefix}-amount`}>
           <MoneyInput
             amountId={`${idPrefix}-amount`}
             currencyId={`${idPrefix}-currency`}
@@ -152,9 +150,8 @@ function ExpenseForm({
             placeholder="0.00"
             disabled={busy}
           />
-        </div>
-        <div className={styles.field}>
-          <label htmlFor={`${idPrefix}-date`}>Date</label>
+        </Field>
+        <Field label="Date" htmlFor={`${idPrefix}-date`}>
           <input
             id={`${idPrefix}-date`}
             type="date"
@@ -162,10 +159,9 @@ function ExpenseForm({
             onChange={(e) => onChange({ expenseDate: e.target.value })}
             disabled={busy}
           />
-        </div>
+        </Field>
         {showPaidBy ? (
-          <div className={styles.field}>
-            <label htmlFor={`${idPrefix}-paid-by`}>Paid by</label>
+          <Field label="Paid by" htmlFor={`${idPrefix}-paid-by`}>
             <select
               id={`${idPrefix}-paid-by`}
               value={draft.paidByUserId}
@@ -174,12 +170,17 @@ function ExpenseForm({
             >
               <PaidByOptions members={members} value={draft.paidByUserId} />
             </select>
-          </div>
+          </Field>
         ) : null}
-        <div className={cx(styles.field, styles.notesField)}>
-          <label htmlFor={`${idPrefix}-notes`}>
-            Notes <span className="muted">optional</span>
-          </label>
+        <Field
+          label={
+            <>
+              Notes <span className="muted">(optional)</span>
+            </>
+          }
+          htmlFor={`${idPrefix}-notes`}
+          wide
+        >
           <input
             id={`${idPrefix}-notes`}
             type="text"
@@ -189,8 +190,8 @@ function ExpenseForm({
             onChange={(e) => onChange({ notes: e.target.value })}
             disabled={busy}
           />
-        </div>
-      </div>
+        </Field>
+      </FieldGrid>
       {error ? (
         <p className={styles.error} role="alert">
           {error}

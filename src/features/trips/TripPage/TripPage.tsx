@@ -1634,6 +1634,13 @@ export function TripPage({
     waitForEl("[data-idea-add-form] input", (el) => el.focus());
   };
 
+  // An empty trip leaves its costs out until there is an expense, or someone asks to add one.
+  const [addingExpense, setAddingExpense] = useState(false);
+  const addFirstExpense = () => {
+    setAddingExpense(true);
+    waitForEl("[data-add-expense-toggle]", (el) => el.click());
+  };
+
   const openCosts = () => {
     if (view !== "itinerary") selectView("itinerary");
     waitForEl("#costs-title", (el) => el.scrollIntoView({ behavior: scrollBehavior(), block: "start" }));
@@ -1855,7 +1862,7 @@ export function TripPage({
                   />
                 ) : view === "ideas" ? (
                   <IdeasView
-                    trip={trip}
+                    trip={liveTrip}
                     ideas={ideas}
                     canEdit={canEdit}
                     aiConfigured={chatConfigured}
@@ -1908,6 +1915,7 @@ export function TripPage({
                           }
                           onAddEvent={canEdit ? () => panels.openAdd(all ? "" : day, "[data-add-first]") : undefined}
                           onSaveIdea={canEdit ? saveFirstIdea : undefined}
+                          onAddExpense={canEdit && !addingExpense ? addFirstExpense : undefined}
                         />
                       ) : null}
                       {emptyTrip ? null : (
@@ -2023,8 +2031,7 @@ export function TripPage({
                         ) : null,
                       )}
                     </div>
-                    {/* An empty trip is one card; a total of nothing is not worth a second one. */}
-                    {emptyTrip && !liveData.expenses?.length ? null : (
+                    {emptyTrip && !liveData.expenses?.length && !addingExpense ? null : (
                       <CostsSection
                         data={liveData}
                         canManage={canManage}

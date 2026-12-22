@@ -41,7 +41,7 @@ export function BookingFields({ value: v, onChange, error, isFlight, flightReady
         <Field
           label={
             <>
-              Book by <span className="muted">optional</span>
+              Book by <span className="muted">(optional)</span>
             </>
           }
           htmlFor={fieldId("bookingDueDate")}

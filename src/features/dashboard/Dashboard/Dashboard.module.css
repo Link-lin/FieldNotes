@@ -1,4 +1,4 @@
-/* DASH-7: globe-first dashboard: the globe on the left, the trip list on the right, ending at the page gutter. */
+/* DASH-7: globe-first dashboard: the globe on the left; on the right the trip under way, then the list. */
 .dash {
 }
 .split {
@@ -20,13 +20,7 @@
   --globe-bottom: 20px;
 }
 .hero { height: 100%; }
-.status {
-  position: absolute;
-  z-index: 2;
-  left: var(--gutter);
-  top: var(--space-4);
-  width: min(320px, calc(100% - 2 * var(--space-4)));
-}
+.status { flex: none; }
 .panel {
   display: flex;
   flex-direction: column;
@@ -77,10 +71,8 @@
     width: auto;
   }
   .status {
-    position: static;
     grid-column: 1;
     order: -2;
-    width: auto;
   }
   .dash[data-has-trips] .trips { order: 0; }
   .dash[data-has-trips] .globe { order: 1; }

@@ -91,5 +91,10 @@
   color: var(--ink);
   font-weight: 600;
 }
+.placeLine svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
 .empty { gap: var(--space-1); }
 .empty p { margin: 0; }

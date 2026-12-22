@@ -23,7 +23,7 @@ export function FlightFields({ value: v, onChange, error, bookedNote = false }: 
       <Field
         label={
           <>
-            Airline <span className="muted">optional</span>
+            Airline <span className="muted">(optional)</span>
           </>
         }
         htmlFor={fieldId("airline")}
@@ -40,7 +40,7 @@ export function FlightFields({ value: v, onChange, error, bookedNote = false }: 
       <Field
         label={
           <>
-            Flight number <span className="muted">optional</span>
+            Flight number <span className="muted">(optional)</span>
           </>
         }
         htmlFor={fieldId("flightNumber")}

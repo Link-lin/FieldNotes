@@ -50,48 +50,38 @@
 .starBtn, .starPill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  border-radius: var(--radius-pill);
-  border: var(--stroke) solid var(--control-border);
-  font-variant-numeric: tabular-nums;
-}
-.starBtn {
   justify-content: center;
-  min-width: 36px;
-  min-height: 36px;
-  padding: 4px 10px;
-  background: var(--surface-raised);
+  gap: 5px;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
   color: var(--ink-2);
   font-size: var(--text-sm);
   font-weight: 600;
-  transition: background-color var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), transform var(--button-press-dur) var(--ease-out);
+  font-variant-numeric: tabular-nums;
+}
+.starBtn {
+  transition:
+    background-color var(--dur-fast),
+    color var(--dur-fast),
+    transform var(--button-press-dur) var(--ease-out);
 }
 .starBtn svg, .starPill svg {
-  width: 15px;
-  height: 15px;
+  width: 17px;
+  height: 17px;
   flex: none;
 }
 .starBtn:hover:not(:disabled) {
-  border-color: var(--ink);
+  background: var(--surface-inset);
   color: var(--ink);
 }
 .starBtn:active:not(:disabled) { transform: var(--button-press); }
-.starBtn[aria-pressed="true"], .starPill {
-  background: var(--accent-soft);
-  border-color: var(--accent-ink);
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-.starBtn[aria-pressed="true"]:hover:not(:disabled) {
-  border-color: var(--accent-ink);
-  color: var(--accent-ink);
-}
-.starBtn:disabled { cursor: not-allowed; }
-.starPill {
-  min-height: 26px;
-  margin: 6px var(--space-3) 6px 0;
-  padding: 2px 10px;
-  font-size: var(--text-xs);
+.starBtn[aria-pressed="true"] svg, .starPill svg { color: var(--star); }
+.starBtn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 .starCount { line-height: 1; }
 .notes {
@@ -101,9 +91,11 @@
   white-space: pre-line;
 }
 .links {
+  grid-area: links;
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--space-3);
+  min-width: 0;
   margin: 0;
   font-size: var(--text-sm);
   font-weight: 500;
@@ -113,6 +105,27 @@
   align-items: center;
   min-height: 28px;
 }
+/* A row: the text, then star, Add to a day and menu; the links under the text. */
+li.idea {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  grid-template-areas:
+    "main main star add menu"
+    "links links . . .";
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
+}
+.main { grid-area: main; }
+.star {
+  grid-area: star;
+  margin-top: -10px;
+}
+.add { grid-area: add; margin-top: -6px; }
+.menu {
+  grid-area: menu;
+  margin: -10px calc(var(--space-3) * -1) 0 0;
+}
+.full { grid-column: 1 / -1; }
 .promoteBox {
   display: grid;
   gap: var(--space-3);
@@ -128,9 +141,22 @@
   .rowTwo, .promoteGrid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (pointer: coarse) {
-  .starBtn {
-    min-width: var(--tap);
-    min-height: var(--tap);
+  .links a, .add { min-height: var(--tap); }
+}
+/* On a phone, star and menu stay at the top right; Add to a day starts the last line, with the links. */
+@media (max-width: 600px) {
+  li.idea {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "main main star menu"
+      "add links links links";
+    align-items: start;
   }
-  .links a { min-height: var(--tap); }
+  .add {
+    justify-self: start;
+    margin-top: 0;
+  }
+  .links {
+    align-self: center;
+  }
 }

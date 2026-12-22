@@ -22,7 +22,7 @@ import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { cx } from "@/lib/cx";
 import { focusSoon } from "@/lib/dom";
 import { fieldError } from "@/lib/form-errors";
-import { dateRangeLabel } from "@/lib/format";
+import { dayRangeLabel } from "@/lib/format";
 import styles from "./TripProposalBanner.module.css";
 
 function tripDetailDiffs(trip: TripDetailDTO["trip"], op: SetTripDetailsOp) {
@@ -37,8 +37,8 @@ function tripDetailDiffs(trip: TripDetailDTO["trip"], op: SetTripDetailsOp) {
     if (nextStart !== trip.startDate || nextEnd !== trip.endDate)
       rows.push({
         label: "Dates",
-        before: dateRangeLabel(trip),
-        after: dateRangeLabel({ startDate: nextStart, endDate: nextEnd }),
+        before: dayRangeLabel(trip),
+        after: dayRangeLabel({ startDate: nextStart, endDate: nextEnd }),
       });
   }
   if (op.timeZone !== undefined && op.timeZone !== trip.timeZone)

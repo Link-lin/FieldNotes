@@ -166,6 +166,9 @@ export function IdeasView({
   const unsent = useUnsent();
   const tripDates = useMemo(() => dateRange(trip.startDate, trip.endDate), [trip.startDate, trip.endDate]);
 
+  // A day added while the trip is under way is most likely meant for today.
+  const firstDay = (tripDates.includes(trip.today) ? trip.today : tripDates[0]) ?? "";
+
   const [sortMode, setSortMode] = useState<"starred" | "added">("starred");
   const [starringIds, setStarringIds] = useState<Record<string, boolean>>({});
 
@@ -187,7 +190,7 @@ export function IdeasView({
 
   const [promotingId, setPromotingId] = useState<string | null>(null);
   const [promoteDraft, setPromoteDraft] = useState<PromoteDraft>({
-    localDate: tripDates[0] ?? "",
+    localDate: firstDay,
     localTime: "",
     durationMinutes: "",
     bookingStatus: "not_required",
@@ -464,6 +467,22 @@ export function IdeasView({
       </Button>
     ) : null;
 
+  const sort =
+    ideas.length > 2 ? (
+      <SegmentedControl
+        mode="group"
+        size="sm"
+        aria-label="Sort ideas"
+        data-ideas-sort
+        value={sortMode}
+        onChange={setSortMode}
+        options={[
+          { value: "starred", label: "Top starred" },
+          { value: "added", label: "Order added" },
+        ]}
+      />
+    ) : null;
+
   const addButton = (
     <Button type="submit" variant="fill" disabled={addAct.busy} data-idea-write data-idea-add-submit>
       {addAct.busy ? "Saving…" : "Add"}
@@ -473,20 +492,6 @@ export function IdeasView({
   return (
     <section className={viewStyles.view} id="ideas" aria-labelledby="ideas-title" data-ideas-view>
       <ViewHead id="ideas-title" title="Ideas">
-        {ideas.length > 1 ? (
-          <SegmentedControl
-            mode="group"
-            size="sm"
-            aria-label="Sort ideas"
-            data-ideas-sort
-            value={sortMode}
-            onChange={setSortMode}
-            options={[
-              { value: "starred", label: "Top starred" },
-              { value: "added", label: "Order added" },
-            ]}
-          />
-        ) : null}
         {ideas.length > 0 ? brainstorm : null}
       </ViewHead>
       {!canEdit ? <p className="note">Read only. {trip.ownerName ?? "The owner"} and editors manage ideas.</p> : null}
@@ -536,9 +541,12 @@ export function IdeasView({
               ))}
             </div>
           ) : null}
-          <Button variant="link" className={viewStyles.more} aria-expanded={more} onClick={() => setMore(!more)}>
-            {more ? "Fewer fields" : "More fields"}
-          </Button>
+          <div className={viewStyles.line}>
+            <Button variant="link" className={viewStyles.more} aria-expanded={more} onClick={() => setMore(!more)}>
+              {more ? "Fewer fields" : "More fields"}
+            </Button>
+            {sort}
+          </div>
           {more ? (
             <>
               <IdeaDetailFields
@@ -579,6 +587,8 @@ export function IdeasView({
         </form>
       ) : null}
 
+      {!canEdit && sort ? <div className={viewStyles.line}>{sort}</div> : null}
+
       {orderedIdeas.length === 0 ? (
         <EmptyView action={brainstorm}>
           Places you might go: restaurants, sights and rainy-day backups. None of them is on a day until you add it.
@@ -597,12 +607,13 @@ export function IdeasView({
               idea.estimatedPrice
                 ? `${formatMoney(idea.estimatedPrice.amount, idea.estimatedPrice.currency)} est.`
                 : null,
+              idea.source === "ai" ? "AI" : null,
             ].filter(Boolean);
             return (
-              <li key={idea.id} className={viewStyles.row} data-idea-card={idea.id}>
+              <li key={idea.id} className={cx(viewStyles.row, styles.idea)} data-idea-card={idea.id}>
                 {isEditing ? (
                   <form
-                    className={cx(viewStyles.full, viewStyles.form)}
+                    className={cx(styles.full, viewStyles.form)}
                     onSubmit={(e) => void submitEdit(e, idea)}
                     onKeyDown={onEscClose("edit")}
                     noValidate
@@ -641,67 +652,33 @@ export function IdeasView({
                   </form>
                 ) : (
                   <>
-                    <div className={viewStyles.main}>
+                    <div className={cx(viewStyles.main, styles.main)}>
                       <h3 className={viewStyles.title}>{idea.title}</h3>
                       <p className={viewStyles.sub}>{facts.join(" · ")}</p>
-                      {unsent.held.has(idea.id) || idea.source === "ai" ? (
+                      {unsent.held.has(idea.id) ? (
                         <p className="cluster-sm">
-                          {unsent.held.has(idea.id) ? <Tag tone="plain">{WAITING}</Tag> : null}
-                          {idea.source === "ai" ? <Tag tone="soft">AI</Tag> : null}
+                          <Tag tone="plain">{WAITING}</Tag>
                         </p>
                       ) : null}
                       {idea.notes ? <p className={styles.notes}>{idea.notes}</p> : null}
-                      {idea.links.length > 0 ? (
-                        <p className={styles.links}>
-                          {idea.links.map((l, idx) => {
-                            const provider = providerLabel(l.url);
-                            return (
-                              <a key={idx} href={l.url} target="_blank" rel="noopener noreferrer">
-                                {!provider || provider === l.label ? l.label : `${l.label} · ${provider}`} ↗
-                              </a>
-                            );
-                          })}
-                        </p>
-                      ) : null}
                     </div>
-                    <div className={viewStyles.side}>
-                      {canEdit ? (
-                        <>
-                          <button
-                            type="button"
-                            className={styles.starBtn}
-                            aria-pressed={idea.starredByMe}
-                            aria-label={`${idea.starredByMe ? "Remove star from" : "Star"} ${idea.title} (${plural(idea.starCount, "star")})`}
-                            aria-busy={Boolean(starringIds[idea.id]) || undefined}
-                            disabled={locked}
-                            onClick={() => void handleToggleStar(idea)}
-                            data-idea-write
-                            data-idea-star-btn={idea.id}
-                          >
-                            <StarIcon filled={idea.starredByMe} />
-                            {idea.starCount > 0 ? <span className={styles.starCount}>{idea.starCount}</span> : null}
-                          </button>
-                          <Button
-                            variant={isPromoting ? "quiet" : "outline"}
-                            disabled={promoteAct.busy}
-                            onClick={() => {
-                              if (isPromoting) return setPromotingId(null);
-                              setEditingId(null);
-                              editAct.setError(null);
-                              promoteAct.setError(null);
-                              setPromotingId(idea.id);
-                              setPromoteDraft({
-                                localDate: tripDates[0] ?? "",
-                                localTime: "",
-                                durationMinutes: "",
-                                bookingStatus: "not_required",
-                              });
-                            }}
-                            data-idea-write
-                            data-idea-promote-btn={idea.id}
-                          >
-                            {isPromoting ? "Close" : "Add to a day"}
-                          </Button>
+                    {canEdit ? (
+                      <>
+                        <button
+                          type="button"
+                          className={cx(styles.starBtn, styles.star)}
+                          aria-pressed={idea.starredByMe}
+                          aria-label={`${idea.starredByMe ? "Remove star from" : "Star"} ${idea.title} (${plural(idea.starCount, "star")})`}
+                          aria-busy={Boolean(starringIds[idea.id]) || undefined}
+                          disabled={locked}
+                          onClick={() => void handleToggleStar(idea)}
+                          data-idea-write
+                          data-idea-star-btn={idea.id}
+                        >
+                          <StarIcon filled={idea.starredByMe} />
+                          {idea.starCount > 0 ? <span className={styles.starCount}>{idea.starCount}</span> : null}
+                        </button>
+                        <div className={styles.menu}>
                           <KebabMenu
                             label={`More for ${idea.title}`}
                             data-idea-write
@@ -737,18 +714,52 @@ export function IdeasView({
                               },
                             ]}
                           />
-                        </>
-                      ) : idea.starCount > 0 ? (
-                        <span className={styles.starPill} data-idea-star-pill={idea.id}>
-                          <StarIcon filled />
-                          <span className={styles.starCount}>{idea.starCount}</span>
-                          <span className="visually-hidden"> {plural(idea.starCount, "star")}</span>
-                        </span>
-                      ) : null}
-                    </div>
+                        </div>
+                        <Button
+                          variant={isPromoting ? "quiet" : "outline"}
+                          className={styles.add}
+                          disabled={promoteAct.busy}
+                          onClick={() => {
+                            if (isPromoting) return setPromotingId(null);
+                            setEditingId(null);
+                            editAct.setError(null);
+                            promoteAct.setError(null);
+                            setPromotingId(idea.id);
+                            setPromoteDraft({
+                              localDate: firstDay,
+                              localTime: "",
+                              durationMinutes: "",
+                              bookingStatus: "not_required",
+                            });
+                          }}
+                          data-idea-write
+                          data-idea-promote-btn={idea.id}
+                        >
+                          {isPromoting ? "Close" : "Add to a day"}
+                        </Button>
+                      </>
+                    ) : idea.starCount > 0 ? (
+                      <span className={cx(styles.starPill, styles.star)} data-idea-star-pill={idea.id}>
+                        <StarIcon filled />
+                        <span className={styles.starCount}>{idea.starCount}</span>
+                        <span className="visually-hidden"> {plural(idea.starCount, "star")}</span>
+                      </span>
+                    ) : null}
+                    {idea.links.length > 0 ? (
+                      <p className={styles.links}>
+                        {idea.links.map((l, idx) => {
+                          const provider = providerLabel(l.url);
+                          return (
+                            <a key={idx} href={l.url} target="_blank" rel="noopener noreferrer">
+                              {!provider || provider === l.label ? l.label : `${l.label} · ${provider}`} ↗
+                            </a>
+                          );
+                        })}
+                      </p>
+                    ) : null}
                     {isPromoting ? (
                       <form
-                        className={cx(viewStyles.full, styles.promoteBox)}
+                        className={cx(styles.full, styles.promoteBox)}
                         role="region"
                         aria-label={`Add ${idea.title} to a day`}
                         data-idea-promote-form={idea.id}

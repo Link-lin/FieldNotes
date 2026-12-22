@@ -74,8 +74,8 @@ export function TripList({
           <TripFilters trips={trips} value={filter} onChange={onFilter} />
         </div>
       ) : (
-        <h2 id="list-title" tabIndex={-1} className={styles.emptyHeading}>
-          On your itinerary
+        <h2 id="list-title" tabIndex={-1} className={styles.heading}>
+          Your trips
         </h2>
       )}
       <div className={styles.body}>

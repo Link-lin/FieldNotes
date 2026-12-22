@@ -107,7 +107,7 @@ export function PlaceFields({
       <Field
         label={
           <>
-            Place <span className="muted">optional</span>
+            Place <span className="muted">(optional)</span>
           </>
         }
         htmlFor={fieldId("location")}
@@ -196,7 +196,7 @@ export function PlaceFields({
       <Field
         label={
           <>
-            Map link or coordinates <span className="muted">optional</span>
+            Map link or coordinates <span className="muted">(optional)</span>
           </>
         }
         htmlFor={fieldId("mapUrl")}

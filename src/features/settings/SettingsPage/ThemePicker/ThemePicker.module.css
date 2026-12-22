@@ -4,70 +4,84 @@
   gap: var(--space-3);
 }
 .option {
+  position: relative;
   display: grid;
-  grid-template-columns: auto 1fr;
-  grid-template-rows: auto 1fr;
-  align-items: start;
+  align-content: start;
   gap: var(--space-3);
-  text-align: left;
   width: 100%;
-  padding: var(--space-4);
+  padding: var(--space-3);
+  text-align: left;
   border-radius: var(--radius-lg);
   border: var(--stroke) solid var(--control-border);
-  background: var(--surface-inset);
-  color: var(--ink);
-  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), transform var(--button-press-dur) var(--ease-spring);
-}
-.option:hover {
-  border-color: var(--ink);
   background: var(--surface-raised);
+  color: var(--ink);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--button-press-dur) var(--ease-spring);
 }
+.option:hover { border-color: var(--ink); }
 .option:active { transform: var(--button-press); }
 .option[aria-checked="true"] {
   border-color: var(--ink);
-  background: var(--accent-wash);
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 0 0 2px var(--ink);
 }
-.swatch {
-  grid-column: 1;
-  grid-row: 1;
-  width: var(--space-7);
-  height: var(--space-7);
-  border-radius: var(--radius-pill);
-  border: var(--stroke) solid var(--control-border);
-  flex: none;
-}
-.option[aria-checked="true"] .swatch { border-color: var(--ink); }
-.swatch[data-swatch="paper"] { background: var(--swatch-paper); }
-.swatch[data-swatch="instrument"] { background: var(--swatch-instrument); }
-.swatch[data-swatch="archipelago"] { background: var(--swatch-archipelago); }
-.radio {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: end;
-  width: var(--space-5);
-  height: var(--space-5);
-  border-radius: var(--radius-pill);
-  border: var(--stroke) solid var(--control-border);
-  background: var(--surface-raised);
+/* A small picture of the theme: data-theme on it gives it that theme's own tokens. */
+.preview {
   display: grid;
-  place-items: center;
-  flex: none;
+  align-content: center;
+  height: 96px;
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  border: var(--stroke) solid var(--card-outline);
+  background-color: var(--surface);
+  background-image: var(--surface-pattern);
 }
-.option[aria-checked="true"] .radio {
-  border-color: var(--ink);
-  background: var(--ink);
+.previewCard {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: var(--stroke) solid var(--card-border);
+  background: var(--surface-raised);
+  box-shadow: var(--card-shadow);
 }
-.option[aria-checked="true"] .radio::after {
-  content: "";
-  width: var(--space-2);
+.previewTitle {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  line-height: 1.1;
+}
+.previewLine {
+  width: 80%;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--ink-3);
+}
+.previewAccent {
+  width: 40%;
   height: var(--space-2);
   border-radius: var(--radius-pill);
-  background: var(--on-ink);
+  background: var(--accent);
+}
+.check {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: grid;
+  place-items: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.check svg {
+  width: 14px;
+  height: 14px;
 }
 .copy {
-  grid-column: 1 / -1;
-  grid-row: 2;
   display: grid;
   gap: var(--space-1);
   min-width: 0;
@@ -88,15 +102,18 @@
 @media (max-width: 600px) {
   .grid { grid-template-columns: 1fr; }
   .option {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-rows: auto;
+    grid-template-columns: 112px minmax(0, 1fr);
     align-items: center;
   }
-  .swatch, .copy, .radio { grid-row: 1; }
-  .copy { grid-column: 2; }
-  .radio {
-    grid-column: 3;
-    justify-self: center;
+  .preview {
+    height: 88px;
+    padding: var(--space-2);
+  }
+  .check {
+    top: auto;
+    bottom: var(--space-2);
+    left: var(--space-2);
+    right: auto;
   }
 }
 @media (prefers-reduced-motion: reduce) { .option:active { transform: none; } }

@@ -139,7 +139,7 @@ function pointToBoxDist(px: number, py: number, box: Box): number {
 
 /**
  * Clamp a marker's label pill strictly inside the visible globe bounds (and sphere circle when
- * supplied) while avoiding every marker footprint, floating status card, and already-placed label.
+ * supplied) while avoiding every marker footprint and already-placed label.
  * When `otherPins` is supplied, slots that sit closer to another visible marker than to this
  * marker's anchor are demoted so neighbouring pins (e.g. Seoul/Kyoto) keep unambiguous labels.
  */
@@ -155,7 +155,6 @@ export function placeMarkerLabel(
     flag?: boolean;
     force?: boolean;
     circle?: Circle;
-    avoidBoxes?: ReadonlyArray<Box>;
     otherPins?: ReadonlyArray<readonly [number, number]>;
   } = {},
 ): Box | null {
@@ -164,7 +163,6 @@ export function placeMarkerLabel(
   const w = Math.min(labelW, maxW);
   const h = labelH;
   const circle = options.circle;
-  const blocked = options.avoidBoxes?.length ? [...markerBoxes, ...options.avoidBoxes] : markerBoxes;
 
   const minY = circle ? Math.max(bounds.minY, circle.cy - circle.r) : bounds.minY;
   const maxY = circle ? Math.min(bounds.maxY - h, circle.cy + circle.r - h) : bounds.maxY - h;
@@ -262,14 +260,14 @@ export function placeMarkerLabel(
 
   // First pass: clear of markers, floating status card, and already-placed labels.
   for (const cand of candidates) {
-    if (!blocked.some((m) => boxesOverlap(cand, m)) && !placedLabels.some((l) => boxesOverlap(cand, l))) {
+    if (!markerBoxes.some((m) => boxesOverlap(cand, m)) && !placedLabels.some((l) => boxesOverlap(cand, l))) {
       return cand;
     }
   }
   // Second pass (selected marker only): still never cover a marker or status card.
   if (options.force) {
     for (const cand of candidates) {
-      if (!blocked.some((m) => boxesOverlap(cand, m))) {
+      if (!markerBoxes.some((m) => boxesOverlap(cand, m))) {
         return cand;
       }
     }

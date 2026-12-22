@@ -105,12 +105,14 @@ export function SomethingElse({
       labelledBy="else-title"
       closeLabel="Close"
       onClose={onClose}
-      triggerSelector='[data-sky-action="else"]'
-    >
-      <div className={styles.body} data-something-else>
+      bar={
         <h2 className={styles.title} id="else-title">
           {title}
         </h2>
+      }
+      triggerSelector='[data-sky-action="else"]'
+    >
+      <div className={styles.body} data-something-else>
         {start ? null : <p>It’s too late in the day to start something new.</p>}
         {error ? <p role="alert">{error}</p> : null}
         {clash && next ? (

@@ -57,7 +57,7 @@ export function WhenFields({ value: v, onChange, tripZone, tripDates, currentZon
           <Field
             label={
               <>
-                Time <span className="muted">optional</span>
+                Time <span className="muted">(optional)</span>
               </>
             }
             htmlFor={fieldId("localTime")}
@@ -106,7 +106,7 @@ export function WhenFields({ value: v, onChange, tripZone, tripDates, currentZon
           <Field
             label={
               <>
-                Duration in minutes <span className="muted">optional</span>
+                Duration in minutes <span className="muted">(optional)</span>
               </>
             }
             htmlFor={fieldId("durationMinutes")}

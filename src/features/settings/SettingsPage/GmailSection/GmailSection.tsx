@@ -69,6 +69,16 @@ export function GmailSection({ initialStatus, initialBanner }: Props) {
     router.refresh();
   }
 
+  if (!state.available && state.status === "disconnected") {
+    return (
+      <Section as="h2" title="Gmail bookings" titleId="settings-gmail">
+        <p className="note" data-gmail-status={state.status}>
+          Gmail isn’t available on this server.
+        </p>
+      </Section>
+    );
+  }
+
   return (
     <Section as="h2" title="Gmail bookings" titleId="settings-gmail">
       <Card className={styles.card} data-gmail-status={state.status}>
@@ -115,13 +125,9 @@ export function GmailSection({ initialStatus, initialBanner }: Props) {
 
           <div className={styles.actions}>
             {state.status === "disconnected" ? (
-              state.available ? (
-                <ButtonLink ref={connectLinkRef} native variant="fill" href={CONNECT_HREF}>
-                  Connect Gmail
-                </ButtonLink>
-              ) : (
-                <span className={styles.unavailable}>Google OAuth not configured</span>
-              )
+              <ButtonLink ref={connectLinkRef} native variant="fill" href={CONNECT_HREF}>
+                Connect Gmail
+              </ButtonLink>
             ) : state.status === "expired" ? (
               <>
                 {state.available ? (

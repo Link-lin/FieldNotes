@@ -35,7 +35,3 @@
   font: var(--display-weight) 22px var(--font-display);
   font-stretch: var(--display-stretch);
 }
-@media (min-width: 1061px) {
-  /* Leave room for the floating top-left StatusCard only when one is present. */
-  .globe[data-has-status] .fallback { padding-top: 200px; }
-}

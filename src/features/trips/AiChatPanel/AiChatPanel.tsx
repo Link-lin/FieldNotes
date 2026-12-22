@@ -1320,7 +1320,7 @@ export function AiChatPanel(props: AiChatPanelProps) {
               </p>
               <p className={styles.emptyNote}>
                 {!isTripMode
-                  ? "Tell me your destination, dates or how many days, rough budget, and pace — or fill in the plan on the left manually."
+                  ? "Tell me your destination, dates or how many days, rough budget, and pace — or fill in the plan yourself."
                   : tripHasItems
                     ? "Small tweaks apply right away with Undo. Bigger changes stage on the plan for your review."
                     : "Ask for an outline, stays or things to do. Bigger changes stage on the plan for your review."}

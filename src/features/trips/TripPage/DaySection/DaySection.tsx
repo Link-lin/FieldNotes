@@ -203,7 +203,7 @@ export function DaySection({
           <div className={styles.noteFields}>
             <label className={styles.noteField}>
               <span className={styles.noteFieldLabel}>
-                Day title <span className="muted">optional</span>
+                Day title <span className="muted">(optional)</span>
               </span>
               <input
                 ref={titleInputRef}
@@ -217,7 +217,7 @@ export function DaySection({
             </label>
             <label className={styles.noteField}>
               <span className={styles.noteFieldLabel}>
-                Day note <span className="muted">optional</span>
+                Day note <span className="muted">(optional)</span>
               </span>
               <textarea
                 rows={3}
