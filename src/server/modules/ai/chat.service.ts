@@ -23,6 +23,7 @@ import { getItem, ITEM_CAP, updateItemByAi } from "@/server/modules/items/items.
 import { lookUpPlaces, wantsLookup } from "@/server/modules/places/lookups.service";
 import { listDayNotes } from "@/server/modules/trips/day-notes.repository";
 import { listExchangeRates } from "@/server/modules/trips/exchange-rates.repository";
+import { listingsFor } from "@/server/modules/places/hours.service";
 import { listLiveExpenses } from "@/server/modules/trips/expenses.repository";
 import { expenseDto } from "@/server/modules/trips/expenses.service";
 import { dayNotesDto, exchangeRateDto, paidTotalsOf, plannedTotalsOf } from "@/server/modules/trips/trips.mapper";
@@ -259,7 +260,9 @@ async function loadTripSnapshot(db: Db, actor: Actor, tripId: string, now: Date)
   const ideasById = new Map(ideaRows.map((row) => [row.id, { dto: ideaDto(row), row }]));
   const items = [...itemsById.values()].map((x) => x.dto).sort(compareItems);
   const expenses = expenseRows.map(expenseDto);
+  const span = { startDate: trip.start_date, endDate: trip.end_date };
   return {
+    openingHours: await listingsFor(db, items, span, today, now),
     trip,
     role: editRole(role),
     today,

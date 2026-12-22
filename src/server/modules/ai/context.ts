@@ -16,6 +16,7 @@ import type {
 } from "@/shared/dto";
 import { buildLiveDay, isHeld, openSlots } from "@/shared/live-day";
 import { trimAmount } from "@/shared/money";
+import { dayHoursText, eventHours, hoursText, listingFor, type OpeningHoursDTO } from "@/shared/opening-hours";
 import { dateInZone, daysBetween, timeInZone } from "@/shared/time";
 import {
   dayPlace,
@@ -178,9 +179,11 @@ const ROAD_GUIDANCE = [
   "On the road (`rightNow` in the snapshot):",
   "- Answer first, then offer one or two options. Keep it short.",
   "- Leave booked events and flights (`staysPut`) where they are unless asked, and stage a change rather than describing it.",
-  "- You don't know where the traveler is or what is open. Don't imply that you do.",
+  "- You don't know where the traveler is, or what is open where no `listedHours` says. Don't imply that you do.",
 ].join("\n");
 
+const HOURS_GUIDANCE =
+  "`listedHours` on an item is what OpenStreetMap lists for its place that day, and `hoursProblem` how the plan disagrees. A listing can be out of date: say it is listed, not that the place is open or closed. You don't know the hours of items without it.";
 const FORECAST_GUIDANCE =
   "`forecast` in the snapshot is a weather forecast read at `forecast.readAt` (°C). Call it a forecast, not what will happen.";
 const NO_FORECAST_GUIDANCE =
@@ -203,6 +206,14 @@ function forecastSummary(trip: TripRow, items: PlanItemDTO[], forecast: TripFore
   });
   const readAt = `${dateInZone(zone, forecast.readAt)} ${timeInZone(zone, forecast.readAt)}`;
   return days.length ? { readAt, days, rainedOn } : null;
+}
+
+/** CHAT-13 and PLAN-13: the hours listed for the day of an event, and what they have against its time. */
+function hoursFields(listings: OpeningHoursDTO, item: PlanItemDTO, today: string) {
+  const day = item.localDate && item.localDate >= today ? listingFor(listings, item)?.days[item.localDate] : undefined;
+  if (!day) return {};
+  const said = eventHours(listings, item);
+  return { listedHours: dayHoursText(day), ...(said ? { hoursProblem: hoursText(said.note) } : {}) };
 }
 
 /** CHAT-13: what the traveler is in the middle of, from the same rules the page shows. Null outside the trip. */
@@ -243,6 +254,7 @@ export type TripContextInput = {
   hasBookingAttachment?: boolean;
   uiContext?: AiUiContext;
   forecast?: TripForecast | null;
+  openingHours?: OpeningHoursDTO;
 };
 
 /** Builds system instructions + a fresh live snapshot for an existing trip chat turn. */
@@ -264,6 +276,7 @@ export function buildTripContext({
   hasBookingAttachment = false,
   uiContext,
   forecast,
+  openingHours = {},
 }: TripContextInput): string {
   const itemDates = new Set(items.map((i) => i.timelineDate).filter(Boolean));
   const serializedNotes: Record<string, { title?: string; note?: string }> = {};
@@ -331,6 +344,7 @@ export function buildTripContext({
       source: item.source,
       ...serializeScheduleFields(item),
       ...(item.location ? { location: item.location } : {}),
+      ...hoursFields(openingHours, item, today),
       ...(item.plannedPrice ? { plannedPrice: item.plannedPrice } : {}),
       ...(item.paidPrice ? { paidPrice: item.paidPrice } : {}),
       ...(item.bookingDueDate ? { bookingDueDate: item.bookingDueDate } : {}),
@@ -359,6 +373,7 @@ export function buildTripContext({
     })),
   };
 
+  const listed = items.some((item) => "listedHours" in hoursFields(openingHours, item, today));
   const stateGuidance = !items.length
     ? "This trip has 0 itinerary items. If needed, greet warmly and ask brief clarifying questions (pace, budget, interests, dining) before proposing a starter plan via `propose_changes`."
     : "This trip already has itinerary items reflecting manual edits; inspect the live snapshot before answering or mutating.";
@@ -379,6 +394,7 @@ export function buildTripContext({
     SHARED_INVARIANTS,
     stateGuidance,
     ...(road ? [ROAD_GUIDANCE] : []),
+    ...(listed ? [HOURS_GUIDANCE] : []),
     ...(weather ? [FORECAST_GUIDANCE] : road ? [NO_FORECAST_GUIDANCE] : []),
     ...(uiLine ? [uiLine] : []),
     toolGuidance,

@@ -2,6 +2,7 @@ import { sql, type Kysely } from "kysely";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/server/auth/actor";
 import type { Later } from "@/server/core/later";
+import { buildTripContext } from "@/server/modules/ai/context";
 import { createItem, getItem, updateItem } from "@/server/modules/items/items.service";
 import { itemInputOf } from "@/server/modules/items/items.ai";
 import { clearAutoPinAttemptedForTests } from "@/server/modules/places/auto-pin.service";
@@ -345,5 +346,27 @@ describe("PLAN-13: looking a place's hours up", () => {
     expect(await exists()).toBeNull();
     await m0026.up(db);
     expect(await exists()).toBe("place_hours");
+  });
+});
+
+describe("CHAT-13: what the planner is told of the hours", () => {
+  it("has the hours of the event's day, what disagrees, and that it can be out of date", async () => {
+    geoapify();
+    const item = await add({ localTime: "07:00" });
+    await lookUpHours(testDb(), tripId, [item.id], NOW);
+    const { openingHours, items } = await detail();
+    const row = await testDb().selectFrom("trips").selectAll().where("id", "=", tripId).executeTakeFirstOrThrow();
+    const told = buildTripContext({
+      trip: row,
+      role: "owner",
+      items,
+      pendingProposals: [],
+      today: "2099-11-01",
+      nowMs: NOW.getTime(),
+      openingHours,
+    });
+    expect(told).toContain('"listedHours":"09:00 to 17:00","hoursProblem":"Listed to open at 09:00"');
+    expect(told).toContain("can be out of date");
+    expect(told).not.toContain("openstreetmap.org");
   });
 });
