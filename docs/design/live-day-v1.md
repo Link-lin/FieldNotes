@@ -293,7 +293,15 @@ One left edge, one right edge: the logo, headings and cards start at the same li
 
 White inside with a thin border, radius 12px. A grey fill with a dark outline looks disabled. Labels are 13px, and "(optional)" is the exception that gets marked. Dates use one control with both ends where the page asks for a range.
 
-**Event panel, trip details, Share, AI Planner, sign-in, invitations:** no new behaviour. They take the new controls, spacing and type.
+**Event page on the phone**
+
+One bar: a back button on the left; Previous, Next and the menu on the right, as icons with names. Not two rows of outlined buttons.
+
+**Share**
+
+The form comes first. Above it one sentence: "Everyone you invite sees the whole trip, including prices, exact places and booking references." **What they can see and do** opens the full list (ACCESS-8) and the three roles in place. For an invitation by link, the warning that whoever opens it first joins stays visible. The list of people follows.
+
+**Trip details, AI Planner, sign-in, invitations:** no new behaviour. They take the new controls, spacing and type.
 
 ## Motion
 
