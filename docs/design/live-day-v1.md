@@ -173,7 +173,7 @@ A floating, solid bar at the bottom, centred on the plan column and at most 580p
 - Without AI set up, the field becomes a search over the trip (the command palette) and says "Search this trip". It never offers something that will fail.
 - The page has enough bottom padding that the bar never covers the last row.
 
-**What the AI knows (CHAT-13).** Its context gains the current local time, what is on now and next, open minutes until the next event, which events stay put because they are booked or flights, and what was done or skipped. It also gets short guidance for the road: answer first, one or two options, respect booked events, and stage the change instead of describing it. It is not told where the device is. The app still has no live opening hours or weather, and the AI must not imply otherwise.
+**What the AI knows (CHAT-13).** Its context gains the current local time, what is on now and next, open minutes until the next event, which events stay put because they are booked or flights, and what was done or skipped. It also gets short guidance for the road: answer first, one or two options, respect booked events, and stage the change instead of describing it. It is not told where the device is. It is given the forecast (TRIP-20) with the time it was read, and says it is a forecast. The app still has no live opening hours, and the AI must not imply otherwise, nor about the weather when there is no forecast.
 
 **Understood on the device.** A few simple sentences are answered at once, without the AI, online or not. `src/shared/quick-commands.ts` is a pure function from the text and the current day to one of the results below, with tests.
 
@@ -184,11 +184,56 @@ A floating, solid bar at the bottom, centred on the plan column and at most 580p
 | "done", "done with the beach", "we finished lunch" | The same, marked done. "Done" alone means what is on now |
 | "what's next", "where are we going next" | Says the next event, when to leave, and offers Directions |
 | "where are we staying", "hotel" | Says tonight's stay, and offers Directions and the booking reference |
+| "will it rain", "what's the weather" | Says the rest of today, and tomorrow's high, low and rain. With no forecast: treated as not understood |
 
 - The whole sentence has to fit the pattern. "Skip the museum and find us lunch" or "should we skip the museum?" is not a command and goes to the AI.
 - Words are matched against the titles and places of today's open events, ignoring accents, case and "the". A booked event is never skipped from a sentence without asking first.
 - The answer shows in place above the bar, in the app's own words, not as an AI message.
 - Not understood: with AI and a connection, it goes to the AI Planner. Otherwise it is a search of the trip.
+
+## Weather (TRIP-20)
+
+Rain is the most common reason a day changes. A weather app says it will rain; this app knows the plan, so it says which event the rain falls on and what to do instead.
+
+### What it says
+
+| Where | What |
+| --- | --- |
+| Sky card, on the trip page and the dashboard | One line: "24°C, partly cloudy. Rain likely 15:00 to 17:00." While it rains: "24°C, drizzle until about 17:00." When it falls on something outdoors: "Rain likely 15:00 to 17:00, during Hāʻena Beach." Before the trip, the first day: "Fri 10 Jan: 24° / 19°, rain likely 14:00 to 17:00" |
+| The arc on the sky card | Fine rain over the hours it is due, so it is seen coming along the day's path. Decoration: the line says the same |
+| Day heading | An icon and "27° / 21°", then "Rain 14:00 to 17:00" on a wet day. Quiet text, after the day's title. Not on today while the sky card is above it: the card has just said it |
+| An event outdoors that the rain falls on | "Rain likely" under its place, in amber |
+| Under a day heading | "Thursday looks drier for Hāʻena Beach." with **Swap with Thursday**, which opens the swap panel (PLAN-12) with that day chosen |
+| Something else, while rain is due in the open time | "Rain likely until 17:00, so indoor ideas come first." Those ideas are marked "Indoors", and **Pick for us** chooses among them when there are at least two |
+| Ask bar | "Will it rain?", "what's the weather" and the like are answered on the device |
+
+- **Rain is likely** in an hour with a chance of at least 50% and at least 0.2 mm. A chance alone flags drizzle nobody notices. A dry hour between two wet ones does not split them. Snow and thunderstorms are named as such.
+- **Hours only for five days ahead.** Beyond that a forecast cannot tell which hour it rains, so the heading says "Rain possible", and no event is marked and no swap offered. Nothing is shown beyond ten days or for a day that is over.
+- **Outdoors** means an activity whose title and place don't say otherwise. One word list (museum, gallery, aquarium, theatre, market hall, spa and so on) says what is indoors. Meals, stays, transport and flights are never marked, nor is "Lunch with Mei" added as an ordinary event; a picnic is. When it cannot tell, the app states the rain and the event, and leaves the rest to people.
+- **A drier day** is offered only when the swap helps: count the outdoor events the rain would fall on, on both days, before and after the swap (`planSwap`, so booked events and flights stay). It has to go down, and the swap must not make anything overlap. The fewest wins, then the nearest day.
+- **Only the waking day counts** for a heading and its icon: rain that falls entirely between midnight and 06:00 is left out. Rain past both ends reads "Rain all day", one that began in the night "Rain until 09:00", one that goes on to midnight "Rain from 18:00", and more than two stretches "Rain on and off 08:00 to 21:00".
+- **Each place has its own forecast:** the north shore can be wet while the south is dry, and a lookout at 1,200 m is ten degrees colder than the beach below. So the place is chosen with care. The sun lines can borrow any place on the trip; the weather cannot.
+  - *An event:* its own pin, or its day's place when it has none.
+  - *The card and Something else:* where people are or are going: what is on, else what is next, else tonight's stay, else the day's place.
+  - *A day:* where they sleep that night, else its first pinned event, else where they slept the night before. A day with none of these takes the trip's first pin, but only when all the trip's pins are within 50 km. A trip without any pin takes its destination, but only when that is a city: the middle of a country or an island is somewhere else.
+  - Otherwise nothing is said.
+- °C, like the kilometres elsewhere.
+
+### Where it comes from
+
+Open-Meteo, which needs no account or key. The server asks, not the browser, and sends only coordinates rounded to two decimals (about 1 km): no names, dates or anything about the trip or the person. One decimal is too coarse: it moves a beach 300 m up the mountain behind it. Places closer than 8 km to one already chosen share its forecast, at most twelve a trip. Answers are kept in memory for an hour, for everyone.
+
+`WEATHER_BASE_URL` points at another Open-Meteo server, or turns weather off with `"off"`. Turned off, the app looks and works exactly as it does without this section.
+
+The licence asks for a link beside the forecast: "Open-Meteo" stands at the end of the card's line, and "Weather data by Open-Meteo.com" at the end of the itinerary while a day shows any.
+
+### When it is not there
+
+- The page never waits for it. The card keeps one line free from the start, so on most days nothing moves when it comes. A warning may take a second line: on the trip page only the first time it is read, on the dashboard whenever it opens.
+- It is asked for again every hour while the page is in view, and when the connection comes back after longer than that.
+- It is saved with the trip (TRIP-13), so it works without internet. When it is over 3 hours old the card says "Forecast from 08:10", or "Forecast from Wed 08:10" on another day. After 48 hours it is not shown.
+- If the service fails, the last forecast stays, and otherwise there is none. No error is shown: nobody can do anything about it.
+- Signing out removes it with the saved trips.
 
 ## Show card (TRIP-18)
 
@@ -206,7 +251,7 @@ Signal drops exactly when plans change: in a canyon, on a plane, on hotel wifi t
 
 | Without internet | Needs a connection |
 | --- | --- |
-| Read every part of the trip, with booking references, notes and tonight's stay | The AI Planner |
+| Read every part of the trip, with booking references, notes, tonight's stay and the last forecast | The AI Planner |
 | Running late, Skip, Done, another day, Swap days, shift a time | Sharing, trip details, covers |
 | Add an event, "Do this now" from an idea, "What did you do instead?" | Editing other fields of an event, and deleting |
 | Tick off Prep, add an expense | Place search and routed travel times |
@@ -323,7 +368,7 @@ The form comes first. Above it one sentence: "Everyone you invite sees the whole
 - Focus goes back to whatever opened a panel. Escape closes. Every control works from the keyboard and has a name.
 - 44px touch targets, no sideways scrolling at 390px, text contrast at least 4.5:1, field borders at least 3:1.
 - The theme changes only the look, never what is shown.
-- Nothing goes to a new outside service. Saving the map ahead uses the map service the app already uses.
+- Outside services get the least that works, from the server: rounded coordinates for the weather, never a name, date or person. Saving the map ahead uses the map service the app already uses.
 
 ## Phases
 
