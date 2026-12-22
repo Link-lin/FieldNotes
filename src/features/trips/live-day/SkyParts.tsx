@@ -78,7 +78,7 @@ export function SkyTop({ context, look }: { context: LiveContext; look: SkyLook 
   return (
     <div className={styles.top}>
       <span>
-        {timeInZone(trip.timeZone, nowMs)} in {trip.destination.split(",")[0]}
+        {timeInZone(trip.timeZone, nowMs)} in {trip.destination.split(/[,(]/)[0]!.trim()}
       </span>
       {look.sun ? (
         <span>
