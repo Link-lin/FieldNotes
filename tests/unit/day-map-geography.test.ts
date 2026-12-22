@@ -52,51 +52,50 @@ describe("day map's bundled geographic outline", () => {
     expect(Math.abs(west![0] - east![0])).toBeLessThan(10);
   });
 
-  it("matches full-world projection exactly across islands, inland borders, and the date line, and caches results", () => {
-    const cases = [
-      { name: "Honolulu", lon: -157.86, lat: 21.31, fitScale: 45 },
-      { name: "Maui", lon: -156.5, lat: 20.8, fitScale: 50 },
-      { name: "Tokyo", lon: 139.69, lat: 35.69, fitScale: 50 },
-      { name: "Kyoto", lon: 135.77, lat: 35.01, fitScale: 80 },
-      { name: "London", lon: -0.12, lat: 51.5, fitScale: 50 },
-      { name: "NYC", lon: -74.0, lat: 40.71, fitScale: 50 },
-      { name: "Sydney", lon: 151.21, lat: -33.87, fitScale: 50 },
-      { name: "Lisbon", lon: -9.14, lat: 38.72, fitScale: 90 },
-      { name: "Central Europe borders", lon: 7.5, lat: 47.5, fitScale: 35 },
-      { name: "Fiji antimeridian", lon: -179.9, lat: -16.8, fitScale: 40 },
-      { name: "Kansas interior", lon: -98.5, lat: 38.5, fitScale: 35 },
-      { name: "Open Pacific", lon: -140, lat: 0, fitScale: 50 },
-    ];
-    for (const c of cases) {
-      const horizontalScale = Math.cos((c.lat * Math.PI) / 180);
-      const proj = outlineProjection({
-        medianLon: c.lon,
-        horizontalScale,
-        fitScale: c.fitScale,
-        centerX: c.lon * horizontalScale,
-        centerY: -c.lat,
-        width: 400,
-        height: 340,
-      });
-      const culled = outlinePaths(proj);
-      const full = outlinePathsFull(proj);
-      expect(culled.land, `${c.name} land`).toBe(full.land);
-      expect(culled.borders, `${c.name} borders`).toBe(full.borders);
-      expect(culled.land.length, `${c.name} non-empty land`).toBeGreaterThan(20);
-      if (c.name === "Central Europe borders") {
-        expect(culled.borders.length, `${c.name} non-empty borders`).toBeGreaterThan(20);
-      }
-      // Repeated call with identical projection parameters hits module cache and returns same object.
-      const proj2 = outlineProjection({
-        medianLon: c.lon,
-        horizontalScale,
-        fitScale: c.fitScale,
-        centerX: c.lon * horizontalScale,
-        centerY: -c.lat,
-        width: 400,
-        height: 340,
-      });
-      expect(outlinePaths(proj2)).toBe(culled);
+  // One test per place: each draws the whole 10 m world as its reference, which takes a while.
+  const cases = [
+    { name: "Honolulu", lon: -157.86, lat: 21.31, fitScale: 45 },
+    { name: "Maui", lon: -156.5, lat: 20.8, fitScale: 50 },
+    { name: "Tokyo", lon: 139.69, lat: 35.69, fitScale: 50 },
+    { name: "Kyoto", lon: 135.77, lat: 35.01, fitScale: 80 },
+    { name: "London", lon: -0.12, lat: 51.5, fitScale: 50 },
+    { name: "NYC", lon: -74.0, lat: 40.71, fitScale: 50 },
+    { name: "Sydney", lon: 151.21, lat: -33.87, fitScale: 50 },
+    { name: "Lisbon", lon: -9.14, lat: 38.72, fitScale: 90 },
+    { name: "Central Europe borders", lon: 7.5, lat: 47.5, fitScale: 35 },
+    { name: "Fiji antimeridian", lon: -179.9, lat: -16.8, fitScale: 40 },
+    { name: "Kansas interior", lon: -98.5, lat: 38.5, fitScale: 35 },
+    { name: "Open Pacific", lon: -140, lat: 0, fitScale: 50 },
+  ];
+  it.each(cases)("matches the full-world projection exactly at $name, and caches it", (c) => {
+    const horizontalScale = Math.cos((c.lat * Math.PI) / 180);
+    const proj = outlineProjection({
+      medianLon: c.lon,
+      horizontalScale,
+      fitScale: c.fitScale,
+      centerX: c.lon * horizontalScale,
+      centerY: -c.lat,
+      width: 400,
+      height: 340,
+    });
+    const culled = outlinePaths(proj);
+    const full = outlinePathsFull(proj);
+    expect(culled.land, `${c.name} land`).toBe(full.land);
+    expect(culled.borders, `${c.name} borders`).toBe(full.borders);
+    expect(culled.land.length, `${c.name} non-empty land`).toBeGreaterThan(20);
+    if (c.name === "Central Europe borders") {
+      expect(culled.borders.length, `${c.name} non-empty borders`).toBeGreaterThan(20);
     }
+    // Repeated call with identical projection parameters hits module cache and returns same object.
+    const proj2 = outlineProjection({
+      medianLon: c.lon,
+      horizontalScale,
+      fitScale: c.fitScale,
+      centerX: c.lon * horizontalScale,
+      centerY: -c.lat,
+      width: 400,
+      height: 340,
+    });
+    expect(outlinePaths(proj2)).toBe(culled);
   });
 });
