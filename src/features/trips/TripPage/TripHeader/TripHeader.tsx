@@ -37,6 +37,7 @@ export function TripHeader({
   canCreateTrips = false,
   activeDay = "all",
   cost,
+  attention,
   onAdd,
   onEdit,
   onShare,
@@ -58,6 +59,8 @@ export function TripHeader({
   activeDay?: string;
   /** The planned cost, shown with the facts on phones, where the tabs have no room for it. */
   cost?: React.ReactNode;
+  /** What wants a look, at the end of the facts line. */
+  attention?: React.ReactNode;
   onAdd: () => void;
   onEdit: (trigger: string) => void;
   onShare: (trigger: string) => void;
@@ -123,6 +126,7 @@ export function TripHeader({
           ))}
           {facts.role ? <span data-trip-role>{facts.role}</span> : null}
           {cost ? <span className={styles.cost}>{cost}</span> : null}
+          {attention ? <span data-print-hide>{attention}</span> : null}
         </p>
       </div>
       <div className={styles.actions} data-print-hide>

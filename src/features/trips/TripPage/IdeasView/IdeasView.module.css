@@ -180,7 +180,7 @@
   background: var(--accent-soft);
   border-color: var(--accent-ink);
   color: var(--accent-ink);
-  font-weight: 700;
+  font-weight: 600;
 }
 .starBtn[aria-pressed="true"]:hover:not(:disabled) {
   border-color: var(--accent-ink);

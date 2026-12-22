@@ -108,7 +108,9 @@ describe("durationText", () => {
   it("states a stay in nights and anything else in minutes", () => {
     expect(durationText("lodging", 2880)).toBe("2 nights");
     expect(durationText("lodging", 1440)).toBe("1 night");
-    expect(durationText("activity", 90)).toBe("90 min");
+    expect(durationText("activity", 45)).toBe("45 min");
+    expect(durationText("activity", 180)).toBe("3 h");
+    expect(durationText("activity", 90)).toBe("1 h 30 min");
     expect(durationText("lodging", null)).toBeNull();
     expect(durationText("meal", 0)).toBeNull();
   });
@@ -553,7 +555,6 @@ describe("computeDayFreeWindows (IDEA-3)", () => {
         startLocalTime: "09:30",
         endLocalTime: "13:00",
         gapMinutes: 210,
-        label: "3h 30m open morning",
       },
       {
         afterItemId: "hotel",
@@ -561,7 +562,6 @@ describe("computeDayFreeWindows (IDEA-3)", () => {
         startLocalTime: "14:00",
         endLocalTime: "18:00",
         gapMinutes: 240,
-        label: "4h open afternoon",
       },
     ]);
   });
@@ -605,7 +605,6 @@ describe("computeDayFreeWindows (IDEA-3)", () => {
         startLocalTime: "17:30",
         endLocalTime: "21:30",
         gapMinutes: 240,
-        label: "4h open evening",
       },
     ]);
 

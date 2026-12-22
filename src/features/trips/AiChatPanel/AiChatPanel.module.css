@@ -136,7 +136,7 @@
 }
 .unconfiguredTitle {
   margin: 0 0 var(--space-1);
-  font-weight: 700;
+  font-weight: 600;
 }
 .unconfiguredBody {
   margin: 0;
@@ -359,7 +359,7 @@
   background: none;
   color: var(--ink);
   font-size: var(--text-md);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.3;
   text-align: left;
   cursor: pointer;
@@ -475,7 +475,7 @@
 .contextChip {
   background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-raised));
   color: var(--accent-ink);
-  font-weight: 700;
+  font-weight: 600;
 }
 .contextRemove, .attachmentRemove {
   display: inline-grid;

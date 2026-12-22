@@ -7,7 +7,7 @@ import type { PlanItemDTO } from "@/shared/dto";
 import { googleDayUrl } from "@/shared/map-links";
 import type { RouteLegResult, TravelMode } from "@/shared/route-geometry";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
-import { InfoIcon } from "@/components/ui/Icon/icons";
+import { ChevronDownIcon, InfoIcon } from "@/components/ui/Icon/icons";
 import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
 import { useMediaQuery } from "@/lib/client-value";
 import { fmtDay } from "@/lib/format";
@@ -17,7 +17,7 @@ import type { Stop } from "../../trip-days";
 import { framedStops } from "./DayMap/framing";
 import { GoogleRoadMap } from "./GoogleRoadMap/GoogleRoadMap";
 import type { MapFocusStore } from "./map-focus";
-import { buildMapLegPlan, buildWholeTripFlightArcs, formatMapDistanceNote } from "./map-legs";
+import { buildMapLegPlan, buildWholeTripFlightArcs, formatMapDistanceNote, mapSummary } from "./map-legs";
 import { PathStrip } from "./PathStrip/PathStrip";
 import { km, StopList } from "./StopList/StopList";
 import styles from "./MapPanel.module.css";
@@ -50,9 +50,9 @@ function setClientCachedRoute(key: string, result: RouteLegResult): void {
 }
 
 /**
- * The day's map with cached street routing, PathStrip and the Google road route toggle: a column beside the plan, or
- * where the page has one column, a full-height sheet opened from the day strip. It stays mounted while closed, so
- * the routed drive times the schedule checks use are still worked out.
+ * The day's map with cached street routing: in the side place beside the plan, or where the page has one column, a
+ * full-height sheet opened from the day strip. The component stays mounted while the map is away, so the routed drive
+ * times the schedule checks use are still worked out; the map itself is only drawn while it can be seen.
  */
 export function MapPanel({
   day,
@@ -66,6 +66,7 @@ export function MapPanel({
   onRoutedDriveMinutes,
   open,
   onClose,
+  covered,
 }: {
   day: string;
   stops: Stop[];
@@ -76,9 +77,11 @@ export function MapPanel({
   vectorTileUrl?: string;
   vectorGlyphsUrl?: string;
   onRoutedDriveMinutes?: (durations: Map<string, number>) => void;
-  /** Whether the sheet is open; a column is always shown. */
+  /** Whether the sheet is open. */
   open: boolean;
   onClose: () => void;
+  /** Something else is in the side place. */
+  covered: boolean;
 }) {
   const all = day === "all";
   const online = useOnline();
@@ -87,12 +90,13 @@ export function MapPanel({
   const [mapMode, setMapMode] = useState<"vector" | "outline">("vector");
   const [travelMode, setTravelMode] = useState<TravelMode>("drive");
   const [highlightedLegIndex, setHighlightedLegIndex] = useState<number | null>(null);
+  const [stopsExpanded, setStopsExpanded] = useState(false);
   if (day !== prevDay) {
     setPrevDay(day);
+    if (stopsExpanded) setStopsExpanded(false);
     if (showRoad) setShowRoad(false);
     if (highlightedLegIndex !== null) setHighlightedLegIndex(null);
   }
-  const [stopsExpanded, setStopsExpanded] = useState(false);
   const [routeCacheTick, setRouteCacheTick] = useState(0);
   const lastDriveSigRef = useRef("");
   const stopListId = useId();
@@ -179,6 +183,49 @@ export function MapPanel({
       ? " Opening Road route sends this day's pinned coordinates to Google."
       : "";
 
+  const controls =
+    !all && stops.length ? (
+      <div className={styles.controls}>
+        {!road && legPlan.groundCount > 0 ? (
+          <SegmentedControl<TravelMode>
+            mode="group"
+            size="sm"
+            aria-label="Travel mode"
+            value={travelMode}
+            onChange={(next) => {
+              setHighlightedLegIndex(null);
+              setTravelMode(next);
+            }}
+            options={[
+              { value: "drive", label: "Drive" },
+              { value: "walk", label: "Walk" },
+            ]}
+          />
+        ) : null}
+        {mapsKey ? (
+          <SegmentedControl<"outline" | "road">
+            mode="group"
+            size="sm"
+            aria-label="Map view"
+            value={road ? "road" : "outline"}
+            onChange={(next) => setShowRoad(next === "road")}
+            options={[
+              { value: "outline", label: "Map" },
+              { value: "road", label: "Road route" },
+            ]}
+          />
+        ) : null}
+        <ButtonLink
+          variant="quiet"
+          external
+          href={googleDayUrl(stops.map((s) => [s.lat, s.lon] as const)) ?? "#"}
+          aria-label={stops.length > 1 ? "Open this day in Google Maps" : "Open in Google Maps"}
+        >
+          Google Maps ↗
+        </ButtonLink>
+      </div>
+    ) : null;
+
   const panel = (
     <aside
       ref={sheetRef}
@@ -188,48 +235,23 @@ export function MapPanel({
       {...(isSheet ? { role: "dialog", "aria-modal": true, onKeyDown } : null)}
     >
       <div className={styles.card}>
-        <div className={styles.top}>
-          {!all && stops.length ? (
-            <div className={styles.controls} data-print-hide>
-              {!road && legPlan.groundCount > 0 ? (
-                <SegmentedControl<TravelMode>
-                  mode="group"
-                  size="sm"
-                  aria-label="Travel mode"
-                  value={travelMode}
-                  onChange={(next) => {
-                    setHighlightedLegIndex(null);
-                    setTravelMode(next);
-                  }}
-                  options={[
-                    { value: "drive", label: "Drive" },
-                    { value: "walk", label: "Walk" },
-                  ]}
-                />
-              ) : null}
-              {mapsKey ? (
-                <SegmentedControl<"outline" | "road">
-                  mode="group"
-                  size="sm"
-                  aria-label="Map view"
-                  value={road ? "road" : "outline"}
-                  onChange={(next) => setShowRoad(next === "road")}
-                  options={[
-                    { value: "outline", label: "Map" },
-                    { value: "road", label: "Road route" },
-                  ]}
-                />
-              ) : null}
-              <ButtonLink
-                variant="quiet"
-                external
-                href={googleDayUrl(stops.map((s) => [s.lat, s.lon] as const)) ?? "#"}
-                aria-label={stops.length > 1 ? "Open this day in Google Maps" : "Open in Google Maps"}
-              >
-                Google Maps ↗
-              </ButtonLink>
-            </div>
-          ) : null}
+        <div className={styles.stage}>
+          {road && mapsKey ? (
+            <GoogleRoadMap key={day} stops={stops} apiKey={mapsKey} />
+          ) : (
+            <DayMapStage
+              stops={stops}
+              routeLegs={legPlan.vectorRouteLegs}
+              flightArcs={flightArcs}
+              highlightedLegIndex={highlightedLegIndex}
+              isSingleDay={!all}
+              focus={focus}
+              onPin={onPin}
+              onModeChange={setMapMode}
+              vectorTileUrl={vectorTileUrl}
+              vectorGlyphsUrl={vectorGlyphsUrl}
+            />
+          )}
           <div className={styles.topActions} data-print-hide>
             <button
               type="button"
@@ -243,104 +265,90 @@ export function MapPanel({
               <InfoIcon />
             </button>
             {isSheet ? (
-              <Button data-map-close onClick={close}>
+              <Button className={styles.close} data-map-close onClick={close}>
                 Close
               </Button>
             ) : null}
           </div>
+          {aboutOpen ? (
+            <div id={aboutId} className={styles.about} data-map-about>
+              <p>
+                {all ? "Whole trip" : fmtDay(day)}. {subtitle}.
+              </p>
+              {distanceNote ? <p data-map-distance-note>{distanceNote}</p> : null}
+              {!all && stops.length ? (
+                <p>
+                  Google Maps opens with this day&apos;s pinned locations
+                  {stops.length > 10 ? ", the first 10 stops only" : ""}.
+                </p>
+              ) : null}
+              <p>
+                {road
+                  ? "The road route is provided by Google. Stop-list distances remain straight-line estimates."
+                  : mapMode === "vector"
+                    ? `Zoom with + and −, the wheel or a pinch, and drag to move. Only public map tile coordinates and anonymous leg coordinates are requested; zero trip data leaves this page.${scopeNote}`
+                    : `Zoom with + and −, the wheel or a pinch, and drag to move. Bundled coastlines, borders and cities work offline with zero map-service requests.${scopeNote}`}
+              </p>
+            </div>
+          ) : null}
+          {stops.length ? (
+            <p className={styles.credit}>
+              {!road && mapMode === "vector" ? (
+                <>
+                  <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">
+                    OpenFreeMap
+                  </a>
+                  {" · "}
+                </>
+              ) : null}
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+                © OpenStreetMap contributors
+              </a>
+              {" · "}
+              <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">
+                Powered by Geoapify
+              </a>
+            </p>
+          ) : null}
         </div>
-        {road && mapsKey ? (
-          <GoogleRoadMap key={day} stops={stops} apiKey={mapsKey} />
-        ) : (
-          <DayMapStage
-            stops={stops}
-            routeLegs={legPlan.vectorRouteLegs}
-            flightArcs={flightArcs}
-            highlightedLegIndex={highlightedLegIndex}
-            isSingleDay={!all}
-            focus={focus}
-            onPin={onPin}
-            onModeChange={setMapMode}
-            vectorTileUrl={vectorTileUrl}
-            vectorGlyphsUrl={vectorGlyphsUrl}
-          />
-        )}
-        {!all && stops.length ? (
-          <PathStrip
-            legs={legPlan.pathLegs}
-            highlightedLegIndex={highlightedLegIndex}
-            onHighlightLeg={setHighlightedLegIndex}
-            onOpen={onPin}
-          />
-        ) : all && stops.length > 6 ? (
-          <div className={styles.stopDisclosure}>
+        {stops.length ? (
+          <>
+            {stopsExpanded ? (
+              <div id={stopListId} className={styles.drawer}>
+                {controls}
+                {all ? (
+                  <StopList legs={legPlan.stopListLegs} onOpen={onPin} />
+                ) : (
+                  <PathStrip
+                    legs={legPlan.pathLegs}
+                    highlightedLegIndex={highlightedLegIndex}
+                    onHighlightLeg={setHighlightedLegIndex}
+                    onOpen={onPin}
+                  />
+                )}
+              </div>
+            ) : null}
             <button
               type="button"
-              className={styles.stopToggle}
+              className={styles.summary}
               aria-expanded={stopsExpanded}
-              aria-controls={stopListId}
+              aria-controls={stopsExpanded ? stopListId : undefined}
               data-stop-list-toggle
               onClick={() => setStopsExpanded((v) => !v)}
             >
-              <span>
-                {stops.length} pinned stops across {legPlan.dayCount} {legPlan.dayCount === 1 ? "day" : "days"}
-              </span>
-              <span className={styles.stopToggleLabel}>
-                {stopsExpanded ? "Hide stop list ▴" : `Show all ${stops.length} stops ▾`}
-              </span>
+              <span>{mapSummary(legPlan, stops, { all, travelMode: effectiveMode, formatKm: km })}</span>
+              <ChevronDownIcon />
             </button>
-            <div id={stopListId}>{stopsExpanded ? <StopList legs={legPlan.stopListLegs} onOpen={onPin} /> : null}</div>
-          </div>
-        ) : (
-          <StopList legs={legPlan.stopListLegs} onOpen={onPin} />
-        )}
-        {stops.length ? (
-          <p className={styles.credit}>
-            {!road && mapMode === "vector" ? (
-              <>
-                <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">
-                  OpenFreeMap
-                </a>
-                {" · "}
-              </>
-            ) : null}
-            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
-              © OpenStreetMap contributors
-            </a>
-            {" · "}
-            <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">
-              Powered by Geoapify
-            </a>
-          </p>
-        ) : null}
-        {aboutOpen ? (
-          <div id={aboutId} className={styles.about} data-map-about>
-            <p>
-              {all ? "Whole trip" : fmtDay(day)}. {subtitle}.
-            </p>
-            {distanceNote ? <p data-map-distance-note>{distanceNote}</p> : null}
-            {!all && stops.length ? (
-              <p>
-                Google Maps opens with this day&apos;s pinned locations
-                {stops.length > 10 ? ", the first 10 stops only" : ""}.
-              </p>
-            ) : null}
-            <p>
-              {road
-                ? "The road route is provided by Google. Stop-list distances remain straight-line estimates."
-                : mapMode === "vector"
-                  ? `Zoom with + and −, the wheel or a pinch, and drag to move. Only public map tile coordinates and anonymous leg coordinates are requested; zero trip data leaves this page.${scopeNote}`
-                  : `Zoom with + and −, the wheel or a pinch, and drag to move. Bundled coastlines, borders and cities work offline with zero map-service requests.${scopeNote}`}
-            </p>
-          </div>
+          </>
         ) : null}
       </div>
     </aside>
   );
 
-  if (!isSheet) return panel;
+  if (!isSheet) return covered ? null : panel;
+  if (!open) return null;
   return createPortal(
-    <div className={styles.sheet} data-modal={open || undefined} data-open={open || undefined} inert={!open}>
+    <div className={styles.sheet} data-modal>
       {panel}
     </div>,
     document.body,

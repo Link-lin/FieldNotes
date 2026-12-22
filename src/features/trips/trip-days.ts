@@ -18,7 +18,6 @@ export type Stop = {
   lon: number;
   flight: boolean;
   airport: string | null;
-  need: boolean;
   day: string;
   dayLabel: string;
   stayAnchor?: boolean;
@@ -57,7 +56,6 @@ export function tripStops(trip: Trip, byDate: Map<string, PlanItemDTO[]>, days: 
           lon: i.coordinates.longitude,
           flight: !!i.flightDetails,
           airport: i.coordinates.source === "airport" ? (i.flightDetails?.arrival.airportCode ?? null) : null,
-          need: i.bookingStatus === "needs_booking",
           day: d,
           dayLabel: `${dayTag(trip, d)} · ${fmtDay(d)}`,
         });
@@ -106,7 +104,6 @@ export function withDayStayAnchor(
       lon: stayItem.coordinates.longitude,
       flight: false,
       airport: null,
-      need: stayItem.bookingStatus === "needs_booking",
       day,
       dayLabel: first?.dayLabel ?? day,
       stayAnchor: true,

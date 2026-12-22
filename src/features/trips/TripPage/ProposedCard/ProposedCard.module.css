@@ -240,7 +240,7 @@
 }
 .arrow {
   color: var(--accent-ink);
-  font-weight: 700;
+  font-weight: 600;
 }
 .after {
   color: var(--ink);

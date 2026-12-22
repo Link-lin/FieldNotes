@@ -47,7 +47,7 @@
   background: var(--accent-fill);
   color: var(--on-accent);
   border-color: var(--ink);
-  font-weight: 800;
+  font-weight: 600;
 }
 :global([data-theme="archipelago"]) .card > .cta:hover {
   background: var(--accent-fill);

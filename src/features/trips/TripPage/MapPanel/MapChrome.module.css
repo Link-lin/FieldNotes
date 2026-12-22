@@ -21,11 +21,11 @@
   width: var(--tap);
   height: var(--tap);
   border-radius: 50%;
-  border: var(--stroke) solid var(--ink);
+  border: 0;
   background: var(--surface-raised);
   color: var(--ink);
   box-shadow: var(--shadow-sm);
-  font: 600 17px/1 var(--font-body);
+  font: 500 17px/1 var(--font-body);
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -43,15 +43,9 @@
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
-.scale, .north, .reset {
+.scale, .reset {
   position: absolute;
   color: var(--ink-2);
-}
-.scale, .north {
-  border: var(--stroke) solid var(--card-outline);
-  border-radius: var(--radius-xs);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-sm);
 }
 .scale {
   left: var(--space-3);
@@ -59,6 +53,8 @@
   display: grid;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--surface-raised) 80%, transparent);
 }
 .scale i {
   display: block;
@@ -67,19 +63,12 @@
   border-top: 0;
 }
 .scale :global(.mono) { font-size: max(var(--text-2xs), var(--label-min)); }
-.north {
-  right: var(--space-3);
-  top: var(--space-3);
-  width: 28px;
-  height: 44px;
-  padding: 3px;
-}
 .reset {
   right: var(--space-3);
-  bottom: var(--space-3);
+  bottom: var(--space-6);
   pointer-events: auto;
   cursor: pointer;
-  border: var(--stroke) solid var(--ink);
+  border: 0;
   border-radius: var(--radius-pill);
   background: var(--surface-raised);
   color: var(--ink);

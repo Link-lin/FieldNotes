@@ -1,0 +1,14 @@
+/* The height is set from where the column is; see SidePlace. */
+.side {
+  position: sticky;
+  top: var(--side-top);
+  height: calc(100dvh - var(--side-top));
+  min-width: 0;
+}
+/* Its tenants lie on top of one another. */
+.side > * {
+  position: absolute;
+  inset: 0;
+}
+/* In one column each tenant is a sheet of its own over the page. */
+@media (max-width: 1060px) { .side { display: none; } }

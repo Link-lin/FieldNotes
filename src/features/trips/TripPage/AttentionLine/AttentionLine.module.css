@@ -1,36 +1,30 @@
-/* One quiet line for what wants a look; it opens in place. */
-.wrap {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-2);
-  min-width: 0;
-}
+/* The words at the end of the facts line, and the panel they open below the tabs. */
 .toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 32px;
-  padding: 0 4px;
+  position: relative;
+  padding: 0;
   border: 0;
   background: none;
-  color: var(--caution-ink);
-  font-size: var(--text-sm);
-  font-weight: 550;
-  text-align: left;
+  color: var(--ink-3);
+  font: inherit;
+  white-space: nowrap;
 }
-.toggle:hover { color: var(--ink); }
+/* A full-size touch target without making the facts line any taller. */
+.toggle::after {
+  content: "";
+  position: absolute;
+  inset: -6px -6px;
+}
+.toggle:hover, .toggle[aria-expanded="true"] { color: var(--ink); }
 .toggle svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-right: 5px;
+  vertical-align: -2px;
+  color: var(--caution-ink);
 }
-.chevron {
-  display: inline-flex;
-  transition: transform var(--dur-fast) var(--ease-out);
-}
-.wrap[data-open="true"] .chevron { transform: rotate(180deg); }
 @media (pointer: coarse) {
-  .toggle, .quiet { min-height: 44px; }
+  .toggle::after { inset: -12px -6px; }
+  .quiet { min-height: 44px; }
 }
 .panel {
   width: 100%;

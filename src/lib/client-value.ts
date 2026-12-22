@@ -41,15 +41,3 @@ export function useMediaQuery(query: string): boolean {
     () => false,
   );
 }
-
-export function useViewportWidth(): number {
-  return useSyncExternalStore(
-    (cb) => {
-      if (typeof window === "undefined") return () => {};
-      window.addEventListener("resize", cb);
-      return () => window.removeEventListener("resize", cb);
-    },
-    () => (typeof window === "undefined" ? 1440 : window.innerWidth),
-    () => 1440,
-  );
-}

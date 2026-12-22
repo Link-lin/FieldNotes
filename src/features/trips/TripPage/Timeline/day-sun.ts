@@ -1,5 +1,6 @@
 import type { LatLon } from "@/shared/dto";
 import { sunTimes } from "@/shared/sun";
+import { timeInZone } from "@/shared/time";
 
 export type SunMark = { label: "Sunrise" | "Sunset"; time: string };
 
@@ -8,14 +9,8 @@ export function daySun(date: string, zone: string, place: LatLon): SunMark[] {
   // Noon by the sun at this longitude is close enough to pick the right day's sunrise and sunset.
   const sun = sunTimes(Date.parse(`${date}T12:00:00Z`) - (place.longitude / 360) * 86_400_000, place);
   if (!sun) return [];
-  const clock = new Intl.DateTimeFormat("en-GB", {
-    timeZone: zone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
   return [
-    { label: "Sunrise", time: clock.format(sun.sunriseMs) },
-    { label: "Sunset", time: clock.format(sun.sunsetMs) },
+    { label: "Sunrise", time: timeInZone(zone, sun.sunriseMs) },
+    { label: "Sunset", time: timeInZone(zone, sun.sunsetMs) },
   ];
 }

@@ -157,9 +157,9 @@ export function DayStrip({
           );
         })}
       </div>
-      <button type="button" className={styles.map} data-open-map onClick={onOpenMap}>
+      <button type="button" className={styles.map} aria-label="Map" data-open-map onClick={onOpenMap}>
         <MapIcon />
-        Map
+        <span className={styles.mapLabel}>Map</span>
       </button>
     </div>
   );

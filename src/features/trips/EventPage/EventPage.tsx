@@ -59,7 +59,7 @@ export function EventPage({
         ...(day === "all" ? items.filter((event) => !event.timelineDate && !event.flightDetails) : []),
       ];
   const at = shown.findIndex((event) => event.id === itemId);
-  const numbers = new Map(tripStops(trip, byDate, days).map((stop) => [stop.id, { n: stop.n, need: stop.need }]));
+  const numbers = new Map(tripStops(trip, byDate, days).map((stop) => [stop.id, stop.n]));
   const lastPriced = [...items]
     .filter((event) => event.plannedPrice)
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))[0];

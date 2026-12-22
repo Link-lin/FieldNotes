@@ -163,6 +163,12 @@ export function useTripPanels({
   }
 
   const closing = useRef<(() => void) | null>(null);
+  /** Does `next` once no panel is open, closing one first, after asking about unsaved changes. */
+  function closeThen(next: () => void) {
+    if (!live.current.panel?.open) return next();
+    guardedSwitch(() => void close().then(next));
+  }
+
   function close(): Promise<void> {
     setPanel((s) => (s ? { ...s, open: false } : s));
     if (!pushed.current) {
@@ -248,6 +254,7 @@ export function useTripPanels({
     openTrip,
     openShare,
     close,
+    closeThen,
     exited: () => setPanel((s) => (s && !s.open ? null : s)),
     go: (event: PlanItemDTO, fresh = false) =>
       showEventPanel(

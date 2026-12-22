@@ -117,6 +117,7 @@ export function DaySection({
     <section
       className={styles.day}
       data-day-section={date}
+      data-has-menus={editableNote || onAskDayAi ? "true" : undefined}
       data-empty={empty}
       data-outside={outside}
       data-has-proposals={proposedCount > 0 ? "true" : undefined}
@@ -259,6 +260,13 @@ export function DaySection({
       ) : null}
 
       <div className={styles.list}>
+        {note ? <p className={styles.note}>{note}</p> : null}
+        {children}
+        {empty && onFillWithAi ? (
+          <button type="button" className={styles.fill} data-fill-day-ai={date} data-print-hide onClick={onFillWithAi}>
+            <SparkleIcon /> Fill this day with AI
+          </button>
+        ) : null}
         {continuingLodging.length > 0 ? (
           <div data-stay-strip={date} aria-label="Continuing lodging">
             {continuingLodging.map((stay) => (
@@ -271,10 +279,11 @@ export function DaySection({
               >
                 <span className={styles.stayLead}>
                   <BedIcon />
-                  <span>Staying at</span>
-                  <strong>{stay.title}</strong>
                   <span>
-                    night {stay.nightIndex} of {stay.totalNights}
+                    Tonight: <strong>{stay.title}</strong>{" "}
+                    <span className={styles.night}>
+                      night {stay.nightIndex} of {stay.totalNights}
+                    </span>
                   </span>
                 </span>
                 {stay.bookingStatus === "booked" ? (
@@ -287,13 +296,6 @@ export function DaySection({
           </div>
         ) : null}
 
-        {note ? <p className={styles.note}>{note}</p> : null}
-        {children}
-        {empty && onFillWithAi ? (
-          <button type="button" className={styles.fill} data-fill-day-ai={date} data-print-hide onClick={onFillWithAi}>
-            <SparkleIcon /> Fill this day with AI
-          </button>
-        ) : null}
         {tripId && tripZone && date && onQuickAddCreated && onQuickAddFullDetails ? (
           <QuickAddRow
             tripId={tripId}

@@ -568,7 +568,7 @@ export function VectorDayMap({
                   onClick={() => activate(d)}
                 >
                   <span
-                    className={cn(styles.dot, lead.need && styles.need, isStay && styles.stayDot)}
+                    className={cn(styles.dot, isStay && styles.stayDot)}
                     style={{ width: size, height: size, fontSize }}
                   >
                     {isStay ? <BedIcon /> : d.text}

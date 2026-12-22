@@ -1,4 +1,5 @@
 .cost {
+  position: relative;
   border: 0;
   padding: 0;
   background: none;
@@ -13,6 +14,11 @@
 }
 .cost:hover { color: var(--ink); }
 .cost[data-over], .cost[data-over] strong { color: var(--danger-ink); }
+/* A full-size touch target without making its line any taller. */
 @media (pointer: coarse) {
-  .cost { min-height: 44px; }
+  .cost::after {
+    content: "";
+    position: absolute;
+    inset: -12px -4px;
+  }
 }

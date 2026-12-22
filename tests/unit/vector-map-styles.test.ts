@@ -79,13 +79,13 @@ describe("VectorDayMap theme styles and privacy transform", () => {
       (style.layers.find((l) => l.id === id) as { paint?: Record<string, unknown> } | undefined)?.paint;
 
     expect(paintOf(paper, "background")?.["background-color"]).toBe("#F4EBD3");
-    expect(paintOf(instrument, "background")?.["background-color"]).toBe("#F3F4F5");
+    expect(paintOf(instrument, "background")?.["background-color"]).toBe("#F7F8F8");
     expect(paintOf(archipelago, "background")?.["background-color"]).toBe("#F3DFA6");
 
     expect(paintOf(paper, "water")?.["fill-color"]).toBe("#DCECEE");
     expect(paintOf(paper, "water-shoreline")?.["line-color"]).toBe("#9C8B68");
     expect(paintOf(paper, "water-label")?.["text-color"]).toBe("#465B62");
-    expect(paintOf(instrument, "water")?.["fill-color"]).toBe("#FFFFFF");
+    expect(paintOf(instrument, "water")?.["fill-color"]).toBe("#DBE5EA");
     expect(paintOf(archipelago, "water")?.["fill-color"]).toBe("#6CC4D3");
 
     expect(paintOf(paper, "route-line")?.["line-color"]).toBe("#3A3026");

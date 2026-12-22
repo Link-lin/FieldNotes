@@ -26,7 +26,6 @@ function stop(
     lon: coords.lon ?? -157.8 - n * 0.005,
     day: coords.day ?? "2026-12-23",
     dayLabel: "Wed 23 Dec",
-    need: false,
     flight: coords.flight ?? false,
     airport: coords.flight ? "HNL" : null,
   };

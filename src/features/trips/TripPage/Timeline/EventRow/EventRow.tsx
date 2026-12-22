@@ -17,15 +17,23 @@ import {
 } from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { useCopyFeedback } from "@/lib/clipboard";
-import { fmtDay, priceText } from "@/lib/format";
+import { fmtDay, rowPriceText } from "@/lib/format";
 import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
 import { durationText } from "@/shared/trip-insights";
-import { FlightCard } from "@/features/trips/FlightCard/FlightCard";
 import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import type { ProposedDelete, ProposedEdit } from "../../proposal-view";
 import { ProposedDeleteOverlay, ProposedEditOverlay } from "../../ProposedCard/ProposedCard";
 import type { RowState } from "./row-state";
 import styles from "./EventRow.module.css";
+
+/** "Hawaiian Airlines HA 294, arrives 15:50", with the day when it lands on another one. */
+function flightLine(f: NonNullable<PlanItemDTO["flightDetails"]>): string {
+  const carrier = [f.airline, f.flightNumber].filter(Boolean).join(" ");
+  const [leaves, lands] = [f.departure.localDateTime, f.arrival.localDateTime];
+  const day = lands && leaves && lands.slice(0, 10) !== leaves.slice(0, 10) ? `${fmtDay(lands.slice(0, 10))} ` : "";
+  const arrives = lands ? `arrives ${day}${lands.slice(11, 16)}` : "";
+  return [carrier, arrives].filter(Boolean).join(", ");
+}
 
 /** One timeline row: time and length, title and place, booking state and price, and the event menu. */
 export function EventRow({
@@ -60,7 +68,7 @@ export function EventRow({
   onDismissProposalOp,
 }: {
   item: PlanItemDTO;
-  num: { n: number; need: boolean } | null;
+  num: number | null;
   canEdit: boolean;
   tripZone: string;
   tripDates?: string[];
@@ -111,6 +119,10 @@ export function EventRow({
   /* A time in another zone says which, by its city. */
   const otherZone = clock && zone && zone !== tripZone ? zone : null;
   const length = !f && item.localTime ? durationText(item.type, item.durationMinutes) : null;
+  const [dep, arr] = [f?.departure.airportCode, f?.arrival.airportCode];
+  const title = dep && arr ? `${dep} → ${arr}` : item.title;
+  const place = state === "skipped" ? "Skipped" : f ? flightLine(f) : item.location;
+  const unpinned = !num && !f && item.localDate && state !== "skipped";
   const moveDays = !f ? tripDates.filter((d) => d !== item.localDate) : [];
   const showMoveToDay = !f && Boolean(onMoveToDay) && (moveDays.length > 0 || item.localDate !== null);
   const moveToDay = (target: string | null) => {
@@ -134,11 +146,7 @@ export function EventRow({
       >
         <CopyIcon />
         <span>
-          {copyStatus === "copied"
-            ? "Copied"
-            : copyStatus === "error"
-              ? "Couldn’t copy"
-              : `Ref: ${item.confirmationRef}`}
+          {copyStatus === "copied" ? "Copied" : copyStatus === "error" ? "Couldn’t copy" : item.confirmationRef}
         </span>
       </button>
     ) : null;
@@ -263,18 +271,16 @@ export function EventRow({
           </span>
         ) : null}
         {length ? <span className={styles.length}>{length}</span> : null}
-        {num ? <StopNumber n={num.n} need={num.need} className={styles.num} /> : null}
       </div>
       <div className={styles.what}>
-        {f ? <FlightCard item={item} className={styles.flight} /> : <span className={styles.title}>{item.title}</span>}
-        {state === "skipped" ? (
-          <span className={styles.sub}>Skipped</span>
-        ) : item.location ? (
-          <span className={styles.sub}>{item.location}</span>
+        <span className={styles.title}>{title}</span>
+        {place || num ? (
+          <span className={styles.sub}>
+            {num && state !== "skipped" ? <StopNumber n={num} className={styles.num} /> : null}
+            {place}
+          </span>
         ) : null}
-        {!num && !f && item.localDate && state !== "skipped" ? (
-          <span className={styles.nopin}>Not on the map yet</span>
-        ) : null}
+        {unpinned ? <span className={styles.nopin}>Not on the map yet</span> : null}
       </div>
       <div className={styles.side}>
         {state === "skipped" ? (
@@ -286,17 +292,17 @@ export function EventRow({
         ) : (
           <>
             {state === "done" ? <span>Done</span> : null}
-            {!f && item.bookingStatus === "needs_booking" && !state ? (
+            {item.bookingStatus === "needs_booking" && !state ? (
               <span className={styles.need} data-tag>
                 Needs booking
               </span>
             ) : null}
-            {!f && item.bookingStatus === "booked" ? (
+            {item.bookingStatus === "booked" ? (
               <span className={styles.booked} data-tag>
                 Booked
               </span>
             ) : null}
-            {!f && item.plannedPrice ? <span>{priceText(item.plannedPrice)}</span> : null}
+            {item.plannedPrice ? <span>{rowPriceText(item.plannedPrice)}</span> : null}
             {draft ? (
               <span className={styles.draft} data-tag title="Added by AI and not checked yet">
                 AI draft, unverified

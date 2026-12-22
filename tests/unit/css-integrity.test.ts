@@ -196,6 +196,29 @@ describe("CSS & theme static integrity", () => {
     expect(motion).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   });
 
+  it("keeps the body font to real weights: an in-between one renders as a smeared bold", () => {
+    const real = new Set(["400", "500", "600"]);
+    const weights = /(?:font-weight\s*:\s*|\bfont\s*:\s*)(\d{3}|bold|bolder|lighter)\b/g;
+    const violations: string[] = [];
+    for (const file of moduleCssFiles) {
+      // Only the display font (Archivo, variable) takes the weights in between.
+      for (const [rule] of stripComments(readFileSync(file, "utf8")).matchAll(/\{[^{}]*\}/g)) {
+        if (rule.includes("var(--font-display)")) continue;
+        for (const [, weight] of rule.matchAll(weights)) {
+          if (!real.has(weight!)) violations.push(`${relative(ROOT, file)}: font-weight ${weight}`);
+        }
+      }
+    }
+
+    const tokens = readFileSync(join(SRC_DIR, "styles/tokens.css"), "utf8");
+    const instrument = tokens.slice(0, tokens.indexOf('[data-theme="paper"]'));
+    for (const [, name, weight] of instrument.matchAll(/(--(?!display)[a-z-]*weight[a-z-]*)\s*:\s*(\d+)/g)) {
+      if (!real.has(weight!)) violations.push(`styles/tokens.css: ${name}: ${weight}`);
+    }
+
+    expect(violations).toEqual([]);
+  });
+
   it("avoids fixed literal inline styles in UI components (inline styles must carry runtime-computed values)", () => {
     const fixedInline: string[] = [];
     // Match `style={{ prop: "literal", ... }}` where every value is a static string or plain number literal.

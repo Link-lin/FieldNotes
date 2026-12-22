@@ -14,7 +14,7 @@ type Props = {
 /** Top bar: the logo (home) and the account menu. Theme and account settings live on /settings. */
 export function AppHeader({ name, email, ownedCount, sharedCount, signOut }: Props) {
   return (
-    <header className={styles.header} data-print-hide>
+    <header className={styles.header} data-app-header data-print-hide>
       <Logo href="/" />
       <AccountMenu name={name} email={email} ownedCount={ownedCount} sharedCount={sharedCount} signOut={signOut} />
     </header>

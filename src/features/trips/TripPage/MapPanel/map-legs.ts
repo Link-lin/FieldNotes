@@ -1,4 +1,5 @@
 import type { PlanItemDTO } from "@/shared/dto";
+import { plural } from "@/lib/format";
 import { haversineKm } from "@/shared/map-links";
 import { isInPlan } from "@/shared/outcome";
 import {
@@ -11,6 +12,7 @@ import {
   type RouteLegResult,
   type TravelMode,
 } from "@/shared/route-geometry";
+import { durationText } from "@/shared/trip-insights";
 import type { Stop } from "../../trip-days";
 import type { PathStripLeg } from "./PathStrip/PathStrip";
 import type { Leg } from "./StopList/StopList";
@@ -169,6 +171,24 @@ export function buildMapLegPlan(
     allHaveDuration,
     dayCount: new Set(stops.map((s) => s.day)).size,
   };
+}
+
+/** The map's one line: "3 stops, 34 km, about 55 min driving", or "17 stops across 8 days" for the whole trip. */
+export function mapSummary(
+  legPlan: Pick<
+    MapLegPlan,
+    "groundCount" | "routedCount" | "totalKm" | "totalDurationMin" | "allHaveDuration" | "dayCount"
+  >,
+  stops: readonly Stop[],
+  { all, travelMode, formatKm }: { all: boolean; travelMode: TravelMode; formatKm: (v: number) => string },
+): string {
+  const count = plural(stops.filter((s) => !s.stayAnchor).length, "stop");
+  if (all) return `${count} across ${plural(legPlan.dayCount, "day")}`;
+  const timed =
+    legPlan.groundCount > 0 && legPlan.routedCount === legPlan.groundCount && legPlan.allHaveDuration
+      ? `about ${durationText("activity", legPlan.totalDurationMin)} ${travelMode === "walk" ? "walking" : "driving"}`
+      : null;
+  return [count, legPlan.totalKm > 0 ? formatKm(legPlan.totalKm) : null, timed].filter(Boolean).join(", ");
 }
 
 /** Formats the distance summary note below the map. */

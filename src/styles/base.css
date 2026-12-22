@@ -93,6 +93,8 @@
     -webkit-font-smoothing: antialiased;
     accent-color: var(--ink);
   }
+  /* The browser's "bolder" is heavier than anything the type scale uses. */
+  b, strong { font-weight: 600; }
   /* Archipelago sea wave layer: GPU-composited translate3d, hidden in other themes, paused 10 s after last interaction. */
   body::before {
     content: "";

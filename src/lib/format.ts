@@ -60,6 +60,12 @@ export function initials(name: string): string {
   return Array.from(letters).slice(0, 2).join("").toUpperCase() || "?";
 }
 
+/** A price on a timeline row: "$10", or "about $32" when it is an estimate. */
+export function rowPriceText(p: { amount: string; currency: string; label: string; source: "ai" | "owner" }): string {
+  const money = formatMoney(p.amount, p.currency);
+  return p.source === "ai" || p.label === "estimate" ? `about ${money}` : money;
+}
+
 /** Relative wording in the trip's own time zone (the server computes the day counts). */
 export function relativeLabel(t: TripSummaryDTO): string {
   if (t.status === "upcoming") return t.daysToStart === 1 ? "tomorrow" : `in ${t.daysToStart} days`;

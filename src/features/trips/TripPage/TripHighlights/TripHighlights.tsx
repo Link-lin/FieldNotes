@@ -5,7 +5,8 @@ import styles from "./TripHighlights.module.css";
 /** TRIP-4: the planned cost, which opens Costs. */
 export function TripHighlights({ data, onOpen }: { data: TripDetailDTO; onOpen: () => void }) {
   const { budgetComparison: comparison, plannedTotals } = data;
-  if (!comparison && plannedTotals.length === 0) return null;
+  // With no price anywhere there is nothing to total.
+  if (plannedTotals.length === 0) return null;
   const single = comparison
     ? { total: comparison.planned, currency: comparison.currency }
     : plannedTotals.length === 1

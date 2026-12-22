@@ -1,7 +1,7 @@
 /* One booking task: the title opens its event; the owner's actions sit below the book-by line. */
 .head, .due { margin: 0; }
 .title {
-  font-weight: 700;
+  font-weight: 600;
   color: inherit;
   text-decoration: none;
 }
@@ -10,7 +10,7 @@ button.title {
   border: 0;
   background: none;
   font: inherit;
-  font-weight: 700;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
 }

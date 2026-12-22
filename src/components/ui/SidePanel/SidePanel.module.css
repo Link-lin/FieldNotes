@@ -47,20 +47,14 @@
   box-shadow: var(--shadow);
   animation: none;
 }
+/* Docked: it fills the box the page gives it. */
 .panel[data-presentation="dock"] {
-  position: sticky;
-  inset: auto;
-  top: var(--space-4);
-  height: calc(100vh - var(--header-h) - var(--space-4));
-  height: calc(100dvh - var(--header-h) - var(--space-4));
-  max-height: calc(100dvh - var(--header-h) - var(--space-4));
-  flex: 0 0 auto;
-  min-width: 0;
-  z-index: 4;
-  border: var(--stroke) solid var(--card-border);
+  inset: 0;
+  width: auto;
+  z-index: 3;
   border-radius: var(--radius-2xl);
   background: var(--surface-raised);
-  box-shadow: var(--shadow);
+  box-shadow: var(--card-shadow);
   animation: var(--kf-dock-in) var(--dur-base) var(--ease-out) both;
   will-change: auto;
 }

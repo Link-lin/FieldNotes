@@ -39,7 +39,7 @@ type Props = {
   open: boolean;
   gone?: boolean;
   canEdit: boolean;
-  num: { n: number; need: boolean } | null;
+  num: number | null;
   mapsKey: string | null;
   fallbackCenter?: LatLon | null;
   vectorTileUrl?: string;
@@ -446,7 +446,7 @@ export function EventPanel(props: Props) {
       >
         <header key={`head-${item.id}`} className={styles.head}>
           <p className={styles.when}>
-            {props.num ? <StopNumber n={props.num.n} need={props.num.need} /> : null}
+            {props.num ? <StopNumber n={props.num} /> : null}
             <span>{when}</span>
           </p>
           <EventTitle

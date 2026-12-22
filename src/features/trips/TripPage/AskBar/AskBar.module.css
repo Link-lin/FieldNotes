@@ -8,7 +8,7 @@
   display: grid;
   justify-items: center;
   gap: var(--space-2);
-  width: min(580px, 100vw - 2 * var(--space-4));
+  max-width: min(580px, 100% - 2 * var(--space-4));
   margin-inline: auto;
   pointer-events: none;
 }
@@ -22,9 +22,7 @@
   padding: 0 var(--space-2);
   border: var(--stroke) solid var(--float-border);
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--surface-raised) 94%, transparent);
-  backdrop-filter: blur(24px) saturate(1.6);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  background: var(--surface-raised);
   box-shadow: var(--float-shadow);
 }
 .bar:focus-within {
@@ -93,5 +91,12 @@
   box-shadow: var(--shadow-sm);
 }
 @media (pointer: coarse) { .suggestions button { min-height: 44px; } }
+/* Centred on the plan column, never over the side place. */
+@media (min-width: 1061px) {
+  .ask {
+    left: var(--gutter);
+    right: calc(var(--gutter) + var(--side-w) + var(--side-gap));
+  }
+}
 /* Behind a dialog or sheet the bar is not shown at all. */
 :global(#app-root[inert]) .ask { display: none; }

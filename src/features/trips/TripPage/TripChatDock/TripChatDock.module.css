@@ -1,58 +1,20 @@
-/* Trip-page expandable AI chat dock: desktop sticky pane + mobile sheet. */
+/* The AI Planner: in the side place, or a sheet. */
 .dock {
-  flex: 0 0 var(--ai-dock-w, 400px);
-  width: var(--ai-dock-w, 400px);
-  position: sticky;
-  top: var(--space-4);
-  height: calc(100vh - var(--header-h) - var(--space-4));
-  height: calc(100dvh - var(--header-h) - var(--space-4));
-  max-height: calc(100dvh - var(--header-h) - var(--space-4));
-  z-index: 4;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  border: var(--stroke) solid var(--card-border);
   border-radius: var(--radius-2xl);
   background: var(--surface-raised);
-  box-shadow: var(--shadow);
+  box-shadow: var(--card-shadow);
   animation: var(--kf-dock-in) var(--dur-base) var(--ease-out) both;
 }
 .dock[data-state="closing"] {
   animation: var(--kf-dock-out) var(--dur-fast) var(--ease-out) both;
   pointer-events: none;
 }
-.resizeHandle {
-  position: absolute;
-  inset: var(--space-4) auto var(--space-4) 0;
-  width: 10px;
-  z-index: 6;
-  cursor: col-resize;
-  touch-action: none;
-  display: grid;
-  place-items: center;
-}
-.resizeHandle::after {
-  content: "";
-  width: 3px;
-  height: 36px;
-  border-radius: var(--radius-pill);
-  background: var(--rule);
-  opacity: 0;
-  transition: opacity var(--dur-fast), background var(--dur-fast), height var(--dur-fast);
-}
-.resizeHandle:hover::after,
-.resizeHandle:focus-visible::after,
-.dock[data-resizing="true"] .resizeHandle::after {
-  opacity: 1;
-  background: var(--accent-ink);
-  height: 52px;
-}
-.resizeHandle:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: -2px;
-  border-radius: var(--radius-xs);
-}
+.dock[data-covered] { visibility: hidden; }
 .slot {
   display: flex;
   flex-direction: column;
@@ -87,7 +49,6 @@
 .backdrop[data-state="closing"] .sheet {
   animation: var(--kf-panel-out) var(--dur-base) var(--ease-out) both;
 }
-@media (max-width: 1060px) { .dock { display: none; } }
 @media (max-width: 600px) {
   .sheet {
     width: 100%;

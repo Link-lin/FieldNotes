@@ -68,6 +68,12 @@ function wallClock(zone: string, epochMs: number) {
   return { y: p.year!, mo: p.month!, d: p.day!, h: p.hour! % 24, mi: p.minute! };
 }
 
+/** The time of day at an instant in a zone, "14:05". */
+export function timeInZone(zone: string, epochMs: number): string {
+  const w = wallClock(zone, epochMs);
+  return `${String(w.h).padStart(2, "0")}:${String(w.mi).padStart(2, "0")}`;
+}
+
 function offsetMs(zone: string, epochMs: number): number {
   const w = wallClock(zone, epochMs);
   return Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi) - Math.floor(epochMs / 60000) * 60000;

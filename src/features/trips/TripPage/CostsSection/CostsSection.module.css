@@ -77,7 +77,7 @@
 }
 .paidAmount {
   font-size: var(--text-base);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--positive-ink);
   font-variant-numeric: tabular-nums;
 }

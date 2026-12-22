@@ -34,7 +34,10 @@ export const lodgingNightsCount = (mins: number | null): number =>
 
 export function durationText(type: string, durationMinutes: number | null): string | null {
   if (!durationMinutes) return null;
-  if (type !== "lodging") return `${durationMinutes} min`;
+  if (type !== "lodging") {
+    const [h, m] = [Math.floor(durationMinutes / 60), durationMinutes % 60];
+    return [h ? `${h} h` : "", m ? `${m} min` : ""].filter(Boolean).join(" ");
+  }
   const nights = lodgingNightsCount(durationMinutes);
   return `${nights} ${nights === 1 ? "night" : "nights"}`;
 }
@@ -223,7 +226,6 @@ export type DayFreeWindow = {
   startLocalTime: string;
   endLocalTime: string;
   gapMinutes: number;
-  label: string;
 };
 const toMins = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 const toHhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -261,16 +263,12 @@ export function computeDayFreeWindows(dayItems: readonly PlanItemDTO[], minGapMi
     const ok =
       gapMinutes >= minGapMinutes && endM !== null && endM < 1440 && startM! > endM && oEnd - oStart >= minGapMinutes;
     if (ok) {
-      const mid = (oStart + oEnd) / 2;
-      const period = mid < 720 ? "morning" : mid < 1020 ? "afternoon" : "evening";
-      const [h, m] = [Math.floor(gapMinutes / 60), gapMinutes % 60];
       windows.push({
         afterItemId: cur.item.id,
         beforeItemId: next.item.id,
         startLocalTime: toHhmm(endM),
         endLocalTime: toHhmm(startM!),
         gapMinutes,
-        label: `${m === 0 ? `${h}h` : `${h}h ${m}m`} open ${period}`,
       });
     }
     cur = next;

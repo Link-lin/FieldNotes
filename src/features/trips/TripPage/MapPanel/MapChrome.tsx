@@ -179,7 +179,7 @@ export function ClusterPopover({
                   <BedIcon />
                 </span>
               ) : (
-                <StopNumber n={s.n} need={s.need} />
+                <StopNumber n={s.n} />
               )}
               <span>{s.name}</span>
               <span className={styles.stopsDay}>{s.stayAnchor ? "Staying here" : s.dayLabel}</span>
@@ -269,25 +269,10 @@ export function MapControls({
         </button>
       </span>
       {scaleMeters != null && mpx != null ? (
-        <>
-          <span className={styles.scale}>
-            <i style={{ width: Math.max(8, scaleMeters / mpx) }} />
-            <span className="mono">{scaleMeters >= 1000 ? `${scaleMeters / 1000} km` : `${scaleMeters} m`}</span>
-          </span>
-          <svg className={styles.north} viewBox="0 0 22 40" aria-hidden="true">
-            <path
-              d="M11 30V6M5 13l6-8 6 8"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <text x="11" y="40" textAnchor="middle" fontFamily="var(--font-data)" fontSize="10" fill="currentColor">
-              N
-            </text>
-          </svg>
-        </>
+        <span className={styles.scale}>
+          <i style={{ width: Math.max(8, scaleMeters / mpx) }} />
+          <span className="mono">{scaleMeters >= 1000 ? `${scaleMeters / 1000} km` : `${scaleMeters} m`}</span>
+        </span>
       ) : null}
       {showReset && onReset ? (
         <button className={cx("mono", styles.reset)} type="button" onClick={onReset}>

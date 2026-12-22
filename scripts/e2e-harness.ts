@@ -362,7 +362,7 @@ async function runSmoke(): Promise<void> {
           await stack.cdp.goto(`${stack.origin}${r.path}`);
           await stack.cdp.waitFor(`document.documentElement.dataset.theme === ${JSON.stringify(theme)}`, 8_000);
           const check = await stack.cdp.eval<{ overflow: number; avatarH: number }>(`
-            const av = document.querySelector('header button[aria-haspopup="menu"]');
+            const av = [...document.querySelectorAll('header button[aria-haspopup="menu"]')].find((b) => b.getClientRects().length);
             return {
               overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
               avatarH: av ? Math.round(av.getBoundingClientRect().height) : 44,

@@ -55,7 +55,7 @@
   box-shadow: var(--shadow-sm);
   transform: translate(-50%, -100%);
   white-space: nowrap;
-  font: 700 max(var(--text-xs), var(--label-min)) / 1.2 var(--font-data);
+  font: 600 max(var(--text-xs), var(--label-min)) / 1.2 var(--font-data);
   letter-spacing: var(--track-sm);
 }
 .airportDot {

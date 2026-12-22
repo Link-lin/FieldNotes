@@ -21,7 +21,7 @@
   background: var(--accent-fill);
   color: var(--on-accent);
   font-size: max(var(--text-2xs), var(--label-min));
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
 }
 .planPane {
@@ -148,7 +148,7 @@
   background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface-raised));
   color: var(--accent-ink);
   font-size: var(--text-xs);
-  font-weight: 700;
+  font-weight: 600;
 }
 .aiFillTag svg {
   width: 12px;

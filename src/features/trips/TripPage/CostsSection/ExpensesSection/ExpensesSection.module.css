@@ -31,7 +31,7 @@
 .title {
   margin: 0;
   font-size: var(--text-base);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ink);
 }
 .count {
@@ -60,7 +60,7 @@
 .right { margin-left: auto; }
 .amount {
   font-size: var(--text-md);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--positive-ink);
   font-variant-numeric: tabular-nums;
 }

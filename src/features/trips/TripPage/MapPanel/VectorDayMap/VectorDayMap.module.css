@@ -1,16 +1,15 @@
 .wrap {
   position: relative;
-  border-radius: var(--radius-md);
   overflow: hidden;
-  background: var(--globe-ocean-a);
+  background: var(--map-water);
   display: flex;
   flex-direction: column;
 }
 .stage {
   position: relative;
-  flex: 1 0 auto;
+  flex: 1;
   width: 100%;
-  min-height: 260px;
+  min-height: 0;
 }
 .stage[hidden] { display: none; }
 .mapCanvas, .overlay, .routeOverlay {
@@ -93,30 +92,24 @@
   color: var(--on-ink);
   border: 2.5px solid var(--surface-raised);
   box-shadow: var(--shadow-sm);
-  font: 700 var(--text-xs) / 1 var(--font-data);
+  font: 600 var(--text-xs) / 1 var(--font-data);
   font-variant-numeric: tabular-nums;
   transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
-}
-.need {
-  background: var(--accent-fill);
-  color: var(--on-accent);
 }
 .stayDot {
   background: var(--surface-raised);
   color: var(--ink);
   border-color: var(--ink);
 }
-.stayDot.need {
-  background: var(--surface-raised);
-  color: var(--accent-ink);
-  border-color: var(--accent-fill);
-}
 .stayDot svg {
   width: 12px;
   height: 12px;
 }
-.pin:hover .dot, .pin:focus-visible .dot, .pin[data-lit] .dot {
-  border-color: var(--accent);
+/* Only the chosen pin takes the accent. */
+.pin:is(:hover, :focus-visible, [data-lit]) .dot {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border-color: var(--surface-raised);
   border-width: 3.5px;
   transform: scale(1.08);
 }

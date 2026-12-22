@@ -59,7 +59,7 @@
   border: var(--stroke) solid var(--ink);
   background: var(--surface-raised);
   color: var(--ink);
-  font: 700 var(--text-sm) / 1.2 var(--font-data);
+  font: 600 var(--text-sm) / 1.2 var(--font-data);
 }
 .arcSvg {
   flex: 0 1 14rem;

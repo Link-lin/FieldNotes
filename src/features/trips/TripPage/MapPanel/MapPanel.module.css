@@ -1,140 +1,150 @@
-/* Beside the plan: stuck under the day strip and as tall as the window. */
+/* The map's card fills whatever holds it: the side place, or the sheet. */
 .aside {
-  position: sticky;
-  top: var(--trip-top);
-  display: flex;
-  flex-direction: column;
-  height: calc(100dvh - var(--trip-top) - var(--foot-room));
+  height: 100%;
   min-width: 0;
 }
 .card {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--control-border) transparent;
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  background: var(--surface-raised);
-  border: var(--stroke) solid var(--card-border);
+  height: 100%;
+  overflow: hidden;
   border-radius: var(--radius-2xl);
+  background: var(--surface-raised);
   box-shadow: var(--card-shadow);
 }
-.card > * { flex: none; }
-/* The map takes what the list and notes under it leave. */
-.card > [data-day-map] {
-  flex: 1 0 260px;
-  min-height: 260px;
+.stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--map-water);
+}
+.stage > [data-day-map] {
+  flex: 1;
+  min-height: 0;
 }
 .topActions {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  z-index: 3;
   display: flex;
-  align-items: center;
   gap: var(--space-2);
-  margin-left: auto;
 }
 .info {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: var(--tap);
+  height: var(--tap);
   border: 0;
   border-radius: 50%;
-  background: none;
-  color: var(--ink-3);
+  background: var(--surface-raised);
+  color: var(--ink-2);
+  box-shadow: var(--shadow-sm);
 }
-.info:hover, .info[aria-expanded="true"] {
-  background: var(--button-hover-bg);
-  color: var(--ink);
-}
+.info:hover, .info[aria-expanded="true"] { color: var(--ink); }
 .info svg {
   width: 17px;
   height: 17px;
 }
+.close {
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+}
 .credit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  max-width: 100%;
   margin: 0;
-  color: var(--ink-3);
-  font-size: 11px;
+  padding: 1px var(--space-2);
+  border-top-left-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--surface-raised) 80%, transparent);
+  color: var(--ink-2);
+  font-size: 10px;
+  line-height: 1.5;
 }
 .credit a { color: inherit; }
 .about {
+  position: absolute;
+  top: calc(var(--space-3) * 2 + var(--tap));
+  left: var(--space-3);
+  right: var(--space-3);
+  z-index: 4;
   display: grid;
   gap: var(--space-2);
+  max-height: 60%;
+  overflow-y: auto;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
   color: var(--ink-2);
   font-size: var(--text-xs);
 }
 .about p { margin: 0; }
-.sheet {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-modal);
-  background: var(--surface);
-  visibility: hidden;
-}
-.sheet[data-open] { visibility: visible; }
-.sheet .aside {
-  position: static;
-  height: 100dvh;
-  padding: var(--space-3);
-  padding-bottom: max(var(--space-3), env(safe-area-inset-bottom));
-}
-.top {
+.summary {
+  flex: none;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
-  min-width: 0;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) var(--space-5);
+  border: 0;
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+}
+.summary:hover { background: var(--button-hover-bg); }
+.summary:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -3px;
+}
+.summary svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  transform: rotate(180deg);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.summary[aria-expanded="true"] svg { transform: none; }
+.drawer {
+  flex: 0 1 auto;
+  display: grid;
+  gap: var(--space-3);
+  max-height: 55%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--hairline);
 }
 .controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  row-gap: var(--space-2);
-  column-gap: var(--space-3);
-  max-width: 100%;
-  min-width: 0;
+  gap: var(--space-2) var(--space-3);
 }
-.stopDisclosure {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background: var(--surface);
 }
-.stopToggle {
-  width: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: var(--tap);
-  padding: var(--space-2) var(--space-3);
-  border: var(--stroke) solid var(--control-border);
-  border-radius: var(--radius-md);
-  background: var(--surface-inset);
-  color: var(--ink);
-  font: 500 var(--text-sm) / 1.3 var(--font-body);
-  text-align: left;
-  cursor: pointer;
-}
-.stopToggle:hover { border-color: var(--ink); }
-.stopToggle:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
-.stopToggleLabel {
-  color: var(--accent-ink);
-  font: var(--label-weight-strong) max(var(--text-xs), var(--label-min)) / 1.2 var(--label-font);
-  letter-spacing: var(--track-sm);
-  text-transform: var(--label-transform);
+.sheet .aside {
+  height: 100dvh;
+  padding: var(--space-3);
+  padding-bottom: max(var(--space-3), env(safe-area-inset-bottom));
 }
 .mapSkeleton {
   width: 100%;
-  aspect-ratio: 400 / 340;
-  border-radius: var(--radius-md);
-  background: var(--globe-ocean-a);
-  border: var(--stroke) solid var(--rule);
+  height: 100%;
+  background: var(--map-water);
 }
 .mapEmpty {
   padding: var(--space-8) var(--space-4);
@@ -142,11 +152,4 @@
   color: var(--ink-2);
   display: grid;
   gap: var(--space-2);
-}
-@media (pointer: coarse) {
-  .stopToggle { min-height: 44px; }
-  .info {
-    width: 44px;
-    height: 44px;
-  }
 }
