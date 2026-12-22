@@ -24,6 +24,10 @@ describe("sentences understood on the device (TRIP-17)", () => {
     ["we are running late by 45 minutes", 45],
     ["2 hours behind", 120],
     ["running late", null],
+    ["we'll be 20 min late", 20],
+    ["I'm going to be 20 min late", 20],
+    ["half hour late", 30],
+    ["1.5 hours late", 90],
   ])("reads %j as running late", (text, minutes) => {
     expect(say(text)).toEqual({ kind: "late", minutes });
   });
@@ -49,7 +53,11 @@ describe("sentences understood on the device (TRIP-17)", () => {
     ]);
   });
 
-  it.each(["what's next", "What is next?", "where are we going next", "where next"])("answers %j", (text) => {
+  it.each(["I'm done", "all done", "we're done"])("takes %j to mean what is on now", (text) => {
+    expect(marked(text)).toEqual(["done", "Hāʻena Beach"]);
+  });
+
+  it.each(["next", "what's next", "What is next?", "where are we going next", "where next"])("answers %j", (text) => {
     expect(say(text)).toEqual({ kind: "next" });
   });
 
@@ -68,6 +76,8 @@ describe("sentences understood on the device (TRIP-17)", () => {
     "are we running late?",
     "find a hotel",
     "is dinner done",
+    "13 hours late",
+    "we'll be 2000 minutes late",
     "skip the",
     "",
   ])("leaves %j to the AI or a search", (text) => {

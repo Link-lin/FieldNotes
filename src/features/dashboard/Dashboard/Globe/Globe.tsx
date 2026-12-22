@@ -82,7 +82,6 @@ export function Globe({
   const canvas = useRef<HTMLCanvasElement>(null);
   const callout = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
-  const [hintGone, setHintGone] = useState(false);
   const initialHome = initialGlobeRotation(trips, initialTripId);
   const homeRef = useRef<[number, number]>(initialHome);
   const state = useRef<GlobeView & Motion & { lastAct: number; anim: number; intro: boolean; lastFrame: number }>({
@@ -230,7 +229,6 @@ export function Globe({
     const touch = () => {
       s.lastAct = performance.now();
       s.intro = false;
-      setHintGone(true);
       ensureLoop();
     };
     // Track active pointers so single-finger drags turn the globe and two-finger pinches zoom it.
@@ -611,7 +609,6 @@ export function Globe({
             aria-label="Globe with one marker per located trip. Drag to turn, scroll to zoom, or use the arrow keys and plus and minus. The trip list shows every trip."
           />
           <GlobeControls
-            hintGone={hintGone}
             onZoomIn={() => zoomBy(1.25)}
             onZoomOut={() => zoomBy(0.8)}
             onReset={() => {

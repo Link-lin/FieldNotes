@@ -87,6 +87,12 @@
   cursor: pointer;
 }
 .button:active { transform: scale(0.97); }
+.directions { max-width: 100%; }
+.directions span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .solid {
   background: var(--sky-solid);
   color: var(--sky-solid-ink);
@@ -162,6 +168,22 @@
   height: 13px;
   box-shadow: inset -4px -2px 0 0 var(--sky-sun);
 }
+/* The dashboard's: the same sky, less of it. */
+.trip {
+  margin: var(--space-3) 0 0;
+  color: var(--sky-ink-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.small .title {
+  margin-top: var(--space-1);
+  font-size: 24px;
+}
+.small .arc {
+  height: 44px;
+  margin-top: 0;
+}
+.small.waiting { min-height: 240px; }
 @media (pointer: coarse) {
   .button, .tonight { min-height: 44px; }
 }

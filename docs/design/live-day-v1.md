@@ -111,7 +111,7 @@ Targets at 1440 × 900: the first event is no lower than 320px on an ordinary da
 
 A card showing the sky as it is at the destination right now: gradient from `skyPhase()`, a dotted arc for the day with a dot per timed event, and the sun (or a small moon at night) at the current time. Everything is worked out on the device in `src/shared/sun.ts`.
 
-It uses the coordinates of the current or next event, then any mapped event in the trip, then the trip's globe point. With no coordinates at all, choose the phase from the local hour and leave out sunrise and sunset.
+It uses the same place as the timeline: the first mapped event of the day, then any mapped event in the trip, then the trip's globe point. After sunset it names tomorrow's sunrise. With no coordinates at all, choose the phase from the local hour and leave out sunrise and sunset.
 
 | When | Where it shows | What it says |
 | --- | --- | --- |

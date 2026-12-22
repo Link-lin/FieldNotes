@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DashboardDTO } from "@/shared/dto";
 import { useToast } from "@/components/ui/Toast/Toast";
+import { SmallSkyCard } from "@/features/trips/live-day/SmallSkyCard";
 import { lastWriteAt } from "@/lib/api";
 import { useLiveRevision } from "@/lib/use-live-revision";
 import { rememberReturn, innerScroller, takeReturn } from "@/lib/dashboard-return";
@@ -11,7 +12,6 @@ import { DraftResumeCard } from "./DraftResumeCard/DraftResumeCard";
 import { GlobeLoading } from "./GlobeLoading/GlobeLoading";
 import { Hero } from "./Hero/Hero";
 import { RecordedSpending } from "./RecordedSpending/RecordedSpending";
-import { StatusCard } from "./StatusCard/StatusCard";
 import { TripList, type Filter } from "./TripList/TripList";
 import styles from "./Dashboard.module.css";
 
@@ -90,10 +90,7 @@ export function Dashboard({
   useEffect(() => {
     const saved = takeReturn();
     if (!saved?.trip || focus) return;
-    const booking = saved.booking
-      ? document.querySelector<HTMLElement>(`[data-booking-link="${CSS.escape(saved.trip)}"]`)
-      : null;
-    const link = booking ?? document.querySelector<HTMLElement>(`[data-open="${CSS.escape(saved.trip)}"]`);
+    const link = document.querySelector<HTMLElement>(`[data-open="${CSS.escape(saved.trip)}"]`);
     if (!link) return;
     const list = innerScroller();
     if (list && typeof saved.list === "number") list.scrollTop = saved.list;
@@ -105,7 +102,7 @@ export function Dashboard({
   const onOpen = (e: React.MouseEvent) => {
     const link = (e.target as Element).closest?.("[data-trip-link]");
     const id = link?.getAttribute("data-trip-link");
-    if (id) rememberReturn(id, link?.hasAttribute("data-booking-link") ?? false);
+    if (id) rememberReturn(id);
   };
 
   function onFilter(f: Filter) {
@@ -134,7 +131,7 @@ export function Dashboard({
                 hasStatus={Boolean(data.statusTrip)}
                 initialTripId={data.statusTrip?.tripId ?? null}
               />
-              {data.statusTrip ? <StatusCard className={styles.status} status={data.statusTrip} /> : null}
+              {data.statusTrip ? <SmallSkyCard className={styles.status} status={data.statusTrip} /> : null}
             </>
           ) : (
             <Hero className={styles.hero} data={data} />

@@ -4,7 +4,7 @@
  */
 export const DASH_RETURN_KEY = "fn.dashboard-return";
 
-type Saved = { url?: string; trip?: string; booking?: boolean; y?: number; list?: number };
+type Saved = { url?: string; trip?: string; y?: number; list?: number };
 
 /** On desktop the page doesn't scroll; the dashboard's left column does. */
 export function innerScroller(): HTMLElement | null {
@@ -12,12 +12,11 @@ export function innerScroller(): HTMLElement | null {
   return el && getComputedStyle(el).overflowY === "auto" ? el : null;
 }
 
-export function rememberReturn(tripId: string, booking = false) {
+export function rememberReturn(tripId: string) {
   try {
     const saved: Saved = {
       url: window.location.pathname + window.location.search,
       trip: tripId,
-      booking,
       y: window.scrollY,
       list: innerScroller()?.scrollTop ?? 0,
     };

@@ -1,5 +1,6 @@
 import { cx } from "@/lib/cx";
-import type { SkyLook } from "./sky";
+import { timeInZone } from "@/shared/time";
+import type { LiveContext, SkyLook } from "./sky";
 import styles from "./SkyCard.module.css";
 
 /** A point on the arc drawn below, in percent of its box. */
@@ -22,6 +23,23 @@ export function SkyArc({ look }: { look: SkyLook }) {
         className={night ? styles.moon : styles.sun}
         style={night ? { left: look.now < 0 ? "5%" : "95%", top: "56%" } : onArc(look.now)}
       />
+    </div>
+  );
+}
+
+/** The time at the destination, and the next sunrise or sunset there. */
+export function SkyTop({ context, look }: { context: LiveContext; look: SkyLook }) {
+  const { trip, nowMs } = context;
+  return (
+    <div className={styles.top}>
+      <span>
+        {timeInZone(trip.timeZone, nowMs)} in {trip.destination.split(",")[0]}
+      </span>
+      {look.sun ? (
+        <span>
+          {look.sun.label} {look.sun.time}
+        </span>
+      ) : null}
     </div>
   );
 }

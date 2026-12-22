@@ -12,7 +12,7 @@ import { timeInZone } from "@/shared/time";
 import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { ProposedCard } from "../ProposedCard/ProposedCard";
 import { proposedItemTime, type ProposedAddition, type ProposedDelete, type ProposedEdit } from "../proposal-view";
-import type { SunMark } from "./day-sun";
+import type { SunMark } from "@/shared/day-sun";
 import { gapLines, type GapLine } from "./gap-lines";
 import { EventRow } from "./EventRow/EventRow";
 import { rowState } from "./EventRow/row-state";
@@ -186,7 +186,7 @@ export function Timeline({
           <div
             className={styles.ideaPopover}
             role="region"
-            aria-label="Promote a saved idea into this open window"
+            aria-label="Add a saved idea to this free time"
             data-free-window-popover
             onKeyDown={(e) => {
               if (e.key === "Escape") {

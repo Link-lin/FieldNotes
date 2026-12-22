@@ -1,13 +1,18 @@
+import { MIN_FREE_MINUTES } from "@/shared/live-day";
 import type { DayFreeWindow } from "@/shared/trip-insights";
-import type { SunMark } from "./day-sun";
+import type { SunMark } from "@/shared/day-sun";
 
 export type GapLine =
   { kind: "sun"; time: string; mark: SunMark } | { kind: "free"; time: string; window: DayFreeWindow };
 
-/** What is left of a free window at `now` (a wall clock, only for today), or null when it has passed. */
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+
+/** What is left of a free window at `now` (a wall clock, only for today), or null when too little is. */
 export function freeFrom(window: DayFreeWindow, now: string | null): DayFreeWindow | null {
   if (!now || now <= window.startLocalTime) return window;
-  return now < window.endLocalTime ? { ...window, startLocalTime: now } : null;
+  return minutesOf(window.endLocalTime) - minutesOf(now) >= MIN_FREE_MINUTES
+    ? { ...window, startLocalTime: now }
+    : null;
 }
 
 /**

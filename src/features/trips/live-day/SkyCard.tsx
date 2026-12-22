@@ -2,15 +2,12 @@
 
 import { useRef, useState } from "react";
 import type { PlanItemDTO, TripIdeaDTO } from "@/shared/dto";
-import { freeMinutes, ideasThatFit } from "@/shared/live-day";
 import { stayName } from "@/shared/stay";
-import { timeInZone } from "@/shared/time";
 import { cx } from "@/lib/cx";
-import { fmtShort } from "@/lib/format";
 import { directionsTo } from "./directions";
 import { RunningLate } from "./RunningLate";
-import { lasting, leaveText, skyLook, skyState, type LiveContext, type SkyState } from "./sky";
-import { SkyArc } from "./SkyArc";
+import { skyLook, skyState, skyWords } from "./sky";
+import { SkyArc, SkyTop } from "./SkyParts";
 import { SomethingElse } from "./SomethingElse";
 import type { LiveDayState } from "./use-live-day";
 import type { useEventChanges } from "../event-changes";
@@ -18,48 +15,6 @@ import styles from "./SkyCard.module.css";
 
 /** A second tap arrives after the card has moved on, and would act on the next event. */
 const AGAIN_MS = 700;
-
-function words(state: SkyState, context: LiveContext, ideas: readonly TripIdeaDTO[]) {
-  const zone = context.trip.timeZone;
-  const at = (ms: number) => timeInZone(zone, ms);
-  if (state.kind === "before") {
-    const { first, daysToStart } = state;
-    const time = first?.sortInstant ? ` at ${at(Date.parse(first.sortInstant))}` : "";
-    return {
-      item: first,
-      title: daysToStart === 1 ? "Tomorrow" : `In ${daysToStart} days`,
-      when: first ? `First: ${first.title}, ${fmtShort(first.timelineDate!)}${time}` : "Nothing is timed yet.",
-      then: null,
-    };
-  }
-  if (state.kind === "on") {
-    const { slot, next } = state;
-    return {
-      item: slot.item,
-      title: slot.item.title,
-      when: `Until ${at(slot.endMs)}, ${lasting(state.minutesLeft)} left`,
-      then: next
-        ? `Next: ${next.slot.item.title} at ${at(next.slot.startMs)}.${next.leave ? ` ${leaveText(next.leave, zone)}` : ""}`
-        : null,
-    };
-  }
-  if (state.kind === "next")
-    return {
-      item: state.slot.item,
-      title: state.slot.item.title,
-      when: `In ${lasting(state.minutesUntil)}.${state.leave ? ` ${leaveText(state.leave, zone)}` : ""}`,
-      then: null,
-    };
-  const fitting = ideasThatFit(ideas, freeMinutes(context.live, at(context.nowMs))).map((f) => f.idea.title);
-  return {
-    item: null,
-    title: "The rest of today is open",
-    when: state.untimed.length
-      ? `Any time today: ${state.untimed.map((i) => i.title).join(", ")}`
-      : "Nothing else is timed today.",
-    then: fitting.length ? `From your ideas: ${fitting.join(", ")}` : null,
-  };
-}
 
 /** TRIP-16: the sky at the destination right now, what is on or next, and what to do when the day changes. */
 export function SkyCard({
@@ -96,12 +51,12 @@ export function SkyCard({
   // Until the browser knows the minute, hold the card's place so the plan doesn't jump under it.
   if (!context)
     return expected ? <div className={cx(styles.card, styles.waiting)} data-phase="dusk" data-print-hide /> : null;
-  const { trip, today, nowMs, items, lodgingByNight } = context;
+  const { today, items, lodgingByNight } = context;
   const state = skyState(context);
   if (!state || (day !== "all" && !(state.kind !== "before" && day === today))) return null;
 
   const look = skyLook(context);
-  const said = words(state, context, ideas);
+  const said = skyWords(state, context, ideas);
   const tonight = state.kind === "before" ? undefined : lodgingByNight.get(today)?.[0];
   const stay = tonight ? items.find((i) => i.id === tonight.itemId) : undefined;
   const heading = state.kind === "before" ? null : said.item;
@@ -126,16 +81,7 @@ export function SkyCard({
       aria-label="Today"
       data-print-hide
     >
-      <div className={styles.top}>
-        <span>
-          {timeInZone(trip.timeZone, nowMs)} in {trip.destination.split(",")[0]}
-        </span>
-        {look.sun ? (
-          <span>
-            {look.sun.label} {look.sun.time}
-          </span>
-        ) : null}
-      </div>
+      <SkyTop context={context} look={look} />
       <h2 className={styles.title}>
         {heading ? (
           <button type="button" data-sky-event={heading.id} onClick={() => onOpen(heading, "[data-sky-event]")}>
@@ -165,7 +111,7 @@ export function SkyCard({
               rel="noopener noreferrer"
               data-sky-action="directions"
             >
-              Directions
+              <span>{heading ? "Directions" : `Directions to ${stayName(going!.title)}`}</span>
             </a>
           ) : null}
           {canEdit && slots ? (

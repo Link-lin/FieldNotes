@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { buildLiveDay } from "@/shared/live-day";
+import { daySun } from "@/shared/day-sun";
 import { computeLodgingByNight } from "@/shared/trip-insights";
 import { lasting, skyLook, skyState, type LiveContext } from "@/features/trips/live-day/sky";
 
@@ -90,5 +91,19 @@ describe("what the sky card says (TRIP-16)", () => {
       "night",
     ]);
     expect(skyLook(context(day, "2026-12-22", "12:00")).sun).toBeNull();
+  });
+
+  it("reads the sun where the timeline does, and tomorrow's sunrise once it has set", () => {
+    const at = { latitude: 22.2, longitude: -159.5, source: "lookup" as const };
+    const items = [event("lookout", "2026-12-22", "16:00", { coordinates: at })];
+    const zone = "Pacific/Honolulu";
+    const sunAt = (hhmm: string) => {
+      const nowMs = Date.parse(`2026-12-22T${hhmm}:00-10:00`);
+      return skyLook({ ...context(items, "2026-12-22", "12:00"), trip: { ...trip, timeZone: zone }, nowMs }).sun;
+    };
+    const [rise, set] = daySun("2026-12-22", zone, at);
+    expect(sunAt("05:00")).toEqual(rise);
+    expect(sunAt("12:00")).toEqual(set);
+    expect(sunAt("20:00")).toEqual(daySun("2026-12-23", zone, at)[0]);
   });
 });

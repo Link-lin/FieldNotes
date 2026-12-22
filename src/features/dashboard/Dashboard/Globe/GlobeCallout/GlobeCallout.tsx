@@ -2,7 +2,8 @@ import type { TripSummaryDTO } from "@/shared/dto";
 import { ButtonLink } from "@/components/ui/Button/Button";
 import { StatusIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
-import { dateRangeLabel, STATUS_LABEL } from "@/lib/format";
+import { localToday, useClientValue } from "@/lib/client-value";
+import { dayRangeLabel, STATUS_LABEL } from "@/lib/format";
 import styles from "./GlobeCallout.module.css";
 
 const samePoint = (a: TripSummaryDTO, b: TripSummaryDTO) =>
@@ -26,6 +27,7 @@ export function GlobeCallout({
   trips: TripSummaryDTO[];
   onSelect: (id: string) => void;
 }) {
+  const today = useClientValue(localToday, selected.startDate);
   const same = trips.filter((t) => samePoint(t, selected));
   const setBy =
     selected.atlasLocation?.source === "owner"
@@ -43,14 +45,14 @@ export function GlobeCallout({
               {same.map((o) => (
                 <button key={o.id} type="button" aria-current={o.id === selected.id} onClick={() => onSelect(o.id)}>
                   <b>{o.title}</b>
-                  <small>{dateRangeLabel(o)}</small>
+                  <small>{dayRangeLabel(o, today)}</small>
                 </button>
               ))}
             </div>
           </>
         ) : null}
         <h3 className={styles.title}>{selected.title}</h3>
-        <div className="mono muted">{dateRangeLabel(selected)}</div>
+        <div className="mono muted">{dayRangeLabel(selected, today)}</div>
         <div className={styles.actions}>
           <Tag tone={selected.status}>
             <StatusIcon status={selected.status} />

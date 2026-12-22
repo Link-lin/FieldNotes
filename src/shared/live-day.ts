@@ -258,6 +258,8 @@ const IDEA_MINUTES: Record<TripIdeaDTO["type"], number> = {
   lodging: 60,
   other: 60,
 };
+/** Less open time than the shortest idea takes is not free time. */
+export const MIN_FREE_MINUTES = Math.min(...Object.values(IDEA_MINUTES));
 export type FittingIdea = { idea: TripIdeaDTO; minutes: number };
 
 /** The open time that starts now or when the current event ends: up to the next event, else to midnight. */

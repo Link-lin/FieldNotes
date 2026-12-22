@@ -24,28 +24,28 @@ const plain = (text: string) =>
     .trim();
 
 const AMOUNT =
-  "(half an hour|an hour and a half|an hour|[0-9]{1,3} ?(?:minutes|minute|mins|min|m|hours|hour|hrs|hr|h)?)";
-const LATE = new RegExp(
-  `^(?:(?:we|i) ?(?:are |am |re |m )?)?(?:running )?(?:${AMOUNT} )?(?:late|behind)(?: (?:by )?${AMOUNT})?$`,
-);
+  "((?:a )?half(?: an)? hour|an hour and a half|an hour|[0-9]{1,4}(?:\\.[0-9]+)? ?(?:minutes|minute|mins|min|m|hours|hour|hrs|hr|h)?)";
+const SUBJECT = "(?:(?:we|i) ?(?:(?:are|am|re|m|will be|ll be) )?(?:going to be )?)?";
+const LATE = new RegExp(`^${SUBJECT}(?:running )?(?:${AMOUNT} )?(?:late|behind)(?: (?:by )?${AMOUNT})?$`);
+/** Longer than this is not running late but another plan, which is for the AI. */
+const LONGEST_DELAY_MIN = 12 * 60;
 
 function minutesOf(amount: string): number {
-  if (amount === "half an hour") return 30;
   if (amount === "an hour") return 60;
   if (amount === "an hour and a half") return 90;
-  const n = Number.parseInt(amount, 10);
-  return /h/.test(amount) ? n * 60 : n;
+  if (amount.includes("half")) return 30;
+  return Math.round(Number.parseFloat(amount) * (/h/.test(amount) ? 60 : 1));
 }
 
 const WHOLE: ReadonlyArray<[RegExp, "next" | "stay"]> = [
-  [/^(?:whats|what is) next$/, "next"],
+  [/^(?:(?:whats|what is) )?next$/, "next"],
   [/^where(?: are we| to)?(?: going| headed| heading)? next$/, "next"],
   [/^where (?:are we|do we) (?:staying|stay|sleeping|sleep)(?: tonight)?$/, "stay"],
   [/^(?:(?:wheres|where is) (?:the|our) )?hotel$/, "stay"],
 ];
 
 const SKIP = /^skip (.+)$/;
-const DONE = /^(?:(?:we|i)(?: have| ve|ve)? )?(?:done|finished)(?: with)?(?: (.+))?$/;
+const DONE = /^(?:(?:we|i) ?(?:have |ve |are |am |re |m )?|all )?(?:done|finished)(?: with)?(?: (.+))?$/;
 
 const words = (text: string) =>
   plain(text)
@@ -74,7 +74,8 @@ export function parseQuickCommand(text: string, day: CommandDay): QuickCommand |
   const late = LATE.exec(said);
   if (late) {
     const amount = late[1] ?? late[2];
-    return { kind: "late", minutes: amount ? minutesOf(amount) || null : null };
+    const minutes = amount ? minutesOf(amount) : 0;
+    return minutes > LONGEST_DELAY_MIN ? null : { kind: "late", minutes: minutes || null };
   }
   const skip = SKIP.exec(said);
   const done = skip ? null : DONE.exec(said);

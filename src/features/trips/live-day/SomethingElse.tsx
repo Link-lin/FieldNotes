@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { TripIdeaDTO } from "@/shared/dto";
-import { freeMinutes, ideasThatFit, nextStartTime, type FittingIdea } from "@/shared/live-day";
+import { freeMinutes, ideasThatFit, MIN_FREE_MINUTES, nextStartTime, type FittingIdea } from "@/shared/live-day";
 import { timeInZone } from "@/shared/time";
 import { Button } from "@/components/ui/Button/Button";
-import { Modal } from "@/components/ui/Modal/Modal";
+import { Field } from "@/components/ui/Field/Field";
+import { SidePanel } from "@/components/ui/SidePanel/SidePanel";
 import { prefersReducedMotion } from "@/lib/dom";
 import { lasting, type LiveContext } from "./sky";
 import type { useEventChanges } from "../event-changes";
@@ -50,7 +51,7 @@ export function SomethingElse({
   const fitting = ideasThatFit(ideas, free);
   const all = ideasThatFit(ideas, free, ideas.length);
   const title =
-    next && openMinutes
+    next && openMinutes !== null && openMinutes >= MIN_FREE_MINUTES
       ? `You have ${lasting(openMinutes)} before ${next.item.title}`
       : next
         ? `${next.item.title} is next`
@@ -98,14 +99,18 @@ export function SomethingElse({
   );
 
   return (
-    <Modal
-      title={title}
+    <SidePanel
+      open
+      size="sheet"
+      labelledBy="else-title"
+      closeLabel="Close"
       onClose={onClose}
       triggerSelector='[data-sky-action="else"]'
-      // The only field comes last, and focusing it would raise a phone's keyboard over the ideas.
-      initialFocus={() => document.querySelector("[data-something-else] button:not(:disabled)")}
     >
       <div className={styles.body} data-something-else>
+        <h2 className={styles.title} id="else-title">
+          {title}
+        </h2>
         {start ? null : <p>It’s too late in the day to start something new.</p>}
         {error ? <p role="alert">{error}</p> : null}
         {clash && next ? (
@@ -129,7 +134,7 @@ export function SomethingElse({
             <p className={styles.length}>No saved idea fits this time.</p>
           )}
           {all.length > 1 ? (
-            <Button variant="quiet" data-pick onClick={pick}>
+            <Button data-pick onClick={pick}>
               {picked ? "Pick again" : "Pick for us"}
             </Button>
           ) : null}
@@ -152,10 +157,15 @@ export function SomethingElse({
             onClose();
           }}
         >
-          <label className={styles.field}>
-            <span className={styles.heading}>What did you do instead?</span>
-            <input value={did} maxLength={200} data-did-instead onChange={(e) => setDid(e.target.value)} />
-          </label>
+          <Field label="What did you do instead?" htmlFor="else-did" className={styles.field}>
+            <input
+              id="else-did"
+              value={did}
+              maxLength={200}
+              data-did-instead
+              onChange={(e) => setDid(e.target.value)}
+            />
+          </Field>
           <Button type="submit" variant="fill" disabled={!did.trim()}>
             Log it
           </Button>
@@ -172,10 +182,7 @@ export function SomethingElse({
             Ask for options
           </Button>
         ) : null}
-        <Button variant="quiet" data-else-close onClick={onClose}>
-          Close
-        </Button>
       </div>
-    </Modal>
+    </SidePanel>
   );
 }

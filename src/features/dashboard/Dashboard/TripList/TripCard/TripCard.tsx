@@ -1,23 +1,31 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { TripSummaryDTO } from "@/shared/dto";
-import { Button, ButtonLink } from "@/components/ui/Button/Button";
-import { DotsIcon, EditIcon, ShareIcon, StatusIcon } from "@/components/ui/Icon/icons";
+import { EditIcon, ShareIcon } from "@/components/ui/Icon/icons";
 import { LinkPending } from "@/components/ui/LinkPending/LinkPending";
-import { Menu, MenuLink } from "@/components/ui/Menu/Menu";
-import { Tag } from "@/components/ui/Tag/Tag";
+import { KebabButton, Menu, MenuItem, MenuLink } from "@/components/ui/Menu/Menu";
 import { TripCover } from "@/components/ui/TripCover/TripCover";
-import { cx } from "@/lib/cx";
-import { dateRangeLabel, relativeLabel, STATUS_LABEL } from "@/lib/format";
+import { localToday, useClientValue } from "@/lib/client-value";
+import { dayRangeLabel, plural, relativeLabel } from "@/lib/format";
 import { canManage, ROLE_LABEL } from "@/shared/roles";
 import styles from "./TripCard.module.css";
 
+type Booking = { total: number; overdue: number };
+
+/** The one thing most worth knowing about a trip right now. */
+function statusOf(trip: TripSummaryDTO, booking: Booking | undefined) {
+  if (booking?.overdue) return { text: `${plural(booking.overdue, "booking")} overdue`, urgent: true };
+  if (trip.status === "upcoming" && booking?.total) return { text: `${booking.total} to book`, urgent: false };
+  const when = relativeLabel(trip);
+  return { text: when.charAt(0).toUpperCase() + when.slice(1), urgent: false };
+}
+
 /**
- * One trip in the list, with a compact route to its booking work when needed. An owner's card has a three-dot menu that
- * opens the trip page with its Trip details or Share panel (DASH-6, ACCESS-3). A trip's cover sits beside its title and
- * opens the trip too (DASH-8).
+ * One trip in the list (DASH-6, DASH-8). The whole card opens it; a menu holds everything else: its place on the
+ * globe, its bookings, and for an owner its details and sharing.
  */
 export function TripCard({
   trip,
@@ -27,12 +35,25 @@ export function TripCard({
   onShowOnGlobe,
 }: {
   trip: TripSummaryDTO;
-  booking?: { total: number; overdue: number };
+  booking?: Booking;
   index: number;
   selected: boolean;
   onShowOnGlobe: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const router = useRouter();
+  // The year is left out when it is this one; the server does not know the reader's.
+  const today = useClientValue(localToday, trip.startDate);
+  const status = statusOf(trip, booking);
+  const manages = canManage(trip.role);
+  const href = `/trips/${trip.id}`;
+  const go = (to: string) => () => router.push(to);
+  const who = [
+    trip.role === "owner" ? null : ROLE_LABEL[trip.role],
+    !trip.primaryOwner && trip.ownerName ? `Shared by ${trip.ownerName}` : null,
+  ].filter(Boolean);
+  const hasMenu = Boolean(trip.atlasLocation || booking?.total || manages);
+
   return (
     <li
       className={styles.card}
@@ -40,102 +61,59 @@ export function TripCard({
       data-status={trip.status}
       data-selected={selected}
       data-menu-open={menuOpen || undefined}
-      data-cover={trip.cover ? true : undefined}
       style={{ animationDelay: `${Math.min(index, 6) * 35}ms` }}
     >
-      <div className={styles.top}>
-        <span className={cx("mono", styles.when)}>
-          {dateRangeLabel(trip)} · <b>{relativeLabel(trip)}</b>
-        </span>
-        <span className={styles.topEnd}>
-          <span className={styles.tags}>
-            <Tag tone={trip.status}>
-              <StatusIcon status={trip.status} />
-              {STATUS_LABEL[trip.status]}
-            </Tag>
-            <Tag tone="soft">{ROLE_LABEL[trip.role]}</Tag>
-          </span>
-          {canManage(trip.role) ? (
-            <Menu
-              className={styles.menu}
-              popupClassName={styles.popup}
-              open={menuOpen}
-              onOpenChange={setMenuOpen}
-              trigger={(props) => (
-                <button
-                  className={styles.kebab}
-                  type="button"
-                  data-card-menu={trip.id}
-                  aria-label={`More for ${trip.title}`}
-                  {...props}
-                >
-                  <DotsIcon />
-                </button>
-              )}
-            >
-              <MenuLink icon={<EditIcon />} href={`/trips/${trip.id}?trip=details`} data-trip-link={trip.id}>
-                Trip details
-              </MenuLink>
-              <MenuLink icon={<ShareIcon />} href={`/trips/${trip.id}?share=1`} data-trip-link={trip.id}>
-                Share
-              </MenuLink>
-            </Menu>
-          ) : null}
-        </span>
-      </div>
-      <h2 className={styles.title}>
-        <Link href={`/trips/${trip.id}`} data-trip-link={trip.id}>
-          <LinkPending showDot>{trip.title}</LinkPending>
-        </Link>
-      </h2>
-      <p className={styles.dest}>
-        {trip.destination}
-        {!trip.primaryOwner && trip.ownerName ? <span className="muted"> · shared by {trip.ownerName}</span> : null}
-      </p>
-      {trip.cover ? (
-        // The title is the card's link; this one only gives the picture the same target for a pointer.
-        <Link className={styles.cover} href={`/trips/${trip.id}`} tabIndex={-1} aria-hidden data-trip-link={trip.id}>
-          <TripCover cover={trip.cover} size="small" />
-        </Link>
-      ) : null}
-      {trip.aiRunning ? (
-        <div className={styles.aiRunningRow}>
+      <span className={styles.photo} aria-hidden="true">
+        {trip.cover ? <TripCover cover={trip.cover} size="small" /> : [...trip.title.trim()][0]?.toUpperCase()}
+      </span>
+      <div className={styles.text}>
+        <h2 className={styles.title}>
+          <Link href={href} data-open={trip.id} data-trip-link={trip.id}>
+            <LinkPending showDot>{trip.title}</LinkPending>
+          </Link>
+        </h2>
+        <p className={styles.line}>{dayRangeLabel(trip, today)}</p>
+        <p className={styles.line} data-urgent={status.urgent || undefined}>
+          {status.text}
+        </p>
+        {who.length ? <p className={styles.line}>{who.join(" · ")}</p> : null}
+        {trip.aiRunning ? (
           <span className="ai-running-pill" role="status" data-ai-running-pill>
             <span className="ai-running-dot" aria-hidden="true" />
             <span>AI planning…</span>
           </span>
-        </div>
-      ) : null}
-      <div className={styles.actions}>
-        <ButtonLink variant="link" href={`/trips/${trip.id}`} data-open={trip.id} data-trip-link={trip.id}>
-          <LinkPending showDot>Open trip</LinkPending>
-        </ButtonLink>
-        {booking?.total ? (
-          <ButtonLink
-            variant="link"
-            className={booking.overdue ? styles.urgent : undefined}
-            href={`/trips/${trip.id}?view=bookings`}
-            data-trip-link={trip.id}
-            data-booking-link={trip.id}
-          >
-            <LinkPending showDot>
-              Bookings {booking.total}
-              {booking.overdue ? ` · ${booking.overdue} overdue` : ""}
-            </LinkPending>
-          </ButtonLink>
         ) : null}
-        {trip.atlasLocation ? (
-          <Button variant="link" onClick={onShowOnGlobe}>
-            Show on globe
-          </Button>
-        ) : canManage(trip.role) ? (
-          <ButtonLink variant="link" href={`/trips/${trip.id}?trip=globe`} data-trip-link={trip.id}>
-            Set globe location
-          </ButtonLink>
-        ) : (
-          <span className="muted">Not on the globe</span>
-        )}
       </div>
+      {hasMenu ? (
+        <Menu
+          className={styles.menu}
+          popupClassName={styles.popup}
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          trigger={(props) => <KebabButton data-card-menu={trip.id} aria-label={`More for ${trip.title}`} {...props} />}
+        >
+          {trip.atlasLocation ? (
+            <MenuItem onClick={onShowOnGlobe}>Show on globe</MenuItem>
+          ) : manages ? (
+            <MenuItem onClick={go(`${href}?trip=globe`)}>Set globe location</MenuItem>
+          ) : null}
+          {booking?.total ? (
+            <MenuLink href={`${href}?view=bookings`} data-trip-link={trip.id}>
+              Bookings ({booking.total})
+            </MenuLink>
+          ) : null}
+          {manages ? (
+            <>
+              <MenuLink icon={<EditIcon />} href={`${href}?trip=details`} data-trip-link={trip.id}>
+                Trip details
+              </MenuLink>
+              <MenuLink icon={<ShareIcon />} href={`${href}?share=1`} data-trip-link={trip.id}>
+                Share
+              </MenuLink>
+            </>
+          ) : null}
+        </Menu>
+      ) : null}
     </li>
   );
 }

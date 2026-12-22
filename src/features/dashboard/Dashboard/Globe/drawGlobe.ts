@@ -537,13 +537,13 @@ export function drawGlobe(
       const [bx, by, bw, bh] = box;
       ctx.save();
       ctx.font = markerFont;
+      // A soft patch under plain text, with no outline.
       ctx.fillStyle = colors.surfaceRaised;
-      ctx.strokeStyle = colors.ink;
-      ctx.lineWidth = colors.landStyle === "islands" ? 1.5 : 1;
+      ctx.globalAlpha = 0.86;
       ctx.beginPath();
       ctx.roundRect(bx, by, bw, bh, 8);
       ctx.fill();
-      ctx.stroke();
+      ctx.globalAlpha = 1;
       ctx.fillStyle = colors.ink;
       ctx.textBaseline = "middle";
       ctx.fillText(vp.name, bx + 8, by + bh / 2 + 0.5);
