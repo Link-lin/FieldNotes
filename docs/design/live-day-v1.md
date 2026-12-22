@@ -115,13 +115,13 @@ It uses the coordinates of the current or next event, then any mapped event in t
 
 Tonight's stay is one quiet line under the card's text ("Tonight: Hanalei Bay Resort"), opening that event.
 
-**Buttons** (owners and editors): **Directions**, **Running late**, **Skip**, **Something else**. While something is on, **Done** takes the place of Skip. Viewers get Directions only. Offline, the three that save are disabled, with the reason.
+**Buttons** (owners and editors): **Directions**, **Running late**, **Skip**, **Something else**. While something is on, **Done** takes the place of Skip. Viewers get Directions only. They all work without internet (see below).
 
 On phones, Directions takes the full first row and the others share the second.
 
 ## When the plan changes (PLAN-11)
 
-All of these use `POST /api/trips/[tripId]/items/replan`, which saves every change or none. Each one updates the page at once, shows a toast with **Undo**, and puts everything back if saving fails.
+All of these use `POST /api/trips/[tripId]/items/replan`, which saves every change or none. Each one updates the page at once, shows a toast with **Undo**, and goes through the queue described in [Without internet](#without-internet-trip-13). If the server refuses a change, the page goes back to how it was and says why.
 
 ### Running late
 
@@ -173,6 +173,60 @@ A floating bar at the bottom centre, 580px wide (on phones: full width less the 
 
 After the trip, the sky card becomes a story on a dusk sky: "You did 14 of 17 things, and found 3 along the way." A past event with no outcome counts as done. "Found along the way" is an event added on or after the first day of the trip. Under it: days, places and distance between mapped stops, and the list of what was skipped, each with **Save as an idea**.
 
+## Without internet (TRIP-13)
+
+Signal drops exactly when plans change: in a canyon, on a plane, on hotel wifi that says it is connected and is not. The live day has to work there. This replaces the old rule that everything is read-only offline.
+
+### What works
+
+| Without internet | Needs a connection |
+| --- | --- |
+| Read every part of the trip, with booking references, notes and tonight's stay | The AI Planner |
+| Running late, Skip, Done, another day, Swap days, shift a time | Sharing, trip details, covers |
+| Add an event, "Do this now" from an idea, "What did you do instead?" | Editing other fields of an event, and deleting |
+| Tick off Prep, add an expense | Place search and routed travel times |
+| The map around your stops, Directions (opens the maps app), Show card, sunrise and sunset | Gmail scan |
+
+A control that needs a connection stays visible, is disabled, and says "Needs a connection". If the signal drops while someone is typing in a field, the text stays and saves when the signal is back.
+
+### Knowing we are offline
+
+`navigator.onLine` only says a network exists, not that it works. One small store (`src/lib/connection.ts`) owns the answer and everything reads it through `useOnline()`:
+
+- Offline as soon as the browser says so, or when a request fails to reach the server or takes too long: 8 s for a save, 5 s for a check. AI replies and uploads have their own limits.
+- Online again on the first answer from the server. While offline and in view, the existing revision check keeps asking, with its backoff. There is only one poller.
+
+### Saved ahead
+
+- Trips under way, or starting within 14 days, are saved to the device whenever the app is opened online, without having to open them first. Any trip that is opened is saved too, as today.
+- Saved means everything needed: the page, every piece of code it loads later (panels, dialogs, map), its cover, and the map around its stops at zoom 10 to 14, at most 400 tiles a trip. The tiles come from the map service the app already uses. Skip the map when the browser asks to save data.
+- Ask the browser to keep the storage (`navigator.storage.persist()`).
+- *More* says "Saved on this device, 14:05" or "Saving for offline…".
+- Opening a page with a weak signal: if there is a saved copy and the network has not answered in 3 s, show the saved copy and keep loading in the background.
+- Opening something that was never saved shows a proper page in the app's look, listing the trips that are on this device.
+
+### Changes wait their turn
+
+Every change in the left column above goes through one queue (`src/lib/outbox.ts`, in IndexedDB), online or not. There is one path, so offline is not a special case.
+
+- The page updates at once. If the change cannot be sent, it stays in the queue, survives a reload or closing the app, and the event says "Waiting to send". The saved page is always shown with the waiting changes applied.
+- Undo of a change that has not been sent just removes it.
+- Back online, changes are sent in order, by one tab only.
+- Sending twice is safe. Replan compares values, not versions: a change applies if the start and outcome the person saw are still there, and counts as saved if the event already has what was asked. A new event or expense carries an id made on the device, and the server returns the existing one if it already has it.
+- **Someone changed the same thing meanwhile:** nothing is overwritten. The attention line says "1 change needs you", and opens to "Mei moved Hanalei Dolphin to 19:30 while you were offline. You moved it to 20:00." with **Keep 19:30** and **Use 20:00**. The other changes still go through. Edits to different things never conflict.
+- Signed out by the server: the queue waits, and goes out after the same person signs in. Access removed, or the trip deleted: say plainly that the changes could not be saved, and list them so they can be copied.
+
+### What the person sees
+
+- No banner across the page. A small "Offline" label in the app header. Pressing it says: "Saved on this device at 14:05. You can still move, skip and add events. 3 changes will be sent when you are back online." with **Try again**.
+- Back online: one toast, "Back online. 3 changes saved."
+- Travel times fall back to estimates and say "about".
+- The Ask bar becomes "Search this trip" and still understands the simple things on the device: "running 30 min late", "skip the museum", "what's next". These also work online, without waiting for the AI.
+
+### Privacy
+
+Everything saved is private to the signed-in person on that device. Signing out, deleting the account or signing in as someone else removes saved trips, map tiles and the queue. If changes are still waiting, signing out asks first: "2 changes have not been sent. Sign out anyway?"
+
 ## Other pages
 
 - **Dashboard:** the status card on the globe is a small sky card (same rules, no replanning; the button is **Open today**). Trip cards lose the coloured edge and the row of text links: photo or colour, title, dates, one status line, and a menu. The whole card opens the trip.
@@ -192,11 +246,11 @@ After the trip, the sky card becomes a story on a dusk sky: "You did 14 of 17 th
 ## Rules that must keep holding
 
 - Unit tests and ESLint guard the design system. Read `tests/unit/css-integrity.test.ts` and `eslint.config.*` first. If a guard blocks something this document asks for, change the guard on purpose and say why. Never work around it.
-- Viewer, editor and owner see only what they may do. Offline is read-only. Print still gives a clean itinerary.
+- Viewer, editor and owner see only what they may do. Print still gives a clean itinerary.
 - Focus goes back to whatever opened a panel. Escape closes. Every control works from the keyboard and has a name.
 - 44px touch targets, no sideways scrolling at 390px, text contrast at least 4.5:1, field borders at least 3:1.
 - The theme changes only the look, never what is shown.
-- Nothing new is sent to outside services.
+- Nothing goes to a new outside service. Saving the map ahead uses the map service the app already uses.
 
 ## Phases
 
@@ -206,6 +260,18 @@ Each phase ends with all checks passing, screenshots of the real app, and one or
 | --- | --- |
 | A. Foundation | Finish the replan engine and its tests; every reader of events respects done and skipped; tokens, type, shared controls, app header |
 | B. Trip page | Title row, tabs, day strip and shapes, attention line, timeline, map column, adding, Ask bar |
-| C. The live day | Sky card, running late, skip, done, another day, something else, AI context |
-| D. Everything else | Dashboard, Bookings, Ideas, Prep, New trip, Settings, panels, dialogs, AI Planner |
-| E. Extras and finish | Swap days, show card, trip story, sun lines, motion, all themes, phone, accessibility, PRD and design docs |
+| C. Without internet | Connection store, the queue, safe re-sending on the server, saving ahead, weak signal, offline page, map tiles, the Offline label, conflicts, clearing on sign-out |
+| D. The live day | Sky card, running late, skip, done, another day, something else, on-device commands, AI context; all of it through the queue |
+| E. Everything else | Dashboard, Bookings, Ideas, Prep, New trip, Settings, panels, dialogs, AI Planner |
+| F. Extras and finish | Swap days, show card, trip story, sun lines, motion, all themes, phone, accessibility, PRD and design docs |
+
+### The offline check
+
+Run on a production build, because the service worker is not used in development. Phase C passes when all of this holds, and phase F runs it again:
+
+1. Open only the dashboard online, then go offline and open the current trip: the full page, with streets on the map.
+2. Offline, move, skip, add and tick things off; reload. Every change is still there and marked as waiting.
+3. Meanwhile another member renames one of those events and moves another. Go back online: the rename does not conflict, the move asks, everything else is saved once. Check the database rows.
+4. The server saves a change but its answer is lost: no duplicate, no false conflict.
+5. The network hangs instead of failing: the trip opens from the saved copy within 4 s, and a change is marked as waiting within 9 s.
+6. Sign out: no saved page, map tile or queued change is left on the device.
