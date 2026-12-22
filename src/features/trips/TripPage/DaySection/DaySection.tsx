@@ -1,15 +1,19 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { PlanItemDTO, TripDayNoteDTO } from "@/shared/dto";
+import type { TripDayNoteDTO } from "@/shared/dto";
+import type { ItemInput } from "@/shared/schemas";
+import { stayName } from "@/shared/stay";
 import type { LodgingNight } from "@/shared/trip-insights";
 import { Button } from "@/components/ui/Button/Button";
 import { BedIcon, DotsIcon, NoteIcon, SparkleIcon } from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { Tag } from "@/components/ui/Tag/Tag";
-import { api } from "@/lib/api";
+import { NeedsConnection } from "@/components/ui/NeedsConnection/NeedsConnection";
+import { useOnline } from "@/lib/connection";
 import { focusSoon } from "@/lib/dom";
 import { QuickAddRow, type QuickAddPrefill } from "./QuickAddRow/QuickAddRow";
+import { api, NEEDS_CONNECTION } from "@/lib/api";
 import styles from "./DaySection.module.css";
 
 /** One day of the itinerary, or the Undated and Undated flights sections: a heading, its events and a quiet add row. */
@@ -23,15 +27,12 @@ export function DaySection({
   note,
   dayNote = null,
   tripId,
-  tripZone,
   date,
   canEditDayNote = false,
   onDayNoteSaved,
   continuingLodging = [],
   onOpenLodging,
-  onQuickAddOptimistic,
-  onQuickAddCreated,
-  onQuickAddFailed,
+  onQuickAdd,
   onQuickAddFullDetails,
   onFillWithAi,
   onAskDayAi,
@@ -50,15 +51,12 @@ export function DaySection({
   note?: React.ReactNode;
   dayNote?: TripDayNoteDTO | null;
   tripId?: string;
-  tripZone?: string;
   date?: string;
   canEditDayNote?: boolean;
   onDayNoteSaved?: (date: string, saved: TripDayNoteDTO) => void;
   continuingLodging?: LodgingNight[];
   onOpenLodging?: (itemId: string) => void;
-  onQuickAddOptimistic?: (item: PlanItemDTO) => void;
-  onQuickAddCreated?: (item: PlanItemDTO, tempId?: string) => void;
-  onQuickAddFailed?: (tempId: string) => void;
+  onQuickAdd?: (input: ItemInput) => Promise<string | null>;
   onQuickAddFullDetails?: (prefill: QuickAddPrefill) => void;
   onFillWithAi?: () => void;
   onAskDayAi?: () => void;
@@ -76,6 +74,7 @@ export function DaySection({
   const titleInputRef = useRef<HTMLInputElement>(null);
   const formId = useId();
 
+  const online = useOnline();
   const hasDayNote = Boolean(dayNote?.title || dayNote?.note);
   const editableNote = Boolean(canEditDayNote && tripId && date);
 
@@ -160,14 +159,16 @@ export function DaySection({
               )}
             >
               {editableNote ? (
-                <MenuItem icon={<NoteIcon />} data-day-note-btn={date} onClick={toggleNoteEditor}>
+                <MenuItem icon={<NoteIcon />} data-day-note-btn={date} disabled={!online} onClick={toggleNoteEditor}>
                   {hasDayNote ? "Edit day note" : "Add day note"}
+                  {online ? null : <NeedsConnection />}
                 </MenuItem>
               ) : null}
               {onAskDayAi ? (
                 <MenuItem
                   icon={<SparkleIcon />}
                   data-ask-day-ai={date}
+                  disabled={!online}
                   onClick={() => {
                     setMenuOpen(false);
                     onAskDayAi();
@@ -263,8 +264,15 @@ export function DaySection({
         {note ? <p className={styles.note}>{note}</p> : null}
         {children}
         {empty && onFillWithAi ? (
-          <button type="button" className={styles.fill} data-fill-day-ai={date} data-print-hide onClick={onFillWithAi}>
-            <SparkleIcon /> Fill this day with AI
+          <button
+            type="button"
+            className={styles.fill}
+            data-fill-day-ai={date}
+            data-print-hide
+            disabled={!online}
+            onClick={onFillWithAi}
+          >
+            <SparkleIcon /> Fill this day with AI{online ? "" : ` · ${NEEDS_CONNECTION}`}
           </button>
         ) : null}
         {continuingLodging.length > 0 ? (
@@ -280,7 +288,7 @@ export function DaySection({
                 <span className={styles.stayLead}>
                   <BedIcon />
                   <span>
-                    Tonight: <strong>{stay.title}</strong>{" "}
+                    Tonight: <strong>{stayName(stay.title)}</strong>{" "}
                     <span className={styles.night}>
                       night {stay.nightIndex} of {stay.totalNights}
                     </span>
@@ -296,15 +304,11 @@ export function DaySection({
           </div>
         ) : null}
 
-        {tripId && tripZone && date && onQuickAddCreated && onQuickAddFullDetails ? (
+        {date && onQuickAdd && onQuickAddFullDetails ? (
           <QuickAddRow
-            tripId={tripId}
-            tripZone={tripZone}
             date={date}
             placeholder={`Add to ${label?.add ?? title}`}
-            onOptimisticCreate={onQuickAddOptimistic}
-            onCreated={onQuickAddCreated}
-            onCreateFailed={onQuickAddFailed}
+            onAdd={onQuickAdd}
             onFullDetails={onQuickAddFullDetails}
           />
         ) : null}

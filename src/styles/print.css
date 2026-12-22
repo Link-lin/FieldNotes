@@ -16,7 +16,6 @@
   [data-chat-dock],
   [data-proposal-bar],
   [data-trip-proposal-banner],
-  [data-offline-banner],
   [data-set-budget],
   [role="dialog"] {
     display: none !important;

@@ -5,10 +5,11 @@ import type { AiChecklistItemInput, AiIdeaInput, ApplyProposalOverride, PromoteI
 import { CHECKLIST_CATEGORIES, IDEA_TYPES, type TripDetailDTO } from "@/shared/dto";
 import { formatMoney, trimAmount } from "@/shared/money";
 import { shiftLocalTime } from "@/shared/quick-add";
+import { AskAiButton } from "@/components/ui/AskAiButton/AskAiButton";
 import { Button } from "@/components/ui/Button/Button";
 import { defaultCurrency } from "@/components/ui/CurrencyOptions/CurrencyOptions";
 import { Field } from "@/components/ui/Field/Field";
-import { CheckIcon, ClockIcon, EditIcon, PinIcon, ResetIcon, SparkleIcon } from "@/components/ui/Icon/icons";
+import { CheckIcon, ClockIcon, EditIcon, PinIcon, ResetIcon } from "@/components/ui/Icon/icons";
 import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { Tag } from "@/components/ui/Tag/Tag";
 import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
@@ -72,16 +73,12 @@ function ProposalCardShell({
             Apply
           </Button>
           {onAskAi ? (
-            <Button
-              variant="quiet"
+            <AskAiButton
               className={cx(styles.compactBtn, styles.quietRaised)}
               disabled={busy}
               onClick={onAskAi}
               data-proposed-ask-ai={opId}
-            >
-              <SparkleIcon />
-              Ask AI
-            </Button>
+            />
           ) : null}
           {edited && onReset ? (
             <Button

@@ -2,22 +2,17 @@
 
 import { useState } from "react";
 import type { ApplyProposalOverride } from "@/shared/ai-chat";
-import type { PlanItemDTO } from "@/shared/dto";
+import type { ItemOutcome, PlanItemDTO } from "@/shared/dto";
 import { isAiDraft } from "@/shared/drafts";
 import { shiftLocalTime } from "@/shared/quick-add";
-import {
-  CalendarIcon,
-  CheckIcon,
-  ClockIcon,
-  CopyIcon,
-  DotsIcon,
-  EditIcon,
-  SparkleIcon,
-  TrashIcon,
-} from "@/components/ui/Icon/icons";
+import { CheckIcon, ClockIcon, CopyIcon, DotsIcon, EditIcon, SparkleIcon, TrashIcon } from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { useCopyFeedback } from "@/lib/clipboard";
+import { useOnline } from "@/lib/connection";
+import { NeedsConnection } from "@/components/ui/NeedsConnection/NeedsConnection";
 import { fmtDay, rowPriceText } from "@/lib/format";
+import { useUnsent, WAITING } from "@/lib/unsent";
+import { DayItems, OutcomeItems } from "@/features/trips/EventMenu/EventMenu";
 import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
 import { durationText } from "@/shared/trip-insights";
 import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
@@ -54,7 +49,7 @@ export function EventRow({
   onAskAi,
   selected = false,
   state = null,
-  onUndoSkip,
+  onOutcome,
   pendingEdit = null,
   pendingDelete = null,
   proposalBusy = false,
@@ -84,7 +79,7 @@ export function EventRow({
   onAskAi?: () => void;
   selected?: boolean;
   state?: RowState;
-  onUndoSkip?: () => void;
+  onOutcome?: (outcome: ItemOutcome | null) => void;
   pendingEdit?: ProposedEdit | null;
   pendingDelete?: ProposedDelete | null;
   proposalBusy?: boolean;
@@ -110,7 +105,10 @@ export function EventRow({
   const { status: copyStatus, copy } = useCopyFeedback();
 
   const f = item.flightDetails;
-  const isPendingOptimistic = item.id.startsWith("optimistic-");
+  const unsent = useUnsent();
+  const online = useOnline();
+  // Editing and deleting need the server to have the event.
+  const local = unsent.ids.has(item.id);
   const draft = isAiDraft(item);
   const showOverlays =
     canEdit && Boolean(onApplyProposalOp && onDismissProposalOp) && Boolean(pendingEdit || pendingDelete);
@@ -123,8 +121,8 @@ export function EventRow({
   const title = dep && arr ? `${dep} → ${arr}` : item.title;
   const place = state === "skipped" ? "Skipped" : f ? flightLine(f) : item.location;
   const unpinned = !num && !f && item.localDate && state !== "skipped";
-  const moveDays = !f ? tripDates.filter((d) => d !== item.localDate) : [];
-  const showMoveToDay = !f && Boolean(onMoveToDay) && (moveDays.length > 0 || item.localDate !== null);
+  const showMoveToDay =
+    !f && Boolean(onMoveToDay) && (tripDates.some((d) => d !== item.localDate) || item.localDate !== null);
   const moveToDay = (target: string | null) => {
     setPickingDay(false);
     onMenu(false);
@@ -167,13 +165,12 @@ export function EventRow({
         type="button"
         className={styles.open}
         data-details={item.id}
-        disabled={isPendingOptimistic}
         aria-haspopup="dialog"
         aria-current={selected ? "true" : undefined}
         aria-label={`Details for ${item.title}`}
-        onClick={isPendingOptimistic ? undefined : onOpen}
+        onClick={onOpen}
       />
-      {canEdit && !isPendingOptimistic ? (
+      {canEdit ? (
         <div className={styles.menu} data-print-hide>
           <Menu
             popupClassName={styles.popup}
@@ -192,31 +189,20 @@ export function EventRow({
             )}
           >
             {pickingDay && showMoveToDay ? (
-              <>
-                <MenuItem
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setPickingDay(false);
-                  }}
-                >
-                  ← Back
-                </MenuItem>
-                {moveDays.map((d) => (
-                  <MenuItem key={d} data-move-day={d} onClick={() => moveToDay(d)}>
-                    Day {tripDates.indexOf(d) + 1} · {fmtDay(d)}
-                  </MenuItem>
-                ))}
-                {item.localDate !== null ? (
-                  <MenuItem data-move-day="undated" onClick={() => moveToDay(null)}>
-                    Undated
-                  </MenuItem>
-                ) : null}
-              </>
+              <DayItems item={item} tripDates={tripDates} onBack={() => setPickingDay(false)} onMove={moveToDay} />
             ) : (
               <>
-                <MenuItem icon={<EditIcon />} onClick={onEdit}>
-                  Edit event
-                </MenuItem>
+                {onOutcome ? (
+                  <OutcomeItems
+                    item={item}
+                    canMove={showMoveToDay}
+                    onOutcome={(outcome) => {
+                      onMenu(false);
+                      onOutcome(outcome);
+                    }}
+                    onPickDay={() => setPickingDay(true)}
+                  />
+                ) : null}
                 {!f && item.localTime && onShiftTime
                   ? ([-30, 30] as const).map((delta) => (
                       <MenuItem
@@ -224,38 +210,32 @@ export function EventRow({
                         icon={<ClockIcon />}
                         disabled={!shiftLocalTime(item.localTime!, delta)}
                         data-shift-time={delta > 0 ? "+30" : "-30"}
-                        onClick={() => onShiftTime(delta)}
+                        onClick={() => {
+                          onMenu(false);
+                          onShiftTime(delta);
+                        }}
                       >
                         {delta > 0 ? "+30 min" : "−30 min"}
                       </MenuItem>
                     ))
                   : null}
-                {showMoveToDay ? (
-                  <MenuItem
-                    icon={<CalendarIcon />}
-                    data-move-day-open
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setPickingDay(true);
-                    }}
-                  >
-                    Move to day…
-                  </MenuItem>
-                ) : null}
+                <MenuItem icon={<EditIcon />} disabled={local || !online} onClick={onEdit}>
+                  Edit event{online ? null : <NeedsConnection />}
+                </MenuItem>
                 {onAskAi ? (
-                  <MenuItem icon={<SparkleIcon />} onClick={onAskAi}>
+                  <MenuItem icon={<SparkleIcon />} disabled={local || !online} onClick={onAskAi}>
                     Ask AI
                   </MenuItem>
                 ) : null}
                 {draft ? (
-                  <MenuItem icon={<CheckIcon />} onClick={onReview}>
+                  <MenuItem icon={<CheckIcon />} disabled={local || !online} onClick={onReview}>
                     Mark as reviewed
                   </MenuItem>
                 ) : null}
-                <MenuItem icon={<CopyIcon />} onClick={onDuplicate}>
+                <MenuItem icon={<CopyIcon />} disabled={local || !online} onClick={onDuplicate}>
                   Duplicate
                 </MenuItem>
-                <MenuItem icon={<TrashIcon />} danger onClick={onDelete}>
+                <MenuItem icon={<TrashIcon />} danger disabled={local || !online} onClick={onDelete}>
                   Delete event
                 </MenuItem>
               </>
@@ -265,11 +245,6 @@ export function EventRow({
       ) : null}
       <div className={styles.when}>
         {clock ? <span className={styles.time}>{clock}</span> : null}
-        {otherZone ? (
-          <span className={styles.length} title={otherZone}>
-            {otherZone.split("/").at(-1)!.replaceAll("_", " ")} time
-          </span>
-        ) : null}
         {length ? <span className={styles.length}>{length}</span> : null}
       </div>
       <div className={styles.what}>
@@ -280,12 +255,28 @@ export function EventRow({
             {place}
           </span>
         ) : null}
+        {otherZone ? (
+          <span className={styles.nopin} title={otherZone}>
+            {otherZone.split("/").at(-1)!.replaceAll("_", " ")} time
+          </span>
+        ) : null}
         {unpinned ? <span className={styles.nopin}>Not on the map yet</span> : null}
+        {unsent.held.has(item.id) ? (
+          <span className={styles.nopin} data-waiting>
+            {WAITING}
+          </span>
+        ) : null}
       </div>
       <div className={styles.side}>
         {state === "skipped" ? (
-          canEdit && onUndoSkip ? (
-            <button type="button" className={styles.undo} data-undo-skip={item.id} data-print-hide onClick={onUndoSkip}>
+          canEdit && onOutcome ? (
+            <button
+              type="button"
+              className={styles.undo}
+              data-undo-skip={item.id}
+              data-print-hide
+              onClick={() => onOutcome(null)}
+            >
               Undo skip
             </button>
           ) : null

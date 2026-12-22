@@ -1,4 +1,5 @@
 import { Logo } from "@/components/ui/Logo/Logo";
+import { OfflineLabel } from "../OfflineLabel/OfflineLabel";
 import { AccountMenu } from "./AccountMenu/AccountMenu";
 import styles from "./AppHeader.module.css";
 
@@ -16,6 +17,7 @@ export function AppHeader({ name, email, ownedCount, sharedCount, signOut }: Pro
   return (
     <header className={styles.header} data-app-header data-print-hide>
       <Logo href="/" />
+      <OfflineLabel className={styles.offline} />
       <AccountMenu name={name} email={email} ownedCount={ownedCount} sharedCount={sharedCount} signOut={signOut} />
     </header>
   );

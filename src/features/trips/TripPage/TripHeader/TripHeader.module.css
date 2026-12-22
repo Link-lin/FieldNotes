@@ -53,9 +53,18 @@
   font-size: var(--text-sm);
   line-height: 1.45;
 }
-.facts > span + span::before {
+/* Separators follow what they separate, so a wrapped line never starts with one. */
+.group > span:not(:last-child)::after {
   content: "·";
   padding-inline: 6px;
+}
+@media screen and (min-width: 601px) {
+  .group:has(+ [data-follows])::after {
+    content: "·";
+    padding-inline: 6px;
+  }
+  /* The label is for phones, so nothing here has it to separate from. */
+  .group > span:has(+ .offline)::after { content: none; }
 }
 .cost { display: none; }
 .actions {
@@ -136,6 +145,7 @@
   }
   .phoneItem { display: flex; }
   .cost { display: inline; }
+  .group + .group { flex-basis: 100%; }
 }
 /* With room in the margin the back button hangs there, so the title lines up with all that is below it. */
 @media (min-width: 1200px) {
@@ -151,4 +161,21 @@
 }
 @media print {
   .head { display: block; }
+}
+
+/* TRIP-13: phones have no app header on a trip, so "Offline" is said with the facts. */
+.offline {
+  display: none;
+}
+@media screen and (max-width: 600px) {
+  .offline {
+    display: inline-block;
+  }
+}
+.saved {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2);
+  border-top: var(--hairline-dashed);
+  font-size: var(--text-xs);
+  color: var(--ink-2);
 }

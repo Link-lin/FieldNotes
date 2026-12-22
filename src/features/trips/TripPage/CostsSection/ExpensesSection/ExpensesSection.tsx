@@ -17,10 +17,15 @@ import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { defaultPaidByUser, PaidByOptions } from "@/components/ui/PaidByOptions/PaidByOptions";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { useToast } from "@/components/ui/Toast/Toast";
+import { newDeviceId } from "@/lib/device-id";
+import { outbox } from "@/lib/outbox-client";
 import { api } from "@/lib/api";
 import { cx } from "@/lib/cx";
 import { focusById } from "@/lib/dom";
 import { fmtFullDate } from "@/lib/format";
+import { NEEDS_CONNECTION } from "@/lib/api";
+import { useOnline } from "@/lib/connection";
+import { useUnsent, WAITING } from "@/lib/unsent";
 import styles from "./ExpensesSection.module.css";
 
 const CATEGORY_LABEL: Record<ExpenseCategory, string> = {
@@ -228,6 +233,8 @@ export function ExpensesSection({
   const toast = useToast();
   const [editor, setEditor] = useState<EditorState>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const offline = !useOnline();
+  const unsent = useUnsent();
 
   if (!canEdit && expenses.length === 0) return null;
 
@@ -286,33 +293,43 @@ export function ExpensesSection({
       notes: draft.notes.trim() || null,
     };
 
+    if (isAdd) {
+      const expense = { id: newDeviceId(), ...payload };
+      setBusyId("add");
+      const r = await outbox.add(
+        {
+          tripId: trip.id,
+          tripTitle: trip.title,
+          label: `Add expense "${expense.title}"`,
+          change: { kind: "addExpense", expense },
+        },
+        { wait: true },
+      );
+      setBusyId(null);
+      if (r.state === "rejected") return setEditor((cur) => (cur ? { ...cur, error: r.message } : cur));
+      setEditor(null);
+      return toast({ message: `Added "${expense.title}".`, quiet: true });
+    }
+
     const prevExpenses = [...expenses];
     const nowIso = new Date().toISOString();
-    const targetId = isAdd ? "add" : editor.exp.id;
+    const targetId = editor.exp.id;
     onExpensesChanged(
-      sortExpenses(
-        isAdd
-          ? [{ id: `temp-${crypto.randomUUID()}`, ...payload, createdAt: nowIso, updatedAt: nowIso }, ...prevExpenses]
-          : prevExpenses.map((e) => (e.id === targetId ? { ...e, ...payload, updatedAt: nowIso } : e)),
-      ),
+      sortExpenses(prevExpenses.map((e) => (e.id === targetId ? { ...e, ...payload, updatedAt: nowIso } : e))),
     );
     setBusyId(targetId);
     setEditor((cur) => (cur ? { ...cur, error: null } : cur));
 
-    const res = isAdd
-      ? await api<TripExpenseDTO>("POST", `/api/trips/${trip.id}/expenses`, payload)
-      : await api<TripExpenseDTO>("PATCH", `/api/trips/${trip.id}/expenses/${targetId}`, payload);
+    const res = await api<TripExpenseDTO>("PATCH", `/api/trips/${trip.id}/expenses/${targetId}`, payload);
     setBusyId(null);
     if (!res.ok) {
       onExpensesChanged(prevExpenses);
       return setEditor((cur) => (cur ? { ...cur, error: res.message } : cur));
     }
-    onExpensesChanged(
-      sortExpenses(isAdd ? [res.data, ...prevExpenses] : prevExpenses.map((e) => (e.id === targetId ? res.data : e))),
-    );
+    onExpensesChanged(sortExpenses(prevExpenses.map((e) => (e.id === targetId ? res.data : e))));
     setEditor(null);
     router.refresh();
-    toast({ message: `${isAdd ? "Added" : "Saved"} "${res.data.title}".`, quiet: true });
+    toast({ message: `Saved "${res.data.title}".`, quiet: true });
   }
 
   async function handleDelete(exp: TripExpenseDTO) {
@@ -400,6 +417,7 @@ export function ExpensesSection({
                   <div className={styles.rowTop}>
                     <span className={styles.rowTitle}>{exp.title}</span>
                     <Tag tone="plain">{CATEGORY_LABEL[exp.category]}</Tag>
+                    {unsent.held.has(exp.id) ? <Tag tone="soft">{WAITING}</Tag> : null}
                   </div>
                   <div className={styles.meta}>
                     <span>{fmtFullDate(exp.expenseDate)}</span>
@@ -415,7 +433,8 @@ export function ExpensesSection({
                         variant="quiet"
                         className={styles.actionBtn}
                         onClick={() => openEditor(exp)}
-                        disabled={busyId !== null}
+                        disabled={busyId !== null || offline || unsent.ids.has(exp.id)}
+                        title={offline ? NEEDS_CONNECTION : undefined}
                         data-edit-expense={exp.id}
                         aria-label={`Edit ${exp.title}`}
                       >
@@ -425,7 +444,8 @@ export function ExpensesSection({
                         variant="quiet"
                         className={cx(styles.actionBtn, styles.deleteBtn)}
                         onClick={() => void handleDelete(exp)}
-                        disabled={busyId !== null}
+                        disabled={busyId !== null || offline || unsent.ids.has(exp.id)}
+                        title={offline ? NEEDS_CONNECTION : undefined}
                         data-delete-expense={exp.id}
                         aria-label={`Delete ${exp.title}`}
                       >

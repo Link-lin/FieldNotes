@@ -22,12 +22,16 @@ import { MoneyInput } from "@/components/ui/MoneyInput/MoneyInput";
 import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { useToast } from "@/components/ui/Toast/Toast";
+import { newDeviceId } from "@/lib/device-id";
+import { outbox } from "@/lib/outbox-client";
+import { promotedItem } from "@/lib/outbox-view";
 import { api, markOwnWrite } from "@/lib/api";
 import { focusById } from "@/lib/dom";
 import { fmtDay, plural, TYPE_LABEL } from "@/lib/format";
-import { useOnline } from "@/lib/map-support";
+import { useOnline } from "@/lib/connection";
 import { useBusyAction } from "@/lib/use-action";
-import { reconcileAddedItem } from "../trip-page-state";
+import { NEEDS_CONNECTION } from "@/lib/api";
+import { useUnsent, WAITING } from "@/lib/unsent";
 import styles from "./IdeasView.module.css";
 
 type Props = {
@@ -184,6 +188,7 @@ export function IdeasView({
   const idPrefix = useId();
   const fid = (name: string) => `${idPrefix}-${name}`;
   const offline = !useOnline();
+  const unsent = useUnsent();
   const tripDates = useMemo(() => dateRange(trip.startDate, trip.endDate), [trip.startDate, trip.endDate]);
 
   const [sortMode, setSortMode] = useState<"starred" | "added">("starred");
@@ -278,58 +283,40 @@ export function IdeasView({
     const prevDraft = addDraft;
     const prevLinks = links;
     const prevLinkDraft = linkDraft;
-    const tempId = `opt-idea-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const nowIso = new Date().toISOString();
-    const estimatedPrice = trimmedAmount ? { amount: trimmedAmount, currency: addDraft.currency } : null;
-    const notes = addDraft.notes.trim() || null;
-    const optimisticIdea: TripIdeaDTO = {
-      id: tempId,
+    const idea = {
+      id: newDeviceId(),
       type: addDraft.type,
       title: effectiveTitle,
       location: effectiveLocation || null,
-      notes,
+      notes: addDraft.notes.trim() || null,
       links: effectiveLinks,
-      estimatedPrice,
-      source: "manual",
-      starCount: 0,
-      starredByMe: false,
-      createdAt: nowIso,
-      updatedAt: nowIso,
+      estimatedPrice: trimmedAmount ? { amount: trimmedAmount, currency: addDraft.currency } : null,
     };
 
-    onIdeasChange((prev) => [...prev, optimisticIdea]);
     setAddDraft((d) => ({ ...emptyDraft(d.currency), type: d.type }));
     setLinks([]);
     setLinkDraft("");
     focusById(fid("title"));
-    markOwnWrite();
 
-    const res = await api<TripIdeaDTO>("POST", `/api/trips/${trip.id}/ideas`, {
-      type: prevDraft.type,
-      title: effectiveTitle,
-      location: effectiveLocation || null,
-      notes,
-      links: effectiveLinks,
-      estimatedPrice,
-    });
-    if (!res.ok) {
-      onIdeasChange((prev) => prev.filter((i) => i.id !== tempId));
+    const r = await outbox.add(
+      { tripId: trip.id, tripTitle: trip.title, label: `Save idea "${idea.title}"`, change: { kind: "addIdea", idea } },
+      { wait: true },
+    );
+    if (r.state === "rejected") {
       setAddDraft(prevDraft);
       setLinks(prevLinks);
       setLinkDraft(prevLinkDraft);
-      addAct.setError(res.message);
-      toast({ message: res.message });
+      addAct.setError(r.message);
       return;
     }
-    onIdeasChange((prev) => reconcileAddedItem(prev, tempId, res.data));
-    markOwnWrite();
-    onScheduleRefresh();
-    toast({ message: `Saved "${res.data.title}" to Ideas.`, quiet: true });
+    const message =
+      r.state === "saved" ? `Saved "${idea.title}" to Ideas.` : `"${idea.title}" is waiting to be sent to Ideas.`;
+    toast({ message, quiet: true });
   }
 
   async function submitPromote(e: React.FormEvent, idea: TripIdeaDTO) {
     e.preventDefault();
-    if (!canEdit || idea.id.startsWith("opt-idea-")) return;
+    if (!canEdit) return;
     promoteAct.setError(null);
     const durRaw = promoteDraft.durationMinutes.trim();
     let durationMinutes: number | null = null;
@@ -342,41 +329,32 @@ export function IdeasView({
     if (promoteDraft.localTime && !promoteDraft.localDate)
       return promoteAct.setError("Choose a trip day to set a time, or clear the time.");
 
-    const snapshotIdx = ideas.findIndex((i) => i.id === idea.id);
     const draftSnapshot = promoteDraft;
     setPromotingId(null);
-    onIdeasChange((prev) => prev.filter((i) => i.id !== idea.id));
-    markOwnWrite();
-
-    const res = await api<{ item: PlanItemDTO; deletedIdeaId: string }>(
-      "POST",
-      `/api/trips/${trip.id}/ideas/${idea.id}/promote`,
-      {
-        localDate: draftSnapshot.localDate || null,
-        localTime: draftSnapshot.localDate && draftSnapshot.localTime ? draftSnapshot.localTime : null,
-        durationMinutes,
-        bookingStatus: draftSnapshot.bookingStatus,
-      },
+    const body = {
+      id: newDeviceId(),
+      localDate: draftSnapshot.localDate || null,
+      localTime: draftSnapshot.localDate && draftSnapshot.localTime ? draftSnapshot.localTime : null,
+      durationMinutes,
+      bookingStatus: draftSnapshot.bookingStatus,
+    };
+    const change = { kind: "promote" as const, ideaId: idea.id, body, idea };
+    const r = await outbox.add(
+      { tripId: trip.id, tripTitle: trip.title, label: `Add "${idea.title}" to the plan`, change },
+      { wait: true },
     );
-    if (!res.ok) {
-      onIdeasChange((prev) => {
-        if (prev.some((i) => i.id === idea.id)) return prev;
-        const next = [...prev];
-        next.splice(Math.min(Math.max(0, snapshotIdx), next.length), 0, idea);
-        return next;
-      });
+    if (r.state === "rejected") {
       setPromoteDraft(draftSnapshot);
       setPromotingId(idea.id);
-      promoteAct.setError(res.message);
-      toast({ message: res.message });
+      promoteAct.setError(r.message);
       return;
     }
-    onPromoted(res.data.item);
+    onPromoted(r.state === "saved" ? (r.data as { item: PlanItemDTO }).item : promotedItem(change, trip.timeZone));
   }
 
   async function submitEdit(e: React.FormEvent, idea: TripIdeaDTO) {
     e.preventDefault();
-    if (!canEdit || idea.id.startsWith("opt-idea-")) return;
+    if (!canEdit || unsent.ids.has(idea.id)) return;
     editAct.setError(null);
     const trimmedTitle = editDraft.title.trim();
     if (!trimmedTitle) return editAct.setError("Give the idea a title.");
@@ -434,7 +412,7 @@ export function IdeasView({
   };
 
   async function handleDelete(idea: TripIdeaDTO) {
-    if (!canEdit || idea.id.startsWith("opt-idea-")) return;
+    if (!canEdit || unsent.ids.has(idea.id)) return;
     const snapshotIdx = ideas.findIndex((i) => i.id === idea.id);
     if (promotingId === idea.id) setPromotingId(null);
     if (editingId === idea.id) setEditingId(null);
@@ -457,7 +435,7 @@ export function IdeasView({
   }
 
   async function handleToggleStar(idea: TripIdeaDTO) {
-    if (!canEdit || offline || idea.id.startsWith("opt-idea-") || starringIds[idea.id]) return;
+    if (!canEdit || offline || unsent.ids.has(idea.id) || starringIds[idea.id]) return;
     const prevStarred = idea.starredByMe;
     const prevCount = idea.starCount;
     const nextStarred = !prevStarred;
@@ -521,7 +499,14 @@ export function IdeasView({
         ) : null}
         {canEdit && aiConfigured && onBrainstormWithAi ? (
           <div className={styles.introActions}>
-            <Button variant="outline" data-idea-write data-ideas-ai onClick={onBrainstormWithAi}>
+            <Button
+              variant="outline"
+              data-idea-write
+              data-ideas-ai
+              disabled={offline}
+              title={offline ? NEEDS_CONNECTION : undefined}
+              onClick={onBrainstormWithAi}
+            >
               <SparkleIcon /> Brainstorm with AI
             </Button>
           </div>
@@ -638,7 +623,9 @@ export function IdeasView({
             {orderedIdeas.map((idea) => {
               const isPromoting = promotingId === idea.id;
               const isEditing = editingId === idea.id;
-              const isTemp = idea.id.startsWith("opt-idea-");
+              // Editing, starring and deleting need the server to have it; adding it to the plan waits its turn.
+              const isTemp = unsent.ids.has(idea.id);
+              const locked = isTemp || offline;
               return (
                 <li key={idea.id} className={styles.listItem} data-idea-card={idea.id}>
                   <Card className={styles.ideaCard}>
@@ -683,6 +670,7 @@ export function IdeasView({
                         <div className="cluster-between">
                           <div className={styles.tags}>
                             <Tag tone="soft">{TYPE_LABEL[idea.type]}</Tag>
+                            {unsent.held.has(idea.id) ? <Tag tone="plain">{WAITING}</Tag> : null}
                             {idea.source === "ai" ? <Tag tone="soft">AI</Tag> : null}
                             {idea.estimatedPrice ? (
                               <Tag tone="price">
@@ -705,7 +693,7 @@ export function IdeasView({
                                 aria-pressed={idea.starredByMe}
                                 aria-label={`${idea.starredByMe ? "Remove star from" : "Star"} ${idea.title} (${plural(idea.starCount, "star")})`}
                                 aria-busy={Boolean(starringIds[idea.id]) || undefined}
-                                disabled={offline || isTemp}
+                                disabled={locked}
                                 onClick={() => void handleToggleStar(idea)}
                                 data-idea-write
                                 data-idea-star-btn={idea.id}
@@ -716,7 +704,7 @@ export function IdeasView({
                               <Button
                                 variant={isPromoting ? "quiet" : "outline"}
                                 className={styles.compactBtn}
-                                disabled={isTemp || promoteAct.busy}
+                                disabled={promoteAct.busy}
                                 onClick={() => {
                                   if (isPromoting) return setPromotingId(null);
                                   setEditingId(null);
@@ -739,7 +727,8 @@ export function IdeasView({
                               <Button
                                 variant="quiet"
                                 className={styles.compactBtn}
-                                disabled={isTemp}
+                                disabled={locked}
+                                title={offline ? NEEDS_CONNECTION : undefined}
                                 onClick={() => {
                                   setPromotingId(null);
                                   promoteAct.setError(null);
@@ -764,7 +753,8 @@ export function IdeasView({
                               <Button
                                 variant="quiet"
                                 className={styles.compactBtn}
-                                disabled={isTemp}
+                                disabled={locked}
+                                title={offline ? NEEDS_CONNECTION : undefined}
                                 onClick={() => void handleDelete(idea)}
                                 aria-label={`Delete idea ${idea.title}`}
                                 data-idea-write

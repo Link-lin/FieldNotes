@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { TripStatus } from "@/shared/time";
 import { PlusIcon } from "@/components/ui/Icon/icons";
+import { useOnline } from "@/lib/connection";
 import styles from "./AskBar.module.css";
 
 const SUGGESTIONS: Record<TripStatus, readonly string[]> = {
@@ -31,12 +32,15 @@ export function AskBar({
 }) {
   const [text, setText] = useState("");
   const [focused, setFocused] = useState(false);
-  const label = aiConfigured ? "Ask anything, or say what changed" : "Search this trip";
+  const online = useOnline();
+  // The planner needs the server; without it the bar still searches.
+  const ai = aiConfigured && online;
+  const label = ai ? "Ask anything, or say what changed" : "Search this trip";
 
   function send(message: string) {
     setText("");
     setFocused(false);
-    if (aiConfigured) onSend(message);
+    if (ai) onSend(message);
     else onSearch(message);
   }
 
@@ -56,7 +60,7 @@ export function AskBar({
         }
       }}
     >
-      {aiConfigured && focused && !text ? (
+      {ai && focused && !text ? (
         <ul className={styles.suggestions} aria-label="Suggestions">
           {SUGGESTIONS[status].map((suggestion) => (
             <li key={suggestion}>
@@ -83,7 +87,7 @@ export function AskBar({
           value={text}
           maxLength={2000}
           autoComplete="off"
-          enterKeyHint={aiConfigured ? "send" : "search"}
+          enterKeyHint={ai ? "send" : "search"}
           aria-label={label}
           placeholder={label}
           data-ask-input
@@ -92,7 +96,7 @@ export function AskBar({
             setFocused(true);
           }}
         />
-        <button type="submit" className={styles.send} aria-label={aiConfigured ? "Send" : "Search"}>
+        <button type="submit" className={styles.send} aria-label={ai ? "Send" : "Search"}>
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" />
           </svg>

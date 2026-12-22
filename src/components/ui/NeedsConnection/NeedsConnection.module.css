@@ -1,0 +1,10 @@
+.note {
+  /* After anything else in the row, such as a count. */
+  order: 1;
+  flex-basis: 100%;
+  /* Under the label, past the icon and the gap. */
+  padding-left: 25px;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--ink-2);
+}

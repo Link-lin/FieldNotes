@@ -204,6 +204,7 @@ describe("TripPage optimistic reconciliation and history preservation", () => {
       activeAiRun: null,
       members: [{ id: "user-1", name: "Owner", role: "owner" }],
       expenses: [],
+      readAt: 0,
       currentUserId: "user-1",
     } satisfies TripDetailDTO;
 

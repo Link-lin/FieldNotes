@@ -52,7 +52,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         const next =
           resolveFocusTarget(closing.afterFocus) ||
           (closing.quiet ? null : document.querySelector<HTMLElement>("h1[tabindex]"));
-        if (next) requestAnimationFrame(() => next.focus());
+        if (next) requestAnimationFrame(() => next.focus({ preventScroll: true }));
       }
       const nextState = dismissToast(cur);
       if (closing && !nextState.current && !prefersReducedMotion()) {
@@ -72,7 +72,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       const schedule = (delay: number) => {
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => {
-          if (box.current && (box.current.matches(":hover") || box.current.contains(document.activeElement)))
+          // Held by the pointer, or by focus the person can see; the focus the toast took itself does not hold it.
+          if (box.current && (box.current.matches(":hover") || box.current.querySelector(":focus-visible")))
             schedule(1500);
           else close(true);
         }, delay);
@@ -102,7 +103,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!toast) return;
     if (toast.actionLabel && !toast.quiet) action.current?.focus();
-    arm(toast.actionLabel ? 12000 : 3600);
+    arm(toast.actionLabel ? 6000 : 3600);
     return () => {
       if (timer.current) clearTimeout(timer.current);
     };

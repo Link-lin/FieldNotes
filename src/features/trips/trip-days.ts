@@ -1,6 +1,7 @@
 import type { LatLon, PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { haversineKm } from "@/shared/map-links";
 import { isInPlan } from "@/shared/outcome";
+import { stayName } from "@/shared/stay";
 import { dateRange } from "@/shared/time";
 import { durationText, continuingLodgingForDate, type LodgingNight } from "@/shared/trip-insights";
 import { flightRoute } from "@/shared/trip-status";
@@ -40,7 +41,8 @@ export function tripDays(trip: Trip, items: PlanItemDTO[]) {
 function stopLabel(item: PlanItemDTO): string {
   if (item.flightDetails) return `Arrive ${item.flightDetails.arrival.airportCode}`;
   const firstSegment = item.location?.split(",")[0]?.trim() ?? "";
-  return !firstSegment || /^\d+\s/.test(firstSegment) ? item.title : firstSegment;
+  if (firstSegment && !/^\d+\s/.test(firstSegment)) return firstSegment;
+  return item.type === "lodging" ? stayName(item.title) : item.title;
 }
 
 export function tripStops(trip: Trip, byDate: Map<string, PlanItemDTO[]>, days: string[]): Stop[] {

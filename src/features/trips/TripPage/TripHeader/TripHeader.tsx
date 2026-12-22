@@ -23,10 +23,15 @@ import {
 import { Menu, MenuAnchor, MenuItem, MenuLink } from "@/components/ui/Menu/Menu";
 import { cx } from "@/lib/cx";
 import { dashboardUrl } from "@/lib/dashboard-return";
-import { useOnline } from "@/lib/map-support";
+import { useOnline } from "@/lib/connection";
 import { TripTitleField } from "@/features/trips/TripTitleField/TripTitleField";
 import { CoverView } from "./CoverView/CoverView";
 import { tripHeaderFacts } from "./facts";
+import { OfflineLabel } from "@/components/layout/OfflineLabel/OfflineLabel";
+import { NeedsConnection } from "@/components/ui/NeedsConnection/NeedsConnection";
+import { NEEDS_CONNECTION } from "@/lib/api";
+import { clockTime } from "@/lib/format";
+import { useSaveState } from "@/lib/offline/save";
 import styles from "./TripHeader.module.css";
 
 /** TRIP-4: the title row, the same in all four views: back, title, facts, Share, More and Add. */
@@ -77,6 +82,7 @@ export function TripHeader({
 }) {
   const router = useRouter();
   const offline = !useOnline();
+  const saved = useSaveState(trip.id);
   const [menuOpen, setMenuOpen] = useState(false);
   const [viewingCover, setViewingCover] = useState(false);
   const more = useRef<HTMLButtonElement | null>(null);
@@ -121,17 +127,30 @@ export function TripHeader({
           onSaved={onTripSaved}
         />
         <p className={styles.facts}>
-          {facts.line.map((part) => (
-            <span key={part}>{part}</span>
-          ))}
-          {facts.role ? <span data-trip-role>{facts.role}</span> : null}
-          {cost ? <span className={styles.cost}>{cost}</span> : null}
-          {attention ? <span data-print-hide>{attention}</span> : null}
+          <span className={styles.group}>
+            {facts.line.map((part) => (
+              <span key={part}>{part}</span>
+            ))}
+            {facts.role ? <span data-trip-role>{facts.role}</span> : null}
+          </span>
+          {/* What changes: a line of its own where the facts do not fit on one. */}
+          <span className={styles.group} data-follows={attention ? "true" : undefined}>
+            {cost ? <span className={styles.cost}>{cost}</span> : null}
+            {attention ? <span data-print-hide>{attention}</span> : null}
+            <OfflineLabel quiet className={styles.offline} />
+          </span>
         </p>
       </div>
       <div className={styles.actions} data-print-hide>
         {canManage ? (
-          <Button className={styles.share} variant="quiet" data-share-trip onClick={() => onShare("[data-share-trip]")}>
+          <Button
+            className={styles.share}
+            variant="quiet"
+            data-share-trip
+            disabled={offline}
+            title={offline ? NEEDS_CONNECTION : undefined}
+            onClick={() => onShare("[data-share-trip]")}
+          >
             Share
           </Button>
         ) : null}
@@ -162,17 +181,30 @@ export function TripHeader({
         >
           {canManage ? (
             <>
-              <MenuItem icon={<EditIcon />} data-edit-trip onClick={run(() => onEdit("[data-more]"))}>
+              <MenuItem
+                icon={<EditIcon />}
+                data-edit-trip
+                disabled={offline}
+                onClick={run(() => onEdit("[data-more]"))}
+              >
                 Trip details
+                {offline ? <NeedsConnection /> : null}
               </MenuItem>
-              <MenuItem className={styles.phoneItem} icon={<ShareIcon />} onClick={run(() => onShare("[data-more]"))}>
+              <MenuItem
+                className={styles.phoneItem}
+                icon={<ShareIcon />}
+                disabled={offline}
+                onClick={run(() => onShare("[data-more]"))}
+              >
                 Share
+                {offline ? <NeedsConnection /> : null}
               </MenuItem>
             </>
           ) : null}
           {onOpenChat ? (
-            <MenuItem icon={<SparkleIcon />} data-ai-planner onClick={run(onOpenChat)}>
+            <MenuItem icon={<SparkleIcon />} data-ai-planner disabled={offline} onClick={run(onOpenChat)}>
               AI Planner
+              {offline ? <NeedsConnection /> : null}
               {pendingProposalCount > 0 ? (
                 <span className={styles.badge}>{pendingProposalCount} proposed</span>
               ) : aiRunning ? (
@@ -183,19 +215,28 @@ export function TripHeader({
           <MenuItem icon={<SearchIcon />} data-palette-trigger onClick={run(onOpenPalette)}>
             Jump to… <kbd className={styles.kbd}>⌘K</kbd>
           </MenuItem>
-          <MenuAnchor icon={<CalendarIcon />} href={`/api/trips/${trip.id}/calendar.ics`} download onClick={close}>
-            Download calendar (.ics)
-          </MenuAnchor>
-          {singleDay ? (
-            <MenuAnchor
-              icon={<CalendarIcon />}
-              href={`/api/trips/${trip.id}/calendar.ics?day=${encodeURIComponent(singleDay)}`}
-              download
-              onClick={close}
-            >
-              Download this day (.ics)
-            </MenuAnchor>
-          ) : null}
+          {offline ? (
+            <MenuItem icon={<CalendarIcon />} disabled>
+              Download calendar (.ics)
+              <NeedsConnection />
+            </MenuItem>
+          ) : (
+            <>
+              <MenuAnchor icon={<CalendarIcon />} href={`/api/trips/${trip.id}/calendar.ics`} download onClick={close}>
+                Download calendar (.ics)
+              </MenuAnchor>
+              {singleDay ? (
+                <MenuAnchor
+                  icon={<CalendarIcon />}
+                  href={`/api/trips/${trip.id}/calendar.ics?day=${encodeURIComponent(singleDay)}`}
+                  download
+                  onClick={close}
+                >
+                  Download this day (.ics)
+                </MenuAnchor>
+              ) : null}
+            </>
+          )}
           <MenuItem icon={<PrinterIcon />} onClick={run(() => requestAnimationFrame(() => window.print()))}>
             Print / Save PDF
           </MenuItem>
@@ -207,6 +248,7 @@ export function TripHeader({
           {canCreateTrips && onDuplicatePlaces ? (
             <MenuItem icon={<PlusIcon />} disabled={offline} data-reuse-places onClick={run(onDuplicatePlaces)}>
               Reuse places in new trip…
+              {offline ? <NeedsConnection /> : null}
             </MenuItem>
           ) : null}
           {trip.cover ? (
@@ -223,6 +265,13 @@ export function TripHeader({
             <MenuItem icon={<TrashIcon />} data-recently-deleted onClick={run(onShowDeleted)}>
               Recently deleted ({deletedCount})
             </MenuItem>
+          ) : null}
+          {saved.savedAt || saved.saving ? (
+            <p className={styles.saved} data-saved-state role="status">
+              {saved.saving && !saved.savedAt
+                ? "Saving for offline…"
+                : `Saved on this device, ${clockTime(saved.savedAt!)}`}
+            </p>
           ) : null}
         </Menu>
         {canEdit ? (

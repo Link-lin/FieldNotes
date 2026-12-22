@@ -108,3 +108,12 @@ export function dueText(due: string | null, state: string): string {
 export function priceText(p: { amount: string; currency: string; label: string; source: "ai" | "owner" }): string {
   return `${formatMoney(p.amount, p.currency)} · ${p.source === "ai" ? "unverified estimate" : p.label}`;
 }
+
+/** "14:05" for a moment on this device's clock, with the day when it wasn't today. */
+export function clockTime(ms: number, now = Date.now()): string {
+  const at = new Date(ms);
+  const time = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  return at.toDateString() === new Date(now).toDateString()
+    ? time
+    : `${time}, ${at.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+}

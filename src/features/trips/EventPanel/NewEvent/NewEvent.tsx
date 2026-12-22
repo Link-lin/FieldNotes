@@ -4,7 +4,10 @@ import { useEffect, useState } from "react";
 import type { FieldError, ItemType, LatLon, PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { Field, FieldGrid, FormError } from "@/components/ui/Field/Field";
 import { SectionFrame } from "@/components/ui/EditSection/EditSection";
-import { api } from "@/lib/api";
+import { newDeviceId } from "@/lib/device-id";
+import { outbox } from "@/lib/outbox-client";
+import { itemFromInput } from "@/lib/outbox-view";
+import { itemInputSchema } from "@/shared/schemas";
 import { focusSoon } from "@/lib/dom";
 import { fieldError } from "@/lib/form-errors";
 import { fmtDay, TYPE_LABEL } from "@/lib/format";
@@ -128,12 +131,28 @@ export function NewEvent({
       ...priceFields(v.price),
       ...(isFlight ? flightFields(v.flight) : whenFields(v.when)),
     };
+    // Checked here too: without a connection there is no one else to say what is missing.
+    const parsed = itemInputSchema.safeParse(body);
+    if (!parsed.success)
+      return fail(
+        parsed.error.issues.map((i) => ({ path: i.path.join("."), code: i.code, message: i.message })),
+        null,
+      );
     onBusy(true);
     setMessage(null);
-    const r = await api<PlanItemDTO>("POST", `/api/trips/${trip.id}/items`, body);
+    const item = { ...parsed.data, id: newDeviceId() };
+    const r = await outbox.add(
+      {
+        tripId: trip.id,
+        tripTitle: trip.title,
+        label: `Add "${item.title}"`,
+        change: { kind: "addEvent", item },
+      },
+      { wait: true },
+    );
     onBusy(false);
-    if (r.ok) return onCreated(r.data);
-    fail(r.fields, r.message);
+    if (r.state === "rejected") return fail(r.fields, r.message);
+    onCreated(r.state === "saved" ? (r.data as PlanItemDTO) : itemFromInput(item, trip.timeZone, ""));
   }
 
   const flightReady = [v.flight.dep, v.flight.arr].every((x) => /^[A-Z0-9]{3,4}$/.test(x.code) && !!x.dt && !!x.zone);

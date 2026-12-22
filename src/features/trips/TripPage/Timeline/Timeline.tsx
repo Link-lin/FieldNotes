@@ -2,7 +2,7 @@
 
 import { Fragment, useState } from "react";
 import type { ApplyProposalOverride } from "@/shared/ai-chat";
-import type { PlanItemDTO, TripIdeaDTO } from "@/shared/dto";
+import type { ItemOutcome, PlanItemDTO, TripIdeaDTO } from "@/shared/dto";
 import type { DayFreeWindow } from "@/shared/trip-insights";
 import { Button } from "@/components/ui/Button/Button";
 import { PlusIcon } from "@/components/ui/Icon/icons";
@@ -70,7 +70,7 @@ export function Timeline({
   today,
   nowMs,
   sun = [],
-  onUndoSkip,
+  onOutcome,
   proposedAdditions = [],
   editsByItemId,
   deletesByItemId,
@@ -107,7 +107,7 @@ export function Timeline({
   today: string;
   nowMs: number | null;
   sun?: SunMark[];
-  onUndoSkip?: (item: PlanItemDTO) => void;
+  onOutcome?: (item: PlanItemDTO, outcome: ItemOutcome | null) => void;
   proposedAdditions?: ProposedAddition[];
   editsByItemId?: ReadonlyMap<string, ProposedEdit>;
   deletesByItemId?: ReadonlyMap<string, ProposedDelete>;
@@ -284,7 +284,7 @@ export function Timeline({
               onAskAi={onAskAi ? () => onAskAi(entry.item) : undefined}
               selected={activeEventId === entry.item.id}
               state={rowState(entry.item, today, nowMs)}
-              onUndoSkip={onUndoSkip ? () => onUndoSkip(entry.item) : undefined}
+              onOutcome={onOutcome ? (outcome) => onOutcome(entry.item, outcome) : undefined}
               pendingEdit={editsByItemId?.get(entry.item.id) ?? null}
               pendingDelete={deletesByItemId?.get(entry.item.id) ?? null}
               proposalBusy={proposalBusy}

@@ -19,8 +19,9 @@
 .popup[hidden] { display: none; }
 .item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 0 10px;
   text-align: left;
   width: 100%;
   background: none;

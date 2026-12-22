@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button/Button";
 import { Field, FormError } from "@/components/ui/Field/Field";
 import { Modal, ModalActions } from "@/components/ui/Modal/Modal";
 import { api } from "@/lib/api";
+import { outbox } from "@/lib/outbox-client";
 import { plural } from "@/lib/format";
 import { defaultChoice, toDecision, validChoice, type Choice, type Decision } from "./owned-trip-choice";
 import { OwnedTripChoice } from "./OwnedTripChoice/OwnedTripChoice";
@@ -78,6 +79,7 @@ export function DeleteAccountDialog({
       if (r.status === 409 || r.status === 422) reload();
       return;
     }
+    await outbox.clear();
     router.replace("/sign-in?deleted=1");
     router.refresh();
   }

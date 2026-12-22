@@ -9,12 +9,16 @@ import { Field } from "@/components/ui/Field/Field";
 import { CheckIcon, EditIcon, PlusIcon, SparkleIcon, TrashIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { useToast } from "@/components/ui/Toast/Toast";
+import { outbox } from "@/lib/outbox-client";
 import { api, markOwnWrite } from "@/lib/api";
 import { cx } from "@/lib/cx";
 import { focusById } from "@/lib/dom";
 import { CHECKLIST_CATEGORY_LABEL } from "@/lib/format";
 import { useBusyAction } from "@/lib/use-action";
 import { reconcileAddedItem } from "../trip-page-state";
+import { NEEDS_CONNECTION } from "@/lib/api";
+import { useOnline } from "@/lib/connection";
+import { useUnsent, WAITING } from "@/lib/unsent";
 import styles from "./PrepView.module.css";
 
 type Props = {
@@ -102,6 +106,8 @@ export function PrepView({
   onScheduleRefresh,
 }: Props) {
   const toast = useToast();
+  const offline = !useOnline();
+  const unsent = useUnsent();
   const idPrefix = useId();
   const fid = (name: string) => `${idPrefix}-${name}`;
 
@@ -186,17 +192,13 @@ export function PrepView({
 
   async function togglePacked(item: ChecklistItemDTO) {
     if (!canEdit || item.id.startsWith("opt-prep-")) return;
-    const next = !item.packed;
-    onChecklistChange((prev) => prev.map((c) => (c.id === item.id ? { ...c, packed: next } : c)));
-    markOwnWrite();
-    const res = await api<ChecklistItemDTO>("PATCH", `/api/trips/${trip.id}/checklist/${item.id}`, { packed: next });
-    if (!res.ok) {
-      onChecklistChange((prev) => prev.map((c) => (c.id === item.id ? { ...c, packed: item.packed } : c)));
-      return toast({ message: res.message });
-    }
-    onChecklistChange((prev) => prev.map((c) => (c.id === item.id ? res.data : c)));
-    markOwnWrite();
-    onScheduleRefresh();
+    const packed = !item.packed;
+    await outbox.add({
+      tripId: trip.id,
+      tripTitle: trip.title,
+      label: `${packed ? "Tick" : "Untick"} "${item.label}"`,
+      change: { kind: "tickPrep", itemId: item.id, packed },
+    });
   }
 
   async function submitEdit(e: React.FormEvent, item: ChecklistItemDTO) {
@@ -281,7 +283,14 @@ export function PrepView({
         ) : null}
         {canEdit && aiConfigured && onSuggestWithAi ? (
           <div className={styles.introActions}>
-            <Button variant="outline" data-prep-write data-prep-ai onClick={onSuggestWithAi}>
+            <Button
+              variant="outline"
+              data-prep-write
+              data-prep-ai
+              disabled={offline}
+              title={offline ? NEEDS_CONNECTION : undefined}
+              onClick={onSuggestWithAi}
+            >
               <SparkleIcon /> Suggest with AI
             </Button>
           </div>
@@ -319,7 +328,13 @@ export function PrepView({
                     data-prep-write
                   />
                 </Field>
-                <Button type="submit" variant="fill" disabled={addAct.busy} data-prep-write data-prep-add-submit>
+                <Button
+                  type="submit"
+                  variant="fill"
+                  disabled={addAct.busy || offline}
+                  data-prep-write
+                  data-prep-add-submit
+                >
                   <PlusIcon />
                   {addAct.busy ? "Adding…" : "Add item"}
                 </Button>
@@ -385,7 +400,9 @@ export function PrepView({
                     <ul className={styles.list}>
                       {group.items.map((item) => {
                         const isEditing = editingId === item.id;
+                        // Ticking works without a connection; the rest of the list is edited online.
                         const isTemp = item.id.startsWith("opt-prep-");
+                        const locked = isTemp || offline;
                         const checkId = fid(`check-${item.id}`);
                         return (
                           <li
@@ -456,6 +473,7 @@ export function PrepView({
                                         {item.label}
                                       </span>
                                       {item.source === "ai" ? <Tag tone="soft">AI</Tag> : null}
+                                      {unsent.held.has(item.id) ? <Tag tone="plain">{WAITING}</Tag> : null}
                                     </span>
                                     {item.note ? <span className={styles.itemNote}>{item.note}</span> : null}
                                   </label>
@@ -465,7 +483,8 @@ export function PrepView({
                                     <Button
                                       variant="quiet"
                                       className={styles.iconBtn}
-                                      disabled={isTemp}
+                                      disabled={locked}
+                                      title={offline ? NEEDS_CONNECTION : undefined}
                                       onClick={() => {
                                         editAct.setError(null);
                                         setEditingId(item.id);
@@ -483,7 +502,8 @@ export function PrepView({
                                     <Button
                                       variant="quiet"
                                       className={styles.iconBtn}
-                                      disabled={isTemp}
+                                      disabled={locked}
+                                      title={offline ? NEEDS_CONNECTION : undefined}
                                       onClick={() => void handleDelete(item)}
                                       aria-label={`Delete ${item.label}`}
                                       data-prep-write

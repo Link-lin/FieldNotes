@@ -20,6 +20,7 @@ export const PlusIcon = makeIcon(<path d="M8 3v10M3 8h10" />, 1.8);
 export const MinusIcon = makeIcon(<path d="M3 8h10" />, 1.8);
 export const ResetIcon = makeIcon(<path d="M3 8a5 5 0 1 0 1.7-3.7M3 3v3h3" />);
 export const CheckIcon = makeIcon(<path d="M3 8.5l3.2 3L13 4.5" />, 1.8);
+export const SkipIcon = makeIcon(<path d="M3 3.5l6 4.5-6 4.5zM12.5 3.5v9" />);
 export const EditIcon = makeIcon(<path d="M2.5 13.5l1-3.5L11 2.5 13.5 5 6 12.5zM9.5 4l2.5 2.5" />);
 export const SparkleIcon = makeIcon(<path d="M8 1.5l1.6 4.4L14 7.5l-4.4 1.6L8 13.5l-1.6-4.4L2 7.5l4.4-1.6L8 1.5z" />);
 export const StarIcon = ({ filled = false }: { filled?: boolean }) => (

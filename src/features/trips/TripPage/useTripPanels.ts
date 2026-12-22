@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PlanItemDTO } from "@/shared/dto";
 import { isPhoneWidth } from "@/lib/client-value";
+import { connection } from "@/lib/connection";
 import { rememberEventReturn } from "@/lib/event-return";
 import { isPanelEntry, keepPanelEntryMark, panelEntry } from "@/lib/panel-history";
 import type { QuickAddPrefill } from "./DaySection/QuickAddRow/QuickAddRow";
@@ -105,9 +106,9 @@ export function useTripPanels({
     event: PlanItemDTO,
     { focusTitle = false, trigger, from }: { focusTitle?: boolean; trigger?: string; from?: From } = {},
   ) {
-    if (event.id.startsWith("optimistic-")) return;
     closeMenu();
-    if (isPhoneWidth()) {
+    // The event's own page needs the server; without it the event opens here.
+    if (isPhoneWidth() && connection.isOnline()) {
       const q = new URLSearchParams();
       if (view !== "itinerary") q.set("view", view);
       else if (day !== "all") q.set("day", day);

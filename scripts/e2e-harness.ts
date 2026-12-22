@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { CACHE } from "@/lib/offline/caches";
 import { createDb } from "@/server/core/db/client";
 import { migrateToLatest } from "../db/migrate";
 import { HAWAII_TITLE, seedDemoTrips } from "./demo-trips";
@@ -177,6 +178,9 @@ export type E2eStack = {
   hawaiiTripId: string;
   cdp: CdpClient;
   switchTheme: (theme: "instrument" | "paper" | "archipelago") => Promise<void>;
+  /** The app's server alone, to take it away and bring it back. */
+  startServer: () => Promise<void>;
+  stopServer: () => Promise<void>;
   stop: () => Promise<void>;
 };
 
@@ -265,25 +269,35 @@ export async function startE2eStack(
       await db.destroy();
     }
 
-    nextProc = spawn("npx", ["next", "start", "-H", "127.0.0.1", "-p", String(appPort)], {
-      cwd: workdir,
-      env: {
-        ...process.env,
-        NODE_ENV: "production",
-        DATABASE_URL: dbUrl,
-        APP_ORIGIN: origin,
-        AUTH_URL: origin,
-        AUTH_SECRET: "e2e-smoke-secret-at-least-32-characters-long",
-        AUTH_GOOGLE_ID: "e2e-google-id",
-        AUTH_GOOGLE_SECRET: "e2e-google-secret",
-        TRIP_OWNER_EMAILS: ownerEmail,
-        ROUTING_BASE_URL: "off",
-        FX_RATES_URL: "off",
-        ...options.extraEnv,
-      },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    await waitForHttp(`${origin}/api/health`, 20_000);
+    // Node runs Next itself, so stopping this process stops the server.
+    const next = join(workdir, "node_modules/next/dist/bin/next");
+    const startServer = async () => {
+      nextProc = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", String(appPort)], {
+        cwd: workdir,
+        env: {
+          ...process.env,
+          NODE_ENV: "production",
+          DATABASE_URL: dbUrl,
+          APP_ORIGIN: origin,
+          AUTH_URL: origin,
+          AUTH_SECRET: "e2e-smoke-secret-at-least-32-characters-long",
+          AUTH_GOOGLE_ID: "e2e-google-id",
+          AUTH_GOOGLE_SECRET: "e2e-google-secret",
+          TRIP_OWNER_EMAILS: ownerEmail,
+          ROUTING_BASE_URL: "off",
+          FX_RATES_URL: "off",
+          ...options.extraEnv,
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      await waitForHttp(`${origin}/api/health`, 20_000);
+    };
+    const stopServer = async () => {
+      const exited = new Promise((done) => nextProc!.once("exit", done));
+      nextProc!.kill("SIGTERM");
+      await exited;
+    };
+    await startServer();
 
     chromeProc = spawn(
       resolveChromeBin(),
@@ -327,10 +341,126 @@ export async function startE2eStack(
       `);
     };
 
-    return { origin, dbUrl, ownerId, hawaiiTripId, cdp, switchTheme, stop };
+    return { origin, dbUrl, ownerId, hawaiiTripId, cdp, switchTheme, startServer, stopServer, stop };
   } catch (err) {
     await stop();
     throw err;
+  }
+}
+
+/**
+ * TRIP-13: a trip saved from the dashboard opens with no server, keeps a change across a reload, and the change is
+ * saved exactly once when the server is back.
+ */
+async function runOffline({ cdp, origin, dbUrl, startServer, stopServer }: E2eStack): Promise<void> {
+  const db = createDb(dbUrl);
+  const offline = (on: boolean) =>
+    cdp.send("Network.emulateNetworkConditions", {
+      offline: on,
+      latency: 0,
+      downloadThroughput: -1,
+      uploadThroughput: -1,
+    });
+  try {
+    const event = await db
+      .selectFrom("plan_items")
+      .innerJoin("trips", "trips.id", "plan_items.trip_id")
+      .select(["plan_items.id", "plan_items.trip_id", "plan_items.version"])
+      .where("trips.title", "like", "Kaua%")
+      .where("plan_items.title", "like", "Dinner%")
+      .executeTakeFirstOrThrow();
+    const saved = () =>
+      db.selectFrom("plan_items").select(["outcome", "version"]).where("id", "=", event.id).executeTakeFirstOrThrow();
+    const row = `document.querySelector('li[data-hl="${event.id}"]')`;
+    const waiting = `${row}?.textContent.includes("Waiting to send")`;
+
+    await cdp.setViewport(1440, 900, false);
+    await cdp.goto(`${origin}/`);
+    await cdp.waitFor(
+      `navigator.serviceWorker.controller && await (await caches.open("${CACHE.private}")).match("/__saved__/trip-${event.trip_id}.json")`,
+      60_000,
+    );
+
+    await stopServer();
+    await offline(true);
+    await cdp.eval(`document.querySelector('a[href="/trips/${event.trip_id}"]').click()`);
+    await cdp.waitFor(`document.documentElement.hasAttribute("data-saved-copy") && ${row}`);
+    await cdp.eval(`document.querySelector('[data-menu="${event.id}"]').click()`);
+    await cdp.waitFor(`${row}.querySelector('[data-outcome="skipped"]')`);
+    await cdp.eval(`${row}.querySelector('[data-outcome="skipped"]').click()`);
+    await cdp.waitFor(waiting);
+    await cdp.send("Page.reload");
+    await sleep(500);
+    await cdp.waitFor(waiting);
+    if ((await saved()).outcome !== null) throw new Error("Offline: the change reached a stopped server.");
+
+    await startServer();
+    await offline(false);
+    await cdp.waitFor(`${row} && !${waiting}`, 45_000);
+    const after = await saved();
+    if (after.outcome !== "skipped" || after.version !== event.version + 1) {
+      throw new Error(`Offline: expected one skip, got ${after.outcome} at version ${after.version}.`);
+    }
+    console.log("PASS offline (saved from the dashboard, changed, reloaded, saved once)");
+
+    // A browser that refuses storage keeps the change in the tab, says so, and sends it when it can.
+    const ideas = async (title: string) =>
+      (await db.selectFrom("trip_ideas").select("id").where("title", "=", title).execute()).length;
+    const addIdea = async (title: string) => {
+      await cdp.eval(`document.querySelector("[data-idea-add-form] input").focus()`);
+      await cdp.send("Input.insertText", { text: title });
+      await cdp.eval(`document.querySelector("[data-idea-add-submit]").click()`);
+    };
+    const until = async (done: () => Promise<boolean>, what: string) => {
+      for (const end = Date.now() + 45_000; !(await done()); await sleep(200))
+        if (Date.now() > end) throw new Error(`Offline: ${what}.`);
+    };
+    const { identifier } = (await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `IDBFactory.prototype.open = () => { throw new Error("refused"); };`,
+    })) as { identifier: string };
+    await cdp.goto(`${origin}/trips/${event.trip_id}?view=ideas`);
+    await cdp.waitFor(`document.querySelector("[data-idea-add-form]")`);
+    await addIdea("Saved without storage");
+    await until(async () => (await ideas("Saved without storage")) === 1, "a change made without storage was lost");
+    await stopServer();
+    await offline(true);
+    await addIdea("Kept in the tab");
+    await cdp.waitFor(`document.querySelector("[data-unstored]")`);
+    await startServer();
+    await offline(false);
+    await until(async () => (await ideas("Kept in the tab")) === 1, "a change held in the tab was not sent");
+    await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    console.log("PASS offline without storage (saved online, held offline, sent)");
+
+    // On a slow line, another person's change arrives without the page loading again over what is being typed.
+    await cdp.goto(`${origin}/trips/${event.trip_id}`);
+    await cdp.waitFor(row);
+    await cdp.eval(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Add").click()`);
+    await cdp.waitFor(`document.querySelector("#ev-title")`);
+    await cdp.eval(`window.__samePage = true; document.querySelector("#ev-title").focus()`);
+    await cdp.send("Input.insertText", { text: "Typed on a slow line" });
+    await cdp.send("Network.emulateNetworkConditions", {
+      offline: false,
+      latency: 4500,
+      downloadThroughput: -1,
+      uploadThroughput: -1,
+    });
+    await db.updateTable("plan_items").set({ title: "Dinner moved by Mei" }).where("id", "=", event.id).execute();
+    await db
+      .updateTable("trips")
+      .set((eb) => ({ version: eb("version", "+", 1) }))
+      .where("id", "=", event.trip_id)
+      .execute();
+    await cdp.waitFor(`${row}?.textContent.includes("moved by Mei")`, 45_000);
+    const kept = await cdp.eval(`return window.__samePage === true && document.querySelector("#ev-title").value`);
+    if (kept !== "Typed on a slow line") throw new Error(`Offline: the slow refresh lost what was typed (${kept}).`);
+    await offline(false);
+    console.log("PASS slow line (refreshed in place, typed text kept)");
+
+    const errors = [...cdp.pageErrors, ...cdp.serverErrors];
+    if (errors.length) throw new Error(`Offline: ${errors.join(" | ")}`);
+  } finally {
+    await db.destroy();
   }
 }
 
@@ -383,6 +513,8 @@ async function runSmoke(): Promise<void> {
     if (stack.cdp.pageErrors.length) throw new Error(`Page errors: ${stack.cdp.pageErrors.join(" | ")}`);
     if (stack.cdp.serverErrors.length) throw new Error(`5xx responses: ${stack.cdp.serverErrors.join(" | ")}`);
     console.log("E2E smoke passed: 0 console/page/5xx errors, 0px mobile overflow across all 3 themes.");
+    // Last, because a browser with no server logs the requests that fail.
+    await runOffline(stack);
   } finally {
     await stack.stop();
   }

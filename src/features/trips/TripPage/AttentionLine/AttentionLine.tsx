@@ -4,8 +4,12 @@ import { useId, useState } from "react";
 import type { TripSanityWarning, TripSanityWarningKind } from "@/shared/trip-insights";
 import { Button } from "@/components/ui/Button/Button";
 import { SparkleIcon, WarnIcon } from "@/components/ui/Icon/icons";
+import { NEEDS_CONNECTION } from "@/lib/api";
+import { useOnline } from "@/lib/connection";
 import { cx } from "@/lib/cx";
 import { fmtShort, plural } from "@/lib/format";
+import { outbox, useOutbox } from "@/lib/outbox-client";
+import { conflictText } from "@/lib/outbox-view";
 import { useDismissedChecks } from "./dismissed-checks";
 import styles from "./AttentionLine.module.css";
 
@@ -47,11 +51,19 @@ export function useAttention({
   const panelId = useId();
   const { dismissed, dismiss, restoreAll } = useDismissedChecks(tripId);
 
+  const online = useOnline();
+  const conflicts = useOutbox().flatMap((entry) => {
+    const said = entry.tripId === tripId ? conflictText(entry) : null;
+    return said ? [{ id: entry.id, ...said }] : [];
+  });
   const checks = warnings.filter((w) => !dismissed.has(w.id));
   const hiddenCount = warnings.length - checks.length;
   const drafts = canEdit ? draftCount : 0;
+  const needsYou = conflicts.length
+    ? `${plural(conflicts.length, "change")} ${conflicts.length === 1 ? "needs" : "need"} you`
+    : "";
   const summary =
-    [checks.length ? `${checks.length} to check` : "", drafts ? plural(drafts, "AI draft") : ""]
+    [needsYou, checks.length ? `${checks.length} to check` : "", drafts ? plural(drafts, "AI draft") : ""]
       .filter(Boolean)
       .join(", ") || (hiddenCount ? `${hiddenCount} dismissed` : "");
   if (!summary) return { button: null, panel: null };
@@ -88,6 +100,24 @@ export function useAttention({
       data-sanity-checks
       data-print-hide
     >
+      {conflicts.map((c) => (
+        <div key={c.id} className={styles.drafts} data-conflict={c.id}>
+          <p>{c.text}</p>
+          <div className={styles.rowActions}>
+            <Button onClick={() => void outbox.resolve(c.id, "server")}>{c.keep}</Button>
+            {c.use ? (
+              <Button
+                variant="quiet"
+                disabled={!online}
+                title={online ? undefined : NEEDS_CONNECTION}
+                onClick={() => void outbox.resolve(c.id, "mine")}
+              >
+                {c.use}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ))}
       {checks.length ? (
         <ul className={styles.list}>
           {checks.map((w) => (
@@ -111,6 +141,8 @@ export function useAttention({
                     type="button"
                     className={styles.aiFixBtn}
                     data-sanity-ask-ai={w.id}
+                    disabled={!online}
+                    title={online ? undefined : NEEDS_CONNECTION}
                     onClick={() => onAskAiToFix(w)}
                   >
                     <SparkleIcon />
@@ -138,7 +170,12 @@ export function useAttention({
             yet. Open one to check it, or mark them all reviewed once the plan looks right. Prices stay estimates until
             you confirm them in each event.
           </p>
-          <Button data-review-all onClick={onReviewAll} disabled={reviewing}>
+          <Button
+            data-review-all
+            onClick={onReviewAll}
+            disabled={reviewing || !online}
+            title={online ? undefined : NEEDS_CONNECTION}
+          >
             {reviewing ? "Marking…" : drafts === 1 ? "Mark it reviewed" : "Mark all reviewed"}
           </Button>
         </div>

@@ -5,8 +5,9 @@ import type { AiProposedItem, EmailEvidence, UploadEvidence } from "@/shared/ai-
 import { formatMoney } from "@/shared/money";
 import { daysBetween, isDate } from "@/shared/time";
 import { durationText } from "@/shared/trip-insights";
+import { AskAiButton } from "@/components/ui/AskAiButton/AskAiButton";
 import { Button } from "@/components/ui/Button/Button";
-import { ClockIcon, EditIcon, PinIcon, SparkleIcon, TrashIcon } from "@/components/ui/Icon/icons";
+import { ClockIcon, EditIcon, PinIcon, TrashIcon } from "@/components/ui/Icon/icons";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { ProposedItemEditor } from "@/features/trips/ProposedItemEditor/ProposedItemEditor";
 import { QuickTweak } from "@/features/trips/ProposedItemEditor/QuickTweak/QuickTweak";
@@ -170,15 +171,12 @@ export function ProposedItinerary({
                             <EditIcon /> Edit
                           </Button>
                           {onAskAi ? (
-                            <Button
-                              variant="quiet"
+                            <AskAiButton
                               className={styles.actionBtn}
                               aria-label={`Ask AI about ${item.title}`}
                               data-draft-ask-ai={opId}
                               onClick={() => onAskAi(opId, item)}
-                            >
-                              <SparkleIcon /> Ask AI
-                            </Button>
+                            />
                           ) : null}
                           <Button
                             variant="quiet"

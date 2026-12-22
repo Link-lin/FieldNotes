@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState, type SetStateAction } from "react";
 import { sameValue } from "@/shared/fields";
+import { connection, useOnline } from "./connection";
 
 /**
  * What a save says back: done, with an optional note and Undo, or why it failed (the draft stays). `conflict`: the value
@@ -87,6 +88,9 @@ export function useInlineField<T>({
   const editingNow = useRef(initiallyOpen);
   const draftNow = useRef<T>(draft);
   const busy = useRef(false);
+  // A save that failed for lack of a connection goes again when it is back, while the value is still open.
+  const stranded = useRef(false);
+  const online = useOnline();
 
   const setEditing = (value: boolean) => {
     editingNow.current = value;
@@ -135,9 +139,21 @@ export function useInlineField<T>({
       return true;
     }
     setDraft(value);
-    setStatus({ state: "error", message: r.message, fields: r.fields });
+    stranded.current = !connection.isOnline();
+    const message = stranded.current ? "No connection. This saves when you are back online." : r.message;
+    setStatus({ state: "error", message, fields: r.fields });
     return false;
   }
+
+  const retry = useRef(commit);
+  useEffect(() => {
+    retry.current = commit;
+  });
+  useEffect(() => {
+    if (!online || !stranded.current) return;
+    stranded.current = false;
+    if (editingNow.current) void retry.current();
+  }, [online]);
 
   /** Saves a value straight from the view, without opening the controls (Remove point). */
   function saveNow(value: T): Promise<boolean> {

@@ -42,7 +42,7 @@
   .sun, .freeWindowRow { padding-left: calc(var(--space-4) + var(--time-col) + var(--space-3)); }
   .freeWindowRow, .sun { padding-right: var(--space-4); }
   .proposedRow { padding-inline: var(--space-4); }
-  .timeline { --time-col: 60px; }
+  .timeline { --time-col: 66px; }
 }
 .pickIdeasBtn {
   min-height: 28px;

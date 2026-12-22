@@ -6,7 +6,7 @@ import type { PlanItemDTO, TripDayNoteDTO, TripDetailDTO, TripIdeaDTO } from "@/
 import { cx } from "@/lib/cx";
 import { prefersReducedMotion } from "@/lib/dom";
 import { fmtShort, TYPE_LABEL } from "@/lib/format";
-import { useOnline } from "@/lib/map-support";
+import { useOnline } from "@/lib/connection";
 import { useDialog } from "@/lib/use-dialog";
 import { dayTag, eventTimeText, isOutside } from "../../trip-days";
 import type { TripView } from "../TripViewNav/TripViewNav";

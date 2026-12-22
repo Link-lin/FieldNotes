@@ -113,7 +113,7 @@
 }
 .event[data-state="skipped"] .title { text-decoration: line-through; }
 .event[data-state="now"] .time { color: var(--accent-ink); }
-.event[data-menu-open="true"] { z-index: 8; }
+.event[data-menu-open="true"] { z-index: var(--z-menu); }
 .event .menu {
   position: absolute;
   right: var(--space-3);

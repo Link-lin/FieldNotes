@@ -11,7 +11,7 @@ import { ChevronDownIcon, InfoIcon } from "@/components/ui/Icon/icons";
 import { SegmentedControl } from "@/components/ui/SegmentedControl/SegmentedControl";
 import { useMediaQuery } from "@/lib/client-value";
 import { fmtDay } from "@/lib/format";
-import { useOnline } from "@/lib/map-support";
+import { useOnline } from "@/lib/connection";
 import { useDialog } from "@/lib/use-dialog";
 import type { Stop } from "../../trip-days";
 import { framedStops } from "./DayMap/framing";

@@ -1,13 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { IDEA_TYPES, type PlanItemDTO } from "@/shared/dto";
-import { coordinatesFromMapUrl, providerLabel } from "@/shared/map-links";
+import { IDEA_TYPES } from "@/shared/dto";
 import { parseQuickAdd, type NonFlightItemType } from "@/shared/quick-add";
-import { resolveLocal } from "@/shared/time";
+import type { ItemInput } from "@/shared/schemas";
 import { Button } from "@/components/ui/Button/Button";
 import { PlusIcon } from "@/components/ui/Icon/icons";
-import { api } from "@/lib/api";
 import { focusSoon } from "@/lib/dom";
 import { TYPE_LABEL } from "@/lib/format";
 import styles from "./QuickAddRow.module.css";
@@ -22,22 +20,15 @@ export type QuickAddPrefill = {
 
 /** PLAN-9: the quiet last row of a day. Its type and buttons appear once it has focus or text. */
 export function QuickAddRow({
-  tripId,
-  tripZone,
   date,
   placeholder,
-  onOptimisticCreate,
-  onCreated,
-  onCreateFailed,
+  onAdd,
   onFullDetails,
 }: {
-  tripId: string;
-  tripZone: string;
   date: string;
   placeholder: string;
-  onOptimisticCreate?: (item: PlanItemDTO) => void;
-  onCreated: (item: PlanItemDTO, tempId?: string) => void;
-  onCreateFailed?: (tempId: string) => void;
+  /** Adds the event; resolves to why not, when it was refused. */
+  onAdd: (input: ItemInput) => Promise<string | null>;
   onFullDetails: (prefill: QuickAddPrefill) => void;
 }) {
   const [text, setText] = useState("");
@@ -56,52 +47,10 @@ export function QuickAddRow({
     }
 
     const submittedText = text;
-    const tempId =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? `optimistic-${crypto.randomUUID()}`
-        : `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-    if (onOptimisticCreate) {
-      const nowIso = new Date().toISOString();
-      const coords = parsed.mapUrl ? coordinatesFromMapUrl(parsed.mapUrl) : null;
-      const resolved = parsed.localTime ? resolveLocal(date, parsed.localTime, tripZone, null) : null;
-      onOptimisticCreate({
-        id: tempId,
-        version: 0,
-        type: parsed.type,
-        title: parsed.title,
-        source: "manual",
-        reviewedAt: null,
-        outcome: null,
-        location: parsed.location,
-        notes: null,
-        links: [],
-        mapUrl: parsed.mapUrl,
-        mapProvider: parsed.mapUrl ? providerLabel(parsed.mapUrl) : null,
-        coordinates: coords ? { latitude: coords[0], longitude: coords[1], source: "map_link" } : null,
-        bookingStatus: "not_required",
-        bookingDueDate: null,
-        bookingDueState: null,
-        plannedPrice: null,
-        paidPrice: null,
-        confirmationRef: null,
-        localDate: date,
-        localTime: parsed.localTime,
-        timeZone: null,
-        timeDisambiguation: null,
-        durationMinutes: null,
-        timelineDate: date,
-        sortInstant: resolved?.ok ? new Date(resolved.epochMs).toISOString() : null,
-        flightDetails: null,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      });
-    }
-
     setText("");
     focusSoon(() => inputRef.current);
 
-    const res = await api<PlanItemDTO>("POST", `/api/trips/${tripId}/items`, {
+    const refused = await onAdd({
       type: parsed.type,
       title: parsed.title,
       location: parsed.location,
@@ -119,15 +68,10 @@ export function QuickAddRow({
       timeDisambiguation: null,
       durationMinutes: null,
     });
-
-    if (!res.ok) {
-      onCreateFailed?.(tempId);
-      setText((cur) => (cur.trim() ? cur : submittedText));
-      setError(res.fields[0]?.message ?? res.message);
-      focusSoon(() => inputRef.current);
-      return;
-    }
-    onCreated(res.data, tempId);
+    if (!refused) return;
+    setText((cur) => (cur.trim() ? cur : submittedText));
+    setError(refused);
+    focusSoon(() => inputRef.current);
   }
 
   return (
