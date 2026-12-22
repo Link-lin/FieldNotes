@@ -11,7 +11,7 @@
   color: var(--sky-ink);
   box-shadow: var(--sky-shadow);
 }
-.waiting { min-height: 340px; }
+.waiting > * { visibility: hidden; }
 .card[data-phase="night"],
 .was[data-phase="night"] {
   background: var(--sky-night);
@@ -199,6 +199,15 @@
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
 }
+.rain, .rainFar {
+  fill: none;
+  stroke: var(--sky-ink);
+  stroke-width: 1;
+  stroke-linecap: round;
+  opacity: 0.55;
+  vector-effect: non-scaling-stroke;
+}
+.rainFar { opacity: 0.28; }
 .dot, .sun, .moon {
   position: absolute;
   border-radius: 50%;
@@ -236,7 +245,6 @@
   height: 44px;
   margin-top: 0;
 }
-.small.waiting { min-height: 240px; }
 @media (pointer: coarse) {
   .button, .tonight { min-height: 44px; }
 }
@@ -255,7 +263,6 @@
     gap: var(--space-2);
   }
   .row:empty { display: none; }
-  .waiting { min-height: 400px; }
   .row > .button {
     flex: 1 1 auto;
     padding-inline: var(--space-2);

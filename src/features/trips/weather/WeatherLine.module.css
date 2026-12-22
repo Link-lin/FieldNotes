@@ -1,0 +1,22 @@
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-height: 1lh;
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.line svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: calc((1lh - 16px) / 2);
+}
+.credit {
+  color: inherit;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

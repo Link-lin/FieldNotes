@@ -35,10 +35,12 @@ export function Dashboard({
   data,
   focus,
   initialFilter,
+  weatherOn,
 }: {
   data: DashboardDTO;
   focus: string | null;
   initialFilter: Filter;
+  weatherOn: boolean;
 }) {
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [selected, setSelected] = useState<string | null>(focus);
@@ -135,7 +137,14 @@ export function Dashboard({
           )}
         </div>
         <div className={styles.panel} id="dashboard-trip-pane" data-dash-scroll>
-          {data.statusTrip ? <SmallSkyCard className={styles.status} status={data.statusTrip} /> : null}
+          {data.statusTrip ? (
+            <SmallSkyCard
+              key={data.statusTrip.tripId}
+              className={styles.status}
+              status={data.statusTrip}
+              weatherOn={weatherOn}
+            />
+          ) : null}
           {hasTrips && data.canCreateTrips && data.activeNewTripDraft ? (
             <DraftResumeCard className={styles.draftCard} draft={data.activeNewTripDraft} />
           ) : null}

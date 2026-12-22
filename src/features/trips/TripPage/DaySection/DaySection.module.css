@@ -38,6 +38,35 @@
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
+.weather {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.headline + .weather { margin-left: var(--space-3); }
+.weather svg {
+  width: 15px;
+  height: 15px;
+}
+.temps { color: var(--ink-2); }
+.drier {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+.swap {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .outside {
   color: var(--danger-ink);
   font-size: var(--text-sm);
@@ -218,5 +247,7 @@
   .aside { display: contents; }
   .menu { order: 0; margin-left: auto; }
   .headline, .outside, .proposedPill { order: 1; }
-  .headline { flex-basis: 100%; }
+  .headline, .weather { flex-basis: 100%; }
+  .weather { order: 1; }
+  .headline + .weather { margin-left: 0; }
 }

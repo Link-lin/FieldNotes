@@ -97,6 +97,11 @@
   font-weight: 500;
 }
 .draft { font-size: var(--text-xs); }
+.rain {
+  color: var(--caution-ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
 .undo {
   border: 0;
   padding-inline: 0;

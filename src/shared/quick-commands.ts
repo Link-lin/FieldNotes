@@ -5,7 +5,8 @@ export type QuickCommand =
   | { kind: "late"; minutes: number | null }
   | { kind: "mark"; outcome: "skipped" | "done"; matches: PlanItemDTO[] }
   | { kind: "next" }
-  | { kind: "stay" };
+  | { kind: "stay" }
+  | { kind: "weather"; tomorrow: boolean };
 
 export type CommandDay = {
   /** What is on now, if anything: what "done" alone means. */
@@ -44,6 +45,11 @@ const WHOLE: ReadonlyArray<[RegExp, "next" | "stay"]> = [
   [/^(?:(?:wheres|where is) (?:the|our) )?hotel$/, "stay"],
 ];
 
+const WEATHER = [
+  /^(?:will it (?:rain|snow)|is it (?:raining|snowing)|is it going to (?:rain|snow)|is rain (?:coming|due|expected))/,
+  /^(?:(?:whats|what is|hows|how is) )?(?:the )?weather(?: (?:like|forecast))?/,
+].map((start) => new RegExp(`${start.source}(?: (today|tonight|later|this afternoon|tomorrow))?$`));
+
 const SKIP = /^skip (.+)$/;
 const DONE = /^(?:(?:we|i) ?(?:have |ve |are |am |re |m )?|all )?(?:done|finished)(?: with)?(?: (.+))?$/;
 
@@ -68,6 +74,8 @@ export function parseQuickCommand(text: string, day: CommandDay): QuickCommand |
   const asked = said.replace(/\?+$/, "");
   const whole = WHOLE.find(([pattern]) => pattern.test(asked));
   if (whole) return { kind: whole[1] };
+  const weather = WEATHER.map((pattern) => pattern.exec(asked)).find(Boolean);
+  if (weather) return { kind: "weather", tomorrow: weather[1] === "tomorrow" };
   // "Skip the museum?" asks for advice; it is not an order.
   if (said !== asked) return null;
 

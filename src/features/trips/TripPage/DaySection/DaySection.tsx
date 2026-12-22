@@ -5,12 +5,15 @@ import type { TripDayNoteDTO } from "@/shared/dto";
 import type { ItemInput } from "@/shared/schemas";
 import { stayName } from "@/shared/stay";
 import type { LodgingNight } from "@/shared/trip-insights";
+import { SkyIcon } from "../../weather/SkyIcon";
+import type { DayHeading } from "../../weather/words";
 import { Button } from "@/components/ui/Button/Button";
 import { BedIcon, DotsIcon, NoteIcon, SparkleIcon, SwapIcon } from "@/components/ui/Icon/icons";
 import { Menu, MenuItem } from "@/components/ui/Menu/Menu";
 import { Tag } from "@/components/ui/Tag/Tag";
 import { NeedsConnection } from "@/components/ui/NeedsConnection/NeedsConnection";
 import { useOnline } from "@/lib/connection";
+import { cx } from "@/lib/cx";
 import { focusSoon } from "@/lib/dom";
 import { QuickAddRow, type QuickAddPrefill } from "./QuickAddRow/QuickAddRow";
 import { api, NEEDS_CONNECTION } from "@/lib/api";
@@ -37,6 +40,8 @@ export function DaySection({
   onFillWithAi,
   onAskDayAi,
   onSwap,
+  weather,
+  drier,
   highlightDay,
   proposedCount = 0,
   children,
@@ -62,6 +67,10 @@ export function DaySection({
   onFillWithAi?: () => void;
   onAskDayAi?: () => void;
   onSwap?: () => void;
+  /** The day's forecast, where there is one. */
+  weather?: DayHeading | null;
+  /** A day to trade with that would keep an event dry. */
+  drier?: { day: string; event: string; onSwap: () => void } | null;
   highlightDay?: string;
   proposedCount?: number;
   children?: React.ReactNode;
@@ -136,6 +145,13 @@ export function DaySection({
           {dayNote?.title ? (
             <span className={styles.headline} data-day-title={date}>
               {dayNote.title}
+            </span>
+          ) : null}
+          {weather ? (
+            <span className={styles.weather} data-day-weather={date} data-print-hide>
+              <SkyIcon sky={weather.sky} />
+              <span className={styles.temps}>{weather.temps}</span>
+              {weather.rain ? <span>{weather.rain}</span> : null}
             </span>
           ) : null}
           {outside ? <span className={styles.outside}>Outside trip dates</span> : null}
@@ -273,6 +289,15 @@ export function DaySection({
       ) : dayNote?.note ? (
         <p className={styles.dayNote} data-day-note={date}>
           {dayNote.note}
+        </p>
+      ) : null}
+
+      {drier ? (
+        <p className={styles.drier} data-drier={date} data-print-hide>
+          {drier.day} looks drier for {drier.event}.{" "}
+          <button type="button" className={cx("line-target", styles.swap)} onClick={drier.onSwap}>
+            Swap with {drier.day}
+          </button>
         </p>
       ) : null}
 

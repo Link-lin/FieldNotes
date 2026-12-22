@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { TripIdeaDTO } from "@/shared/dto";
 import { freeMinutes, ideasThatFit, MIN_FREE_MINUTES, nextStartTime, type FittingIdea } from "@/shared/live-day";
 import { timeInZone } from "@/shared/time";
+import { herePlace, isIndoors, placeForecast, rainTimes, rainWindows, rainWord } from "@/shared/weather";
 import { Button } from "@/components/ui/Button/Button";
 import { Field } from "@/components/ui/Field/Field";
 import { SidePanel } from "@/components/ui/SidePanel/SidePanel";
@@ -48,8 +49,16 @@ export function SomethingElse({
   const clock = timeInZone(trip.timeZone, nowMs);
   const start = nextStartTime(clock);
   const free = freeMinutes(live, clock);
-  const fitting = ideasThatFit(ideas, free);
-  const all = ideasThatFit(ideas, free, ideas.length);
+  // Rain due in the open time: what is known to be indoors goes first.
+  const { forecast, items } = context;
+  const here = forecast ? placeForecast(forecast, herePlace(trip, items, today, nowMs)) : null;
+  const rain = here && rainWindows(here, forecast!.from, nowMs, nowMs + free * 60_000)[0];
+  const indoors = new Set(rain ? ideas.filter((i) => isIndoors(i.title, i.location, i.notes)).map((i) => i.id) : []);
+  const all = ideasThatFit(ideas, free, ideas.length).sort(
+    (a, b) => Number(indoors.has(b.idea.id)) - Number(indoors.has(a.idea.id)),
+  );
+  const fitting = all.slice(0, 3);
+  const under = all.filter((f) => indoors.has(f.idea.id));
   const title =
     next && openMinutes !== null && openMinutes >= MIN_FREE_MINUTES
       ? `You have ${lasting(openMinutes)} before ${next.item.title}`
@@ -75,7 +84,8 @@ export function SomethingElse({
 
   function pick() {
     setClash(null);
-    const chosen = pickByStars(all);
+    const pool = under.length >= 2 ? under : all;
+    const chosen = pickByStars(pool);
     if (prefersReducedMotion()) return setPicked({ shown: chosen, settled: true });
     let step = 0;
     window.clearInterval(shuffle.current ?? undefined);
@@ -83,14 +93,17 @@ export function SomethingElse({
       step += 1;
       const settled = step >= SHUFFLE.steps;
       if (settled) window.clearInterval(shuffle.current!);
-      setPicked({ shown: settled ? chosen : all[step % all.length]!, settled });
+      setPicked({ shown: settled ? chosen : pool[step % pool.length]!, settled });
     }, SHUFFLE.step);
   }
 
   const row = (f: FittingIdea, key: string) => (
     <li key={key} className={styles.idea}>
       <span>
-        <strong>{f.idea.title}</strong> <span className={styles.length}>about {lasting(f.minutes)}</span>
+        <strong>{f.idea.title}</strong>{" "}
+        <span className={styles.length}>
+          {indoors.has(f.idea.id) ? "Indoors · " : null}about {lasting(f.minutes)}
+        </span>
       </span>
       <Button variant="fill" disabled={!start} data-do-now={f.idea.id} onClick={() => doNow(f)}>
         Do this now
@@ -130,6 +143,12 @@ export function SomethingElse({
         ) : null}
         <section>
           <h3 className={styles.heading}>From your ideas</h3>
+          {rain ? (
+            <p className={styles.rain} data-else-rain>
+              {rainWord(rain.kind)} likely {rainTimes([rain], today, trip.timeZone, nowMs)}
+              {under.length ? ", so indoor ideas come first." : "."}
+            </p>
+          ) : null}
           {fitting.length ? (
             <ul className={styles.ideas}>{fitting.map((f) => row(f, f.idea.id))}</ul>
           ) : (

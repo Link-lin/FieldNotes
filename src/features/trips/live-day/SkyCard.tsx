@@ -8,15 +8,23 @@ import { cx } from "@/lib/cx";
 import { canShowCard, ShowCard } from "../ShowCard/ShowCard";
 import { directionsTo } from "./directions";
 import { RunningLate } from "./RunningLate";
-import { skyLook, skyState, skyWords } from "./sky";
-import { SkyArc, SkyFade, SkyTop } from "./SkyParts";
+import { skyLook, skyState, skyWords, type LiveContext } from "./sky";
+import { SkyArc, SkyFade, SkyPlaceholder, SkyTop } from "./SkyParts";
 import { SomethingElse } from "./SomethingElse";
+import { WeatherLine } from "../weather/WeatherLine";
+import type { CardWeather } from "../weather/words";
 import type { LiveDayState } from "./use-live-day";
 import type { useEventChanges } from "../event-changes";
 import styles from "./SkyCard.module.css";
 
 /** A second tap arrives after the card has moved on, and would act on the next event. */
 const AGAIN_MS = 700;
+
+/** What the card says on the day shown, or "all"; null where it doesn't show. */
+export function skyCardState(context: LiveContext, day: string) {
+  const state = skyState(context);
+  return state && (day === "all" || (state.kind !== "before" && day === context.today)) ? state : null;
+}
 
 /** TRIP-16: the sky at the destination right now, what is on or next, and what to do when the day changes. */
 export function SkyCard({
@@ -29,6 +37,9 @@ export function SkyCard({
   onOpen,
   onPromoteIdea,
   onAskForOptions,
+  weather,
+  underway,
+  tonight: stayTonight,
 }: {
   /** Whether the card will show, as far as the server knew. */
   expected: boolean;
@@ -42,6 +53,11 @@ export function SkyCard({
   onPromoteIdea: (idea: TripIdeaDTO, date: string, time: string) => Promise<string | null>;
   /** Absent without the AI or a connection. */
   onAskForOptions?: (question: string) => void;
+  /** Absent where the trip has no weather; null until there is something to say. */
+  weather?: CardWeather | null;
+  /** Whether the trip is on, and has a stay tonight, as far as the server knew: they shape the card's place. */
+  underway: boolean;
+  tonight: boolean;
 }) {
   const { context, late, setLate } = live;
   const card = useRef<HTMLElement>(null);
@@ -53,10 +69,26 @@ export function SkyCard({
 
   // Until the browser knows the minute, hold the card's place so the plan doesn't jump under it.
   if (!context)
-    return expected ? <div className={cx(styles.card, styles.waiting)} data-phase="dusk" data-print-hide /> : null;
+    return expected ? (
+      <SkyPlaceholder weather={weather !== undefined} tonight={underway && stayTonight}>
+        {underway ? (
+          <div className={styles.actions}>
+            {/* As many rows as the card's buttons take on a phone. */}
+            <div className={styles.row}>
+              <span className={styles.button} />
+            </div>
+            {canEdit ? (
+              <div className={styles.row}>
+                <span className={styles.button} />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </SkyPlaceholder>
+    ) : null;
   const { today, items, lodgingByNight } = context;
-  const state = skyState(context);
-  if (!state || (day !== "all" && !(state.kind !== "before" && day === today))) return null;
+  const state = skyCardState(context, day);
+  if (!state) return null;
 
   const look = skyLook(context);
   const said = skyWords(state, context, ideas);
@@ -97,6 +129,7 @@ export function SkyCard({
       </h2>
       <p className={styles.when}>{said.when}</p>
       {said.then ? <p className={styles.then}>{said.then}</p> : null}
+      {weather === undefined ? null : <WeatherLine weather={weather} />}
       {stay ? (
         <button type="button" className={styles.tonight} data-sky-stay onClick={() => onOpen(stay, "[data-sky-stay]")}>
           Tonight: {stayName(stay.title)}
@@ -174,7 +207,7 @@ export function SkyCard({
           </div>
         </div>
       )}
-      <SkyArc look={look} />
+      <SkyArc look={look} rain={weather?.rain} />
       {showing ? (
         <ShowCard item={showing} triggerSelector="[data-sky-action='show']" onClose={() => setShowing(null)} />
       ) : null}

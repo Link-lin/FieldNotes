@@ -18,6 +18,11 @@
   row-gap: var(--space-1);
   animation: var(--kf-settle) var(--dur-base) var(--ease-out) both;
 }
+.credit {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--side-w);

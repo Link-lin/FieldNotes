@@ -13,6 +13,7 @@ import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { ProposedCard } from "../ProposedCard/ProposedCard";
 import { proposedItemTime, type ProposedAddition, type ProposedDelete, type ProposedEdit } from "../proposal-view";
 import type { SunMark } from "@/shared/day-sun";
+import type { RainKind } from "@/shared/weather";
 import { gapLines, type GapLine } from "./gap-lines";
 import { EventRow } from "./EventRow/EventRow";
 import { rowState } from "./EventRow/row-state";
@@ -72,6 +73,7 @@ export function Timeline({
   currentId,
   sun = [],
   onOutcome,
+  rain,
   proposedAdditions = [],
   editsByItemId,
   deletesByItemId,
@@ -110,6 +112,8 @@ export function Timeline({
   currentId?: string;
   sun?: SunMark[];
   onOutcome?: (item: PlanItemDTO, outcome: ItemOutcome | null) => void;
+  /** The events the rain is due to fall on. */
+  rain?: ReadonlyMap<string, RainKind>;
   proposedAdditions?: ProposedAddition[];
   editsByItemId?: ReadonlyMap<string, ProposedEdit>;
   deletesByItemId?: ReadonlyMap<string, ProposedDelete>;
@@ -286,6 +290,7 @@ export function Timeline({
               onAskAi={onAskAi ? () => onAskAi(entry.item) : undefined}
               selected={activeEventId === entry.item.id}
               state={rowState(entry.item, today, nowMs, currentId)}
+              rain={rain?.get(entry.item.id)}
               onOutcome={onOutcome ? (outcome) => onOutcome(entry.item, outcome) : undefined}
               pendingEdit={editsByItemId?.get(entry.item.id) ?? null}
               pendingDelete={deletesByItemId?.get(entry.item.id) ?? null}

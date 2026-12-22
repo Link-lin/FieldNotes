@@ -26,6 +26,7 @@ import { DayItems, OutcomeItems } from "@/features/trips/EventMenu/EventMenu";
 import { canShowCard, ShowCard } from "@/features/trips/ShowCard/ShowCard";
 import { StopNumber } from "@/features/trips/StopNumber/StopNumber";
 import { durationText } from "@/shared/trip-insights";
+import { rainWord, type RainKind } from "@/shared/weather";
 import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import type { ProposedDelete, ProposedEdit } from "../../proposal-view";
 import { ProposedDeleteOverlay, ProposedEditOverlay } from "../../ProposedCard/ProposedCard";
@@ -61,6 +62,7 @@ export function EventRow({
   selected = false,
   state = null,
   onOutcome,
+  rain,
   pendingEdit = null,
   pendingDelete = null,
   proposalBusy = false,
@@ -91,6 +93,8 @@ export function EventRow({
   selected?: boolean;
   state?: RowState;
   onOutcome?: (outcome: ItemOutcome | null) => void;
+  /** Due to fall on this event. */
+  rain?: RainKind;
   pendingEdit?: ProposedEdit | null;
   pendingDelete?: ProposedDelete | null;
   proposalBusy?: boolean;
@@ -281,6 +285,11 @@ export function EventRow({
           <span className={styles.sub}>
             {num && state !== "skipped" ? <StopNumber n={num} className={styles.num} /> : null}
             {place}
+          </span>
+        ) : null}
+        {rain ? (
+          <span className={styles.rain} data-rain data-print-hide>
+            {rainWord(rain)} likely
           </span>
         ) : null}
         {otherZone ? (

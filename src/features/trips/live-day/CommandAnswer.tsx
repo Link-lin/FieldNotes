@@ -6,6 +6,7 @@ import { timeInZone } from "@/shared/time";
 import { Button, ButtonLink } from "@/components/ui/Button/Button";
 import { useCopyFeedback } from "@/lib/clipboard";
 import { directionsTo } from "./directions";
+import { OpenMeteo } from "../weather/WeatherLine";
 import { leaveFor, leaveText } from "./sky";
 import type { LiveDayState } from "./use-live-day";
 import styles from "./CommandAnswer.module.css";
@@ -27,6 +28,8 @@ export function CommandAnswer({ live }: { live: LiveDayState }) {
       text = `Next: ${next.item.title} at ${timeInZone(trip.timeZone, next.startMs)}.${leave ? ` ${leaveText(leave, trip.timeZone)}` : ""}`;
       place = next.item;
     } else text = current ? `Nothing is timed after ${current.item.title} today.` : "Nothing else is timed today.";
+  } else if (answer.kind === "weather") {
+    text = answer.text;
   } else if (answer.kind === "stay") {
     const tonight = lodgingByNight.get(today)?.[0];
     place = tonight ? (items.find((i) => i.id === tonight.itemId) ?? null) : null;
@@ -48,7 +51,15 @@ export function CommandAnswer({ live }: { live: LiveDayState }) {
 
   return (
     <div className={styles.answer} data-ask-answer role="status">
-      <p>{text}</p>
+      <p>
+        {text}
+        {answer.kind === "weather" ? (
+          <>
+            {" "}
+            <OpenMeteo>Open-Meteo</OpenMeteo>
+          </>
+        ) : null}
+      </p>
       <div className={styles.actions}>
         {choices}
         {directions ? (

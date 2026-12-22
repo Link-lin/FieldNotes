@@ -20,8 +20,13 @@ const WHOSE = "fn-user";
 
 /** Another person's saved trips and waiting changes never outlive their being signed in here. */
 async function takeOver(userId: string) {
-  const before = localStorage.getItem(WHOSE);
-  localStorage.setItem(WHOSE, userId);
+  let before: string | null = null;
+  try {
+    before = localStorage.getItem(WHOSE);
+    localStorage.setItem(WHOSE, userId);
+  } catch {
+    // Refused or full storage holds nothing to take over.
+  }
   outbox.setUser(userId);
   // Another person's entries are never sent as this one; they are removed all the same.
   if (before && before !== userId) await Promise.all([forgetSavedTrips(), outbox.clearOthers(userId)]);

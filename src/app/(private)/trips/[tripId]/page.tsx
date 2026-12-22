@@ -8,6 +8,7 @@ import { getGmailStatus } from "@/server/modules/gmail/gmail.service";
 import { placeLookupConfigured } from "@/server/modules/places/geocode.service";
 import { currentActor, pageActor } from "@/server/auth/session";
 import { tripDetailForPage } from "@/server/modules/trips/trips.service";
+import { weatherOn } from "@/server/modules/weather/forecast.service";
 import { TripPage } from "@/features/trips/TripPage/TripPage";
 import type { TripView } from "@/features/trips/TripPage/TripViewNav/TripViewNav";
 import type { GmailBannerStatus } from "@/shared/dto";
@@ -68,6 +69,7 @@ export default async function TripRoute({ params, searchParams }: Props) {
       initialGmailBanner={parseGmailBanner(gmail)}
       isSharedTrip={isSharedTrip}
       canCreateTrips={actor.isOwner}
+      weatherOn={weatherOn()}
     />
   );
 }
