@@ -27,8 +27,15 @@ function geoapify() {
   const world = {
     asked: [] as URL[],
     down: false,
-    places: [{ id: "shrine", name: NAME, lat: PIN.latitude + 0.0005, lon: PIN.longitude }],
+    places: [{ id: "shrine", name: NAME, lat: PIN.latitude + 0.0005, lon: PIN.longitude }] as Array<{
+      id: string;
+      name: string;
+      lat: number;
+      lon: number;
+      other_names?: Record<string, string>;
+    }>,
     hours: { shrine: "Mo-Su 09:00-17:00" } as Record<string, string>,
+    categories: {} as Record<string, string[]>,
   };
   vi.stubGlobal(
     "fetch",
@@ -41,6 +48,7 @@ function geoapify() {
           results: world.places.map((p) => ({
             place_id: p.id,
             name: p.name,
+            other_names: p.other_names,
             formatted: `${p.name}, Kyoto, Japan`,
             lat: p.lat,
             lon: p.lon,
@@ -53,6 +61,7 @@ function geoapify() {
           {
             properties: {
               opening_hours: world.hours[id],
+              categories: world.categories[id],
               country_code: "jp",
               state: "Kyoto Prefecture",
               datasource: { raw: { osm_type: "w", osm_id: id.length } },
@@ -202,6 +211,54 @@ describe("PLAN-13: looking a place's hours up", () => {
     const item = await add();
     await lookUpHours(testDb(), tripId, [item.id], NOW);
     expect(await rows()).toMatchObject([{ hours: "10:00-11:00" }]);
+  });
+
+  it("knows a place by the name on its door, not only the English one", async () => {
+    const world = geoapify();
+    world.places[0] = { ...world.places[0]!, name: "Prado Museum", other_names: { name: "Museo del Prado" } };
+    await lookUpHours(testDb(), tripId, [(await add({ location: "Museo del Prado" })).id], NOW);
+    expect(await rows()).toMatchObject([{ hours: "Mo-Su 09:00-17:00" }]);
+  });
+
+  describe("beside a stop of the same name", () => {
+    const at = (metres: number) => ({ lat: PIN.latitude + metres / 111_000, lon: PIN.longitude });
+    const world = (kinds: string[][]) => {
+      const made = geoapify();
+      made.places = kinds.map((_, i) => ({ id: `place-${i}`, name: NAME, ...at(20 * i) }));
+      made.categories = Object.fromEntries(kinds.map((kind, i) => [`place-${i}`, kind]));
+      made.hours = Object.fromEntries(kinds.map((_, i) => [`place-${i}`, `Mo-Su 1${i}:00-20:00`]));
+      return made;
+    };
+    const STATION = ["public_transport", "public_transport.train"];
+    const ENTRANCE = ["heritage", "public_transport.subway.entrance"];
+    const SIGHT = ["building", "building.transportation", "tourism.attraction"];
+    const listed = async () => {
+      await lookUpHours(testDb(), tripId, [(await add()).id], NOW);
+      return (await rows())[0]!.hours;
+    };
+
+    it("takes the sight, though the pin is on the station", async () => {
+      const { asked } = world([STATION, ENTRANCE, SIGHT, SIGHT]);
+      expect(await listed()).toBe("Mo-Su 12:00-20:00");
+      expect(asked).toHaveLength(4);
+    });
+
+    it("never gives a sight without hours those of its station", async () => {
+      const made = world([STATION, SIGHT]);
+      delete made.hours["place-1"];
+      expect(await listed()).toBeNull();
+    });
+
+    it("takes the station when nothing else has the name, the nearest first", async () => {
+      world([STATION, ENTRANCE]);
+      expect(await listed()).toBe("Mo-Su 10:00-20:00");
+    });
+
+    it("does not fall back on a place that only has a longer name", async () => {
+      const made = world([STATION, SIGHT]);
+      made.places[1]!.name = `${NAME} Gift Shop`;
+      expect(await listed()).toBe("Mo-Su 10:00-20:00");
+    });
   });
 
   it("keeps 'no hours' as an answer, for 30 days", async () => {

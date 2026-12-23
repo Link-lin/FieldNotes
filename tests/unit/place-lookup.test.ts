@@ -115,6 +115,32 @@ describe("pin relevance and ambiguity", () => {
     expect(result.candidates[0]?.label).toContain("Wai‘ānapanapa State Park,");
     expect(result.suggestedIndex).toBe(0);
   });
+  it("knows a place by the name on its door, and puts it before the station named after it", () => {
+    const paris = { county: undefined, city: "Paris", state: "Ile-de-France", country: "France", country_code: "fr" };
+    const museum = venue("Museum of Orsay", {
+      ...paris,
+      formatted: "Museum of Orsay, 75007 Paris, France",
+      other_names: { name: "Musée d'Orsay", "name:es": "Museo de Orsay", old_name: "Gare d'Orsay", ref: "MO" },
+    });
+    const station = venue("Musée d'Orsay", { ...paris, lat: 20.9107, formatted: "Musée d'Orsay, 75343 Paris, France" });
+    const find = (name: string, rows = [museum, station]) => placeMatches(rows, name, "Paris, France");
+    expect(find("Musée d'Orsay")).toMatchObject({
+      candidates: [{ label: "Museum of Orsay, 75007 Paris, France" }, { label: "Musée d'Orsay, 75343 Paris, France" }],
+      suggestedIndex: 0,
+    });
+    expect(find("Museo de Orsay", [museum]).suggestedIndex).toBe(0);
+    expect(find("Museum of Orsay", [museum]).suggestedIndex).toBe(0);
+    // What it used to be called, and its codes, can belong to another place now.
+    expect(find("Gare d'Orsay", [museum]).suggestedIndex).toBeNull();
+    expect(find("MO", [museum]).candidates).toEqual([]);
+  });
+  it("reads several names in one value, and survives names that are not text", () => {
+    const place = (other_names: unknown) =>
+      placeMatches([venue("Prado Museum", { other_names })], "El Prado, Maui, Hawaii", destination).suggestedIndex;
+    expect(place({ alt_name: "Museo del Prado;El Prado" })).toBe(0);
+    for (const odd of [null, "El Prado", 7, { name: 7 }, { name: null }, { name: ["El Prado"] }])
+      expect(place(odd)).toBeNull();
+  });
   it("leaves two plausible same-name venues far apart for the owner to choose", () => {
     const result = placeMatches(
       [
