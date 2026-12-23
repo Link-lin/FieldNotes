@@ -6,6 +6,7 @@ export type GeocodeRow = {
   lon?: unknown;
   formatted?: unknown;
   name?: unknown;
+  other_names?: unknown;
   address_line1?: unknown;
   result_type?: unknown;
   city?: unknown;
@@ -159,6 +160,14 @@ export function placeMatches(rows: GeocodeRow[], location: string, destination: 
   return resultOf(namedRows(rows, location, destination));
 }
 
+const NAME_KEY = /^((alt|int|loc|official|short)_)?name(:|$)/;
+
+/** What a place goes by today, the main name first: that one is in English, and the one on its door is among the rest. */
+function namesOf(row: GeocodeRow): [string, ...string[]] {
+  const others = Object.entries(row.other_names ?? {}).filter(([key]) => NAME_KEY.test(key));
+  return [text(row.name) || text(row.address_line1), ...others.flatMap(([, value]) => text(value).split(";"))];
+}
+
 /** The rows that could be the named place, best first. */
 export function namedRows(rows: GeocodeRow[], location: string, destination: string) {
   const parts = searchParts(location, destination);
@@ -184,7 +193,10 @@ export function namedRows(rows: GeocodeRow[], location: string, destination: str
         regions.some((r) => !matchesRegion(row, r))
       )
         return [];
-      const returnedName = address ? row.formatted : text(row.name) || text(row.address_line1);
+      const names: [string, ...string[]] = address ? [row.formatted] : namesOf(row);
+      const sameName = names.find((n) => normalized(n) === normalized(name));
+      const exactName = sameName !== undefined;
+      const returnedName = sameName ?? names[0];
       const returnedWords = new Set(placeWords(returnedName));
       const coverage = nameWords.length ? nameWords.filter((w) => returnedWords.has(w)).length / nameWords.length : 0;
       const distCov = distinctive.length
@@ -198,7 +210,6 @@ export function namedRows(rows: GeocodeRow[], location: string, destination: str
       if (effCoverage < 0.6 || (!address && distinctive.length > 0 && !distinctive.some((w) => returnedWords.has(w))))
         return [];
       const wholeName = effCoverage === 1;
-      const exactName = normalized(returnedName) === normalized(name);
       const confidence =
         typeof row.rank?.confidence === "number" && Number.isFinite(row.rank.confidence)
           ? Math.max(0, Math.min(1, row.rank.confidence))
@@ -222,7 +233,7 @@ export function namedRows(rows: GeocodeRow[], location: string, destination: str
         {
           row,
           candidate,
-          name: normalized(returnedName),
+          name: normalized(names[0]),
           exactName,
           wholeName,
           automatic:
