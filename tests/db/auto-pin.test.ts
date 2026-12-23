@@ -186,7 +186,8 @@ describe("when an automatic pin is looked for", () => {
       c.later,
     );
     await createItem(testDb(), owner, tripId, flight(), NOW, c.later);
-    expect(c.tasks).toHaveLength(1);
+    // The linked event needs no pin, only its place's hours (PLAN-13).
+    expect(c.tasks).toHaveLength(2);
     // Saving with only the notes changed looks nothing up, so a pin removed on purpose stays removed.
     const notes = await updateItem(
       testDb(),
@@ -197,7 +198,7 @@ describe("when an automatic pin is looked for", () => {
       NOW,
       c.later,
     );
-    expect(c.tasks).toHaveLength(1);
+    expect(c.tasks).toHaveLength(2);
     await updateItem(
       testDb(),
       owner,
@@ -207,7 +208,7 @@ describe("when an automatic pin is looked for", () => {
       NOW,
       c.later,
     );
-    expect(c.tasks).toHaveLength(2);
+    expect(c.tasks).toHaveLength(3);
   });
 
   it("a new place name drops an automatic pin but never a link a person saved; a person's own link replaces an automatic one", async () => {

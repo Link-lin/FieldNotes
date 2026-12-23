@@ -13,6 +13,7 @@ import type { AiChatContext } from "@/features/trips/AiChatPanel/AiChatPanel";
 import { ProposedCard } from "../ProposedCard/ProposedCard";
 import { proposedItemTime, type ProposedAddition, type ProposedDelete, type ProposedEdit } from "../proposal-view";
 import type { SunMark } from "@/shared/day-sun";
+import type { ListedProblem } from "@/shared/opening-hours";
 import type { RainKind } from "@/shared/weather";
 import { gapLines, type GapLine } from "./gap-lines";
 import { EventRow } from "./EventRow/EventRow";
@@ -74,6 +75,7 @@ export function Timeline({
   sun = [],
   onOutcome,
   rain,
+  listed,
   proposedAdditions = [],
   editsByItemId,
   deletesByItemId,
@@ -114,6 +116,8 @@ export function Timeline({
   onOutcome?: (item: PlanItemDTO, outcome: ItemOutcome | null) => void;
   /** The events the rain is due to fall on. */
   rain?: ReadonlyMap<string, RainKind>;
+  /** PLAN-13: what an event's listed hours have against its time, by event id. */
+  listed?: ReadonlyMap<string, ListedProblem>;
   proposedAdditions?: ProposedAddition[];
   editsByItemId?: ReadonlyMap<string, ProposedEdit>;
   deletesByItemId?: ReadonlyMap<string, ProposedDelete>;
@@ -291,6 +295,7 @@ export function Timeline({
               selected={activeEventId === entry.item.id}
               state={rowState(entry.item, today, nowMs, currentId)}
               rain={rain?.get(entry.item.id)}
+              listed={listed?.get(entry.item.id)?.note}
               onOutcome={onOutcome ? (outcome) => onOutcome(entry.item, outcome) : undefined}
               pendingEdit={editsByItemId?.get(entry.item.id) ?? null}
               pendingDelete={deletesByItemId?.get(entry.item.id) ?? null}

@@ -3,6 +3,7 @@ import { cardWeather, dayHeading, weatherAnswer } from "@/features/trips/weather
 import { matchDestination } from "@/server/modules/places/catalog";
 import { atlasLocationOf } from "@/server/modules/trips/trips.mapper";
 import type { PlanItemDTO } from "@/shared/dto";
+import { hoursPlace } from "@/shared/opening-hours";
 import { resolveLocal } from "@/shared/time";
 import {
   dayPlace,
@@ -234,7 +235,7 @@ describe("a drier day", () => {
   const days = [TODAY, "2026-12-23", "2026-12-24"];
   const wetToday = forecast([place(NORTH, [[TODAY, "14:00", "18:00"]])]);
   const swap = (items: PlanItemDTO[], f = wetToday) =>
-    swapForWeather(f, trip, items, TODAY, days.slice(1), ZONE, TODAY, at(TODAY, "08:00"));
+    swapForWeather(f, trip, items, TODAY, days.slice(1), ZONE, TODAY, at(TODAY, "08:00"), {});
 
   it("offers the nearest day that keeps the event dry", () => {
     expect(swap([item({ id: "Beach" })])).toMatchObject({ date: "2026-12-23", item: { id: "Beach" } });
@@ -252,10 +253,26 @@ describe("a drier day", () => {
     expect(swap([item({ id: "Beach" })], everywhere)).toBeNull();
   });
 
+  it("does not take an event to a day its place is listed as closed", () => {
+    const beach = item({ id: "Beach", location: "Kēʻē Beach" });
+    const listed = {
+      Beach: {
+        place: hoursPlace(beach)!.key,
+        url: "https://www.openstreetmap.org/way/1",
+        days: { "2026-12-23": [], "2026-12-24": [{ from: 9 * 60, to: 17 * 60, sure: true }] },
+      },
+    };
+    expect(
+      swapForWeather(wetToday, trip, [beach], TODAY, days.slice(1), ZONE, TODAY, at(TODAY, "08:00"), listed),
+    ).toMatchObject({ date: "2026-12-24" });
+  });
+
   it("counts both days: trading one wet event for another is no help", () => {
     const items = [item({ id: "Beach" }), item({ id: "Hike", date: "2026-12-23" })];
     expect(swap(items)).toMatchObject({ date: "2026-12-24" });
-    expect(swapForWeather(wetToday, trip, items, TODAY, ["2026-12-23"], ZONE, TODAY, at(TODAY, "08:00"))).toBeNull();
+    expect(
+      swapForWeather(wetToday, trip, items, TODAY, ["2026-12-23"], ZONE, TODAY, at(TODAY, "08:00"), {}),
+    ).toBeNull();
   });
 
   it("does not take a day it knows nothing about, or move an event into the past", () => {
@@ -264,7 +281,7 @@ describe("a drier day", () => {
     expect(swap([item({ id: "Beach" })], blind)).toBeNull();
     const later = forecast([place(NORTH, [["2026-12-23", "09:00", "12:00"]])]);
     const beach = item({ id: "Beach", date: "2026-12-23", time: "09:00" });
-    expect(swapForWeather(later, trip, [beach], "2026-12-23", [TODAY], ZONE, TODAY, NOON)).toBeNull();
+    expect(swapForWeather(later, trip, [beach], "2026-12-23", [TODAY], ZONE, TODAY, NOON, {})).toBeNull();
   });
 });
 
@@ -476,7 +493,7 @@ describe("a swap that would overlap", () => {
     const flight = item({ id: "LIH → HNL", type: "flight", date: "2026-12-23", time: "15:10", durationMinutes: 40 });
     const beach = item({ id: "Beach", time: "15:00" });
     const offer = (items: PlanItemDTO[]) =>
-      swapForWeather(wetToday, trip, items, TODAY, ["2026-12-23"], ZONE, TODAY, at(TODAY, "08:00"));
+      swapForWeather(wetToday, trip, items, TODAY, ["2026-12-23"], ZONE, TODAY, at(TODAY, "08:00"), {});
     expect(offer([beach])).not.toBeNull();
     expect(offer([beach, flight])).toBeNull();
   });

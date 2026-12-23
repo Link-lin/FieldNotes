@@ -20,8 +20,9 @@ import { compareItems, itemDto } from "@/server/modules/items/items.mapper";
 import * as itemsRepo from "@/server/modules/items/items.repository";
 import { validateItemValues, type Values } from "@/server/modules/items/items.rules";
 import { ITEM_CAP } from "@/server/modules/items/items.service";
-import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
+import { lookUpPlaces, wantsLookup } from "@/server/modules/places/lookups.service";
 import { matchDestination } from "@/server/modules/places/catalog";
+import { listingsFor } from "@/server/modules/places/hours.service";
 import { countUsage } from "@/server/modules/usage/usage.service";
 import { proposedItemToItemInput, type AiProposedItem } from "@/shared/ai-chat";
 import { isCurrencyCode } from "@/shared/currencies";
@@ -160,6 +161,7 @@ export async function getTripDetail(
     readAt,
     trip: tripSummaryDto,
     ...summary,
+    openingHours: await listingsFor(db, summary.items, tripSummaryDto, today, now),
     dayNotes: mapper.dayNotesDto(notes),
     checklist: checklist.map(checklistItemDto),
     ideas: ideas.map(ideaDto),
@@ -203,14 +205,14 @@ export async function createTrip(db: Db, actor: Actor, input: schemas.TripInput,
   if (initialItems.length > ITEM_CAP)
     throw new HttpError(409, "item_cap", `A trip can have at most ${ITEM_CAP} events.`);
   const validatedValues = initialItems.length ? validateInitialTripItems(initialItems, input.timeZone) : [];
-  const autoPinIds: string[] = [];
+  const lookupIds: string[] = [];
 
   const row = await db.transaction().execute(async (tx) => {
     const trip = await tripRepo.insertTrip(tx, actor.userId, tripCols(input, catalogAtlasCoords(input.destination)));
     const today = dateInZone(trip.time_zone, now.getTime());
     for (const values of validatedValues) {
       const itemRow = await itemsRepo.insertItem(tx, trip.id, "ai", values);
-      if (wantsAutoPin(itemDto(itemRow, trip.time_zone, today))) autoPinIds.push(itemRow.id);
+      if (wantsLookup(itemDto(itemRow, trip.time_zone, today))) lookupIds.push(itemRow.id);
     }
     if (initialMessages.length) await insertInitialMessages(tx, trip.id, actor.userId, initialMessages, now);
     if (input.clearSavedDraft === true) await clearDraftTx(tx, actor.userId);
@@ -222,7 +224,7 @@ export async function createTrip(db: Db, actor: Actor, input: schemas.TripInput,
     ? [{ name: "ai_trip_created" as const }, { name: "ai_item_created" as const, count: validatedValues.length }]
     : [{ name: "manual_trip_created" as const }];
   await countUsage(db, counts);
-  if (later && autoPinIds.length) later(async () => void (await autoPin(db, row.id, autoPinIds)));
+  if (later && lookupIds.length) later(() => lookUpPlaces(db, row.id, lookupIds));
   return mapper.tripSummary(row, { role: "owner", primaryOwner: true }, now);
 }
 

@@ -1,5 +1,5 @@
 import { haversineKm } from "@/shared/map-links";
-import type { PlaceLookupCandidate, PlaceLookupResult } from "@/shared/places";
+import { placeWords, type PlaceLookupCandidate, type PlaceLookupResult } from "@/shared/places";
 
 export type GeocodeRow = {
   lat?: unknown;
@@ -20,17 +20,6 @@ export type GeocodeRow = {
   rank?: { confidence?: unknown };
 };
 
-const words = (v: string) =>
-  v
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[ʻʼ‘’']/g, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-
 const COUNTRY_ALIASES: Record<string, string> = {
   usa: "us",
   "u s a": "us",
@@ -40,7 +29,7 @@ const COUNTRY_ALIASES: Record<string, string> = {
   "united kingdom": "gb",
 };
 const normalized = (v: string) => {
-  const t = words(v).join(" ");
+  const t = placeWords(v).join(" ");
   return COUNTRY_ALIASES[t] ?? t;
 };
 
@@ -99,7 +88,7 @@ function searchParts(location: string, destination: string): string[] {
 function nameFor(parts: string[]): string {
   let name = parts[0] ?? "";
   for (const part of parts.slice(1)) {
-    const [nw, sw] = [words(name), words(part)];
+    const [nw, sw] = [placeWords(name), placeWords(part)];
     if (sw.length && nw.length >= sw.length + 2 && nw.slice(-sw.length).join(" ") === sw.join(" "))
       name = name.split(/\s+/).slice(0, -sw.length).join(" ");
   }
@@ -130,8 +119,8 @@ export function placeQueries(location: string, destination: string): string[] {
 }
 
 const containsWords = (haystack: string, needle: string) => {
-  const hay = new Set(words(normalized(haystack)));
-  return words(normalized(needle)).every((w) => hay.has(w));
+  const hay = new Set(placeWords(normalized(haystack)));
+  return placeWords(normalized(needle)).every((w) => hay.has(w));
 };
 
 function matchesRegion(row: GeocodeRow, region: string): boolean {
@@ -161,15 +150,22 @@ const regionsFor = (parts: string[]) =>
   parts
     .slice(1)
     .slice(-2)
-    .filter((p) => words(p).length <= 4 && !/^\d+\s+\S/.test(p) && !/\b(resort|hotel|park|trail|district)\b/i.test(p));
+    .filter(
+      (p) => placeWords(p).length <= 4 && !/^\d+\s+\S/.test(p) && !/\b(resort|hotel|park|trail|district)\b/i.test(p),
+    );
 
 /** Reject unrelated fallback results before they ever become selectable pins. */
 export function placeMatches(rows: GeocodeRow[], location: string, destination: string): PlaceLookupResult {
+  return resultOf(namedRows(rows, location, destination));
+}
+
+/** The rows that could be the named place, best first. */
+export function namedRows(rows: GeocodeRow[], location: string, destination: string) {
   const parts = searchParts(location, destination);
   const regions = regionsFor(parts);
   const name = nameFor(parts);
-  const nameWordsSet = new Set(words(name));
-  const nameWords = words(name).filter((w) => !STOP_WORDS.has(w));
+  const nameWordsSet = new Set(placeWords(name));
+  const nameWords = placeWords(name).filter((w) => !STOP_WORDS.has(w));
   const distinctive = nameWords.filter((w) => !GENERIC_WORDS.has(w));
   const address = /^\d/.test(name);
   const requestedIslandAlias = NON_PINNABLE_REGIONS.has(normalized(name));
@@ -189,7 +185,7 @@ export function placeMatches(rows: GeocodeRow[], location: string, destination: 
       )
         return [];
       const returnedName = address ? row.formatted : text(row.name) || text(row.address_line1);
-      const returnedWords = new Set(words(returnedName));
+      const returnedWords = new Set(placeWords(returnedName));
       const coverage = nameWords.length ? nameWords.filter((w) => returnedWords.has(w)).length / nameWords.length : 0;
       const distCov = distinctive.length
         ? distinctive.filter((w) => returnedWords.has(w)).length / distinctive.length
@@ -201,6 +197,7 @@ export function placeMatches(rows: GeocodeRow[], location: string, destination: 
         !address && distinctive.length > 0 && distCov === 1 && returnedIsSubset && subsetAllowed ? 1 : coverage;
       if (effCoverage < 0.6 || (!address && distinctive.length > 0 && !distinctive.some((w) => returnedWords.has(w))))
         return [];
+      const wholeName = effCoverage === 1;
       const exactName = normalized(returnedName) === normalized(name);
       const confidence =
         typeof row.rank?.confidence === "number" && Number.isFinite(row.rank.confidence)
@@ -223,13 +220,15 @@ export function placeMatches(rows: GeocodeRow[], location: string, destination: 
       };
       return [
         {
+          row,
           candidate,
           name: normalized(returnedName),
           exactName,
+          wholeName,
           automatic:
             !requestedIslandAlias &&
             precise &&
-            effCoverage === 1 &&
+            wholeName &&
             (address || distinctive.length > 0) &&
             regions.length > 0 &&
             confidence >= (address ? 0.95 : exactName ? 0.5 : 0.75),
@@ -238,7 +237,10 @@ export function placeMatches(rows: GeocodeRow[], location: string, destination: 
       ];
     })
     .sort((a, b) => b.score - a.score);
+  return ranked;
+}
 
+function resultOf(ranked: ReturnType<typeof namedRows>): PlaceLookupResult {
   const dist = (a: PlaceLookupCandidate, b: PlaceLookupCandidate) =>
     haversineKm([a.latitude, a.longitude], [b.latitude, b.longitude]);
   const unique = ranked.filter(

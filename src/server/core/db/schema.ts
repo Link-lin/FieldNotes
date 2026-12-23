@@ -314,7 +314,17 @@ export interface DeviceIdsTable {
   created_at: Generated<Date>;
 }
 
+export interface PlaceHoursTable {
+  fingerprint: string;
+  hours: string | null;
+  osm_url: string | null;
+  country_code: string | null;
+  state: string | null;
+  checked_at: Stamp;
+}
+
 export interface DB {
+  place_hours: PlaceHoursTable;
   device_ids: DeviceIdsTable;
   User: UserTable;
   Account: AccountTable;

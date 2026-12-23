@@ -4,7 +4,8 @@ import type { Later } from "@/server/core/later";
 import { resetRateLimits } from "@/server/core/rate-limit";
 import { createItem, getItem, updateItem } from "@/server/modules/items/items.service";
 import { itemInputOf } from "@/server/modules/items/items.ai";
-import { clearAutoPinAttemptedForTests, queueTripAutoPinBackfill } from "@/server/modules/places/auto-pin.service";
+import { clearAutoPinAttemptedForTests } from "@/server/modules/places/auto-pin.service";
+import { queueTripLookups } from "@/server/modules/places/lookups.service";
 import { createTrip, getTripDetail } from "@/server/modules/trips/trips.service";
 import { event, flight, grant, makeActor, NOW, reset, testDb, tripInput } from "./helpers";
 
@@ -20,11 +21,11 @@ vi.mock("@/server/auth/session", async () => {
   };
 });
 
-const autoPinRoute = await import("@/app/api/trips/[tripId]/auto-pin/route");
+const lookupsRoute = await import("@/app/api/trips/[tripId]/place-lookups/route");
 
 const ORIGIN = "http://localhost:3000";
-const postAutoPin = (tripId: string, origin: string | null = ORIGIN) =>
-  new Request(`${ORIGIN}/api/trips/${tripId}/auto-pin`, {
+const postLookups = (tripId: string, origin: string | null = ORIGIN) =>
+  new Request(`${ORIGIN}/api/trips/${tripId}/place-lookups`, {
     method: "POST",
     headers: { ...(origin ? { origin } : {}) },
   });
@@ -72,27 +73,27 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("POST /api/trips/[tripId]/auto-pin backfill", () => {
+describe("POST /api/trips/[tripId]/place-lookups", () => {
   it("enforces authentication (401), Origin check (403), viewer denial (403), and non-member denial (404)", async () => {
-    const unauth = await autoPinRoute.POST(postAutoPin(tripId), { params: Promise.resolve({ tripId }) });
+    const unauth = await lookupsRoute.POST(postLookups(tripId), { params: Promise.resolve({ tripId }) });
     expect(unauth.status).toBe(401);
     expect(unauth.headers.get("cache-control")).toBe("private, no-store");
 
     session.actor = owner;
-    const noOrigin = await autoPinRoute.POST(postAutoPin(tripId, null), { params: Promise.resolve({ tripId }) });
+    const noOrigin = await lookupsRoute.POST(postLookups(tripId, null), { params: Promise.resolve({ tripId }) });
     expect(noOrigin.status).toBe(403);
 
-    const badOrigin = await autoPinRoute.POST(postAutoPin(tripId, "https://evil.example"), {
+    const badOrigin = await lookupsRoute.POST(postLookups(tripId, "https://evil.example"), {
       params: Promise.resolve({ tripId }),
     });
     expect(badOrigin.status).toBe(403);
 
     session.actor = viewer;
-    const viewerRes = await autoPinRoute.POST(postAutoPin(tripId), { params: Promise.resolve({ tripId }) });
+    const viewerRes = await lookupsRoute.POST(postLookups(tripId), { params: Promise.resolve({ tripId }) });
     expect(viewerRes.status).toBe(403);
 
     session.actor = stranger;
-    const strangerRes = await autoPinRoute.POST(postAutoPin(tripId), { params: Promise.resolve({ tripId }) });
+    const strangerRes = await lookupsRoute.POST(postLookups(tripId), { params: Promise.resolve({ tripId }) });
     expect(strangerRes.status).toBe(404);
   });
 
@@ -142,7 +143,7 @@ describe("POST /api/trips/[tripId]/auto-pin backfill", () => {
     const beforeVersion = (await getTripDetail(testDb(), owner, tripId, NOW)).trip.version;
 
     session.actor = editor;
-    const res = await autoPinRoute.POST(postAutoPin(tripId), { params: Promise.resolve({ tripId }) });
+    const res = await lookupsRoute.POST(postLookups(tripId), { params: Promise.resolve({ tripId }) });
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(await res.json()).toEqual({ queued: 2 });
@@ -163,7 +164,7 @@ describe("POST /api/trips/[tripId]/auto-pin backfill", () => {
 
     // Repeat call skips both the newly pinned item and the previously attempted unresolved item.
     const callsAfterFirst = fetcher.mock.calls.length;
-    const repeat = await autoPinRoute.POST(postAutoPin(tripId), { params: Promise.resolve({ tripId }) });
+    const repeat = await lookupsRoute.POST(postLookups(tripId), { params: Promise.resolve({ tripId }) });
     expect(repeat.status).toBe(200);
     expect(await repeat.json()).toEqual({ queued: 0 });
     expect(fetcher.mock.calls.length).toBe(callsAfterFirst);
@@ -180,12 +181,12 @@ describe("POST /api/trips/[tripId]/auto-pin backfill", () => {
     const c = collector();
     const find = vi.fn(async () => ({ candidates: [], suggestedIndex: null }));
 
-    expect(await queueTripAutoPinBackfill(testDb(), owner, tripId, c.later, find)).toEqual({ queued: 1 });
+    expect(await queueTripLookups(testDb(), owner, tripId, c.later, find)).toEqual({ queued: 1 });
     await c.run();
     expect(find).toHaveBeenCalledTimes(1);
 
     // Same location stays deduplicated.
-    expect(await queueTripAutoPinBackfill(testDb(), owner, tripId, c.later, find)).toEqual({ queued: 0 });
+    expect(await queueTripLookups(testDb(), owner, tripId, c.later, find)).toEqual({ queued: 0 });
 
     // Changing location yields a new key and queues again.
     await updateItem(
@@ -199,15 +200,15 @@ describe("POST /api/trips/[tripId]/auto-pin backfill", () => {
       },
       NOW,
     );
-    expect(await queueTripAutoPinBackfill(testDb(), owner, tripId, c.later, find)).toEqual({ queued: 1 });
+    expect(await queueTripLookups(testDb(), owner, tripId, c.later, find)).toEqual({ queued: 1 });
 
     // Exhaust 15 requests/min for owner on the route handler; 16th returns 429.
     session.actor = owner;
     for (let i = 0; i < 15; i++) {
-      const ok = await autoPinRoute.POST(postAutoPin(tripId), { params: Promise.resolve({ tripId }) });
+      const ok = await lookupsRoute.POST(postLookups(tripId), { params: Promise.resolve({ tripId }) });
       expect(ok.status).toBe(200);
     }
-    const limited = await autoPinRoute.POST(postAutoPin(tripId), { params: Promise.resolve({ tripId }) });
+    const limited = await lookupsRoute.POST(postLookups(tripId), { params: Promise.resolve({ tripId }) });
     expect(limited.status).toBe(429);
     expect(limited.headers.get("cache-control")).toBe("private, no-store");
   });

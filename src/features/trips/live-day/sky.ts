@@ -1,4 +1,5 @@
 import { sunOfDay, sunPlace } from "@/shared/day-sun";
+import type { OpeningHoursDTO } from "@/shared/opening-hours";
 import type { PlanItemDTO, TripIdeaDTO, TripSummaryDTO } from "@/shared/dto";
 import {
   departurePoint,
@@ -40,6 +41,7 @@ export type LiveContext = {
   lodgingByNight: ReadonlyMap<string, LodgingNight[]>;
   routed?: ReadonlyMap<string, number>;
   forecast?: TripForecast | null;
+  openingHours?: OpeningHoursDTO;
 };
 
 /** When to set off for `slot`, from wherever the traveler is coming from. */

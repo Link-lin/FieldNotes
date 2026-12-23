@@ -1,3 +1,4 @@
+import type { OpeningHoursDTO } from "./opening-hours";
 import type { ActiveAiRunDTO, TripProposalDTO } from "./ai-chat";
 import type { Disambiguation, DueState, TripStatus } from "./time";
 
@@ -233,6 +234,8 @@ export type TripDetailDTO = {
   expenses: TripExpenseDTO[];
   currentUserId: string;
   isSharedTrip?: boolean;
+  /** PLAN-13: the listed hours of the places the plan goes to, where they are known. */
+  openingHours: OpeningHoursDTO;
 };
 
 export type FieldError = { path: string; code: string; message: string };

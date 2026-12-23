@@ -49,6 +49,8 @@ import { needsBooking } from "@/shared/outcome";
 import type { ItemInput } from "@/shared/schemas";
 import { formatCleanRecommendations } from "@/shared/recommendations";
 import { tripRevision } from "@/shared/revision";
+import { buildLiveDay } from "@/shared/live-day";
+import { hoursPlace } from "@/shared/opening-hours";
 import { canEdit as mayEdit, canManage as mayManage } from "@/shared/roles";
 import { dateInZone } from "@/shared/time";
 import { rainOn, swapForWeather, type DrierDay, type RainKind } from "@/shared/weather";
@@ -71,6 +73,7 @@ import { AskBar } from "./AskBar/AskBar";
 import { EmptyTrip } from "./EmptyTrip/EmptyTrip";
 import { SidePlace } from "./SidePlace/SidePlace";
 import { useAttention } from "./AttentionLine/AttentionLine";
+import { useDismissedChecks } from "./AttentionLine/dismissed-checks";
 import { BookingList } from "./BookingList/BookingList";
 import { CommandPalette } from "./CommandPalette/CommandPalette";
 import { CostsSection } from "./CostsSection/CostsSection";
@@ -332,18 +335,22 @@ export function TripPage({
 
   useLiveRevision(`/api/trips/${trip.id}/revision`, tripRevision(trip));
 
-  const attemptedAutoPinRef = useRef<Set<string>>(new Set());
+  const askedLookupRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!canEdit || !placeLookup || !online) return;
     const dest = trip.destination.trim();
-    const pendingKeys = data.items
+    const unpinned = data.items
       .filter((item) => item.type !== "flight" && Boolean(item.location?.trim()) && !item.mapUrl && !item.coordinates)
-      .map((item) => `${trip.id}:${item.id}:${item.location!.trim()}:${dest}`)
-      .filter((key) => !attemptedAutoPinRef.current.has(key))
-      .slice(0, 50);
-    if (pendingKeys.length === 0) return;
-    for (const key of pendingKeys) attemptedAutoPinRef.current.add(key);
-    void fetch(`/api/trips/${trip.id}/auto-pin`, { method: "POST", credentials: "same-origin" }).catch(() => {});
+      .map((item) => `${trip.id}:${item.id}:${item.location!.trim()}:${dest}`);
+    // Only the server knows which hours it has and how old they are: it is asked once for each place in the plan.
+    const placed = data.items.flatMap((item) => {
+      const place = hoursPlace(item);
+      return place ? [`${trip.id}:${item.id}:${place.key}`] : [];
+    });
+    const asking = [...unpinned, ...placed].filter((key) => !askedLookupRef.current.has(key));
+    if (asking.length === 0) return;
+    for (const key of asking) askedLookupRef.current.add(key);
+    void fetch(`/api/trips/${trip.id}/place-lookups`, { method: "POST", credentials: "same-origin" }).catch(() => {});
   }, [canEdit, placeLookup, online, trip.id, trip.destination, data.items]);
 
   const [chatOpen, setChatOpen] = useState(canEdit && initialChatOpen);
@@ -488,10 +495,23 @@ export function TripPage({
 
   const { byDate, inRange, days: liveDays } = useMemo(() => tripDays(trip, items), [trip, items]);
   const lodgingByNight = useMemo(() => computeLodgingByNight(items), [items]);
+  // What the server rendered by: the listed hours are in the page, so what they say is there from the first paint.
+  const checkedAtMs = nowMs ?? data.readAt;
   const sanityWarnings = useMemo(
-    () => computeTripSanityChecks(trip, items, { routedDriveMinutes }),
-    [trip, items, routedDriveMinutes],
+    () =>
+      computeTripSanityChecks(trip, items, {
+        routedDriveMinutes,
+        listed: { hours: data.openingHours, today: liveToday, nowMs: checkedAtMs },
+      }),
+    [trip, items, routedDriveMinutes, data.openingHours, liveToday, checkedAtMs],
   );
+  const { dismissed } = useDismissedChecks(trip.id);
+  const listed = useMemo(
+    () => new Map(sanityWarnings.flatMap((w) => (w.listed && !dismissed.has(w.id) ? [[w.itemIds[0]!, w.listed]] : []))),
+    [sanityWarnings, dismissed],
+  );
+  // For the card's place, before the browser knows the minute.
+  const nextListed = listed.has(buildLiveDay(items, liveToday, data.readAt).next?.item.id ?? "");
   const itemById = useMemo(() => new Map<string, PlanItemDTO>(items.map((item) => [item.id, item])), [items]);
   const itemDateById = useMemo(() => new Map<string, string | null>(items.map((i) => [i.id, i.timelineDate])), [items]);
   const liveItemVersions = useMemo(() => new Map<string, number>(items.map((i) => [i.id, i.version])), [items]);
@@ -1620,11 +1640,12 @@ export function TripPage({
     const ahead = days.filter((d) => d >= liveToday);
     for (const date of ahead) {
       const others = ahead.filter((d) => d !== date);
-      const better = swapForWeather(forecast, trip, items, date, others, trip.timeZone, liveToday, nowMs);
+      const hours = data.openingHours;
+      const better = swapForWeather(forecast, trip, items, date, others, trip.timeZone, liveToday, nowMs, hours);
       if (better) drier.set(date, better);
     }
     return drier;
-  }, [canEdit, forecast, trip, items, days, liveToday, nowMs]);
+  }, [canEdit, forecast, trip, items, days, liveToday, nowMs, data.openingHours]);
 
   const liveDay = useLiveDay({
     trip,
@@ -1634,6 +1655,7 @@ export function TripPage({
     lodgingByNight,
     routed: routedDriveMinutes,
     forecast,
+    openingHours: data.openingHours,
     changes,
     canEdit,
     onShowCard: () => {
@@ -1709,6 +1731,7 @@ export function TripPage({
       currentId={liveDay.live?.current?.item.id}
       sun={extra?.sun}
       rain={rained}
+      listed={listed}
       onOutcome={canEdit ? (i, outcome) => void changes.setOutcome(i, outcome) : undefined}
       canEdit={canEdit}
       tripZone={trip.timeZone}
@@ -1971,6 +1994,8 @@ export function TripPage({
                           expected={all || (day === liveToday && liveTrip.status === "ongoing")}
                           day={day}
                           live={liveDay}
+                          listed={listed}
+                          nextListed={nextListed}
                           ideas={ideas}
                           canEdit={canEdit}
                           changes={changes}
@@ -2216,6 +2241,7 @@ export function TripPage({
                     gone={panels.gone}
                     canEdit={canEdit}
                     placeLookup={placeLookup}
+                    openingHours={data.openingHours}
                     num={panels.item && panels.panel.kind === "event" ? (numbers.get(panels.item.id) ?? null) : null}
                     mapsKey={mapsKey}
                     fallbackCenter={fallbackPinCenter(
@@ -2324,6 +2350,7 @@ export function TripPage({
             dayNotes={dayNotes}
             tripZone={trip.timeZone}
             nowMs={nowMs}
+            listed={data.openingHours}
             changes={changes}
             onClose={() => setSwap(null)}
           />

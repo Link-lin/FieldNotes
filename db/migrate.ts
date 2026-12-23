@@ -24,6 +24,7 @@ import * as m0022 from "./migrations/0022_trip_fx_rates";
 import * as m0023 from "./migrations/0023_trip_expenses";
 import * as m0024 from "./migrations/0024_item_outcome";
 import * as m0025 from "./migrations/0025_device_ids";
+import * as m0026 from "./migrations/0026_place_hours";
 
 /** Migrations are listed explicitly so every runtime (tsx, tests) sees the same set. */
 const migrations: Record<string, Migration> = {
@@ -52,6 +53,7 @@ const migrations: Record<string, Migration> = {
   "0023_trip_expenses": m0023,
   "0024_item_outcome": m0024,
   "0025_device_ids": m0025,
+  "0026_place_hours": m0026,
 };
 
 const provider: MigrationProvider = { getMigrations: async () => migrations };

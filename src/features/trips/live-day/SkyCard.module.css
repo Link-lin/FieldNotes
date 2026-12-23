@@ -80,6 +80,20 @@
   font-size: var(--text-md);
   font-weight: 500;
 }
+.listed {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.listed svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: calc((1lh - 16px) / 2);
+}
 .then, .tonight {
   margin-top: var(--space-1);
   color: var(--sky-ink-2);

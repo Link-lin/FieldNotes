@@ -1,3 +1,8 @@
+.hours {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
 .view {
   display: grid;
   gap: var(--space-2);

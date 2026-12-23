@@ -1,20 +1,16 @@
 import "server-only";
 import { sql, type Kysely } from "kysely";
-import type { Actor } from "@/server/auth/actor";
-import { requireTripEditor } from "@/server/auth/access";
 import type { DB } from "@/server/core/db/schema";
 import { errorTag } from "@/server/core/http/respond";
-import type { Later } from "@/server/core/later";
-import { createIntervalGate, TtlLruCache } from "@/server/core/lru";
+import { TtlLruCache } from "@/server/core/lru";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
 import type { PlanItemDTO } from "@/shared/dto";
 import { openStreetMapPointUrl } from "@/shared/map-links";
 import type { PlaceLookupResult } from "@/shared/places";
-import { findPlaceCandidates, placeLookupConfigured } from "./geocode.service";
+import { automaticLookupGate, findPlaceCandidates, placeLookupConfigured } from "./geocode.service";
 
 const [ATTEMPT_TTL_MS, MAX_BACKFILL_PER_CALL] = [30 * 60_000, 50];
 const attemptedCache = new TtlLruCache<string, true>({ maxSize: 5_000, globalKey: "__fnAutoPinAttempted" });
-const autoPinGate = createIntervalGate(250);
 
 /** Clears the in-memory backfill attempt cache; for tests. */
 export const clearAutoPinAttemptedForTests = () => attemptedCache.clear();
@@ -49,7 +45,7 @@ export async function autoPin(
       if (!lookups.has(place))
         lookups.set(
           place,
-          find(place, trip.destination, { pace: () => autoPinGate.wait() }).catch(() => null),
+          find(place, trip.destination, { pace: () => automaticLookupGate.wait() }).catch(() => null),
         );
       const result = await lookups.get(place)!;
       const match = result && result.suggestedIndex !== null ? result.candidates[result.suggestedIndex] : undefined;
@@ -88,20 +84,12 @@ export async function autoPin(
   }
 }
 
-/** Queues one-time background auto-pinning for unpinned non-flight items, deduplicated for 30 min. */
-export async function queueTripAutoPinBackfill(
-  db: Kysely<DB>,
-  actor: Actor,
-  tripId: string,
-  laterFn: Later,
-  find = findPlaceCandidates,
-) {
-  const { trip } = await requireTripEditor(db, actor, tripId);
-  if (!placeLookupConfigured()) return { queued: 0 };
+/** The unpinned events worth another try, at most once in 30 minutes each. */
+export async function duePins(db: Kysely<DB>, trip: { id: string; destination: string }): Promise<string[]> {
   const rows = await db
     .selectFrom("plan_items")
     .select(["id", "location"])
-    .where("trip_id", "=", tripId)
+    .where("trip_id", "=", trip.id)
     .where("deleted_at", "is", null)
     .where("type", "<>", "flight")
     .where("location", "is not", null)
@@ -115,12 +103,11 @@ export async function queueTripAutoPinBackfill(
   for (const row of rows) {
     const place = row.location?.trim();
     if (!place) continue;
-    const key = `${tripId}:${row.id}:${place}:${dest}`;
+    const key = `${trip.id}:${row.id}:${place}:${dest}`;
     if (attemptedCache.has(key, now)) continue;
     attemptedCache.set(key, true, ATTEMPT_TTL_MS, now);
     candidateIds.push(row.id);
     if (candidateIds.length >= MAX_BACKFILL_PER_CALL) break;
   }
-  if (candidateIds.length) laterFn(async () => void (await autoPin(db, tripId, candidateIds, find)));
-  return { queued: candidateIds.length };
+  return candidateIds;
 }

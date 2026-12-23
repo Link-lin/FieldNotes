@@ -1,10 +1,35 @@
 import "server-only";
 import { HttpError } from "@/server/core/http/errors";
+import { createIntervalGate } from "@/server/core/lru";
 import type { PlaceLookupResult } from "@/shared/places";
 import { placeMatches, placeQueries, type GeocodeRow } from "./geocode.rules";
 
 /** Whether a Geoapify key is set, so places can be looked up at all. */
 export const placeLookupConfigured = (): boolean => !!process.env.GEOAPIFY_API_KEY?.trim();
+
+/** Lookups nobody asked for go one at a time, under the provider's rate. */
+export const automaticLookupGate = createIntervalGate(250);
+
+/** One request to Geoapify, as parsed JSON. The url carries the key, so it is never logged or thrown. */
+export async function askGeoapify(url: URL, signal: AbortSignal): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch(url, { signal, cache: "no-store" });
+  } catch {
+    throw new HttpError(502, "place_lookup_failed", "Place lookup did not respond. Try again or paste a map link.");
+  }
+  if (!response.ok)
+    throw new HttpError(502, "place_lookup_failed", "Place lookup is unavailable. Try again or paste a map link.");
+  try {
+    return await response.json();
+  } catch {
+    throw new HttpError(
+      502,
+      "place_lookup_failed",
+      "Place lookup returned an invalid response. Try again or paste a map link.",
+    );
+  }
+}
 
 /**
  * A bounded lookup, asked for by an owner or editor or run for an event's new place name (MAP-2). Only the place and
@@ -30,25 +55,8 @@ export async function findPlaceCandidates(
     url.searchParams.set("limit", "5");
     url.searchParams.set("bias", "countrycode:none");
     url.searchParams.set("apiKey", key);
-    let response: Response;
     await options.pace?.();
-    try {
-      response = await fetch(url, { signal, cache: "no-store" });
-    } catch {
-      throw new HttpError(502, "place_lookup_failed", "Place lookup did not respond. Try again or paste a map link.");
-    }
-    if (!response.ok)
-      throw new HttpError(502, "place_lookup_failed", "Place lookup is unavailable. Try again or paste a map link.");
-    let data: unknown;
-    try {
-      data = await response.json();
-    } catch {
-      throw new HttpError(
-        502,
-        "place_lookup_failed",
-        "Place lookup returned an invalid response. Try again or paste a map link.",
-      );
-    }
+    const data = await askGeoapify(url, signal);
     const rows =
       data && typeof data === "object" && "results" in data && Array.isArray(data.results)
         ? data.results.filter((row): row is GeocodeRow => !!row && typeof row === "object")

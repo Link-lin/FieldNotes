@@ -20,3 +20,15 @@ export type PlaceLookupResult = {
   candidates: PlaceLookupCandidate[];
   suggestedIndex: number | null;
 };
+
+/** A place name as the words it is matched by: no accents, ʻokina or punctuation. */
+export const placeWords = (value: string): string[] =>
+  value
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[ʻʼ‘’']/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);

@@ -14,6 +14,7 @@ import { useDismissedChecks } from "./dismissed-checks";
 import styles from "./AttentionLine.module.css";
 
 const KIND_LABEL: Record<TripSanityWarningKind, string> = {
+  closed: "Opening hours",
   overlap: "Overlap",
   missing_lodging: "Missing stay",
   tight_transfer: "Tight transfer",

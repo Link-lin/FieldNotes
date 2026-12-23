@@ -9,7 +9,7 @@ import { itemDto } from "@/server/modules/items/items.mapper";
 import * as itemsRepo from "@/server/modules/items/items.repository";
 import { scheduleErrors, toValues } from "@/server/modules/items/items.rules";
 import { ITEM_CAP, sentBefore } from "@/server/modules/items/items.service";
-import { autoPin, wantsAutoPin } from "@/server/modules/places/auto-pin.service";
+import { lookUpPlaces, wantsLookup } from "@/server/modules/places/lookups.service";
 import { alreadySaved, claimDeviceId } from "@/server/modules/trips/device-ids";
 import { bumpTripVersion } from "@/server/modules/trips/trips.repository";
 import type { UsageEvent } from "@/server/modules/usage/usage.rules";
@@ -176,6 +176,6 @@ export async function promoteIdea(
   const usage: UsageEvent[] = [{ name: res.ideaSource === "ai" ? "ai_item_created" : "manual_item_created" }];
   if (res.item.bookingStatus === "booked") usage.push({ name: "item_booked" });
   await countUsage(db, usage);
-  if (later && wantsAutoPin(res.item)) later(async () => void (await autoPin(db, tripId, [res.item.id])));
+  if (later && wantsLookup(res.item)) later(() => lookUpPlaces(db, tripId, [res.item.id]));
   return { item: res.item, deletedIdeaId: res.deletedIdeaId };
 }

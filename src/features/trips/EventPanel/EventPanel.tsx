@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { ItemOutcome, ItemType, LatLon, PlanItemDTO, TripDetailDTO, TripMemberSummaryDTO } from "@/shared/dto";
+import type { OpeningHoursDTO } from "@/shared/opening-hours";
 import { isAiDraft } from "@/shared/drafts";
 import { providerLabel } from "@/shared/map-links";
 import { dateRange } from "@/shared/time";
@@ -65,6 +66,7 @@ type Props = {
   onMoveToDay?: (item: PlanItemDTO, date: string | null) => void;
   onAskAi?: (item: PlanItemDTO) => void;
   placeLookup?: boolean;
+  openingHours: OpeningHoursDTO;
   onReview?: (item: PlanItemDTO, reviewed: boolean) => Promise<PlanItemDTO | null>;
   defaultCurrency: string;
   recentCurrencies: string[];
@@ -565,6 +567,7 @@ export function EventPanel(props: Props) {
             fallbackCenter={props.fallbackCenter}
             vectorTileUrl={props.vectorTileUrl}
             vectorGlyphsUrl={props.vectorGlyphsUrl}
+            openingHours={props.openingHours}
             onSaved={onSaved}
           />
 

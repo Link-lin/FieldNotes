@@ -97,7 +97,7 @@
   font-weight: 500;
 }
 .draft { font-size: var(--text-xs); }
-.rain {
+.caution {
   color: var(--caution-ink);
   font-size: var(--text-sm);
   font-weight: 500;
