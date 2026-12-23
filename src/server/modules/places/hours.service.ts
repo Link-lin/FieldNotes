@@ -113,49 +113,60 @@ const listOf = (data: unknown, key: "results" | "features"): object[] => {
 
 const OSM_TYPES: Record<string, string> = { n: "node", w: "way", r: "relation" };
 
-/** Asks Geoapify for the place of this name by this pin, then for its details. Only those two leave the app. */
-async function findHours(place: Place, pace: () => Promise<void>): Promise<Answer> {
-  const key = process.env.GEOAPIFY_API_KEY!.trim();
-  const signal = () => AbortSignal.timeout(15_000);
+type Properties = Record<string, unknown>;
 
-  const search = new URL("https://api.geoapify.com/v1/geocode/search");
-  search.searchParams.set("text", place.name);
-  search.searchParams.set("filter", `circle:${place.longitude},${place.latitude},${NEAR_KM * 1000}`);
-  search.searchParams.set("limit", "5");
-  search.searchParams.set("format", "json");
-  search.searchParams.set("apiKey", key);
-  await pace();
-  const rows = listOf(await askGeoapify(search, signal()), "results") as Array<GeocodeRow & { place_id?: unknown }>;
-  const away = (at: { latitude: number; longitude: number }) =>
-    haversineKm([place.latitude, place.longitude], [at.latitude, at.longitude]);
-  const near = namedRows(rows, place.name, "")
-    .filter((m) => m.wholeName && away(m.candidate) <= NEAR_KM)
-    .sort((a, b) => Number(b.exactName) - Number(a.exactName) || away(a.candidate) - away(b.candidate));
-  const match = near[0];
-  // "Duke's" could be the restaurant or the barber: only the name itself, or the one name that has it, will do.
-  if (!match || (!match.exactName && near.some((m) => m.name !== match.name))) return NOTHING;
-  const placeId = text((match.row as { place_id?: unknown }).place_id);
-  if (!placeId) return NOTHING;
+/** A station, a platform or a metro entrance. */
+const isStop = (found: Properties | undefined) =>
+  Array.isArray(found?.categories) && found.categories.some((c) => String(c).startsWith("public_transport"));
 
-  const details = new URL("https://api.geoapify.com/v2/place-details");
-  details.searchParams.set("id", placeId);
-  details.searchParams.set("apiKey", key);
-  await pace();
-  const [feature] = listOf(await askGeoapify(details, signal()), "features");
-  const found = (feature as { properties?: Record<string, unknown> } | undefined)?.properties;
+function answerOf(found: Properties | undefined, at: { latitude: number; longitude: number }): Answer {
   const hours = text(found?.opening_hours);
   if (!hours) return NOTHING;
-  const raw = (found!.datasource as { raw?: Record<string, unknown> } | undefined)?.raw;
+  const raw = (found!.datasource as { raw?: Properties } | undefined)?.raw;
   const type = OSM_TYPES[String(raw?.osm_type)];
   return {
     hours,
     osmUrl:
       type && typeof raw?.osm_id === "number"
         ? `https://www.openstreetmap.org/${type}/${raw.osm_id}`
-        : openStreetMapPointUrl(match.candidate.latitude, match.candidate.longitude),
+        : openStreetMapPointUrl(at.latitude, at.longitude),
     countryCode: text(found!.country_code),
     state: text(found!.state),
   };
+}
+
+/** Asks Geoapify for the place of this name by this pin, then for its details. Only those two leave the app. */
+async function findHours(place: Place, pace: () => Promise<void>): Promise<Answer> {
+  const ask = async (path: string, params: Record<string, string>, key: "results" | "features") => {
+    const url = new URL(path, "https://api.geoapify.com");
+    url.search = new URLSearchParams({ ...params, apiKey: process.env.GEOAPIFY_API_KEY!.trim() }).toString();
+    await pace();
+    return listOf(await askGeoapify(url, AbortSignal.timeout(15_000)), key);
+  };
+
+  const filter = `circle:${place.longitude},${place.latitude},${NEAR_KM * 1000}`;
+  const rows = await ask("/v1/geocode/search", { text: place.name, filter, limit: "5", format: "json" }, "results");
+  const away = (at: { latitude: number; longitude: number }) =>
+    haversineKm([place.latitude, place.longitude], [at.latitude, at.longitude]);
+  const near = namedRows(rows as GeocodeRow[], place.name, "")
+    .filter((m) => m.wholeName && away(m.candidate) <= NEAR_KM)
+    .sort((a, b) => Number(b.exactName) - Number(a.exactName) || away(a.candidate) - away(b.candidate));
+  const match = near[0];
+  // "Duke's" could be the restaurant or the barber: only the name itself, or the one name that has it, will do.
+  if (!match || (!match.exactName && near.some((m) => m.name !== match.name))) return NOTHING;
+
+  // A station often has the name of the sight beside it, and is meant only when nothing else there has it.
+  let stop: Answer | null = null;
+  for (const { row, candidate } of near.filter((m) => m.exactName === match.exactName)) {
+    const id = text((row as { place_id?: unknown }).place_id);
+    if (!id) return NOTHING;
+    const [feature] = await ask("/v2/place-details", { id }, "features");
+    const found = (feature as { properties?: Properties } | undefined)?.properties;
+    const answer = answerOf(found, candidate);
+    if (!isStop(found)) return answer;
+    stop ??= answer;
+  }
+  return stop ?? NOTHING;
 }
 
 /** The events whose place has no fresh answer and did not fail a moment ago. */
