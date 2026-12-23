@@ -14,7 +14,7 @@ These screenshots show seeded demo trips (fictional data) rendered in the defaul
 
 ![The dashboard: a globe of trips, the trip under way with its sky, and the trip list](docs/images/dashboard.png)
 
-**The day you are having.** While you travel, the trip opens on today: what is next, when to leave, and one tap for running late, skipping something or doing something else. It works without internet and sends your changes when you are back online.
+**The day you are having.** While you travel, the trip opens on today: what is next, when to leave, and one tap for running late, skipping something or doing something else. It says which of your plans the rain will fall on, and which day would be drier. It works without internet and sends your changes when you are back online.
 
 ![Today in Kauaʻi: dinner is next, in 2 h 39 min, with when to leave, the day's buttons and a map](docs/images/today.png)
 
@@ -84,6 +84,7 @@ All variables are documented in [.env.example](.env.example). Never commit `.env
 **Maps, routing & exchange rates (all optional):**
 - `GEOAPIFY_API_KEY`: Enables forward geocoding in **Find place on map**, automatic pinning for new events without coordinates, and Geoapify street routing. Only the place name and destination go upstream.
 - `ROUTING_BASE_URL`: Custom OSRM base URL when `GEOAPIFY_API_KEY` is unset (defaults to public car/foot OSRM endpoints under 1 req/s pacing; set to `"off"` to disable routing). `POST /api/routes/legs` rounds coordinates to 4 decimals (`~11 m`), skips tiny/long hops, and caches responses in memory (`24h` success / `30s` failure) without sending trip or user metadata.
+- `WEATHER_BASE_URL`: Open-Meteo server for trip weather (defaults to `https://api.open-meteo.com`, which needs no key; set to `"off"` to show none). The server asks, sending only coordinates rounded to 2 decimals (`~1 km`), and keeps answers in memory for an hour.
 - `GOOGLE_MAPS_EMBED_API_KEY`: Enables the Google Map iframe inside event panels and **Road route** mode on day tabs. Restrict the key in Google Cloud Console to **Maps Embed API** and your site origin; the iframe only loads when requested.
 - `VECTOR_TILE_URL` & `VECTOR_GLYPHS_URL` (plus `NEXT_PUBLIC_VECTOR_*` fallbacks): Custom OpenMapTiles TileJSON and glyph font URLs (defaulting to OpenFreeMap). Tile requests omit cookies/credentials and send zero trip data.
 - `FX_RATES_URL`: Custom exchange-rate upstream base URL (defaults to Frankfurter with `open.er-api.com` fallback, 1 req/s pacing, and a 1h cache; `"off"` disables external refreshes). Only 3-letter ISO 4217 currency codes leave the server.

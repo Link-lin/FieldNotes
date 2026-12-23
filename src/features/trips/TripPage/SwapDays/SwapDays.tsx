@@ -24,6 +24,7 @@ const WHY: Record<SwapStay, string> = {
 /** PLAN-12: pick the other day, see what trades places and what stays, then swap. */
 export function SwapDays({
   from,
+  initial,
   choices,
   items,
   dayNotes,
@@ -33,6 +34,8 @@ export function SwapDays({
   onClose,
 }: {
   from: string;
+  /** The day chosen to begin with, when the panel was opened for one. */
+  initial?: string;
   /** The days it can trade with. */
   choices: readonly string[];
   items: readonly PlanItemDTO[];
@@ -43,7 +46,7 @@ export function SwapDays({
   onClose: () => void;
 }) {
   const id = useId();
-  const [other, setOther] = useState(() => choices.find((d) => d > from) ?? choices[0]!);
+  const [other, setOther] = useState(() => initial ?? choices.find((d) => d > from) ?? choices[0]!);
   const plan = planSwap(items, [from, other], tripZone, nowMs);
   const moving = (to: string) => plan.moves.filter((m) => m.to === to);
   const notes = [from, other].flatMap((date) => {

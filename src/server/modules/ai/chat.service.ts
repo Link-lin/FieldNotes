@@ -35,6 +35,7 @@ import { dateInZone } from "@/shared/time";
 import { canAccessProposalRow, chatMessageDto, parseProposalOps, proposalDto } from "./chat.mapper";
 import * as chatRepo from "./chat.repository";
 import { buildDraftContext, buildTripContext } from "./context";
+import { forecastSoon } from "@/server/modules/weather/forecast.service";
 import * as provider from "./provider";
 import { abortLiveRunsForTrip, cancelTripRunsTx, getActiveAiRunForTrip, reconcileOrphanedAiRuns } from "./run-manager";
 import * as tools from "./tools";
@@ -503,7 +504,11 @@ export async function* runTripChatEngine(p: {
     await chatRepo.recentMessages(p.db, p.tripId, CONTEXT_MESSAGE_LIMIT),
     p.transientUserMessageOverride,
   );
-  let snapshot = await loadTripSnapshot(p.db, p.actor, p.tripId, new Date());
+  const [first, forecast] = await Promise.all([
+    loadTripSnapshot(p.db, p.actor, p.tripId, new Date()),
+    forecastSoon(p.db, p.actor, p.tripId),
+  ]);
+  let snapshot = first;
   let stale = false;
   const refresh = async () => {
     if (stale) {
@@ -526,7 +531,13 @@ export async function* runTripChatEngine(p: {
     toolsList: (g) =>
       tools.tripChatTools(snapshot.role, { gmailConnected: g.connected, hasBookingAttachment: hasUpload }),
     buildInstructions: (gmailStatus) =>
-      buildTripContext({ ...snapshot, gmailStatus, hasBookingAttachment: hasUpload, uiContext: p.uiContext }),
+      buildTripContext({
+        ...snapshot,
+        forecast,
+        gmailStatus,
+        hasBookingAttachment: hasUpload,
+        uiContext: p.uiContext,
+      }),
     onDomainTool: async function* (tc, parsedValue, g) {
       if (tc.name === "apply_small_change") {
         if (g.emailContentSeen) return errRes("email_read_direct_apply_locked", MSG.directEmailLocked);

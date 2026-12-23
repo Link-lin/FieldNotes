@@ -1,3 +1,4 @@
+import { atlasLocationOf } from "@/server/modules/trips/trips.mapper";
 import "server-only";
 import type { TripRow } from "@/server/core/db/schema";
 import { ITEM_CAP } from "@/server/modules/items/items.service";
@@ -15,7 +16,16 @@ import type {
 } from "@/shared/dto";
 import { buildLiveDay, isHeld, openSlots } from "@/shared/live-day";
 import { trimAmount } from "@/shared/money";
-import { daysBetween, timeInZone } from "@/shared/time";
+import { dateInZone, daysBetween, timeInZone } from "@/shared/time";
+import {
+  dayPlace,
+  dayWeather,
+  forecastDates,
+  rainOn,
+  rainTimes,
+  usableForecast,
+  type TripForecast,
+} from "@/shared/weather";
 
 const clip = (s: string | null | undefined) => {
   const t = s?.trim();
@@ -168,8 +178,32 @@ const ROAD_GUIDANCE = [
   "On the road (`rightNow` in the snapshot):",
   "- Answer first, then offer one or two options. Keep it short.",
   "- Leave booked events and flights (`staysPut`) where they are unless asked, and stage a change rather than describing it.",
-  "- You don't know where the traveler is, what is open or the weather. Don't imply that you do.",
+  "- You don't know where the traveler is or what is open. Don't imply that you do.",
 ].join("\n");
+
+const FORECAST_GUIDANCE =
+  "`forecast` in the snapshot is a weather forecast read at `forecast.readAt` (°C). Call it a forecast, not what will happen.";
+const NO_FORECAST_GUIDANCE =
+  "There is no weather forecast here, so you don't know the weather. Don't imply that you do.";
+
+/** CHAT-13: the days ahead as the forecast has them, and the events it has rain falling on. */
+function forecastSummary(trip: TripRow, items: PlanItemDTO[], forecast: TripForecast, today: string, nowMs: number) {
+  const zone = trip.time_zone;
+  const span = { startDate: trip.start_date, endDate: trip.end_date, atlasLocation: atlasLocationOf(trip) };
+  const days = forecastDates(span, today).flatMap((date) => {
+    const day = dayWeather(forecast, dayPlace(span, items, date), date, zone, today);
+    if (!day) return [];
+    const rain = !day.windows.length ? null : day.hourly ? rainTimes(day.windows, date, zone) : "possible";
+    return [{ date, highC: day.high, lowC: day.low, sky: day.sky, ...(rain ? { rain } : {}) }];
+  });
+  const rainedOn = items.flatMap((item) => {
+    const window = rainOn(forecast, span, items, item, today, nowMs);
+    const date = item.timelineDate!;
+    return window ? [{ itemId: item.id, title: item.title, date, rain: rainTimes([window], date, zone, nowMs) }] : [];
+  });
+  const readAt = `${dateInZone(zone, forecast.readAt)} ${timeInZone(zone, forecast.readAt)}`;
+  return days.length ? { readAt, days, rainedOn } : null;
+}
 
 /** CHAT-13: what the traveler is in the middle of, from the same rules the page shows. Null outside the trip. */
 function rightNow(trip: TripRow, items: PlanItemDTO[], today: string, nowMs: number) {
@@ -208,6 +242,7 @@ export type TripContextInput = {
   gmailStatus?: GmailConnectionState;
   hasBookingAttachment?: boolean;
   uiContext?: AiUiContext;
+  forecast?: TripForecast | null;
 };
 
 /** Builds system instructions + a fresh live snapshot for an existing trip chat turn. */
@@ -228,6 +263,7 @@ export function buildTripContext({
   gmailStatus = "disconnected",
   hasBookingAttachment = false,
   uiContext,
+  forecast,
 }: TripContextInput): string {
   const itemDates = new Set(items.map((i) => i.timelineDate).filter(Boolean));
   const serializedNotes: Record<string, { title?: string; note?: string }> = {};
@@ -239,8 +275,11 @@ export function buildTripContext({
   }
 
   const road = rightNow(trip, items, today, nowMs);
+  const usable = usableForecast(forecast ?? null, nowMs);
+  const weather = usable && forecastSummary(trip, items, usable, today, nowMs);
   const snapshot = {
     ...(road ? { rightNow: road } : {}),
+    ...(weather ? { forecast: weather } : {}),
     trip: {
       title: trip.title,
       destination: trip.destination,
@@ -340,6 +379,7 @@ export function buildTripContext({
     SHARED_INVARIANTS,
     stateGuidance,
     ...(road ? [ROAD_GUIDANCE] : []),
+    ...(weather ? [FORECAST_GUIDANCE] : road ? [NO_FORECAST_GUIDANCE] : []),
     ...(uiLine ? [uiLine] : []),
     toolGuidance,
     ...bookingSourceGuidance(gmailStatus, hasBookingAttachment, false),

@@ -12,6 +12,7 @@ import {
 import { isInPlan } from "@/shared/outcome";
 import { skyPhase, type SkyPhase } from "@/shared/sun";
 import { addDays, daysBetween, timeInZone } from "@/shared/time";
+import type { TripForecast } from "@/shared/weather";
 import { fmtShort } from "@/lib/format";
 import { durationText, type LodgingNight } from "@/shared/trip-insights";
 
@@ -38,6 +39,7 @@ export type LiveContext = {
   nowMs: number;
   lodgingByNight: ReadonlyMap<string, LodgingNight[]>;
   routed?: ReadonlyMap<string, number>;
+  forecast?: TripForecast | null;
 };
 
 /** When to set off for `slot`, from wherever the traveler is coming from. */
@@ -120,6 +122,8 @@ export type SkyLook = {
   /** 0 to 1 along the day's arc; below 0 or above 1 is night. */
   now: number;
   dots: Array<{ id: string; at: number }>;
+  /** Where an instant falls on that arc. */
+  along: (ms: number) => number;
 };
 
 const phaseOfHour = (hour: number): SkyPhase =>
@@ -154,5 +158,6 @@ export function skyLook({ trip, items, today, nowMs }: LiveContext): SkyLook {
     sun: upcoming && { label: upcoming.label, time: timeInZone(trip.timeZone, upcoming.ms) },
     now: along(nowMs),
     dots,
+    along,
   };
 }

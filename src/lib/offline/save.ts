@@ -2,6 +2,8 @@ import { useSyncExternalStore } from "react";
 import type { OfflineManifest, OfflineTrip } from "@/shared/offline";
 import { buildThemeMapStyle } from "@/features/trips/TripPage/MapPanel/VectorDayMap/mapStyles";
 import { connection, TIMEOUT } from "../connection";
+import { fetchForecast } from "../forecast-fetch";
+import { forgetForecast } from "../forecast-store";
 import { outbox } from "../outbox-client";
 import { CACHE } from "./caches";
 import { forgottenAt } from "./device";
@@ -146,6 +148,7 @@ async function saveTripPage(at: Caches, manifest: OfflineManifest, trip: Offline
 async function removeTrip(at: Caches, saved: SavedTrip) {
   for (const url of [`/trips/${saved.id}`, tripMeta(saved.id), ...saved.covers]) await at.pages.delete(url);
   setState(saved.id, { savedAt: null });
+  forgetForecast(saved.id);
 }
 
 /**
@@ -255,6 +258,8 @@ export const saveAll = () =>
       const began = await saveTripPage(at, manifest, trip);
       if (began !== null) await outbox.settle(trip.id, began);
     }
+    // Once everything is saved: a slow forecast service holds up none of it (TRIP-20).
+    await few(trips, 3, async (trip) => void (await fetchForecast(trip.id)));
     await saveMap(at, { ...manifest, trips });
     await sweep(at, manifest);
   });

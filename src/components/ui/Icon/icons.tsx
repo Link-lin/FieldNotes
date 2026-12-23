@@ -140,3 +140,21 @@ export const SearchIcon = makeIcon(<path d="M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM
 export const ImageIcon = makeIcon(<path d="M2.5 3.5h11v9h-11zM2.5 11l3.5-3.5 3 3 2-2 2.5 2.5M10.5 6h.1" />);
 export const InfoIcon = makeIcon(<path d="M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 7.5v3.5M8 5h.01" />);
 export const MapIcon = makeIcon(<path d="M2 4l4-1.5 4 1.5 4-1.5V12l-4 1.5L6 12l-4 1.5zM6 2.5V12M10 4v9.5" />);
+
+const CLOUD = "M4.5 11.5a2.8 2.8 0 01-.3-5.6 3.8 3.8 0 017.3.6 2.5 2.5 0 01-.2 5z";
+const LOW_CLOUD = "M4.5 9.5a2.8 2.8 0 01-.3-5.6 3.8 3.8 0 017.3.6 2.5 2.5 0 01-.2 5z";
+
+export const SunIcon = makeIcon(
+  <>
+    <circle cx="8" cy="8" r="2.75" />
+    <path d="M8 1.5v1.75M8 12.75v1.75M1.5 8h1.75M12.75 8h1.75M3.4 3.4l1.25 1.25M11.35 11.35l1.25 1.25M12.6 3.4l-1.25 1.25M4.65 11.35L3.4 12.6" />
+  </>,
+);
+export const PartlyCloudyIcon = makeIcon(
+  <path d="M5 13a2.4 2.4 0 01-.2-4.8 3.2 3.2 0 016.2.5A2.2 2.2 0 0110.8 13zM5.2 6.2a2.8 2.8 0 015-1.7M10.5 1.5v1M14 5h-1M13 2.5l-.7.7" />,
+);
+export const CloudIcon = makeIcon(<path d={CLOUD} />);
+export const FogIcon = makeIcon(<path d="M2.5 5.5h9M4.5 8h9M2.5 10.5h9" />);
+export const RainIcon = makeIcon(<path d={`${LOW_CLOUD}M5.5 11.5l-.8 2.5M8.5 11.5l-.8 2.5M11.5 11.5l-.8 2.5`} />);
+export const SnowIcon = makeIcon(<path d={`${LOW_CLOUD}M5 12h.01M8 13.5h.01M11 12h.01M6.5 14.5h.01M9.5 11.5h.01`} />);
+export const StormIcon = makeIcon(<path d={`${LOW_CLOUD}M8.8 10.5l-2 2.5h2.4l-1.7 2`} />);

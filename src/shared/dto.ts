@@ -92,7 +92,8 @@ export type TripSummaryDTO = {
   primaryOwner: boolean;
   ownerName: string | null;
   creatorGone: boolean;
-  atlasLocation: (LatLon & { source: "catalog" | "owner" }) | null;
+  /** `city` when the point is a town's in the bundled catalog, not a country's or a spot set by hand. */
+  atlasLocation: (LatLon & { source: "catalog" | "owner"; city?: true }) | null;
   cover: TripCoverDTO | null;
   aiRunning?: boolean;
 };
@@ -109,6 +110,8 @@ export type BookingTaskDTO = {
 export type DashboardStatusDTO = {
   tripId: string;
   title: string;
+  /** The date at the destination when the server answered. */
+  today: string;
   trip: Pick<TripSummaryDTO, "startDate" | "endDate" | "timeZone" | "destination" | "atlasLocation">;
   items: PlanItemDTO[];
 };

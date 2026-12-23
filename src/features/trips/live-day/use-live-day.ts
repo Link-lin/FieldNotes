@@ -3,11 +3,16 @@ import type { PlanItemDTO, TripDetailDTO } from "@/shared/dto";
 import { buildLiveDay, isHeld, openSlots } from "@/shared/live-day";
 import { parseQuickCommand } from "@/shared/quick-commands";
 import type { LodgingNight } from "@/shared/trip-insights";
+import type { TripForecast } from "@/shared/weather";
 import type { useEventChanges } from "../event-changes";
+import { weatherAnswer } from "../weather/words";
 import type { LiveContext } from "./sky";
 
 export type Answer =
-  { kind: "next" } | { kind: "stay" } | { kind: "which"; outcome: "skipped" | "done"; matches: PlanItemDTO[] };
+  | { kind: "next" }
+  | { kind: "stay" }
+  | { kind: "weather"; text: string }
+  | { kind: "which"; outcome: "skipped" | "done"; matches: PlanItemDTO[] };
 
 /**
  * PLAN-11: the live day of a trip page: what is on, next and open, what the card has open, and the sentences the Ask bar
@@ -20,6 +25,7 @@ export function useLiveDay({
   nowMs,
   lodgingByNight,
   routed,
+  forecast,
   changes,
   canEdit,
   onShowCard,
@@ -30,6 +36,7 @@ export function useLiveDay({
   nowMs: number | null;
   lodgingByNight: ReadonlyMap<string, LodgingNight[]>;
   routed: ReadonlyMap<string, number>;
+  forecast: TripForecast | null;
   changes: ReturnType<typeof useEventChanges>;
   canEdit: boolean;
   /** Brings today's card into view. */
@@ -39,7 +46,7 @@ export function useLiveDay({
   const [late, setLate] = useState<{ minutes: number | null } | null>(null);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const context: LiveContext | null =
-    live && nowMs !== null ? { trip, items, live, today, nowMs, lodgingByNight, routed } : null;
+    live && nowMs !== null ? { trip, items, live, today, nowMs, lodgingByNight, routed, forecast } : null;
   const onTrip = today >= trip.startDate && today <= trip.endDate;
 
   function mark(item: PlanItemDTO, outcome: "skipped" | "done") {
@@ -50,10 +57,17 @@ export function useLiveDay({
   /** Answers `text` if it is one of the sentences the app understands. */
   function command(text: string): boolean {
     setAnswer(null);
-    if (!live || !canEdit || !onTrip) return false;
+    if (!live || nowMs === null) return false;
     const open = [...openSlots(live).map((s) => s.item), ...live.flexible];
     const said = parseQuickCommand(text, { current: live.current?.item ?? null, open });
     if (!said) return false;
+    if (said.kind === "weather") {
+      // Without a forecast to read from, the question is for the AI or the search.
+      const weather = forecast && weatherAnswer(forecast, trip, items, today, nowMs, said.tomorrow);
+      if (weather) setAnswer({ kind: "weather", text: weather });
+      return Boolean(weather);
+    }
+    if (!canEdit || !onTrip) return false;
     if (said.kind === "late") {
       setLate({ minutes: said.minutes });
       onShowCard();

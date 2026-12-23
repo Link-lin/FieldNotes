@@ -84,3 +84,22 @@ describe("sentences understood on the device (TRIP-17)", () => {
     expect(say(text)).toBeNull();
   });
 });
+
+describe("questions about the weather (TRIP-20)", () => {
+  it.each([
+    "Will it rain?",
+    "what's the weather",
+    "weather",
+    "is it going to rain later",
+    "How is the weather like today?",
+  ])("answers %j", (text) => expect(say(text)).toEqual({ kind: "weather", tomorrow: false }));
+
+  it("knows tomorrow from today", () => {
+    expect(say("will it rain tomorrow?")).toEqual({ kind: "weather", tomorrow: true });
+  });
+
+  it.each(["It's raining, swap something", "what should we do if it rains", "weather is nice, book a boat"])(
+    "leaves %j for the AI",
+    (text) => expect(say(text)).toBeNull(),
+  );
+});

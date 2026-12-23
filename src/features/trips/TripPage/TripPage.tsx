@@ -51,6 +51,7 @@ import { formatCleanRecommendations } from "@/shared/recommendations";
 import { tripRevision } from "@/shared/revision";
 import { canEdit as mayEdit, canManage as mayManage } from "@/shared/roles";
 import { dateInZone } from "@/shared/time";
+import { rainOn, swapForWeather, type DrierDay, type RainKind } from "@/shared/weather";
 import {
   computeDayFreeWindows,
   computeLodgingByNight,
@@ -63,6 +64,9 @@ import type { AiAutoPrompt, AiChatContext } from "../AiChatPanel/AiChatPanel";
 import { useEventChanges } from "../event-changes";
 import { TripStoryCard } from "../live-day/TripStoryCard";
 import { SwapDays } from "./SwapDays/SwapDays";
+import { useForecast, wantedPlaces } from "../weather/use-forecast";
+import { OpenMeteo } from "../weather/WeatherLine";
+import { cardWeather, dayHeading } from "../weather/words";
 import { AskBar } from "./AskBar/AskBar";
 import { EmptyTrip } from "./EmptyTrip/EmptyTrip";
 import { SidePlace } from "./SidePlace/SidePlace";
@@ -86,7 +90,7 @@ import { ShareDialog } from "./ShareDialog/ShareDialog";
 import { daySun, sunPlace } from "@/shared/day-sun";
 import { Timeline } from "./Timeline/Timeline";
 import { CommandAnswer } from "../live-day/CommandAnswer";
-import { SkyCard } from "../live-day/SkyCard";
+import { SkyCard, skyCardState } from "../live-day/SkyCard";
 import { useLiveDay } from "../live-day/use-live-day";
 import { useTripKeys } from "./use-trip-keys";
 import { useRowFlip } from "../live-day/use-row-flip";
@@ -204,6 +208,7 @@ export function TripPage({
   initialGmailBanner = null,
   isSharedTrip = false,
   canCreateTrips = false,
+  weatherOn = false,
 }: {
   data: TripDetailDTO;
   initialDay: string | null;
@@ -219,6 +224,8 @@ export function TripPage({
   initialGmailBanner?: GmailBannerStatus | null;
   isSharedTrip?: boolean;
   canCreateTrips?: boolean;
+  /** Whether this installation shows weather at all (TRIP-20). */
+  weatherOn?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -285,7 +292,7 @@ export function TripPage({
     [data, items, exchangeRates, expenses, trip],
   );
   const changes = useEventChanges(trip);
-  const [swapFrom, setSwapFrom] = useState<string | null>(null);
+  const [swap, setSwap] = useState<{ from: string; with?: string } | null>(null);
 
   // Saved again whenever what is shown is newer, so the copy on the device is what was last seen.
   useEffect(() => {
@@ -1593,6 +1600,32 @@ export function TripPage({
     if (found) panels.openEvent(found, { trigger });
   };
 
+  const places = useMemo(
+    () => (weatherOn ? wantedPlaces(data.trip, data.items, liveToday) : null),
+    [weatherOn, data.trip, data.items, liveToday],
+  );
+  const forecast = useForecast(trip.id, places);
+  const rained = useMemo(() => {
+    const rained = new Map<string, RainKind>();
+    if (forecast && nowMs !== null)
+      for (const item of items) {
+        const window = rainOn(forecast, trip, items, item, liveToday, nowMs);
+        if (window) rained.set(item.id, window.kind);
+      }
+    return rained;
+  }, [forecast, trip, items, liveToday, nowMs]);
+  const drier = useMemo(() => {
+    const drier = new Map<string, DrierDay>();
+    if (!canEdit || !forecast || nowMs === null) return drier;
+    const ahead = days.filter((d) => d >= liveToday);
+    for (const date of ahead) {
+      const others = ahead.filter((d) => d !== date);
+      const better = swapForWeather(forecast, trip, items, date, others, trip.timeZone, liveToday, nowMs);
+      if (better) drier.set(date, better);
+    }
+    return drier;
+  }, [canEdit, forecast, trip, items, days, liveToday, nowMs]);
+
   const liveDay = useLiveDay({
     trip,
     items,
@@ -1600,6 +1633,7 @@ export function TripPage({
     nowMs,
     lodgingByNight,
     routed: routedDriveMinutes,
+    forecast,
     changes,
     canEdit,
     onShowCard: () => {
@@ -1609,6 +1643,10 @@ export function TripPage({
     },
   });
   useRowFlip(mainRef, items);
+  const cardShown = liveDay.context !== null && skyCardState(liveDay.context, day) !== null;
+  // The card has just said what today's heading would.
+  const headingWeather = (d: string) =>
+    forecast && !(d === liveToday && cardShown) ? dayHeading(forecast, trip, items, d, liveToday) : null;
 
   const openChat = (opener: string) => {
     setChatOpener(opener);
@@ -1670,6 +1708,7 @@ export function TripPage({
       nowMs={nowMs}
       currentId={liveDay.live?.current?.item.id}
       sun={extra?.sun}
+      rain={rained}
       onOutcome={canEdit ? (i, outcome) => void changes.setOutcome(i, outcome) : undefined}
       canEdit={canEdit}
       tripZone={trip.timeZone}
@@ -1935,6 +1974,15 @@ export function TripPage({
                           ideas={ideas}
                           canEdit={canEdit}
                           changes={changes}
+                          underway={liveTrip.status === "ongoing"}
+                          tonight={Boolean(lodgingByNight.get(liveToday)?.length)}
+                          weather={
+                            places === null
+                              ? undefined
+                              : forecast && nowMs !== null
+                                ? cardWeather(forecast, trip, items, liveToday, nowMs)
+                                : null
+                          }
                           onOpen={(i, trigger) => panels.openEvent(i, { trigger })}
                           onPromoteIdea={promoteIdeaAt}
                           onAskForOptions={
@@ -1954,6 +2002,7 @@ export function TripPage({
                         const hasUnscheduled = unscheduled.length > 0 || proposedUnscheduled.length > 0;
                         const outside = isOutside(trip, d);
                         const canSwap = canEdit && d >= liveToday && swappableWith(d).length > 0;
+                        const better = drier.get(d);
                         return (
                           <DaySection
                             key={d}
@@ -1991,7 +2040,15 @@ export function TripPage({
                                 ? () => launchAi(dayContextOf(d))
                                 : undefined
                             }
-                            onSwap={canSwap ? () => setSwapFrom(d) : undefined}
+                            onSwap={canSwap ? () => setSwap({ from: d }) : undefined}
+                            weather={headingWeather(d)}
+                            drier={
+                              better && {
+                                day: fmtWeekday(better.date),
+                                event: better.item.title,
+                                onSwap: () => setSwap({ from: d, with: better.date }),
+                              }
+                            }
                             highlightDay={d}
                           >
                             {hasTimed || hasUnscheduled ? (
@@ -2039,6 +2096,13 @@ export function TripPage({
                           </DaySection>
                         ) : null,
                       )}
+                      {(all ? days : [day]).some(
+                        (d) => headingWeather(d) || byDate.get(d)?.some((i) => rained.has(i.id)),
+                      ) ? (
+                        <p className={styles.credit} data-print-hide>
+                          <OpenMeteo>Weather data by Open-Meteo.com</OpenMeteo>
+                        </p>
+                      ) : null}
                     </div>
                     {emptyTrip && !liveData.expenses?.length && !addingExpense ? null : (
                       <CostsSection
@@ -2251,16 +2315,17 @@ export function TripPage({
             onExited={panels.exited}
           />
         ) : null}
-        {swapFrom && nowMs !== null ? (
+        {swap && nowMs !== null ? (
           <SwapDays
-            from={swapFrom}
-            choices={swappableWith(swapFrom)}
+            from={swap.from}
+            initial={swap.with}
+            choices={swappableWith(swap.from)}
             items={items}
             dayNotes={dayNotes}
             tripZone={trip.timeZone}
             nowMs={nowMs}
             changes={changes}
-            onClose={() => setSwapFrom(null)}
+            onClose={() => setSwap(null)}
           />
         ) : null}
         <CommandPalette
